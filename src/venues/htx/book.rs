@@ -206,7 +206,7 @@ pub fn frozen(
         BookFee {
             rate: rates.taker,
             per_coin: false,
-            asset: ctx.quote_asset()?,
+            asset: ctx.text("venue.quote_asset")?,
             paid_in: None,
         }
     };

@@ -109,7 +109,7 @@ impl Symbols {
 /// Принимает: окружение, справочник пар, data ответа, время получения. Возвращает: число пар.
 /// Ошибки: NotConfigured (venue.quote_asset), BadResponse (формат ответа).
 pub fn take(ctx: &Ctx, symbols: &Symbols, data: &Value, at: DateTime<Utc>) -> GatewayResult<usize> {
-    let quote = ctx.quote_asset()?;
+    let quote = ctx.text("venue.quote_asset")?;
     take_quoted(ctx, symbols, data, &quote, at)
 }
 

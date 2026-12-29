@@ -178,7 +178,7 @@ impl Ask {
 
     /// Ответ кнопке: числа сделки и что на деле с возвратом (части — из учёта). Принимает: ядро, закрытую сделку, ввод.
     pub fn answer(&self, core: &Core, d: &Deal, got: Decimal) -> String {
-        let (u, unit) = (&self.unit, crate::core::net_cash::label_deal(core, d, &d.direction.buy_on));
+        let (u, unit) = (&self.unit, crate::core::net_cash::label_dir(core, &d.direction));
         let parts = lk(&core.inner.deals).get(&d.id).map(|x| states(x, u)).unwrap_or_default();
         let money = match (parts.is_empty(), &self.back) {
             (false, _) => parts,

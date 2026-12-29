@@ -75,7 +75,7 @@ impl LoadedQuote {
             venue: Some(venue),
             coin: None,
         };
-        match crate::settings::venue_quotes::base(settings, at) {
+        match settings.text("venue.quote_asset", at) {
             Ok(now) if now == had => None,
             Ok(now) => Some((had, now)),
             Err(_) => Some((had, "не задана".to_string())),

@@ -84,7 +84,7 @@ impl Symbols {
     /// Ошибки: связь, ответ BingX, настройки.
     pub async fn refresh(&self, ctx: &Ctx) -> GatewayResult<usize> {
         // Настройка до сети: не задана venue.quote_asset — без запроса, как раньше; читается один раз.
-        let quote = ctx.quote_asset()?;
+        let quote = ctx.text("venue.quote_asset")?;
         let data = rest::public(ctx, "/openApi/spot/v1/common/symbols", vec![]).await?;
         // Решение 293: разбор и загрузка — symbols_qty.rs (пределы по настройке снимаются при чтении).
         let n = super::symbols_qty::take_quoted(ctx, self, &data, &quote, Utc::now())?;

@@ -152,7 +152,7 @@ async fn under_gas(core: &Core, deal: &Deal, sale: &TradeResult, quote: &Quote) 
     if paid <= Decimal::ZERO || left <= Decimal::ZERO {
         return None;
     }
-    let rate = if super::net_cash::of_deal(core, deal, &deal.at).is_ok_and(|n| n == gas) {
+    let rate = if super::net_cash::of_venue(core, &deal.at).is_ok_and(|n| n == gas) {
         Decimal::ONE
     } else {
         super::convert::bnb_price(&core.inner.deps, &exchanges(core), &gas, paid, None).await.ok()?
@@ -247,8 +247,8 @@ async fn dex_reason(core: &Core, deal: &Deal) -> Option<String> {
     // Для одной единицы с подтверждённой ценой газа сравниваем с нижней границей, а не сметой маршрута.
     if Some(deal.qty) == atomic_unit(input_decimals)
         && Some(best) == atomic_unit(output_decimals)
-        && super::net_cash::of_deal(core, deal, &deal.at).is_ok_and(|n| cash_asset.ticker == n)
-        && one_atom_gas_covers(core, deal, &quote, best).await
+        && super::net_cash::of_venue(core, &deal.at).is_ok_and(|n| cash_asset.ticker == n)
+        && one_atom_gas_covers(core, &deal.at, &quote, best).await
     {
         return Some(
             "пыль DEX: полная котировка остатка даёт одну минимальную единицу, даже нижняя граница газа покрывает выручку".into(),
@@ -257,12 +257,12 @@ async fn dex_reason(core: &Core, deal: &Deal) -> Option<String> {
     None
 }
 
-async fn one_atom_gas_covers(core: &Core, deal: &Deal, quote: &Quote, output: Decimal) -> bool {
-    let Ok(gas) = super::gas_ticker::at(&core.inner.deps.settings, &deal.at) else {
+async fn one_atom_gas_covers(core: &Core, venue: &VenueId, quote: &Quote, output: Decimal) -> bool {
+    let Ok(gas) = super::gas_ticker::at(&core.inner.deps.settings, venue) else {
         return false;
     };
     // Решение 530: газ в валюте сети — не случай «одна единица» (как раньше с USDT).
-    if super::net_cash::of_deal(core, deal, &deal.at).is_ok_and(|n| gas == n) {
+    if super::net_cash::of_venue(core, venue).is_ok_and(|n| gas == n) {
         return false;
     }
     let planned: Decimal = quote

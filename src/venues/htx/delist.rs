@@ -30,7 +30,7 @@ const SOURCE: &str = "HTX GET /v1/settings/common/symbols: dl = true, tca";
 /// Что делает: запрашивает справочник пар V1 и выбирает пары с dl = true. Возвращает: Delistings по фактам API.
 /// Ошибки: связь, ответ HTX, не задана venue.quote_asset, неверный формат.
 pub async fn delistings(ctx: &Ctx) -> GatewayResult<Delistings> {
-    let quote = ctx.quote_asset()?;
+    let quote = ctx.text("venue.quote_asset")?;
     let data = super::rest::public(ctx, "/v1/settings/common/symbols", vec![]).await?;
     parse(&data, &quote)
 }

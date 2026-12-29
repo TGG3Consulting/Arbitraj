@@ -108,7 +108,13 @@ pub fn prices(
     b: &SideIn,
 ) -> Result<Prices, String> {
     let at = |v: &VenueId| {
-        crate::settings::venue_quotes::base(s, At { venue: Some(&v.0), coin: None })
+        s.text(
+            "venue.quote_asset",
+            At {
+                venue: Some(&v.0),
+                coin: None,
+            },
+        )
         .map_err(|e| e.message)
     };
     let (qa_t, qb_t) = (at(a.venue)?, at(b.venue)?);

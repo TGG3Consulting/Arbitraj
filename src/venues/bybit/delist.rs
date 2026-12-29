@@ -32,7 +32,7 @@ const SOURCE: &str =
 /// Что делает: справочник спот-пар (stTag) + анонсы делистинга. Возвращает: Delistings по фактам API.
 /// Ошибки: связь или ответ Bybit у справочника, не задана venue.quote_asset, неверный формат справочника.
 pub async fn delistings(ctx: &Ctx) -> GatewayResult<Delistings> {
-    let quote = ctx.quote_asset()?;
+    let quote = ctx.text("venue.quote_asset")?;
     let p = vec![("category", "spot".to_string())];
     let info = super::rest::public(ctx, "/v5/market/instruments-info", p).await?;
     let (base, known) = parse(&info, &quote)?;

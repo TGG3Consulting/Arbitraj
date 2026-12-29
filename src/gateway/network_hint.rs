@@ -45,7 +45,7 @@ pub async fn text(v: &dyn Venue, settings: &Store) -> String {
         venue: Some(&id),
         coin: None,
     };
-    let quote = match crate::settings::venue_quotes::base(settings, at) {
+    let quote = match settings.text("venue.quote_asset", at) {
         Ok(q) => q,
         Err(e) => {
             return format!("{unset}; имена сетей показать нельзя: {}", e.message);

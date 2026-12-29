@@ -89,11 +89,6 @@ impl Ctx {
         self.settings.text(name, self.at()).map_err(|e| self.tag(e))
     }
 
-    /// Основная валюта биржи (settings/venue_quotes.rs, решение 770). Ошибка NotConfigured — не задана.
-    pub fn quote_asset(&self) -> Result<String, GatewayError> {
-        crate::settings::venue_quotes::base(&self.settings, self.at()).map_err(|e| self.tag(e))
-    }
-
     /// Да/нет из настроек площадки. Ошибка NotConfigured — не задано.
     pub fn flag(&self, name: &str) -> Result<bool, GatewayError> {
         self.settings.flag(name, self.at()).map_err(|e| self.tag(e))
@@ -146,7 +141,7 @@ impl Ctx {
 
     /// Символ пары: «<монета><котируемая>» (BTCUSDT). Ошибка NotConfigured — не задана venue.quote_asset.
     pub fn symbol(&self, ticker: &str) -> Result<String, GatewayError> {
-        Ok(format!("{ticker}{}", self.quote_asset()?))
+        Ok(format!("{ticker}{}", self.text("venue.quote_asset")?))
     }
 
     /// Проставляет в ошибке площадку Bybit.

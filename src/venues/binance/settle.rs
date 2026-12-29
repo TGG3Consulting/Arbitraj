@@ -35,7 +35,7 @@ pub fn matches(ctx: &Ctx, symbols: &Symbols, p: &PendingRef, asset: &str, quote:
     let Some(saved) = p.symbol.as_deref() else {
         return false;
     };
-    if ctx.quote_asset().ok().as_deref() != Some(quote) {
+    if ctx.text("venue.quote_asset").ok().as_deref() != Some(quote) {
         return false;
     }
     symbols

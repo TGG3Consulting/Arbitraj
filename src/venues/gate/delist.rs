@@ -26,7 +26,7 @@ const SOURCE: &str = "Gate GET /spot/currency_pairs: delisting_time";
 /// Что делает: запрашивает справочник пар и выбирает пары в делистинге. Возвращает: Delistings по фактам API.
 /// Ошибки: связь, ответ Gate, не задана venue.quote_asset, неверный формат.
 pub async fn delistings(ctx: &Ctx) -> GatewayResult<Delistings> {
-    let quote = ctx.quote_asset()?;
+    let quote = ctx.text("venue.quote_asset")?;
     let info = super::rest::public_heavy(ctx, "/spot/currency_pairs", vec![]).await?;
     parse(&info, &quote)
 }

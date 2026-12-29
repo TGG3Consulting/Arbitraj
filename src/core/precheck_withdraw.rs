@@ -51,7 +51,11 @@ pub async fn check(core: &Core, d: &Direction, plan: &Calc) -> Result<(), String
         venue: Some(&a.0),
         coin: None,
     };
-    let quote = crate::settings::venue_quotes::base(&core.inner.deps.settings, at)
+    let quote = core
+        .inner
+        .deps
+        .settings
+        .text("venue.quote_asset", at)
         .map_err(|e| e.message)?;
     let (held, why) = match held(core, a, &quote).await? {
         Held::Nothing => return Ok(()),
@@ -123,7 +127,11 @@ pub async fn fetch(core: &Core, a: &VenueId, own_free: bool) -> Result<Got, Stri
         venue: Some(&a.0),
         coin: None,
     };
-    let quote = crate::settings::venue_quotes::base(&core.inner.deps.settings, at)
+    let quote = core
+        .inner
+        .deps
+        .settings
+        .text("venue.quote_asset", at)
         .map_err(|e| e.message)?;
     let (usdt, why) = match held(core, a, &quote).await? {
         Held::Nothing => return Ok(Got::Nothing),

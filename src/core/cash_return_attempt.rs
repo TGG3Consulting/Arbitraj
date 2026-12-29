@@ -57,8 +57,8 @@ async fn send(
         return Err(OpError::from(format!("{RULE}{w}")));
     }
     let acc = super::dex_account::of(core, &d)?;
-    // Решения 533, 770: деньги сделки биржа ↔ биржа — по сети сделки (cex_net::of_deal).
-    let own = super::cex_net::Own::Coin(super::cex_net::of_deal(&core.inner.deps.settings, &d));
+    // Решение 533: деньги сделки биржа ↔ биржа — по сети её монеты (бот этой сети; старая база — как раньше).
+    let own = super::cex_net::Own::Coin(d.direction.asset.chain.as_ref());
     let usdt = super::cash_return::route_asset(core, from, to, own)?;
     let others = super::cash_return_hold::held_except(core, from, acc.as_ref(), Some(&d.id));
     // Решение 577 (P6): повтор с шага книги — деньги этой части уже на счёте вывода (OnWithdrawAcc): только вывод, ровно

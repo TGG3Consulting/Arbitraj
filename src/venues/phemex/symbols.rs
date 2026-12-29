@@ -87,7 +87,7 @@ impl Symbols {
     /// Загружает пары с котируемой монетой venue.quote_asset и масштабы всех монет. Возвращает: число пар.
     /// Ошибки: связь, ответ Phemex, настройки. Пропущенные пары — в журнал (при изменении списка).
     pub async fn refresh(&self, ctx: &Ctx) -> GatewayResult<usize> {
-        let quote = ctx.quote_asset()?;
+        let quote = ctx.text("venue.quote_asset")?;
         let q = quote.clone();
         let listed = ctx.text("venue.pair_status_listed")?;
         let data = rest::public(ctx, "/public/products", vec![], true).await?;

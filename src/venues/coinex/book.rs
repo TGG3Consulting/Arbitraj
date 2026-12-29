@@ -201,7 +201,7 @@ pub fn frozen(
             rates.taker,
             side,
             &asset.ticker,
-            &ctx.quote_asset()?,
+            &ctx.text("venue.quote_asset")?,
         ),
         taken_at: chrono::Utc::now(),
     })

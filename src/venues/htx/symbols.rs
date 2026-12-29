@@ -109,7 +109,7 @@ impl Symbols {
     /// Загружает все пары с котируемой монетой venue.quote_asset. Возвращает: число пар.
     /// Ошибки: связь, ответ HTX, настройки. Пары с неразборчивыми полями — в журнал (при изменении списка).
     pub async fn refresh(&self, ctx: &Ctx) -> GatewayResult<usize> {
-        let quote = ctx.quote_asset()?;
+        let quote = ctx.text("venue.quote_asset")?;
         // Все пары HTX — большой ответ: разбор JSON вне рабочих потоков (решение 131).
         let mut r = rest::req(
             reqwest::Method::GET,

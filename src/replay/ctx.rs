@@ -47,10 +47,12 @@ pub fn prepare(
     let dir = &c.dir;
     let kind = |x: bool| if x { VenueKind::Dex } else { VenueKind::Cex };
     let vd = crate::core::venue_dir::rule(dir, Some(kind(dex.0)), Some(kind(dex.1)));
-    let quote = |v: &crate::core::types::VenueId| {
-        crate::settings::venue_quotes::base(s, venue_at(v)).map_err(|e| e.message)
-    };
-    let (qa, qb) = (quote(&dir.buy_on)?, quote(&dir.sell_on)?);
+    let text =
+        |n: &str, v: &crate::core::types::VenueId| s.text(n, venue_at(v)).map_err(|e| e.message);
+    let (qa, qb) = (
+        text("venue.quote_asset", &dir.buy_on)?,
+        text("venue.quote_asset", &dir.sell_on)?,
+    );
     if qa != qb {
         return Err(format!(
             "разные котируемые монеты ({qa} у {}, {qb} у {})",
@@ -98,8 +100,12 @@ pub fn prepare(
         net_b: String::new(),
         quote: vec![qa.clone(), qb],
         usdt: Asset {
-            // Сеть денег — сеть монеты, как у бота (core/cash_chain.rs, решение 770).
-            chain: crate::core::cash_chain::by_coin(dir.asset.chain.as_ref()),
+            // Решение 533: биржа ↔ биржа — сеть своего бота (старая база — по умолчанию, новая — сеть монеты).
+            chain: crate::core::cash_chain::by_kinds(
+                s.legacy_base(),
+                dex.0 || dex.1,
+                dir.asset.chain.as_ref(),
+            ),
             ticker: qa,
             contract,
         },

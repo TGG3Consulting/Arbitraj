@@ -79,7 +79,7 @@ impl Symbols {
     /// Загружает все спот-пары с котируемой монетой venue.quote_asset. Возвращает: число пар.
     /// Ошибки: связь, ответ Kraken, настройки. Пары с неразборчивыми полями — в журнал (при изменении списка).
     pub async fn refresh(&self, ctx: &Ctx) -> GatewayResult<usize> {
-        let quote = ctx.quote_asset()?;
+        let quote = ctx.text("venue.quote_asset")?;
         let result = rest::public(ctx, "AssetPairs", vec![]).await?;
         let (map, skipped) = parse_list(&result, &quote)?;
         let n = map.len();

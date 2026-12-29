@@ -267,8 +267,6 @@ pub fn open(
         .filter(char::is_ascii_alphanumeric)
         .collect();
     let base = format!("{}{t}", Utc::now().format("%Y%m%d%H%M%S%3f"));
-    // Решение 770: сеть денег сделки на старой базе (cex_net::keep) — до замка учёта.
-    let net = super::cex_net::keep(&core.inner.deps.settings, d);
     let mut deals = lk(&core.inner.deals);
     let mut id = base.clone();
     let mut n = 1u32;
@@ -279,7 +277,6 @@ pub fn open(
     let mut deal = Deal::new(id.clone(), d.clone(), plan, plan_profit);
     // Решение 132: счёт DEX сделки — сразу в учёте (до первого шага сделки).
     deal.dex_account = account;
-    deal.cash_net = net;
     deals.insert(id, deal.clone());
     drop(deals);
     super::unsettled::track(core, &deal);

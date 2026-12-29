@@ -215,7 +215,7 @@ pub async fn build(core: &Core, calc: &Calc, dry: bool) -> Card {
                     venue: Some(&v.0),
                     coin: None,
                 };
-                crate::settings::venue_quotes::base(s, at)
+                s.text("venue.quote_asset", at)
                     .ok()
                     .map(|q| (v.0.clone(), q))
             })

@@ -56,7 +56,7 @@ pub async fn before(
     };
     let s = &core.inner.deps.settings;
     // t89: котируемая монета площадки (выручка USDT) — в строках её тикер, у монеты сделки — прежние строки.
-    let quote = crate::settings::venue_quotes::base(s, at).ok();
+    let quote = s.text("venue.quote_asset", at).ok();
     let what = (quote.as_deref() == Some(asset.ticker.as_str())).then_some(asset.ticker.as_str());
     let delay = s.integer("venue.withdraw_min_delay_ms", at).ok();
     let paused = pause(core, deal, (from, gw), asset, what, delay).await;

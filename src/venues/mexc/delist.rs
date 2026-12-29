@@ -37,7 +37,7 @@ const SOURCE: &str = "MEXC GET /api/v3/exchangeInfo";
 /// Что делает: запрашивает справочник пар и выбирает пары с риском делистинга. Возвращает: Delistings по фактам API.
 /// Ошибки: связь, ответ MEXC, не задана venue.quote_asset, неверный формат.
 pub async fn delistings(ctx: &Ctx) -> GatewayResult<Delistings> {
-    let quote = ctx.quote_asset()?;
+    let quote = ctx.text("venue.quote_asset")?;
     let info = super::rest::public(ctx, "/api/v3/exchangeInfo", vec![]).await?;
     parse(&info, &quote)
 }

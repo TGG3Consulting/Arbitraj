@@ -185,7 +185,7 @@ pub fn frozen(
     side: Side,
     book: OrderBook,
 ) -> GatewayResult<FrozenBook> {
-    let quote_asset = ctx.quote_asset()?;
+    let quote_asset = ctx.text("venue.quote_asset")?;
     let rates = fees.get(ctx, &ctx.symbol(&asset.ticker)?)?;
     let mode = ctx.text("venue.fee_deduction")?;
     // Решение 158: скидка — только если монеты скидки хватает (память discount_balance.rs).

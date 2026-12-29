@@ -36,7 +36,10 @@ fn at(v: &VenueId) -> At<'_> {
 
 /// Котируемая монета биржи (venue.quote_asset). Ошибка: настройка не задана (текст хранилища настроек).
 pub fn quote_of(core: &Core, v: &VenueId) -> Result<String, String> {
-    crate::settings::venue_quotes::base(&core.inner.deps.settings, at(v))
+    core.inner
+        .deps
+        .settings
+        .text("venue.quote_asset", at(v))
         .map_err(|e| format!("{}: {}", v.0, e.message))
 }
 

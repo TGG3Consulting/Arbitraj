@@ -39,7 +39,7 @@ pub async fn trade(
     };
     // Решение 398: монета комиссии итога (venue.quote_asset) — до постановки: не задана — ордера нет (раньше читалась
     // после исполнения, и итог ордера терялся ошибкой «не задана»).
-    let quote = ctx.quote_asset()?;
+    let quote = ctx.text("venue.quote_asset")?;
     let pending = PendingRef {
         sent_at_s: Some(chrono::Utc::now().timestamp()),
         parse: Some(serde_json::json!({ "quote": quote })),

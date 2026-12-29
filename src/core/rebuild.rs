@@ -78,7 +78,7 @@ pub async fn rebuild(core: &Core) {
             venue: Some(&v.0),
             coin: None,
         };
-        if let Ok(q) = crate::settings::venue_quotes::base(s, at) {
+        if let Ok(q) = s.text("venue.quote_asset", at) {
             quote.insert(v.clone(), q);
         }
         if let Ok(n) = s.text("venue.bsc_network", at) {

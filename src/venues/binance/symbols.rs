@@ -124,7 +124,7 @@ impl Symbols {
     /// Загружает пары с котируемой монетой venue.quote_asset и права аккаунта. Возвращает: число пар.
     /// Ошибки: связь, ответ Binance, настройки, ключи (account — подписанный).
     pub async fn refresh(&self, ctx: &Ctx) -> GatewayResult<usize> {
-        let quote = ctx.quote_asset()?;
+        let quote = ctx.text("venue.quote_asset")?;
         let q = quote.clone();
         let account = super::account::info(ctx).await?;
         let perms = account_permissions(&account)?;

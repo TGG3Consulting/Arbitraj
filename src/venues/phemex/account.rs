@@ -95,7 +95,7 @@ async fn run(ctx: &Ctx, symbols: &Symbols) -> Result<String, String> {
     let rates = fees::fetch(ctx)
         .await
         .map_err(|e| format!("Ставки комиссии не прочитаны: {}", e.message))?;
-    let quote = ctx.quote_asset().map_err(|e| e.message)?;
+    let quote = ctx.text("venue.quote_asset").map_err(|e| e.message)?;
     // Проверка не трогает справочник сетей адаптера: сети кладутся во временный.
     let tmp = wallet::Networks::default();
     let wd = match wallet::coin_networks_of(ctx, &tmp, &quote).await {

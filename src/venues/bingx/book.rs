@@ -189,7 +189,7 @@ pub fn frozen(
                 asset.ticker.clone()
             } else {
                 // Котируемая монета — из venue.quote_asset (CLAUDE.md: никаких хардкодов; BSC — USDT).
-                ctx.quote_asset()?
+                ctx.text("venue.quote_asset")?
             },
             paid_in: None,
         },

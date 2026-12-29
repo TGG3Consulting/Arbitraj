@@ -146,7 +146,7 @@ pub(super) async fn start_parts(
             acc: acc.clone(),
             pieces: vec![],
             tag: String::new(),
-            coin: super::cex_net::of_deal(&core.inner.deps.settings, deal).cloned(),
+            coin: deal.direction.asset.chain.clone(),
         });
     }
     jobs
@@ -164,7 +164,7 @@ async fn single(core: &Core, deal: &mut Deal) -> Option<(VenueId, Decimal)> {
         return None;
     }
     // Решение 118 (Я-22): уходит то, что пришло: выручка минус комиссия продажи в котируемой монете площадки.
-    let quote = crate::settings::venue_quotes::base(&deps.settings, at(&deal.at));
+    let quote = deps.settings.text("venue.quote_asset", at(&deal.at));
     let mut amount = match &quote {
         // Сырая выручка в монете площадки (решение арбитра 29.11.2026, proceeds_ledger.rs; BSC — proceeds).
         Ok(q) => super::proceeds_ledger::cash(deal) - sell_fee(deal, q),
@@ -258,7 +258,7 @@ pub fn bot_part(deal: &Deal, quote: Option<&str>) -> Decimal {
 /// Решение 227: сумма части с площадки `v` — выручка бота там минус комиссия в котируемой монете площадки
 /// (venue.quote_asset) плюс ввод человека (решение 587). Принимает: ядро, сделку, площадку. Ошибок нет.
 pub fn amount_of(core: &Core, deal: &Deal, v: &VenueId) -> Decimal {
-    let q = crate::settings::venue_quotes::base(&core.inner.deps.settings, at(v));
+    let q = core.inner.deps.settings.text("venue.quote_asset", at(v));
     super::cash_return_parts::amount_at(deal, v, q.ok().as_deref())
 }
 
@@ -283,7 +283,10 @@ pub fn own_cap(core: &Core, deal: &Deal, v: &VenueId, amount: Decimal) -> Decima
 
 /// Котируемая монета площадки из настроек (None — не задана). Принимает: ядро, площадку. Ошибок нет.
 pub(super) fn quote_of(core: &Core, v: &VenueId) -> Option<String> {
-    crate::settings::venue_quotes::base(&core.inner.deps.settings, at(v))
+    core.inner
+        .deps
+        .settings
+        .text("venue.quote_asset", at(v))
         .ok()
 }
 

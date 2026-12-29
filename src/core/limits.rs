@@ -113,7 +113,11 @@ pub async fn buy_free(
         venue: Some(&d.buy_on.0),
         coin: None,
     };
-    let quote = crate::settings::venue_quotes::base(&core.inner.deps.settings, at)
+    let quote = core
+        .inner
+        .deps
+        .settings
+        .text("venue.quote_asset", at)
         .map_err(|e| e.message)?;
     let venue = d.buy_on.clone();
     let free = free_now(core, &venue, acc, &quote).await?;

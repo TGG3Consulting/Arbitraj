@@ -86,7 +86,7 @@ pub async fn run(ctx: Ctx, symbols: Symbols, nets: Networks) {
 /// Монеты круга: базовые монеты спот-пар к котируемой и сама котируемая. Ошибка — текст причины.
 async fn coins(ctx: &Ctx, symbols: &Symbols) -> Result<Vec<String>, String> {
     symbols.ensure_fresh(ctx).await.map_err(|e| e.message)?;
-    let quote = ctx.quote_asset().map_err(|e| e.message)?;
+    let quote = ctx.text("venue.quote_asset").map_err(|e| e.message)?;
     let mut list: Vec<String> = symbols.all().keys().cloned().collect();
     list.sort();
     if !list.contains(&quote) {

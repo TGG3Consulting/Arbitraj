@@ -136,11 +136,11 @@ pub(super) async fn flush(core: &Core, g: &str, parts: Vec<Part>, was: bool) {
     let Some(bearer) = super::deal_closed_group::bearer(g, &parts).cloned() else { return };
     let others: Vec<&Part> = parts.iter().filter(|p| p.deal != bearer.deal).collect();
     let total: Decimal = parts.iter().map(|p| p.amount).sum();
+    // Решение 530: подписи возврата — валюта сети площадки возврата (раньше — зашитый USDT).
+    let cur = super::net_cash::label_venue(core, &bearer.from);
     // Решение 587: перегон готовится на рабочей копии, а в учёт идут только правки (bear) — копия стёрла бы чужие.
     let lead = lk(&core.inner.deals).get(&bearer.deal).cloned();
     let Some(mut lead) = lead else { return };
-    // Решения 530, 770: подписи возврата — валюта денег сделки на площадке возврата.
-    let cur = super::net_cash::label_deal(core, &lead, &bearer.from);
     let had = lead.timeline.len();
     let why = if was {
         format!("была частью группы {g}, общий возврат группы ушёл раньше — свой возврат")
@@ -152,8 +152,7 @@ pub(super) async fn flush(core: &Core, g: &str, parts: Vec<Part>, was: bool) {
         )
     };
     lead.note(format!("{why} (решение 394)"));
-    let net = super::cex_net::of_deal(&core.inner.deps.settings, &lead).cloned();
-    let own = super::cex_net::Own::Coin(net.as_ref());
+    let own = super::cex_net::Own::Coin(lead.direction.asset.chain.as_ref());
     let (max, split) = return_parts(core, &bearer.from, &lead.direction.buy_on, total, own);
     let mut jobs = Box::pin(super::cash_return_deal::start_parts(
         core,

@@ -204,7 +204,17 @@ pub async fn value_parts_s(
     } else {
         (v, arrive * q.avg_price)
     };
-    let quote = crate::settings::venue_quotes::base(&core.inner.deps.settings, At { venue: Some(&from.0), coin: None })
+    let quote = core
+        .inner
+        .deps
+        .settings
+        .text(
+            "venue.quote_asset",
+            At {
+                venue: Some(&from.0),
+                coin: None,
+            },
+        )
         .map_err(|e| e.message)?;
     let cex: Vec<VenueId> = rd(&core.inner.kinds)
         .iter()

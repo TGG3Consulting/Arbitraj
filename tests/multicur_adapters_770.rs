@@ -386,7 +386,7 @@ async fn phemex_asks_fees_of_each_currency() {
 #[tokio::test]
 async fn phemex_networks_know_every_currency() {
     let s = shop("nets", "phemex").await;
-    s.set("venue.networks_requests_per_min", serde_json::json!(60_000)).await;
+    s.set("venue.networks_requests_per_min", serde_json::json!(100)).await;
     let _rx = s.subscribe(three("phemex"), &["USDT", "USDC"]).await;
     let _ = s.x.coin_networks().await;
     let asked = |c: &str| s.e.srv.all("GET /").iter().filter(|l| l.contains(&format!("currency={c}"))).count();

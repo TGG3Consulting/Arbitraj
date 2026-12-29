@@ -18,10 +18,12 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
 
-use crate::core::types::{Cash, VenueId};
+use crate::core::types::{Asset, Cash, Unit, VenueId};
 use crate::settings::read::At;
+use crate::settings::venue_quotes;
 
 use super::cash_unit::Rates;
+use super::deal::Deal;
 use super::engine::{Core, lk, rd, wr};
 
 /// Коэффициент одной валюты на одной бирже.
@@ -52,6 +54,19 @@ pub struct CashRates {
     wake: RwLock<HashMap<VenueId, Arc<Wake>>>,
     /// Сколько задач сейчас ждёт кадра. Ноль — кадр замка не берёт.
     pub(super) waiting: AtomicUsize,
+    /// Основные валюты площадок для расчётов (unit).
+    names: ArcSwap<Names>,
+}
+
+/// Основные валюты площадок. Собираются заново, когда менялась настройка или набор площадок.
+#[derive(Default)]
+struct Names {
+    /// Поколение настроек, при котором собраны; None — ещё не собирали.
+    generation: Option<u64>,
+    /// У какой-то биржи задан список валют.
+    any: bool,
+    venues: Vec<VenueId>,
+    main: Arc<HashMap<VenueId, String>>,
 }
 
 /// Чего ждёт задача K биржи.
@@ -122,11 +137,56 @@ pub fn now(core: &Core, d: &str) -> Rates {
     Rates::new(d, core.inner.cash_rates.all())
 }
 
+/// Основные валюты площадок. None — списка валют нет ни у одной биржи и `need` не просит: расчёт идёт без K, как раньше; тогда это одно
+/// сравнение поколения настроек. Ошибок нет.
+fn names(core: &Core, need: bool) -> Option<Arc<HashMap<VenueId, String>>> {
+    let (s, all) = (&core.inner.deps.settings, &core.inner.cash_rates.names);
+    // Поколение — до чтения значений: изменение посреди сборки даст новое поколение, и следующий расчёт соберёт заново.
+    let generation = Some(s.generation());
+    let had = all.load();
+    let same = had.generation == generation;
+    if same && !had.any && !need {
+        return None;
+    }
+    let venues: Vec<VenueId> = rd(&core.inner.kinds).iter().map(|(v, _)| v.clone()).collect();
+    if same && had.any && had.venues == venues {
+        return Some(had.main.clone());
+    }
+    let any = venues.iter().any(|v| venue_quotes::is_set(s, &v.0));
+    let main: HashMap<VenueId, String> = if any || need {
+        let main = |v: &VenueId| venue_quotes::base(s, At { venue: Some(&v.0), coin: None }).ok();
+        venues.iter().filter_map(|v| Some((v.clone(), main(v)?))).collect()
+    } else {
+        HashMap::new()
+    };
+    let main = Arc::new(main);
+    all.store(Arc::new(Names { generation, any, venues, main: main.clone() }));
+    (any || need).then_some(main)
+}
+
+/// Единица одного расчёта: валюта сети и снимок курсов. Принимает: ядро, валюту сети, есть ли в расчёте пара не к основной валюте. None —
+/// списка валют нет ни у одной биржи: расчёт без K, как раньше. Ошибок нет.
+pub fn unit(core: &Core, d: &str, need: bool) -> Option<Unit> {
+    Some(Unit { base: names(core, need)?, rates: now(core, d) })
+}
+
+/// То же для прохода одной монеты: валюта сети — сети монеты. None — ещё и когда она не задана. Ошибок нет.
+pub fn unit_of(core: &Core, asset: &Asset) -> Option<Unit> {
+    let base = names(core, false)?;
+    let d = super::net_cash::of_tag(core, asset.chain.as_ref()).ok()?;
+    Some(Unit { base, rates: now(core, &d) })
+}
+
+/// Единица идущей сделки: курсы её входа. None — у сделки валюта одна. Ошибок нет.
+pub fn unit_of_deal(core: &Core, deal: &Deal) -> Option<Unit> {
+    let cash = deal.cash.as_ref()?;
+    Some(Unit::of_deal(cash, names(core, true)?))
+}
+
 /// Почему пара не торгуется без K: цену в её валюте не перевести в валюту сети. None — торгуется: K есть или не нужен (валюта пары и есть
-/// валюта сети). Принимает: ядро, биржу, тикер монеты, валюту пары, валюту сети. Только память. Ошибок нет.
-pub fn stops(core: &Core, venue: &VenueId, ticker: &str, cash: &Cash, d: &str) -> Option<String> {
-    let at = At { venue: Some(&venue.0), coin: None };
-    let cur = crate::settings::venue_quotes::name(&core.inner.deps.settings, at, cash).ok()?;
-    let no = now(core, d).ratio(venue, &cur).err()?;
+/// валюта сети). Принимает: единицу расчёта, биржу, тикер монеты, валюту пары. Ошибок нет.
+pub fn stops(unit: &Unit, venue: &VenueId, ticker: &str, cash: &Cash) -> Option<String> {
+    let no = unit.ratio(venue, cash).err()?;
+    let cur = unit.name(venue, cash).unwrap_or_default();
     Some(format!("{no}: {ticker}/{cur} не пересчитать в валюту сети"))
 }

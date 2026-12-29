@@ -185,6 +185,7 @@ fn quote_newer_than_core_book_keeps_hold() {
         qty: d("10"),
         buy_at: at(t0, 1000),
         sell_at: at(t0, 700),
+        own: None,
     };
     let still = since_q(&m, "10", p.sell_at).map(|s| (at(t0, 1000) - s).num_milliseconds() as u64);
     let par = Ok(Params {

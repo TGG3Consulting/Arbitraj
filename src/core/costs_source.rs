@@ -9,6 +9,7 @@
 //!   биржа-сторона — по контексту направления, снятому в тот же момент (его передаёт вызывающий): живого нет;
 //! - пересчёт старых записей «без потолка» по окнам (решение 218, core/uncapped_replay.rs) — стаканы окна и план сделки.
 //!
+//! Решение 770: источник отдаёт цены как есть, в валюте пары; в валюту сети их переводит costs.rs. Курсы затрат — уже в ней (DirCtx.unit).
 //! Методы возвращают `impl Future + Send` (статическая отправка, без упаковки на пути боя).
 //! Решение 250: fillable — исполнимое количество без цены (проверка доли глубины h); по умолчанию — из quote.
 //! Кто вызывает: core/costs.rs (evaluate_on → Live), core/uncapped_replay.rs (свой источник), size_curve.rs.
@@ -23,7 +24,7 @@ use std::future::Future;
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Cost, Direction, Px, Quote, Side};
+use crate::core::types::{Cost, Direction, OwnPx, Quote, Side};
 
 use super::convert::Rates;
 use super::dirctx::DirCtx;
@@ -56,8 +57,9 @@ pub trait Source: Sync {
     }
 
     /// Что делает: худшая цена ордера, как её поставит исполнение. Принимает: направление, сторону, количество, среднюю
-    /// цену котировки. Возвращает: цену. Ошибки: Stop — нет стакана, глубины или допуска.
-    fn worst(&self, d: &Direction, sell: bool, qty: Decimal, avg: Decimal) -> Result<Px, Fail>;
+    /// цену котировки. Возвращает: цену в валюте пары (решение 770; в валюту сети её переводит costs.rs, один раз). Ошибки: Stop — нет стакана,
+    /// глубины или допуска.
+    fn worst(&self, d: &Direction, sell: bool, qty: Decimal, avg: Decimal) -> Result<OwnPx, Fail>;
 
     /// Что делает: стоимость вывода монеты с A. Принимает: контекст, сумму вывода. Возвращает: затраты.
     /// Ошибки: Stop — комиссия неизвестна, сбой шлюза.
@@ -158,7 +160,7 @@ impl Source for Live<'_> {
         sell: bool,
         qty: Decimal,
         avg: Decimal,
-    ) -> Result<Px, Fail> {
+    ) -> Result<OwnPx, Fail> {
         let (v, cash, side) = if sell {
             (&d.sell_on, &d.sell_cash, Side::Sell)
         } else {
@@ -221,7 +223,7 @@ impl Source for Live<'_> {
             return p.rates(cx, coin, coin_price, must);
         }
         let deps = &self.core.inner.deps;
-        super::convert::rates(deps, &cx.cex, cx.quote.clone(), coin, coin_price, must, None)
+        super::convert::rates(deps, &cx.cex, cx.quote.clone(), coin, coin_price, must, cx.unit.as_ref())
             .await
             .map_err(Fail::Stop)
     }

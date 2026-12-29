@@ -19,7 +19,7 @@ use crate::core::costs_source::Source;
 use crate::core::dirctx::DirCtx;
 use crate::core::plan_costs::PlanCosts;
 use crate::core::size::Fail;
-use crate::core::types::{Cost, Direction, OrderBook, OwnBook, OwnPx, Px, Quote, Side};
+use crate::core::types::{Cost, Direction, OrderBook, OwnBook, OwnPx, Quote, Side};
 use crate::core::uncapped_replay_plan::{dex_quote, fee_of};
 use crate::gateway::frozen::FrozenBook;
 
@@ -86,15 +86,15 @@ impl Source for Offline {
         sell: bool,
         qty: Decimal,
         avg: Decimal,
-    ) -> Result<Px, Fail> {
+    ) -> Result<OwnPx, Fail> {
         let (leg, v, side) = if sell {
             (&self.sell, &d.sell_on, Side::Sell)
         } else {
             (&self.buy, &d.buy_on, Side::Buy)
         };
         match leg {
-            Leg::Dex(_) => Ok(Px::same(OwnPx::new(avg))),
-            Leg::Book(b) => OwnBook::new(&b.book).deepest(side, qty).map(Px::same).ok_or_else(|| {
+            Leg::Dex(_) => Ok(OwnPx::new(avg)),
+            Leg::Book(b) => OwnBook::new(&b.book).deepest(side, qty).ok_or_else(|| {
                 Fail::Stop(format!(
                     "{}: глубины записанного стакана не хватает на {qty}",
                     v.0

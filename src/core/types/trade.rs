@@ -78,6 +78,12 @@ impl Quote {
 pub struct RawQuote {
     pub cash: Cash,
     pub avg_price: Decimal,
+    /// Тикер валюты пары: по нему в `costs` видно комиссию в ней.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub cur: String,
+    /// Затраты, как их назвала площадка.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub costs: Vec<Cost>,
 }
 
 /// Запрос на покупку или продажу.

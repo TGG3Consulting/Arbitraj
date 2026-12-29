@@ -58,15 +58,33 @@ fn walks(rel: &str, text: &str) -> usize {
     }
     let all = code(text).iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join("\n");
     let names = |s: &str| {
+        // `use …::frozen::*` приносит оба имени сразу.
+        if s.contains('*') {
+            return 2;
+        }
         s.split(|c: char| !c.is_alphanumeric() && c != '_').filter(|w| ["deepest", "walk"].contains(w)).count()
     };
     all.match_indices("frozen::")
         .map(|(i, m)| {
             let rest = &all[i + m.len()..];
-            let end = if rest.starts_with('{') { rest.find('}') } else { rest.find(|c: char| !c.is_alphanumeric() && c != '_') };
+            let end = if rest.starts_with('*') { Some(1) } else if rest.starts_with('{') { rest.find('}') } else { rest.find(|c: char| !c.is_alphanumeric() && c != '_') };
             names(&rest[..end.unwrap_or(rest.len())])
         })
         .sum()
+}
+
+/// Метод площадки по имени: `Venue::quote`, со скобкой или без (`.map(Venue::quote)`), и `<T as Venue>::quote`.
+fn by_name(text: &str, method: &str) -> usize {
+    let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+    let mut n = 0;
+    for head in ["Venue::", "Venue>::"] {
+        for (i, _) in text.match_indices(&format!("{head}{method}")) {
+            let after = text[i + head.len() + method.len()..].chars().next();
+            // Чужой тип с тем же хвостом (`RawVenue::`) — не контракт.
+            n += usize::from(!word(text[..i].chars().next_back()) && !word(after));
+        }
+    }
+    n
 }
 
 /// Обходы двери в одном файле: (файл, что, сколько). Адаптеры и дверь не смотрятся.
@@ -86,7 +104,7 @@ fn bypass(rel: &str, text: &str) -> BTreeMap<(String, String), usize> {
                 add("Pair::new", t.matches("Pair::new(").count());
             }
             for m in METHODS {
-                add(m, t.matches(&format!(".{m}(")).count() + t.matches(&format!("Venue::{m}(")).count());
+                add(m, t.matches(&format!(".{m}(")).count() + by_name(t, m));
             }
         }
         if !door && !rel.starts_with("src/replay/") {
@@ -137,5 +155,9 @@ fn guard_sees_a_bypass() {
     let venue = [("Ask::dex_dex", 1), ("View::over", 1), ("best_raw", 1), ("for_test", 1)];
     assert_eq!(what("src/venues/x/mod.rs"), venue.map(|(w, n)| (w.to_string(), n)));
     assert_eq!(what(DOOR), [("for_test".to_string(), 1), ("frozen::".to_string(), 1)]);
+    let named = "fn a() {\n    <T as Venue>::quote(v, &p); x.map(Venue::quote_rest); RawVenue::quote(r); Venue::quoted(v);\n}\n\
+                 use crate::gateway::frozen::*;\n";
+    let got: Vec<_> = bypass("src/core/x.rs", named).into_iter().map(|((_, w), n)| (w, n)).collect();
+    assert_eq!(got, [("frozen::".to_string(), 2), ("quote".to_string(), 1), ("quote_rest".to_string(), 1)]);
     assert!(!what("src/core/cycle_curve.rs").iter().any(|(w, _)| w == "Ask::dex_dex"));
 }

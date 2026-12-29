@@ -22,7 +22,7 @@ use guard_770_common::{check_reading, code, sources};
 const DOOR: &str = "src/core/ask.rs";
 
 /// Кому можно создавать пару, кроме двери и адаптеров.
-const PAIRS: [&str; 2] = ["src/core/subscribe.rs", "src/core/types/cash.rs"];
+const PAIRS: [&str; 2] = ["src/core/subscribe_pairs.rs", "src/core/types/cash.rs"];
 
 /// Чтение памяти рынка без валюты в типе.
 const RAW: [&str; 3] = ["best_raw", "book_raw", "deepest_raw"];

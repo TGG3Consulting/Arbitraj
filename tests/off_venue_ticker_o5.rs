@@ -2,7 +2,8 @@
 //! Что проверяет: тикер монеты незаконченной сделки на её бирже не теряется (core/ticker_kept.rs; решение судьи О5 по критику П3.2 решения 770 —
 //! ошибка старая, у всех ботов): биржу выключили и справочник пересобран целиком; бот перезапущен с выключенной биржей; перезапущен, а
 //! справочник сетей биржи ещё не пришёл. Справочник биржи важнее сохранённого: новое имя берётся, занятое другой монетой — нет. Сделок нет —
-//! в учёт ничего не пишется; сделка начата до этой сборки — показное имя, как раньше, и одно предупреждение.
+//! в учёт ничего не пишется; сделка начата до этой сборки — показное имя, как раньше, и одно предупреждение — но не пока сети биржи не пришли.
+//! Учёт не прочитан — запись не меняется; монеты у человека тикер держат, остановленная сделка без монет — нет (критик О4/О5, М2–М5).
 //! Монета — RWA записи (один адрес у BingX и Gate); имена NMT и NETMIND ПОДСТАВЛЕНЫ в запись сетей: живой случай — та же пара имён.
 //! Кто вызывает: cargo test. От чего зависит: tests/multicur_registry_common, arb::core.
 mod multicur_registry_common;
@@ -11,7 +12,7 @@ use std::sync::Arc;
 
 use arb::core::deal::{Deal, Step};
 use arb::core::rebuild::rebuild;
-use arb::core::types::{Asset, Cash, Direction, VenueId};
+use arb::core::types::{Asset, Cash, Direction, ManualHolding, VenueId};
 use arb::core::{Core, feed_hold, persist, unsettled, venue_ticker};
 use arb::settings::scope::Scope;
 use multicur_registry_common::live::{core, kinds, pairs};
@@ -78,10 +79,15 @@ impl Bench {
 
     /// «Перезапуск»: новое ядро на той же базе; справочник сетей — только второй биржи. Площадок в реестре шлюза нет, виды ставятся вручную.
     async fn restart(&self) -> Core {
+        let core = self.started().await;
+        assert!(core.inner.deals.lock().unwrap().contains_key("s1"), "сделка загружена");
+        core
+    }
+
+    async fn started(&self) -> Core {
         self.core.inner.deps.db.ledger().write(|_| Ok(())).await.unwrap();
         let core = Core::start(self.core.inner.deps.clone()).await;
         *core.inner.kinds.write().unwrap() = kinds();
-        assert!(core.inner.deals.lock().unwrap().contains_key("s1"), "сделка загружена");
         let (venue, ticker) = NAMES.into_iter().find(|(x, _)| *x != self.off.0).unwrap();
         list(&core, venue, "RWA", ticker);
         core
@@ -202,4 +208,100 @@ async fn no_deals_no_records() {
     b.enable(false).await;
     b.enable(true).await;
     assert!(saved(&b.core).await.is_empty() && warned(&b.core).await.is_empty());
+}
+
+/// М2: сети включённой биржи ещё не пришли — тикер не «неизвестен»: ждём молча. Пришли, а монеты в них нет — одно предупреждение; вернулась и
+/// пропала снова — ещё одно.
+#[tokio::test]
+async fn no_warning_until_networks_come() {
+    let b = bench("o5-wait").await;
+    persist::save_deal(&b.core.inner.deps.db, &b.deal()).await.unwrap();
+    let core = b.restart().await;
+    for _ in 0..2 {
+        rebuild(&core).await;
+    }
+    assert!(warned(&core).await.is_empty(), "справочник ещё в пути");
+    list(&core, &b.off.0, "CAKE", "CAKE");
+    for _ in 0..2 {
+        rebuild(&core).await;
+    }
+    assert_eq!(warned(&core).await.len(), 1);
+    list(&core, &b.off.0, "RWA", b.ticker);
+    rebuild(&core).await;
+    assert_eq!(b.on(&core), b.ticker);
+    assert_eq!(warned(&core).await.len(), 1);
+}
+
+/// Делает запись учёта нечитаемой: тело — не текст.
+async fn spoil(core: &Core, kind: &'static str, id: &'static str) {
+    let sql = "INSERT INTO core_state (kind, id, body, updated_at) VALUES (?1, ?2, X'00FF', '') ON CONFLICT(kind, id) DO UPDATE SET body = X'00FF'";
+    core.inner.deps.db.ledger().write(move |c| c.execute(sql, [kind, id]).map(|_| ())).await.unwrap();
+}
+
+/// Есть ли у записи тикеров прежнее нечитаемое тело (None — записи нет).
+async fn body(core: &Core) -> Option<String> {
+    core.inner.deps.db.ledger().write(|_| Ok(())).await.unwrap();
+    let sql = "SELECT hex(body) FROM core_state WHERE kind = 'deal_tickers'";
+    let all: Vec<String> = core.inner.deps.db.ledger().read(move |c| c.prepare(sql)?.query_map([], |r| r.get(0))?.collect()).await.unwrap();
+    all.into_iter().next()
+}
+
+/// М3: тикеры или сделки при запуске не прочитаны — запись остаётся как есть до следующего запуска.
+#[tokio::test]
+async fn unread_records_are_not_overwritten() {
+    let b = bench("o5-unread").await;
+    b.keep(&b.deal()).await;
+    rebuild(&b.core).await;
+    let kept = body(&b.core).await.expect("тикеры записаны");
+    // Сделки не читаются — для ядра их нет: набор пуст, но запись не убирается.
+    spoil(&b.core, "deal", "broken").await;
+    let core = b.started().await;
+    assert!(core.inner.deals.lock().unwrap().is_empty());
+    rebuild(&core).await;
+    assert_eq!(body(&core).await.as_ref(), Some(&kept));
+    b.core.inner.deps.db.ledger().write(|c| c.execute("DELETE FROM core_state WHERE id = 'broken'", []).map(|_| ())).await.unwrap();
+    // Не читаются сами тикеры: сделка есть, а запись не перезаписывается неполным набором.
+    spoil(&b.core, "deal_tickers", "deal_tickers").await;
+    let core = b.restart().await;
+    rebuild(&core).await;
+    assert_eq!(body(&core).await.as_deref(), Some("00FF"));
+}
+
+/// М4: «Беру на себя» — тикер помнится до закрытия: «Вернуть боту» при выключенной бирже найдёт его. Закрыли — отпущен.
+#[tokio::test]
+async fn coins_of_human_keep_ticker_until_closed() {
+    let b = bench("o5-human").await;
+    let core = &b.core;
+    let mut x = b.deal();
+    x.step = Step::TakenOver;
+    b.keep(&x).await;
+    let h = ManualHolding { id: "h1".into(), deal_id: x.id.clone(), venue: b.off.clone(), asset: b.coin.clone(), qty: x.qty, reason: "тест".into(), taken_at: chrono::Utc::now() };
+    core.inner.holdings.lock().unwrap().insert(h.id.clone(), (h, x.clone()));
+    b.enable(false).await;
+    assert_eq!(b.on(core), b.ticker);
+    assert!(saved(core).await.contains(&b.ticker.to_string()) && warned(core).await.is_empty());
+    core.inner.holdings.lock().unwrap().clear();
+    b.enable(true).await;
+    b.enable(false).await;
+    assert!(saved(core).await.is_empty() && b.on(core) == b.coin.ticker);
+}
+
+/// М5: остановленная сделка без монет тикер не держит. Иначе, когда биржа оставила под этим тикером монету другой сети, баланс без сети
+/// подходил бы двум монетам и остался бы без адреса.
+#[tokio::test]
+async fn halted_deal_without_coins_holds_nothing() {
+    let b = bench("o5-empty").await;
+    let core = &b.core;
+    let mut x = b.deal();
+    x.qty = Decimal::ZERO;
+    b.keep(&x).await;
+    b.enable(false).await;
+    assert_eq!(venue_ticker::asset_by_venue_ticker(core, &b.off, b.ticker), None);
+    assert!(saved(core).await.is_empty() && warned(core).await.is_empty());
+    // Исход продажи не выяснен — монеты могли остаться: тикер нужен, чтобы спросить.
+    b.enable(true).await;
+    x.sale_unsure = true;
+    b.keep(&x).await;
+    b.enable(false).await;
+    assert_eq!(b.on(core), b.ticker);
 }

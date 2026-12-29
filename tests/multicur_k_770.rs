@@ -447,3 +447,20 @@ async fn frame_of_usdt_coin_reaches_job() {
     feed(&core, "poloniex", later(), 0).await;
     until("второй K", || k(&core, "poloniex") == Some(Decimal::ONE / d("0.99985"))).await;
 }
+
+/// Критик О4/О5, М7: K есть, но старше своего срока, а подписки с парой обмена нет — на экране причина, а не молчание.
+#[tokio::test]
+async fn old_k_without_subscription_has_a_reason() {
+    let first = two("k-old").await;
+    cash_rate_job::start(&first).await;
+    feed(&first, "bingx", recorded("bingx"), 0).await;
+    until("K", || k(&first, "bingx").is_some()).await;
+    assert_eq!(shown(&first, "bingx"), Value::Null, "свежий — причины нет");
+    set(&first, "bingx", "venue.quote_k_refresh_s", Some(json!(1))).await;
+    first.inner.deps.db.ledger().write(|_| Ok(())).await.unwrap();
+    let again = Core::start(first.inner.deps.clone()).await;
+    *again.inner.kinds.write().unwrap() = first.inner.kinds.read().unwrap().clone();
+    cash_rate_job::start(&again).await;
+    tokio::time::sleep(Duration::from_millis(2100)).await;
+    assert_eq!((k(&again, "bingx"), shown(&again, "bingx")), (Some(d("1.00082")), json!("ждём подписку на пару обмена")));
+}

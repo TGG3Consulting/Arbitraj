@@ -235,6 +235,10 @@ fn sale_without_rate_closes_when_rate_comes() {
         // Другую человек взял себе — она уже не ждёт.
         let mut taken = halted(&c, "w2").await;
         ledger::finish(&c, &mut taken, Step::TakenOver, "взял человек").await;
+        // Третья остановлена по другой причине, монет нет, K ей хватает: её разбирает человек, K тут ни при чём.
+        let mut other = deal("w3", &ETHEREUM, ("ethereum_dex", B), ("mexc", B));
+        other.cash = entry("USDT", &[("ethereum_dex", "USDT"), ("mexc", "USDT")], &K);
+        ledger::finish(&c, &mut other, Step::Halted, "исход неизвестен").await;
         // K пришёл у другой биржи — не о ней.
         listed(&c, "bingx", "USDT", "0.5").await;
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
@@ -242,6 +246,7 @@ fn sale_without_rate_closes_when_rate_comes() {
         listed(&c, "mexc", "USDT", "0.999").await;
         closes(&c, "w1").await;
         assert_eq!((now(&c, "w2").step, now(&c, "w2").proceeds), (Step::TakenOver, Decimal::ZERO));
+        assert_eq!(now(&c, "w3").step, Step::Halted);
         // Следующий K записанного не меняет.
         listed(&c, "mexc", "USDT", "0.5").await;
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;

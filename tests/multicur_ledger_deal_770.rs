@@ -101,8 +101,6 @@ fn partial_deliver_counts_buy_price_in_net_currency() {
     alone(async {
         let t = Two::new("partial").await;
         let core = t.core();
-        // Запас — доля разницы цен покупки и продажи: по нему и видно, в какой валюте цена покупки.
-        t.d1.r.s.set("profit.closure_share", Some("poloniex"), json!("0.9")).await;
         let calc = t.calc(&way(), "9000").await;
         let held = async |cash: Cash, price: &str| {
             let mut x = Deal::new(format!("h{price}"), ways(cash.clone(), BASE), serde_json::to_value(&calc).unwrap(), Decimal::ZERO);

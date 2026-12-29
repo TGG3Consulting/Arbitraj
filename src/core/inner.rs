@@ -55,6 +55,8 @@ pub struct Inner {
     pub coins: RwLock<super::coin_book::CoinBook>,
     /// (площадка, тикер) → монета для тика стакана (решение 118, Я-9, ticker_index.rs).
     pub tickers: RwLock<super::ticker_index::TickerIndex>,
+    /// Тикеры монет незаконченных сделок, записанные в учёт (ticker_kept.rs).
+    pub deal_tickers: Mutex<super::ticker_kept::State>,
     /// Адрес USDT сети по умолчанию (решение 430; BSC) или причина, почему его нет.
     pub usdt: RwLock<Result<Address, String>>,
     /// Решение 430: адреса USDT сетей не по умолчанию (registry_chains.rs); адрес сети по умолчанию — `usdt`.
@@ -298,6 +300,7 @@ impl Inner {
             kinds: RwLock::new(kinds),
             coins: RwLock::default(),
             tickers: RwLock::default(),
+            deal_tickers: Mutex::default(),
             usdt: RwLock::new(Err("справочник бирж ещё не загружен".into())),
             usdt_other: RwLock::new(HashMap::new()),
             cash_addr: RwLock::new(HashMap::new()),

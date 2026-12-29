@@ -96,7 +96,7 @@ pub fn plan(
         }
         if let Some((t, _)) = asset
             .as_ref()
-            .and_then(|a| idx.known(v, a))
+            .and_then(|a| idx.venue_ticker.get(&(v.clone(), a.clone())))
         {
             out.push((v.clone(), t.clone()));
         }

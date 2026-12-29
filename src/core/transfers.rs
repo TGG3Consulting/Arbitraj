@@ -433,8 +433,6 @@ async fn go(
     };
     let gw_to = deps.gw.get_as(to, acc).await.map_err(|e| e.message)?;
     let on_from = super::venue_ticker::on_venue(core, asset, from);
-    // Тикер монеты на выключенной бирже неизвестен (запуск без неё) — вывода нет: под показным именем там может быть другая монета.
-    super::ticker_index::sure(&on_from)?;
     let net_from = network(core, asset, from)?;
     // Решение 489: монета другой сети — без записи справочника сетей отправителя (точность, шаг) вывода нет.
     super::net_ready::withdraw(core, from, &on_from, &net_from)?;
@@ -444,7 +442,6 @@ async fn go(
         on: on_to,
         net: net_to,
     } = super::precheck_deposit::target_on(core, asset, to)?;
-    super::ticker_index::sure(&on_to)?;
     // Решение 211: каждой площадке — её тикер монеты (адрес тот же).
     // Решение 411 (переделка «по триггеру»): адрес биржи-получателя — из памяти адаптера под текущим ключом API; запрос
     // к бирже — только по триггеру (нет в памяти, пометка «спросить заново»; deposit_proof.rs address). Ошибка запроса

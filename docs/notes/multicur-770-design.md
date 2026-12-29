@@ -414,7 +414,7 @@ pub fn own_best / own_book / own_deepest / px_deepest (…);                 // 
 - Постоянные причины: определение типа; `tag()`; сторона DEX направления; `Ask::dex_dex`; пара газа к основной валюте; расчётная монета кошелька; CoinEx; чтение старой записи.
 - Временная причина — «заменит пакет П…». Пакет, который назван, строку убирает. П9 требует: временных строк нет.
 - У функций, которые знают монету, но не валюту, параметр `&Cash` обязателен, значения по умолчанию нет: `exec_book::{book, book_on, forget}`, `worst::{worst_price, worst_order}`, `trade_ops::{sell_quote_of, sell_quote_source}`,
-  `venue_ticker::on_pair`, чтения market_read.rs. Тест `requests: sale_uses_its_pair_everywhere`: продажа X/USDT при живом стакане X/USDC — ключ стакана, лимит, правила и символ одной пары.
+  чтения market_read.rs. Тест `requests: sale_uses_its_pair_everywhere`: продажа X/USDT при живом стакане X/USDC — ключ стакана, лимит, правила и символ одной пары.
 
 Каждый сторож проверяет сам себя: подставляет строку с обходом и ждёт красного.
 
@@ -1178,7 +1178,7 @@ USDC, прошло перечитывание, ордер обмена ушёл;
 - 20 реализаций в src и 13 в tests: меняются сигнатуры; тела читают поля через `Deref`, `asset.clone()` — на `pair.asset().clone()`. CoinEx — только сигнатуры.
 - Новый **core/ask.rs**: все функции 4.2 под своими именами, `UnitBook`/`OwnBook`, `Px` у worst.rs. Перевода пока нет, `unit = None`, обе цены равны. Обязательный `&Cash` у функций из 4.2. **Все вызовы первой таблицы 4.2** переходят на дверь: costs_quote.rs, size_point.rs, sieve_side.rs, frozen.rs, side_quote.rs, signal_dex.rs, prices_quotes.rs,
   profit.rs, size_breaks.rs, ride_cross.rs, ride_pair.rs, return_depth.rs, return_depth_book.rs, exec_book.rs, exec_book_flight.rs, trade_ops.rs, dust.rs, relay_part.rs, relay_part_target.rs, sale_preview.rs, gas_buy_plan.rs,
-  native.rs, convert.rs, window_deal_run.rs, price_band.rs, sell_band.rs, precheck.rs, tip_reprice_source.rs, cycle_curve.rs (`Ask::dex_dex`), convert_at.rs, report/snap_price.rs, replay/source.rs. core/venue_ticker.rs — тикер площадки для двери.
+  native.rs, convert.rs, window_deal_run.rs, price_band.rs, sell_band.rs, precheck.rs, tip_reprice_source.rs, cycle_curve.rs (`Ask::dex_dex`), convert_at.rs, report/snap_price.rs, replay/source.rs. Тикер площадки для двери даёт прежний `venue_ticker::on_venue`.
 - **Таблицы «Худшая цена» и «Все чтения стакана» из 4.2 — целиком в этом пакете**: worst.rs, costs_quote.rs, costs.rs, costs_exit.rs, trade_ops.rs, precheck_sell.rs, balance_sell_check.rs, partial.rs, manual_price.rs, manual_price/near.rs, sell.rs, sell_fresh.rs, sell_split.rs,
   sell_band.rs, sell_band_walk.rs, sell_band_cmd.rs, sale_preview.rs, card.rs, card_book.rs, evaluate.rs, card_max.rs, uncapped.rs, gas_low.rs, tip_budget.rs, channel_cost_rate.rs, size_params.rs, precheck_hint.rs, episode_snap.rs, feed_print.rs, signal_ctx.rs, bound_in.rs, bound_in_parts.rs,
   tip_reprice.rs, replay/raw_signal.rs. Смысл чисел не меняется — меняется тип.
@@ -1279,7 +1279,8 @@ restart.rs, restart/close.rs, restart/press.rs, search.rs, trace.rs, ledger_load
 **П7.1. Докупка и общий возврат.** coin_ride.rs, coin_group.rs, coin_group_flush.rs, coin_group_left.rs, deal_group.rs, deal_closed_group.rs, group_notice.rs, coin_counter.rs, ride_quote.rs, ride_ahead.rs. Тест `tests/multicur_group_770.rs` (и `top_up_plan_has_swap_price`, `fixed_part_once`).
 
 **П7.2. Продажа, перегон, частичная покупка.** sell.rs, sell_split.rs, sell_rest.rs, sell_turn_fresh.rs, sell_fresh.rs, sell_range_run.rs, sell_unsent.rs, relay.rs, relay_currency.rs, relay_value.rs, relay_reserve.rs, relay_part.rs, relay_part_target.rs, partial.rs, dust.rs. Тест
-`tests/multicur_relay_770.rs`: Д10, Д11, Д12; `best_pair_on_spot`, `stale_second_book_is_ignored`, `no_extra_rest_before_sale`, `split_border_in_unit`, `foreign_pair_minimum_is_not_used`, `restart_in_local_swap`.
+`tests/multicur_relay_770.rs`: Д10, Д11, Д12; `best_pair_on_spot`, `stale_second_book_is_ignored`, `no_extra_rest_before_sale`, `split_border_in_unit`, `foreign_pair_minimum_is_not_used`, `restart_in_local_swap`,
+`split_order_price_is_own_level` (`Lot.price` — `own` того же уровня, sell_split.rs `part`), `deep_floor_is_own_price` (цена порога 751 из remeasure.rs — в валюту пары, deep_book_rule.rs `guard`).
 
 **П7.3. Ручные кнопки.** Новый core/cash_swap/hand.rs, api/cash_swap.rs; manual_cash.rs, manual_cash_credit.rs, manual_return.rs, manual_relay.rs, manual_relay_targets.rs, manual_price.rs, manual_rows.rs, sale_preview.rs, manual_own/{sold, sold_check, human_sale, sold_back, late_ask, human_hold}.rs, balance_sell.rs,
 balance_sell_check.rs, manual_feed.rs, manual_outcome.rs, types/control.rs. Тест `tests/multicur_manual_770.rs` (и `returned_by_hand_is_swapped`, `release_by_hand_wakes_y`, `check_now_wakes_ready`, `button_key_fits_64_bytes`).
@@ -1318,7 +1319,7 @@ balance_sell_check.rs, manual_feed.rs, manual_outcome.rs, types/control.rs. Те
 | relay.rs, relay_currency.rs, relay_value.rs, relay_reserve.rs, relay_part.rs, relay_part_target.rs | П0.1–П0.3, П8.1, П7.2 | сравнение целей в D, цена обмена, цена покупки |
 | **relay_owner.rs** | П6.1 | новые виды `v2` и `x{n}`: иначе газ и перевод не найдут сделку; прежние ответы не меняются |
 | subscribe.rs, sub_state.rs (579) | П0.2, П3.2 | подписка — список пар, а не монет |
-| venues/bsc_dex/venue.rs: quote, quote_fills, quote_breaks, quote_snapshot, trade, resolve_trade (579) | П0.2, П4.3 | сигнатура; ветка «за R» |
+| venues/bsc_dex/venue.rs: quote, quote_fills, quote_breaks, quote_snapshot, trade, trade_logs, resolve_trade (579) | П0.2, П4.3 | сигнатура; `trade_logs` — строка вызова `quote` получает пару запроса; ветка «за R» |
 
 **Не меняются, поимённо:** costs_withdraw.rs, buy_bound.rs, gateway/buy_bound.rs, gateway/buy_bound_model.rs, executor_deploy.rs, relay_pick.rs, relay_here.rs, relay_locked.rs, stuck*.rs, sell_turn.rs, sell_turn_last.rs, sell_approve.rs, sell_entry.rs, sell_fact.rs, sell_here_ok.rs, sell_loop.rs, sell_next.rs, sell_range.rs, precheck_nets.rs, precheck_par.rs,
 precheck_deposit.rs, precheck_hint_v3.rs, precheck_hint_warm.rs и остальные файлы 521; в 579 — `Tokens::usdt`, pools/market.rs, parts.rs, resubscribe*.rs, universe_link.rs, wallet/balances.rs. sell_here_ok.rs:150, 167 получает котировку уже в D — от двери; в валюту R пол выхода переводит remeasure.rs (№ 20 таблицы 4.4).

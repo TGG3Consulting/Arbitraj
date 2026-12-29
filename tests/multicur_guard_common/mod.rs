@@ -142,11 +142,23 @@ pub async fn desk(name: &str) -> Desk {
     let id = a.reserve_id().await.unwrap();
     a.add(&id, "стенд", &format!("wallet.{id}.key"), &format!("wallet:{id}"), "тест").await.unwrap();
     a.map_set("bingx", Some(&id), "тест").await.unwrap();
+    quiet(&core).await;
     r.settled().await;
     core.inner.risk.lock().unwrap().mode = arb::core::risk::Mode::Running;
     let desk = Desk { r, till };
     desk.market();
     desk
+}
+
+/// Предпроверка записывает свежие сети и толкает фоновую пересборку справочника, а та стирает монету стенда. Толчки после одной
+/// последней пересборки забирают ждущие задачи теста: очередь толчков — по порядку ожидания.
+async fn quiet(core: &arb::core::Core) {
+    for _ in 0..5000 {
+        let c = core.clone();
+        tokio::spawn(async move { c.inner.kick_rebuild.notified().await });
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    core.request_rebuild();
 }
 
 impl Desk {

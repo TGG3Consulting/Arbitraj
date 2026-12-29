@@ -64,12 +64,13 @@ pub struct MarketState {
     /// Решение 496: кошельки, чья очередь занята сверх срока первой отмены (событие WalletQueue с overdue) — ворота
     /// новых входов (wallet_queue_gate.rs). Только из последнего события очереди кошелька; только память.
     pub(super) overdue: HashSet<(VenueId, Option<crate::core::types::DexAccountId>)>,
-    /// Биржа → монеты с торгуемой спот-парой и валюта этой пары (MarketEvent::SpotPairs).
-    pub(super) spot: HashMap<VenueId, HashSet<(String, Cash)>>,
+    /// Биржа → монеты с торгуемой спот-парой → валюты этих пар (MarketEvent::SpotPairs). Валют у монеты единицы: поиск — по
+    /// тикеру без копии строки, потом по короткому списку.
+    pub(super) spot: HashMap<VenueId, HashMap<String, Vec<Cash>>>,
     /// DEX → монеты, чьи пулы найдены, но ещё не прочитаны (MarketEvent::PoolsLoading, решение 61).
     pub(super) loading: HashMap<VenueId, HashSet<Address>>,
-    /// Биржа → (тикер, валюта) → состояние пары (статус, покупка и продажа через API) из того же SpotPairs.
-    pub(super) pairs: HashMap<VenueId, HashMap<(String, Cash), SpotPairState>>,
+    /// Биржа → тикер → состояния его пар, по одной на валюту (статус, покупка и продажа через API), из того же SpotPairs.
+    pub(super) pairs: HashMap<VenueId, HashMap<String, Vec<SpotPairState>>>,
     /// Биржа → когда её справочник пар последний раз получен (SpotPairs.loaded_at; свежесть — pairs_fresh.rs).
     pub(super) pairs_at: HashMap<VenueId, DateTime<Utc>>,
     /// Решение 227: тихая пара подтверждена по REST (решение 213) — стакан свежий для худшей цены ордера до этого
@@ -214,13 +215,19 @@ impl MarketState {
                 let other = |p: &&SpotPairState| {
                     !p.cash.is_base() && p.online && (p.api_buy || p.api_sell) && p.order_block.is_none()
                 };
-                let spot: HashSet<(String, Cash)> = tickers
-                    .into_iter()
-                    .map(|t| (t, Cash::Base))
-                    .chain(pairs.iter().filter(other).map(|p| (p.ticker.clone(), p.cash.clone())))
-                    .collect();
-                let by_pair = pairs.into_iter().map(|p| ((p.ticker.clone(), p.cash.clone()), p)).collect();
-                self.pairs.insert(venue.clone(), by_pair);
+                let mut spot: HashMap<String, Vec<Cash>> =
+                    tickers.into_iter().map(|t| (t, vec![Cash::Base])).collect();
+                for p in pairs.iter().filter(other) {
+                    spot.entry(p.ticker.clone()).or_default().push(p.cash.clone());
+                }
+                let mut by_ticker: HashMap<String, Vec<SpotPairState>> = HashMap::new();
+                for p in pairs {
+                    let all = by_ticker.entry(p.ticker.clone()).or_default();
+                    // Пара пришла дважды — действует последняя, как у карты.
+                    all.retain(|x| x.cash != p.cash);
+                    all.push(p);
+                }
+                self.pairs.insert(venue.clone(), by_ticker);
                 self.spot.insert(venue, spot);
                 Touched::SpotPairs
             }

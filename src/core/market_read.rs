@@ -53,15 +53,15 @@ impl MarketState {
     pub fn spot_pair(&self, venue: &VenueId, ticker: &str, cash: &Cash) -> bool {
         self.spot
             .get(venue)
-            .is_some_and(|s| s.contains(&(ticker.to_string(), cash.clone())))
+            .and_then(|s| s.get(ticker))
+            .is_some_and(|all| all.contains(cash))
     }
 
     /// Состояние спот-пары монеты в этой валюте на бирже по последнему SpotPairs (core/presence.rs). None — биржа ещё не прислала
     /// SpotPairs или пары у монеты в справочнике биржи нет. Ошибок нет.
     pub fn pair(&self, venue: &VenueId, ticker: &str, cash: &Cash) -> Option<&SpotPairState> {
-        self.pairs
-            .get(venue)
-            .and_then(|m| m.get(&(ticker.to_string(), cash.clone())))
+        let all = self.pairs.get(venue)?.get(ticker)?;
+        all.iter().find(|p| &p.cash == cash)
     }
 
     /// Когда справочник пар биржи последний раз получен от неё. None — SpotPairs ещё не было. Ошибок нет.

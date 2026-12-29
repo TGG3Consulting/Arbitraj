@@ -1,0 +1,11 @@
+--- a/src/core/deal_cash/fact.rs
++++ b/src/core/deal_cash/fact.rs
+@@ -61,7 +61,7 @@
+     if venue == &d.sell_on {
+         d.sell_cash.clone()
+     } else if venue == &d.buy_on {
+-        d.buy_cash.clone()
++        { let _ = &d.buy_cash; Cash::Base }
+     } else {
+         Cash::Base
+     }

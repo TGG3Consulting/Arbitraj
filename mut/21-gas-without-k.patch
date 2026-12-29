@@ -1,0 +1,11 @@
+--- a/src/core/gas_stats.rs
++++ b/src/core/gas_stats.rs
+@@ -91,7 +91,7 @@
+ /// всего — считаются как раньше). Принимает: ядро, монету, транзакцию, в сделке ли газ. Ошибок нет.
+ pub async fn record_tx_as(core: &Core, asset: &Asset, tx: &ChainTx, in_deal: bool) {
+     // Решение 770: газ — в валюте сети монеты по K биржи, где взята цена. Списка валют нет — без K, как раньше.
+-    let unit = if in_deal { None } else { super::cash_rate::unit_of(core, asset) };
++    let unit = None::<Unit>;
+     record_inner(core, asset, tx, in_deal, None, unit.as_ref()).await
+ }
+ 

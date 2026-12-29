@@ -1,0 +1,11 @@
+--- a/src/core/gas_stats.rs
++++ b/src/core/gas_stats.rs
+@@ -108,7 +108,7 @@
+     let no_cex = !cex.iter().any(|v| super::registry_sync::enabled(core, v));
+     let rate = (no_cex && bnb_usdt > Decimal::ZERO).then_some(bnb_usdt);
+     // Решение 770 (К19): круг считается без K и при заданном списке валют — как раньше.
+-    record_inner(core, asset, tx, false, rate, None).await
++    { let u = super::cash_rate::unit_of(core, asset); record_inner(core, asset, tx, false, rate, u.as_ref()).await }
+ }
+ 
+ /// Тело record_tx_as; `dex_rate` — курс натива площадки DEX (только без бирж). Ошибок нет.

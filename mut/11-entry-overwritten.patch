@@ -1,0 +1,12 @@
+--- a/src/core/deal_cash.rs
++++ b/src/core/deal_cash.rs
+@@ -122,7 +122,8 @@
+             self.main.push((venue.clone(), main));
+         }
+         for (cur, r) in unit.rates.of(from) {
+-            if !self.k.iter().any(|x| &x.venue == venue && x.cur == cur) {
++            self.k.retain(|x| !(&x.venue == venue && x.cur == cur));
++            {
+                 self.k.push(Rate { venue: venue.clone(), cur, k: r.k, manual: r.manual, at: r.at });
+             }
+         }

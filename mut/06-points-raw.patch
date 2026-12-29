@@ -1,0 +1,11 @@
+--- a/src/core/fills.rs
++++ b/src/core/fills.rs
+@@ -171,7 +171,7 @@
+         let kind = fee_kind(r.chain.is_some(), f);
+         // Стоимость в USDT задана документацией площадки (Fee.usd: баллы HTX, рынка нет) — в затраты как есть; решение 770: в D по K сделки.
+         let paid = if let Some(u) = f.usd {
+-            let u = deal_cash::usdt_value(deal, &v, u);
++            
+             super::deal_book::spend(deal, kind, u);
+             Some(u)
+         } else {

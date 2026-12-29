@@ -1,0 +1,11 @@
+--- a/src/core/proceeds_ledger.rs
++++ b/src/core/proceeds_ledger.rs
+@@ -56,7 +56,7 @@
+     match got {
+         Ok(x) => {
+             part.ledger += x;
+-            deal.proceeds += x;
++            deal.proceeds += raw;
+         }
+         Err(_) => part.unpriced += raw,
+     }

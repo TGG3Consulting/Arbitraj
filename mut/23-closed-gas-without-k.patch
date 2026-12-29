@@ -1,0 +1,11 @@
+--- a/src/core/deal_gas.rs
++++ b/src/core/deal_gas.rs
+@@ -221,7 +221,7 @@
+             .and_then(|k| deals.get(&k))
+             .and_then(|d| d.direction.asset.chain.clone())
+     };
+-    let unit = super::deal_cash::unit_of_relay(core, id);
++    let unit: Option<Unit> = None;
+     let (bnb, u, n) = usd(core, venue, chain.as_ref(), &list, unit.as_ref()).await;
+     let text = line(&list, bnb, &u, &n);
+     let found = {

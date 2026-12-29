@@ -1,0 +1,11 @@
+--- a/src/core/deal_cash.rs
++++ b/src/core/deal_cash.rs
+@@ -208,7 +208,7 @@
+         None if had => cash_rate::mains(core),
+         None => return,
+     };
+-    if !had && !base.get(venue).is_some_and(|m| m.listed) {
++    if !had && base.is_empty() {
+         return;
+     }
+     let net = match &deal.cash {

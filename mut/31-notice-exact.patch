@@ -1,0 +1,11 @@
+--- a/src/core/deal_text.rs
++++ b/src/core/deal_text.rs
+@@ -100,7 +100,7 @@
+         m.kv("Итого минус", h::usd(fact))
+     };
+     // Решение 770: комиссия, которую не посчитать, — итог не выдаётся за точный.
+-    if !d.uncounted.is_empty() {
++    if d.uncounted.len() > 9 {
+         m = m.kv("Итог неточный", format!("комиссия не учтена: {}", d.uncounted.join("; ")));
+     }
+     if let Some(r) = return_line(d) {

@@ -105,7 +105,7 @@ pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayR
         )));
     }
     let tif = ctx.text("venue.order_time_in_force")?;
-    let (qty, price) = check_rules(&rules, req.side, req.qty, req.worst_price.get(), &tif)
+    let (qty, price) = check_rules(&rules, req.side, req.qty, req.worst_price, &tif)
         .map_err(|m| reject(ctx, m))?;
     order_state::times(ctx)?;
     let buy = req.side == Side::Buy;

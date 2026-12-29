@@ -153,8 +153,6 @@ fn deal(id: &str, a: &Asset, qty: &str) -> Deal {
         asset: a.clone(),
         buy_on: VenueId("bingx".into()),
         sell_on: dex(),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     };
     let mut x = Deal::new(id.into(), dx, json!({}), d("1"));
     x.group = Some(Box::new(DealGroup::new("20261119085840767LQR")));
@@ -205,8 +203,6 @@ fn quote(a: &Asset, qty: Decimal, avg: Decimal, block: u64) -> Quote {
         signal_route: None,
         pick: None,
         at: Utc::now(),
-        cash: arb::core::types::Cash::Base,
-        raw: None,
     }
 }
 
@@ -218,13 +214,11 @@ fn sold(id: &str, a: &Asset, qty: Decimal, avg: Decimal, block: u64) -> TradeRes
             asset: a.clone(),
             side: Side::Sell,
             qty,
-            worst_price: arb::core::types::OwnPx::for_test(avg),
+            worst_price: avg,
             deal_id: id.into(),
             route: Some(route(block - 1)),
             exit_position: true,
             remeasure: None,
-            cash: arb::core::types::Cash::Base,
-            client_id: None,
         },
         status: TradeStatus::Filled,
         filled_qty: qty,
@@ -294,7 +288,7 @@ async fn lqr_b_quotes_after_a_sale() {
         let (_, q, _) = sell_turn_fresh::quote_with(&c, &bb, &mut t, Use::Sale, f)
             .await
             .unwrap();
-        let worst = worst::worst_price(&c, &dex(), &l, &arb::core::types::Cash::Base, Side::Sell, qty, q.avg_price).unwrap().own.get();
+        let worst = worst::worst_price(&c, &dex(), &l, Side::Sell, qty, q.avg_price).unwrap();
         // Проверка адаптера перед отправкой (exec/order.rs check_price): цена пула сейчас (после A) не хуже допустимой.
         let now = d(B_POST);
         let (id, l2) = (bb.id.clone(), l.clone());
@@ -354,7 +348,7 @@ async fn lqr_b_quotes_after_a_sale() {
     assert_eq!(worst, d(B_POST) * (Decimal::ONE - d("0.005")));
     assert!(res.is_ok(), "продажа B проходит: {res:?}");
     // По прежней котировке (до A) минимальная цена выше цены пула после A — отказ, как вживую.
-    let old = worst::worst_price(&core, &dex(), &lqr, &arb::core::types::Cash::Base, Side::Sell, b.qty, d(B_PRE)).unwrap().own.get();
+    let old = worst::worst_price(&core, &dex(), &lqr, Side::Sell, b.qty, d(B_PRE)).unwrap();
     assert!(d(B_POST) < old);
     assert_eq!(qty_of(&core, &a.id), Decimal::ZERO);
     assert_eq!(qty_of(&core, &b.id), Decimal::ZERO);

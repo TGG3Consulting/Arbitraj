@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Asset, Cash, Side, VenueId};
+use crate::core::types::{Asset, Side, VenueId};
 use crate::gateway::contract::VenueKind;
 use crate::gateway::deep_book::Deeper;
 use crate::gateway::errors::ErrorCode;
@@ -33,31 +33,31 @@ use super::op_error::OpError;
 
 /// Хватает ли строк на количество. Только память. Ошибок нет.
 fn fits(b: &Book, qty: Decimal) -> bool {
-    b.snap.own().is_none_or(|x| coins(x) >= qty)
+    b.snap.book().is_none_or(|x| coins(x) >= qty)
 }
 
 /// Что делает: стакан для продажи `qty` монет — обычный (exec_book::book), а не хватило — самый полный. Принимает: ядро, биржу,
 /// монету ядра, количество. Возвращает: Book. Ошибки: как у exec_book::book.
-pub(super) async fn book(core: &Core, v: &VenueId, a: &Asset, cash: &Cash, qty: Decimal) -> Result<Book, OpError> {
-    let first = super::exec_book::book(core, v, a, cash, Side::Sell).await?;
-    Ok(enough(core, v, a, cash, qty, first, super::risk_count::is_manual()).await)
+pub(super) async fn book(core: &Core, v: &VenueId, a: &Asset, qty: Decimal) -> Result<Book, OpError> {
+    let first = super::exec_book::book(core, v, a, Side::Sell).await?;
+    Ok(enough(core, v, a, qty, first, super::risk_count::is_manual()).await)
 }
 
 /// Что делает: лучший стакан для продажи (шапка). Принимает: ядро, биржу, монету ядра, количество, обычный стакан, нажал ли
 /// человек. Возвращает: самый полный, если монет в нём больше, иначе тот же. Ошибок нет: сбой — в журнал и в текст причины.
-pub(super) async fn enough(core: &Core, v: &VenueId, a: &Asset, cash: &Cash, qty: Decimal, first: Book, manual: bool) -> Book {
+pub(super) async fn enough(core: &Core, v: &VenueId, a: &Asset, qty: Decimal, first: Book, manual: bool) -> Book {
     if fits(&first, qty) || patience::is_calc() || is_off() {
         return first;
     }
     // В куче: путь продажи чувствителен к стеку (решение 389).
-    Box::pin(deeper(core, v, a, cash, qty, first, manual)).await
+    Box::pin(deeper(core, v, a, qty, first, manual)).await
 }
 
 /// Тело enough при нехватке.
-async fn deeper(core: &Core, v: &VenueId, a: &Asset, cash: &Cash, qty: Decimal, first: Book, manual: bool) -> Book {
+async fn deeper(core: &Core, v: &VenueId, a: &Asset, qty: Decimal, first: Book, manual: bool) -> Book {
     let on = super::venue_ticker::on_venue(core, a, v);
     let key = (v.clone(), on.ticker.clone());
-    let (Ok(x), Some(rows)) = (core.inner.deps.gw.get(v).await, first.snap.own().map(|b| b.rows(Side::Sell).len())) else {
+    let (Ok(x), Some(rows)) = (core.inner.deps.gw.get(v).await, first.snap.book().map(|b| b.bids.len())) else {
         return first;
     };
     let mut view = View { rows, ..View::default() };
@@ -70,8 +70,7 @@ async fn deeper(core: &Core, v: &VenueId, a: &Asset, cash: &Cash, qty: Decimal, 
         }
     };
     // Нет локальных данных (ставки комиссии) — HTTP не отправляется, как у exec_book.rs.
-    let ask = super::ask::Ask::of_coin(x.as_ref(), on, cash, None);
-    if let Err(e) = ask.rest_ready() {
+    if let Err(e) = x.rest_book_prerequisite(&on) {
         view.why = Some(format!("самый полный стакан не запрошен: {}", e.message));
         slot(core, &key, |s| s.view = Some(view));
         return first;
@@ -85,7 +84,7 @@ async fn deeper(core: &Core, v: &VenueId, a: &Asset, cash: &Cash, qty: Decimal, 
     let mut best = first.clone();
     // Ступеней не больше списка; ответ, обогнанный нашим ордером, — одна попытка заново.
     for _ in 0..=steps.len() {
-        let look = match first.snap.own() {
+        let look = match first.snap.book() {
             Some(b) => {
                 let w = Want { first: b, qty, steps, stale, fail, rare, manual };
                 slot(core, &key, |s| s.look(&w, Instant::now()))
@@ -105,11 +104,11 @@ async fn deeper(core: &Core, v: &VenueId, a: &Asset, cash: &Cash, qty: Decimal, 
         };
         let (at, mut done) = (Instant::now(), true);
         // exec_scope — путь сделки: без него MEXC поставил бы запрос в фоновую очередь веса.
-        let text = match patience::exec_scope(ask.deep_view(Side::Sell, rows)).await {
+        let text = match patience::exec_scope(x.quote_deep(&on, Side::Sell, rows)).await {
             Ok(snap) => {
                 done = next(&snap, steps, qty).is_none();
                 let text = format!("для продажи {qty} {} взят самый полный стакан: {}", a.ticker, snap.describe());
-                let base = first.snap.own();
+                let base = first.snap.book();
                 if !slot(core, &key, |s| base.is_some_and(|b| s.put(epoch, &snap, at, b, qty))) {
                     view.why = Some("пока ждали ответ, ушёл наш ордер".into());
                     continue;
@@ -131,16 +130,16 @@ async fn deeper(core: &Core, v: &VenueId, a: &Asset, cash: &Cash, qty: Decimal, 
             break;
         }
     }
-    if let (Some(asked), Some(b)) = (best.snap.asked(), best.snap.own()) {
-        view = View { rows: b.rows(Side::Sell).len(), asked: Some(asked.rows), whole: asked.whole, why: view.why };
+    if let (Some(asked), Some(b)) = (best.snap.asked(), best.snap.book()) {
+        view = View { rows: b.bids.len(), asked: Some(asked.rows), whole: asked.whole, why: view.why };
     }
     slot(core, &key, |s| s.view = Some(view));
     best
 }
 
 /// Самый полный, если монет в нём больше. Ошибок нет.
-fn better(old: Book, snap: super::ask::View) -> Book {
-    let sum = |s: &super::ask::View| s.own().map(coins).unwrap_or_default();
+fn better(old: Book, snap: crate::gateway::frozen::QuoteSnapshot) -> Book {
+    let sum = |s: &crate::gateway::frozen::QuoteSnapshot| s.book().map(coins).unwrap_or_default();
     if sum(&snap) > sum(&old.snap) { Book { snap, rest: true } } else { old }
 }
 
@@ -160,16 +159,16 @@ fn windows(core: &Core, v: &VenueId) -> (Duration, Duration) {
 /// Что делает: сколько монет площадка возьмёт сейчас — для доступной части (решение 528). Принимает: ядро, площадку, монету ядра,
 /// количество, ответ quote_fills адаптера. Возвращает: у биржи при нехватке — глубину лучшего стакана; иначе — тот же ответ.
 /// Ошибок нет: стакан не получен — ответ адаптера.
-pub(super) async fn fill(core: &Core, v: &VenueId, a: &Asset, cash: &Cash, qty: Decimal, seen: Decimal) -> Decimal {
+pub(super) async fn fill(core: &Core, v: &VenueId, a: &Asset, qty: Decimal, seen: Decimal) -> Decimal {
     if seen >= qty || is_off() || super::trade_ops::kind(core, v) != Ok(VenueKind::Cex) {
         return seen;
     }
-    let Ok(b) = Box::pin(book(core, v, a, cash, qty)).await else { return seen };
-    b.snap.own().map(coins).unwrap_or_default().min(qty).max(seen)
+    let Ok(b) = Box::pin(book(core, v, a, qty)).await else { return seen };
+    b.snap.book().map(coins).unwrap_or_default().min(qty).max(seen)
 }
 
-/// Наш ордер ушёл — снимок, окно и ответы в пути больше не годятся. Валюта пары в ключе — с пакета П0.3. Ошибок нет.
-pub(super) fn forget(core: &Core, v: &VenueId, a: &Asset, _cash: &Cash) {
+/// Наш ордер ушёл — снимок, окно и ответы в пути больше не годятся. Ошибок нет.
+pub(super) fn forget(core: &Core, v: &VenueId, a: &Asset) {
     let key = (v.clone(), super::venue_ticker::on_venue(core, a, v).ticker);
     if let Some(s) = lk(&core.inner.deep_books).slots.get_mut(&key) {
         s.forget();

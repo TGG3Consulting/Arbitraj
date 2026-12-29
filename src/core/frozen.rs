@@ -20,11 +20,11 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 
-use crate::core::types::{Direction, Side, UnitBook, VenueId};
+use crate::core::types::{Direction, OrderBook, Side, VenueId};
+use crate::gateway::frozen::QuoteSnapshot;
 
 use crate::settings::store::Store;
 
-use super::ask::View;
 use super::costs_types::Calc;
 use super::dirctx::DirCtx;
 use super::engine::Core;
@@ -44,8 +44,8 @@ pub struct Decided {
 #[derive(Clone)]
 pub struct Frozen {
     /// Покупка на A и продажа на B.
-    pub a: View,
-    pub b: View,
+    pub a: QuoteSnapshot,
+    pub b: QuoteSnapshot,
     /// Когда взят (перед ордером покупки).
     pub at: DateTime<Utc>,
     /// Решение 237: прочие входы на момент решения; None — не сняты (только тесты модели: расчёт по сделке без них
@@ -62,13 +62,13 @@ impl std::fmt::Debug for Frozen {
 
 impl Frozen {
     /// Снимок стороны: true — продажа на B. Ошибок нет.
-    pub fn side(&self, sell: bool) -> &View {
+    pub fn side(&self, sell: bool) -> &QuoteSnapshot {
         if sell { &self.b } else { &self.a }
     }
 
-    /// Стакан снимка стороны (биржа) в валюте сети; у DEX — None. Принимает: true — продажа на B. Ошибок нет.
-    pub fn book(&self, sell: bool) -> Option<UnitBook<'_>> {
-        self.side(sell).unit()
+    /// Стакан снимка стороны (биржа); у DEX — None. Принимает: true — продажа на B. Ошибок нет.
+    pub fn book(&self, sell: bool) -> Option<&OrderBook> {
+        self.side(sell).book()
     }
 
     /// Текст для записи: что снято по каждой стороне. Ошибок нет.
@@ -123,11 +123,11 @@ pub(super) async fn side(
     d: &Direction,
     v: &VenueId,
     s: Side,
-) -> Result<View, String> {
+) -> Result<QuoteSnapshot, String> {
     let venue = super::dex_account::venue_dir(&core.inner.deps, d, v).await?;
     let on = super::venue_ticker::on_venue(core, &d.asset, v);
-    super::ask::Ask::of(venue.as_ref(), on, d, s == Side::Sell)
-        .view(s)
+    venue
+        .quote_snapshot(&on, s)
         .await
         .map_err(|e| format!("{}: {}", v.0, e.message))
 }

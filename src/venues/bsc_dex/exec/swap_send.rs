@@ -176,7 +176,7 @@ pub fn rebuilt_notice(env: &Env, req: &TradeRequest, probe_block: u64) {
         text: format!(
             "{:?} {} {}: разрешения (approve) отправлены — маршрут, минимумы и транзакция обмена собраны заново и \
              снова сверены с худшей ценой {}; проба перед отправкой — на блоке {probe_block}",
-            req.side, req.qty, req.asset.ticker, req.worst_price.get()
+            req.side, req.qty, req.asset.ticker, req.worst_price
         ),
     });
 }

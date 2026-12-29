@@ -102,13 +102,11 @@ mod tests {
             asset,
             side: Side::Sell,
             qty: Decimal::ONE,
-            worst_price: crate::core::types::OwnPx::new(Decimal::ONE),
+            worst_price: Decimal::ONE,
             deal_id: "д670-прежние".into(),
             route: None,
             exit_position: true,
             remeasure: None,
-            cash: crate::core::types::Cash::Base,
-            client_id: None,
         };
         Past { hash: B256::repeat_byte(n), nonce: n.into(), req, pend: PendingRef::default() }
     }

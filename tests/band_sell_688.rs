@@ -33,13 +33,11 @@ fn req(side: Side, qty: &str, worst: &str) -> TradeRequest {
         asset: Asset { chain: None, ticker: "FAR".into(), contract: None },
         side,
         qty: d(qty),
-        worst_price: arb::core::types::OwnPx::for_test(d(worst)),
+        worst_price: d(worst),
         deal_id: "d688".into(),
         route: None,
         exit_position: side == Side::Sell,
         remeasure: None,
-        cash: arb::core::types::Cash::Base,
-        client_id: None,
     }
 }
 
@@ -80,7 +78,7 @@ fn fill(qty: &'static str) -> Reply {
         Ok(TradeResult {
             status,
             filled_qty: got,
-            avg_price: r.worst_price.get(),
+            avg_price: r.worst_price,
             fees: vec![],
             venue_ref: "2".into(),
             chain: None,
@@ -119,7 +117,7 @@ impl Shop {
     }
 
     async fn place(&self, r: TradeRequest) -> GatewayResult<TradeResult> {
-        self.orders.lock().unwrap().push((r.qty, r.worst_price.get()));
+        self.orders.lock().unwrap().push((r.qty, r.worst_price));
         let next = self.replies.lock().unwrap().pop_front();
         next.map_or_else(|| Err(price_error()), |f| f(r))
     }
@@ -142,7 +140,7 @@ impl Shop {
             let ok = |q: Decimal, p: Decimal| q * p >= Decimal::ONE;
             Some(Pair { ioc: self.ioc, up: tick_up(d("0.1")), step: Decimal::ONE, ok: Box::new(ok) })
         };
-        let bids = |_: arb::core::types::Pair| async move { self.book.clone() };
+        let bids = |_: Asset| async move { self.book.clone() };
         band_sell::trade(band, r, pair, |_| self.ask_limit(), bids, |r| self.place(r)).await
     }
 
@@ -169,7 +167,7 @@ async fn the_part_is_reported_with_the_original_request() {
     let r = s.sell("100", "1").await.unwrap();
     assert_eq!(*s.orders.lock().unwrap(), [(d("100"), d("1")), (d("100"), d("1.5"))]);
     assert_eq!((r.filled_qty, r.status), (d("30"), TradeStatus::PartiallyFilled));
-    assert_eq!((r.request.qty, r.request.worst_price.get()), (d("100"), d("1")));
+    assert_eq!((r.request.qty, r.request.worst_price), (d("100"), d("1")));
     let n = s.notes().await;
     assert!(n.len() == 1 && n[0].contains("просили 100 по 1, пробовали цены: 1.5; исполнено 30"), "{n:#?}");
 }
@@ -214,7 +212,7 @@ async fn an_upper_limit_refusal_ends_the_search() {
 /// «Исход неизвестен» — как есть, со своим ID нового ордера; третьего ордера нет.
 #[tokio::test]
 async fn a_lost_reply_is_returned_with_its_own_id() {
-    let p = PendingRef::order("FAR_USDT", "второй-id", d("100"), &arb::core::types::Cash::Base);
+    let p = PendingRef::order("FAR_USDT", "второй-id", d("100"));
     let lost = GatewayError::new(ErrorCode::OutcomeUnknown, None, "ответа нет").pending(p);
     let mut s = Shop::new("lost", Some(3), vec![fail(price_error()), fail(lost)]).await;
     s.limit = above("1.5");
@@ -370,7 +368,7 @@ async fn price_and_size_share_the_limit() {
     let r = both(&s, "100").await.unwrap();
     let want = [("100", "1"), ("100", "1.5"), ("50", "1"), ("50", "1.5")].map(|(q, p)| (d(q), d(p)));
     assert_eq!(*s.orders.lock().unwrap(), want);
-    assert_eq!((r.filled_qty, r.request.qty, r.request.worst_price.get()), (d("30"), d("100"), d("1")));
+    assert_eq!((r.filled_qty, r.request.qty, r.request.worst_price), (d("30"), d("100"), d("1")));
 
     let mut s = Shop::new("both-2", Some(2), script()).await;
     s.limit = above("1.5");
@@ -420,12 +418,12 @@ async fn a_price_raised_inside_the_order_counts_as_refused() {
         Some(Pair { ioc: true, up, step: Decimal::ONE, ok: Box::new(|_, _| true) })
     };
     let order = |r: TradeRequest| {
-        let price = r.worst_price.get().max(floors.lock().unwrap().pop_front().unwrap());
+        let price = r.worst_price.max(floors.lock().unwrap().pop_front().unwrap());
         *sent.lock().unwrap() = price;
         all.lock().unwrap().push(price);
         async { Err(price_error()) }
     };
-    let bids = |_: arb::core::types::Pair| async { Some(book()) };
+    let bids = |_: Asset| async { Some(book()) };
     let x = band_sell::trade(band, req(Side::Sell, "100", "1"), pair, band_sell::no_limit, bids, order).await.unwrap_err();
     assert_eq!(*all.lock().unwrap(), [d("1"), d("2.5"), d("3")], "{}", x.message);
 }

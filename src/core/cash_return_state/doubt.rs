@@ -32,12 +32,6 @@ pub struct Doubt {
     /// ID перевода, который площадка приняла.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accepted: Option<String>,
-    /// Решение 770: валюта части; None — основная валюта площадки.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cur: Option<String>,
-    /// Решение 770: номер части на площадке; None — первая.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub no: Option<u32>,
 }
 
 /// Причина «не вернулись» и мог ли перевод уйти.
@@ -71,8 +65,6 @@ impl<'a> Why<'a> {
             at: at.clone(),
             why: self.text.to_string(),
             maybe_sent: Some(self.maybe),
-            cur: None,
-            no: None,
         }
     }
 }
@@ -154,7 +146,7 @@ pub fn track(d: &mut Deal, state: &mut UsdtReturn) {
 /// Отметка площадки; нет — новая.
 fn entry<'a>(d: &'a mut Deal, at: &VenueId) -> &'a mut Doubt {
     let i = d.usdt_doubt.iter().position(|x| x.at == *at).unwrap_or_else(|| {
-        d.usdt_doubt.push(Doubt { at: at.clone(), since_ms: 0, accepted: None, cur: None, no: None });
+        d.usdt_doubt.push(Doubt { at: at.clone(), since_ms: 0, accepted: None });
         d.usdt_doubt.len() - 1
     });
     &mut d.usdt_doubt[i]

@@ -78,8 +78,6 @@ pub fn cake_quote(p: &Parts, qty: Decimal, avg: Decimal, pools: &[Address]) -> Q
         signal_route: None,
         pick: None,
         at: chrono::Utc::now(),
-        cash: arb::core::types::Cash::Base,
-        raw: None,
     }
 }
 

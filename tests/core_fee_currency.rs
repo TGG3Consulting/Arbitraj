@@ -21,7 +21,6 @@ async fn zero_fee_needs_no_market_but_nonzero_fee_requires_its_currency() {
         "TST",
         coin_price,
         &[zero.clone(), actual.clone()],
-        None,
     )
     .await
     .unwrap();
@@ -30,7 +29,7 @@ async fn zero_fee_needs_no_market_but_nonzero_fee_requires_its_currency() {
 
     let charged = fee(Decimal::new(1, 8));
     assert!(to_usdt(&charged, &current).is_err());
-    let error = rates(deps, &[], quote, "TST", coin_price, &[charged], None)
+    let error = rates(deps, &[], quote, "TST", coin_price, &[charged])
         .await
         .err()
         .unwrap();

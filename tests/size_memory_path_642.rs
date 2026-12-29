@@ -1,8 +1,8 @@
 //! Файл: tests/size_memory_path_642.rs
 //! Что делает: сторож решения 642 — памяти подбора на общем пути нет: финальная котировка, предпроверка, продажа, докупка и
 //! перегон при off, check и on делают те же вызовы, что без неё. По исходникам:
-//! - входы quote_for_size и quote_fills_for_size зовёт только источник подбора кандидата (core/size_point.rs, через методы двери
-//!   core/ask.rs price_sized и fillable_sized), включает его только core/size_topup.rs; decide_capped предпроверки и refit — прежний источник Plain (кривая как есть, costs::Live);
+//! - входы quote_for_size и quote_fills_for_size зовёт только источник подбора кандидата (core/size_point.rs), включает его
+//!   только core/size_topup.rs; decide_capped предпроверки и refit — прежний источник Plain (кривая как есть, costs::Live);
 //! - исполнителей счёта маршрута два; общий вход priced — Direct: enter пуст, run — сам cpu::run;
 //! - правило источников active (quote_fills, в том числе продажа) — байт в байт прежнее; by_mode — у отсева и эпохи сигнала;
 //! - упоминаний size_memory вне её папки — ровно перечисленные;
@@ -80,12 +80,11 @@ fn squeeze(s: &str) -> String {
 fn only_candidate_sizing_enters_the_memory() {
     let (source, topup) = ("src/core/size_source.rs", "src/core/size_topup.rs");
     let venue = format!("{DEX}/venue.rs");
-    let (contract, point, door) = ("src/gateway/contract.rs", "src/core/size_point.rs", "src/core/ask.rs");
-    for (plain, asked) in [("quote", "price_sized("), ("quote_fills", "fillable_sized(")] {
+    let (contract, point) = ("src/gateway/contract.rs", "src/core/size_point.rs");
+    for plain in ["quote", "quote_fills"] {
         let name = format!("{plain}_for_size(");
-        // Решение 770: площадку спрашивает дверь ask.rs, а её саму — только источник подбора кандидата.
-        assert_eq!(uses(&name), files(&[(contract, 1), (door, 1), (&venue, 1)]));
-        assert_eq!(uses(asked), files(&[(door, 1), (point, 1)]));
+        let want = files(&[(contract, 1), (point, 1), (&venue, 1)]);
+        assert_eq!(uses(&name), want);
         let default = squeeze(block(&read(contract), &format!("async fn {name}")));
         assert_eq!(default, format!("{{self.{plain}(asset,side,qty).await}}"));
     }

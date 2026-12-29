@@ -47,7 +47,6 @@ fn book(lb: &local_book::LocalBook) -> OrderBook {
         asks,
         exchange_time: None,
         received_at: chrono::Utc::now(),
-        cash: arb::core::types::Cash::Base,
     }
 }
 

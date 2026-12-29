@@ -91,8 +91,6 @@ fn ion(buy: &str, sell: &str) -> Direction {
         },
         buy_on: VenueId(buy.into()),
         sell_on: VenueId(sell.into()),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     }
 }
 

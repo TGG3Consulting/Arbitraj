@@ -48,7 +48,7 @@ pub async fn trade(
     // расчётного шага ничего не делает) — после потери ответа ордер сверяется только чтением (settlement.rs).
     let pending = PendingRef {
         sent_at_s: Some(Utc::now().timestamp()),
-        ..PendingRef::order(&p.symbol, &p.link_id, p.qty, &req.cash)
+        ..PendingRef::order(&p.symbol, &p.link_id, p.qty)
     };
     crate::gateway::settlement_intent::before_send(&pending).await?;
     let placed = rest::post(ctx, "/v5/order/create", &p.body, Op::Trade).await;

@@ -125,7 +125,6 @@ impl<'a> Sess<'a> {
             asks,
             exchange_time: chrono::Utc.timestamp_millis_opt(time).single(),
             received_at: chrono::Utc::now(),
-            cash: crate::core::types::Cash::Base,
         };
         if !self.newer(symbol, &book) {
             return None;

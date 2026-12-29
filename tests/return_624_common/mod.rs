@@ -101,7 +101,7 @@ pub fn going_sum(id: &str, amount: Decimal) -> Deal {
     x.sells[0].request.venue = v("bingx");
     (x.step, x.qty, x.result_usd) = (Step::Closed, Decimal::ZERO, Some(d("5")));
     x.closed_notice = Some("продана".into());
-    put(&mut x, UsdtReturn::Pending { amount, from: v("bingx"), to: v("bsc_dex"), cur: None, no: None, unasked: false });
+    put(&mut x, UsdtReturn::Pending { amount, from: v("bingx"), to: v("bsc_dex") });
     x
 }
 

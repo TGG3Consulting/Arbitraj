@@ -42,14 +42,12 @@ async fn an_outer_hanji_order_keeps_its_first_prepared_identity_across_restart()
         },
         side: Side::Buy,
         qty: Decimal::new(original["received_x"].as_i64().unwrap(), 8),
-        worst_price: crate::core::types::OwnPx::for_test(Decimal::new(original["debited_y"].as_i64().unwrap(), 6)
-            / Decimal::new(original["received_x"].as_i64().unwrap(), 8)),
+        worst_price: Decimal::new(original["debited_y"].as_i64().unwrap(), 6)
+            / Decimal::new(original["received_x"].as_i64().unwrap(), 8),
         deal_id: order.leg.to_string(),
         route: None,
         exit_position: false,
         remeasure: None,
-        cash: crate::core::types::Cash::Base,
-        client_id: None,
     };
     // The replay starts OWNER at nonce zero; all preceding calls in this scenario come from OWNER.
     let log = &source["logs"][0];
@@ -203,8 +201,6 @@ fn baseline_with_an_approval_stays_a_priced_candidate() {
             executable: true,
             exec_note: None,
         }),
-        cash: crate::core::types::Cash::Base,
-        raw: None,
     };
     assert!(eligible_baseline(&q, qty, true));
     q.costs

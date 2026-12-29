@@ -50,7 +50,7 @@ pub fn cex(
         (_, _, Some(p)) if p.order_block.is_some() => vec![Exclusion::OrderTypeNotAccepted(
             p.order_block.clone().unwrap_or_default(),
         )],
-        _ if super::ask::own_book(market, venue, ticker, &crate::core::types::Cash::Base).is_none() => vec![Exclusion::NoSpotBook],
+        _ if market.book(venue, ticker).is_none() => vec![Exclusion::NoSpotBook],
         _ => vec![],
     };
     Presence {
@@ -64,8 +64,6 @@ pub fn cex(
         excluded,
         info: with_contract.map(|i| (*i).clone()),
         via: None,
-        more: vec![],
-        base_off: vec![],
     }
 }
 
@@ -127,8 +125,6 @@ pub fn dex(venue: &VenueId, token: Address, ticker: &str, inp: &Inputs) -> Prese
         excluded,
         info: None,
         via,
-        more: vec![],
-        base_off: vec![],
     }
 }
 

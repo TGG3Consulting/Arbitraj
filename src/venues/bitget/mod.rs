@@ -181,7 +181,7 @@ impl Venue for Bitget {
     /// Решение 521: коридор продажи по нажатию человека — sell_band.rs (lastPr × (1 − sellLimitPriceRatio)).
     async fn sell_band(
         &self,
-        asset: &crate::core::types::Pair,
+        asset: &Asset,
     ) -> GatewayResult<Option<crate::gateway::sell_band::SellBand>> {
         self.symbols.ensure_fresh(&self.ctx).await?;
         sell_band::read(&self.ctx, &self.symbols, &asset.ticker).await
@@ -206,11 +206,9 @@ impl Venue for Bitget {
 
     async fn subscribe_market(
         &self,
-        assets: Vec<crate::core::types::Pair>,
-        _loaded: Vec<String>,
+        assets: Vec<Asset>,
         out: mpsc::Sender<MarketEvent>,
     ) -> GatewayResult<()> {
-        let assets: Vec<Asset> = assets.iter().map(|p| p.asset().clone()).collect();
         let parts = Parts {
             ctx: self.ctx.clone(),
             symbols: self.symbols.clone(),
@@ -220,7 +218,7 @@ impl Venue for Bitget {
         self.subs.subscribe(&parts, assets, out).await
     }
 
-    async fn quote(&self, asset: &crate::core::types::Pair, side: Side, qty: Decimal) -> GatewayResult<Quote> {
+    async fn quote(&self, asset: &Asset, side: Side, qty: Decimal) -> GatewayResult<Quote> {
         // Решение 201: у котировки исполнения справочник догружается, если пары ещё нет (symbols.rs get_exec).
         let symbol = self
             .symbols
@@ -254,7 +252,7 @@ impl Venue for Bitget {
     /// Решение 238: на пути ордера (gateway/patience.rs is_exec — core/exec_book.rs) — только стакан потока (book.rs
     /// freeze, мера venue.book_stale_ms) со справочником исполнения (symbols.rs get_exec, решение 201); устарел — ядро
     /// берёт снимок REST (quote_rest), а не снимок прошлой котировки по сроку feed.stale_after_ms (одна мера свежести).
-    async fn quote_snapshot(&self, asset: &crate::core::types::Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
+    async fn quote_snapshot(&self, asset: &Asset, side: Side) -> GatewayResult<QuoteSnapshot> {
         if crate::gateway::patience::is_exec() {
             let symbol = self
                 .symbols
@@ -276,7 +274,7 @@ impl Venue for Bitget {
     /// Решение 238: снимок стакана по REST для ордера (стакан потока устарел) — rest_book.rs snapshot (GET
     /// /api/v2/spot/market/orderbook, «20 times/1s (IP)»), как у котировки исполнения решения 201: снимок — и в память
     /// адаптера (put_rest), и ядру; комиссия — тот же план (book.rs frozen).
-    async fn quote_rest(&self, asset: &crate::core::types::Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
+    async fn quote_rest(&self, asset: &Asset, side: Side) -> GatewayResult<QuoteSnapshot> {
         let symbol = self
             .symbols
             .get_exec(&self.ctx, &asset.ticker)
@@ -296,7 +294,7 @@ impl Venue for Bitget {
 
     /// Решение 513 (как у Gate и MEXC): локальная предпосылка REST-стакана — ставка комиссии пары в памяти (без неё
     /// book::frozen откажет уже после HTTP). Нет — StaleData без запроса. Только память. Ошибки: StaleData, справочник.
-    fn rest_book_prerequisite(&self, asset: &crate::core::types::Pair) -> GatewayResult<()> {
+    fn rest_book_prerequisite(&self, asset: &Asset) -> GatewayResult<()> {
         let symbol = self.symbols.get(&self.ctx, &asset.ticker)?.symbol;
         self.fees.get(&self.ctx, &symbol)?;
         Ok(())
@@ -310,7 +308,7 @@ impl Venue for Bitget {
 
     /// Решение 751: самый полный стакан для продажи — GET /api/v2/spot/market/orderbook; комиссия — тот же план (book.rs
     /// frozen). В память адаптера и ядру не кладётся (без put_rest): иначе 150 строк увидели бы сигналы и покупка.
-    async fn quote_deep(&self, asset: &crate::core::types::Pair, side: Side, rows: u32) -> GatewayResult<QuoteSnapshot> {
+    async fn quote_deep(&self, asset: &Asset, side: Side, rows: u32) -> GatewayResult<QuoteSnapshot> {
         let symbol = self
             .symbols
             .get_exec(&self.ctx, &asset.ticker)
@@ -334,8 +332,8 @@ impl Venue for Bitget {
             low: errors::low,
             spent: &AtomicU64::new(0),
         };
-        let limit = |a: crate::core::types::Pair| async move { self.sell_band(&a).await.map(|b| b.map(band_sell::from_sell)) };
-        let bids = |a: crate::core::types::Pair| async move { band_sell::bids(self.quote_snapshot(&a, Side::Sell).await) };
+        let limit = |a: Asset| async move { self.sell_band(&a).await.map(|b| b.map(band_sell::from_sell)) };
+        let bids = |a: Asset| async move { band_sell::bids(self.quote_snapshot(&a, Side::Sell).await) };
         let order = |r: TradeRequest| trade::trade(&self.ctx, &self.symbols, r, None);
         band_sell::trade(band, req, |a| self.band_pair(a), limit, bids, order).await
     }

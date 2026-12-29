@@ -61,7 +61,6 @@ fn book() -> OrderBook {
         asks: lv("a"),
         exchange_time: None,
         received_at: Utc::now(),
-        cash: arb::core::types::Cash::Base,
     }
 }
 

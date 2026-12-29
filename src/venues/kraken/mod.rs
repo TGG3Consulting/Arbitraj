@@ -122,7 +122,7 @@ impl Venue for Kraken {
     /// паре; nompp «no longer supported». Явно: NotApplicable (ядро продаёт кнопкой как раньше,
     /// отказ биржи разбирает существующий код). Источник: https://www.kraken.com/legal/exchangetradingrules,
     /// https://docs.kraken.com/api/docs/rest-api/add-order.
-    async fn sell_band(&self, asset: &crate::core::types::Pair) -> GatewayResult<Option<crate::gateway::sell_band::SellBand>> {
+    async fn sell_band(&self, asset: &Asset) -> GatewayResult<Option<crate::gateway::sell_band::SellBand>> {
         let _ = asset;
         Err(crate::gateway::errors::GatewayError::new(
             crate::gateway::errors::ErrorCode::NotApplicable,
@@ -148,8 +148,7 @@ impl Venue for Kraken {
         Ok(wallet::one(&self.ctx, ticker).await?.list)
     }
 
-    async fn subscribe_market(&self, assets: Vec<crate::core::types::Pair>, _loaded: Vec<String>, out: mpsc::Sender<MarketEvent>) -> GatewayResult<()> {
-        let assets: Vec<Asset> = assets.iter().map(|p| p.asset().clone()).collect();
+    async fn subscribe_market(&self, assets: Vec<Asset>, out: mpsc::Sender<MarketEvent>) -> GatewayResult<()> {
         let parts = Parts {
             ctx: self.ctx.clone(),
             symbols: self.symbols.clone(),
@@ -159,7 +158,7 @@ impl Venue for Kraken {
         self.subs.subscribe(&parts, assets, out).await
     }
 
-    async fn quote(&self, asset: &crate::core::types::Pair, side: Side, qty: Decimal) -> GatewayResult<Quote> {
+    async fn quote(&self, asset: &Asset, side: Side, qty: Decimal) -> GatewayResult<Quote> {
         let symbol = self.symbols.get(&self.ctx, &asset.ticker)?.symbol;
         self.books
             .quote(&self.ctx, &self.fees, &symbol, asset, side, qty)
@@ -168,7 +167,7 @@ impl Venue for Kraken {
 
     /// Решение 217: снимок стакана монеты на момент решения (book.rs freeze — копия стакана из памяти, без запросов).
     /// Ошибки: как у котировки до прохода по уровням (стакана нет, устарел, комиссия, настройка).
-    async fn quote_snapshot(&self, asset: &crate::core::types::Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
+    async fn quote_snapshot(&self, asset: &Asset, side: Side) -> GatewayResult<QuoteSnapshot> {
         let symbol = self.symbols.get(&self.ctx, &asset.ticker)?.symbol;
         let f = self
             .books
@@ -178,7 +177,7 @@ impl Venue for Kraken {
 
     /// Решение 238: снимок стакана по REST для ордера (стакан потока устарел) — book_print.rs snapshot (GET
     /// /0/public/Depth), комиссия — тот же план, что у стакана потока (book.rs frozen).
-    async fn quote_rest(&self, asset: &crate::core::types::Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
+    async fn quote_rest(&self, asset: &Asset, side: Side) -> GatewayResult<QuoteSnapshot> {
         let symbol = self.symbols.get(&self.ctx, &asset.ticker)?.symbol;
         let book = book_print::snapshot(&self.ctx, &symbol, asset).await?;
         let f = book::frozen(&self.ctx, &self.fees, &symbol, asset, side, book)?;
@@ -193,7 +192,7 @@ impl Venue for Kraken {
 
     /// Решение 513 (как у Gate и MEXC): локальная предпосылка REST-стакана — ставка комиссии пары в памяти (без неё
     /// book::frozen откажет уже после HTTP). Нет — StaleData без запроса. Только память. Ошибки: StaleData, справочник.
-    fn rest_book_prerequisite(&self, asset: &crate::core::types::Pair) -> GatewayResult<()> {
+    fn rest_book_prerequisite(&self, asset: &Asset) -> GatewayResult<()> {
         let symbol = self.symbols.get(&self.ctx, &asset.ticker)?.symbol;
         self.fees.get(&self.ctx, &symbol)?;
         Ok(())

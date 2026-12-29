@@ -24,8 +24,6 @@ use super::fast_rule::{Given, Src, allow, diverged, ms};
 use super::obu::Frame;
 
 /// Что сделать со стаканом пары у ядра.
-// Решение 770: стакан вырос на валюту пары; короб — лишнее выделение памяти на каждом кадре, поэтому вариант по значению.
-#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone)]
 pub enum Give {
     /// Отдать этот стакан.

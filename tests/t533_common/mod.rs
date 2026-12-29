@@ -150,7 +150,5 @@ pub fn dir(chain: Option<ChainId>) -> Direction {
         asset,
         buy_on: v("mexc"),
         sell_on: v("bingx"),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     }
 }

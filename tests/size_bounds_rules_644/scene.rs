@@ -28,8 +28,8 @@ pub async fn core(name: &str) -> Core {
 
 pub fn books(rec: &Rec) -> Frozen {
     Frozen {
-        a: arb::core::ask::View::over(Arc::new(sieve_common::frozen(rec, Side::Buy))),
-        b: arb::core::ask::View::over(Arc::new(sieve_common::frozen(rec, Side::Sell))),
+        a: Arc::new(sieve_common::frozen(rec, Side::Buy)),
+        b: Arc::new(sieve_common::frozen(rec, Side::Sell)),
         at: Utc::now(),
         decided: None,
     }

@@ -32,7 +32,7 @@ pub(in crate::venues::bsc_dex) async fn trade(p: &Parts, req: TradeRequest, t: &
     let buy = req.side == Side::Buy;
     let pair = if buy { (stable, coin) } else { (coin, stable) };
     let (asset, _, cd, sd) = t.sides(buy);
-    let bound = req.qty.checked_mul(req.worst_price.get()).filter(|n| *n > Decimal::ZERO).ok_or_else(reject)?;
+    let bound = req.qty.checked_mul(req.worst_price).filter(|n| *n > Decimal::ZERO).ok_or_else(reject)?;
     // Худшие пределы доказательства (с допуском Swaap): покупка — дебет не выше bound, продажа — выход не ниже.
     let worst_debit = num::to_decimal(t.proof.amount, if buy { sd } else { cd }).ok_or_else(reject)?;
     let worst_out = num::to_decimal(t.proof.minimum, if buy { cd } else { sd }).ok_or_else(reject)?;

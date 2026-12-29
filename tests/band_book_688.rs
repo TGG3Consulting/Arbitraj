@@ -89,7 +89,7 @@ async fn kucoin_goes_above_the_price_it_really_sent() {
     let x = with_book(&e, v).await;
     e.srv.on(case(v).place, Some(refusal(v)));
     let mut r = ask(v, Side::Sell);
-    (r.qty, r.worst_price) = (d("1000"), arb::core::types::OwnPx::for_test(d("1.5")));
+    (r.qty, r.worst_price) = (d("1000"), d("1.5"));
     let err = x.trade(r).await.unwrap_err();
     let all = orders(&e, v);
     assert_eq!(all.len(), 4, "{} {all:#?}", err.message);

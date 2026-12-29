@@ -169,7 +169,7 @@ async fn sell(core: &Core, v: &VenueId, account: &str, ticker: &str) -> Result<S
         Side::Sell,
         qty,
         None,
-        req.worst_price.get(),
+        req.worst_price,
         // Решение 262: худший уровень плана — только у покупки.
         None,
         None,

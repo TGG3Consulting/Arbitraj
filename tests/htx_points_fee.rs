@@ -135,8 +135,6 @@ async fn ledger_takes_points_at_doc_rate() {
         },
         buy_on: VenueId("htx".into()),
         sell_on: VenueId("bsc_dex".into()),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     };
     let mut deal = Deal::new("pts1".into(), dir, json!(null), Decimal::ZERO);
     let req = json!({"venue": "htx", "asset": {"ticker": "CAKE", "bsc_contract": null}, "side": "Buy",

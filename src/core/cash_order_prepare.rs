@@ -46,10 +46,8 @@ pub async fn before_send(
         lookup: lookup.clone(),
     };
     let held_bucket = bucket.clone();
-    // Решение 770, П0-К: обязательства возврата вычитаются в валюте самой покупки. Возврат с биржи идёт в её
-    // venue.quote_asset (cash_return.rs route_asset), и a.currency — та же настройка (cash_order.rs order). Валюта сети
-    // по умолчанию (net_cash::of_venue на старой базе) у бота другой сети не совпадала с корзиной — возвраты терялись.
-    let net = Some(a.currency.clone());
+    // Решение 530: валюта сети площадки корзины — обязательства возврата считаются в ней.
+    let net = crate::core::net_cash::of_venue(&a.core, &a.req.venue).ok();
     let own = a.req.deal_id.clone();
     let owner = a.credentials.clone();
     let key = a.key.clone();

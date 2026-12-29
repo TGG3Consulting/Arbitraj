@@ -145,7 +145,5 @@ pub fn quote(
         signal_route: None,
         at: t.at,
         pick: Some("Ryze MultiHopRouter".into()),
-        cash: crate::core::types::Cash::Base,
-        raw: None,
     })
 }

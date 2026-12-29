@@ -46,12 +46,12 @@ pub(in crate::venues::bsc_dex) async fn trade(
         || req.venue != ctx.venue()
         || req.qty != t.qty
         || req.side != t.side
-        || req.worst_price.get() <= Decimal::ZERO
+        || req.worst_price <= Decimal::ZERO
         || req.remeasure.as_ref().is_some_and(|v| !v.any_executor)
     {
         return Err(bad());
     }
-    let limit = req.qty.checked_mul(req.worst_price.get()).ok_or_else(bad)?;
+    let limit = req.qty.checked_mul(req.worst_price).ok_or_else(bad)?;
     let wanted = direct::ceil_units(req.qty, t.decs.0).ok_or_else(bad)?;
     if buy && num::to_decimal(t.spent, t.decs.1).is_none_or(|v| v > limit)
         || !buy && t.spent != wanted

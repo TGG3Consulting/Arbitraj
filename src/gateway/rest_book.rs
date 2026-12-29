@@ -36,7 +36,6 @@ pub fn book(
         asks,
         exchange_time,
         received_at: Utc::now(),
-        cash: crate::core::types::Cash::Base,
     }
 }
 
@@ -60,7 +59,6 @@ pub fn from_print(
         asks: levels.asks.clone(),
         exchange_time: None,
         received_at,
-        cash: crate::core::types::Cash::Base,
     })
 }
 

@@ -133,7 +133,7 @@ pub fn check_rules(
 pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayResult<Prepared> {
     let rules = symbols.get(ctx, &req.asset.ticker)?;
     let order_type = ctx.text("venue.order_type")?;
-    let (qty, price) = check_rules(&rules, req.side, req.qty, req.worst_price.get(), &order_type)
+    let (qty, price) = check_rules(&rules, req.side, req.qty, req.worst_price, &order_type)
         .map_err(|m| reject(ctx, m))?;
     // Всё, что нужно после постановки (сроки ожидания, limit сделок), — проверяется до неё: после — поздно.
     order_state::times(ctx)?;

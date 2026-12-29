@@ -49,8 +49,6 @@ pub fn deal(i: usize, venue: &str, ticker: &str) -> Deal {
         },
         buy_on: VenueId("bsc_dex".into()),
         sell_on: VenueId(venue.into()),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     };
     let mut d = Deal::new(id.into(), dir, json!({}), Decimal::ZERO);
     d.step = Step::Selling;

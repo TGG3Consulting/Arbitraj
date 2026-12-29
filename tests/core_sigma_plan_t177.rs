@@ -53,8 +53,6 @@ fn gd() -> Direction {
         asset: cake(),
         buy_on: v("bsc_dex"),
         sell_on: v("gate"),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     }
 }
 

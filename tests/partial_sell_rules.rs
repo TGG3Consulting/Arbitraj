@@ -59,13 +59,11 @@ async fn partial_sell_matches_preparation_on_recorded_pieverse() {
         asset: asset.clone(),
         side: Side::Sell,
         qty,
-        worst_price: arb::core::types::OwnPx::for_test(worst_price),
+        worst_price,
         deal_id: "pieverse-partial".into(),
         route: None,
         exit_position: true,
         remeasure: None,
-        cash: arb::core::types::Cash::Base,
-        client_id: None,
     };
     let local = |qty, worst, top| order_rules::local_sell(&ctx, &symbols, &asset, qty, worst, top);
     // Обратная продажа дала более высокий расчётный итог. На свежих правилах PIEVERSE

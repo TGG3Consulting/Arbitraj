@@ -45,7 +45,7 @@ use super::stuck_reason::StuckReason;
 #[derive(Clone, Copy)]
 pub struct Prev<'a> {
     pub q: &'a Quote,
-    pub worst: Option<crate::core::types::OwnPx>,
+    pub worst: Option<Decimal>,
 }
 
 /// Чем кончилась ветка для sell.rs (решение 661).
@@ -288,8 +288,8 @@ async fn branch_lot(
         Some(b) => {
             let age = b
                 .snap
-                .own()
-                .map(|x| (chrono::Utc::now() - x.at()).num_milliseconds());
+                .book()
+                .map(|x| (chrono::Utc::now() - x.received_at).num_milliseconds());
             let age = age.map_or("неизвестен".to_string(), |a| format!("{a} мс"));
             let rest = if b.rest { ", снимок REST" } else { "" };
             format!("По стакану (возраст {age}{rest})")
@@ -493,7 +493,7 @@ fn market_order<'a>(
     deal: &'a Deal,
     (q, qty, market): (&'a Quote, Decimal, bool),
     book: Option<super::exec_book::Book>,
-    given: Option<crate::core::types::OwnPx>,
+    given: Option<Decimal>,
     seen: &'a mut Option<super::trade_ops::Worst>,
     gas: &'a mut Vec<super::deal_gas::Wasted>,
 ) -> Pin<Box<dyn Future<Output = Result<TradeResult, OpError>> + Send + 'a>> {

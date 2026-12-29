@@ -51,9 +51,9 @@ pub(in crate::venues::bsc_dex) async fn trade(p:&Parts,req:TradeRequest,t:&Ticke
     let pair=if buy {(cash,coin)}else{(coin,cash)};
     let terms=&t.proof.terms;
     if !valid() || owner!=terms.payer || req.venue!=c.venue() || req.qty!=t.qty || req.side!=t.side
-        || pair!=(terms.input,terms.output) || req.worst_price.get()<=Decimal::ZERO
+        || pair!=(terms.input,terms.output) || req.worst_price<=Decimal::ZERO
         || (coin==terms.roles.weth.address)!=exec::native::is_native(c,&req.asset) || req.remeasure.as_ref().is_some_and(|r|!r.any_executor) {return Err(fail());}
-    let cost=req.qty.checked_mul(req.worst_price.get()).ok_or_else(fail)?;
+    let cost=req.qty.checked_mul(req.worst_price).ok_or_else(fail)?;
     let (coin_dec,cash_dec)=t.decs;
     let mut proof=t.proof.clone();
     if buy {

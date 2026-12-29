@@ -27,7 +27,7 @@ fn bounds(r: &TradeRequest, old: &Ticket, new: &Ticket, cash: Decimal) -> Option
     let coin = r.asset.contract?;
     let buy = r.side == Side::Buy;
     if r.qty <= Decimal::ZERO
-        || r.worst_price.get() <= Decimal::ZERO
+        || r.worst_price <= Decimal::ZERO
         || r.side != old.side
         || r.qty != old.qty
         || (if buy {
@@ -45,7 +45,7 @@ fn bounds(r: &TradeRequest, old: &Ticket, new: &Ticket, cash: Decimal) -> Option
     {
         return None;
     }
-    let limit = r.qty.checked_mul(r.worst_price.get())?;
+    let limit = r.qty.checked_mul(r.worst_price)?;
     if (buy && cash > limit) || (!buy && cash < limit) {
         return None;
     }
@@ -94,7 +94,7 @@ pub(in crate::venues::bsc_dex) async fn trade(
         .await
         .ok_or_else(bad)?;
     let cap = if r.side == Side::Buy {
-        let worst_cash = r.qty.checked_mul(r.worst_price.get()).ok_or_else(bad)?;
+        let worst_cash = r.qty.checked_mul(r.worst_price).ok_or_else(bad)?;
         Some(old.order.amountIn.min(num::to_units(worst_cash, old.decimals.1).ok_or_else(bad)?))
     } else {
         None

@@ -152,13 +152,11 @@ fn req(side: Side, worst: &str, exit: bool) -> TradeRequest {
         },
         side,
         qty: d("2434.66"),
-        worst_price: arb::core::types::OwnPx::for_test(d(worst)),
+        worst_price: d(worst),
         deal_id: "20261105131254836GAIB".into(),
         route: None,
         exit_position: exit,
         remeasure: None,
-        cash: arb::core::types::Cash::Base,
-        client_id: None,
     }
 }
 

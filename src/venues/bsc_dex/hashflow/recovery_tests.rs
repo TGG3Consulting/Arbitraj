@@ -118,7 +118,7 @@ async fn four_networks_recover_a_prepared_transaction_before_accepting_another()
             },
             side: Side::Sell,
             qty: super::super::num::to_decimal(qty, di).unwrap(),
-            worst_price: crate::core::types::OwnPx::for_test(Decimal::ONE),
+            worst_price: Decimal::ONE,
             deal_id: r.transaction_hash.to_string(),
             route: Some(DexRoute {
                 mode: RouteMode::Rfq(q.txid),
@@ -130,8 +130,6 @@ async fn four_networks_recover_a_prepared_transaction_before_accepting_another()
             }),
             exit_position: false,
             remeasure: None,
-            cash: crate::core::types::Cash::Base,
-            client_id: None,
         };
         let chain = exec::chain_tx::chain_tx(
             r.transaction_hash,
@@ -292,8 +290,6 @@ async fn disabled_hashflow_preserves_ordinary_v3_quotes_and_mined_results_on_fou
             signal_route: None,
             pick: None,
             at: chrono::DateTime::from_timestamp(row.timestamp, 0).unwrap(),
-            cash: crate::core::types::Cash::Base,
-            raw: None,
         };
         let expected = serde_json::to_value(&baseline).unwrap();
         let ordinary = crate::gateway::quote_stage::final_scope(routing::consider(
@@ -311,13 +307,11 @@ async fn disabled_hashflow_preserves_ordinary_v3_quotes_and_mined_results_on_fou
             asset,
             side: row.side,
             qty,
-            worst_price: crate::core::types::OwnPx::for_test(price),
+            worst_price: price,
             deal_id: row.tx.to_string(),
             route: Some(route),
             exit_position: false,
             remeasure: None,
-            cash: crate::core::types::Cash::Base,
-            client_id: None,
         };
         let tracked = send::track::Tracked {
             outcome: TxOutcome::Included,

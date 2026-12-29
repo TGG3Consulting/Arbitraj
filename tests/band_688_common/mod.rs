@@ -248,13 +248,11 @@ pub fn ask(v: &str, side: Side) -> TradeRequest {
         asset: Asset { chain: None, ticker: c.coin.into(), contract: None },
         side,
         qty: d(c.qty),
-        worst_price: arb::core::types::OwnPx::for_test(d(c.worst)),
+        worst_price: d(c.worst),
         deal_id: "d688".into(),
         route: None,
         exit_position: side == Side::Sell,
         remeasure: None,
-        cash: arb::core::types::Cash::Base,
-        client_id: None,
     }
 }
 

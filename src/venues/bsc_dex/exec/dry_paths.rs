@@ -108,6 +108,6 @@ pub async fn verified(
         mids: &q.mids,
         gas: &gas_ticker,
     };
-    let verdict = verify::run(&v, &names, &plan, gas, req.worst_price.get()).await?;
+    let verdict = verify::run(&v, &names, &plan, gas, req.worst_price).await?;
     Ok(verify_gate::outcome(ctx, verdict)?.amount_out_min)
 }

@@ -7,8 +7,6 @@
 //! Решение 227: состояние — у каждой ЧАСТИ возврата (часть = площадка, где лежат USDT; cash_return_parts.rs): set и
 //! mark_not_returned меняют часть по её площадке, остальные части не трогают. Решение 624: возврат, прерванный перезапуском, —
 //! restart.rs (что с выводом, выясняет бот: search.rs, trace.rs), «дольше срока» — late.rs.
-//! Решение 770: у каждого состояния — валюта части (cur; None — основная валюта площадки-отправителя) и её номер на
-//! площадке (no; None — первая): две части одной биржи бывают в разных валютах. Одна валюта — полей в записи нет.
 //! Решение 236: set вносит затраты части «вернулись» в итог сделки (deal_return_cost.rs) и отправляет отложенное
 //! deal.closed, когда возврат закончен (deal_closed.rs); решение 394 (ревью 3, Н4) — и «Итог группы» (group_notice.rs).
 //! Кто вызывает: core/cash_return_deal.rs (шаг после закрытия), core/ledger_load.rs (restart — возврат, прерванный
@@ -34,20 +32,6 @@ mod search;
 pub mod trace;
 pub use doubt::{CHECK, Why, settle};
 
-/// Решение 770: один исполненный обмен валют возврата — что, на что, сколько и где.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct SwapDone {
-    pub at: VenueId,
-    pub give: String,
-    pub take: String,
-    /// Отдано, в give.
-    pub given: Decimal,
-    /// Получено, в take.
-    pub got: Decimal,
-    /// Комиссия в третьей монете, в валюте сети.
-    pub fee: Decimal,
-}
-
 /// Возврат выручки USDT сделки на площадку покупки (решение 138).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
@@ -57,13 +41,6 @@ pub enum UsdtReturn {
         amount: Decimal,
         from: VenueId,
         to: VenueId,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        cur: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        no: Option<u32>,
-        /// Решение 770: вывод ещё не запрашивался (впереди обмен).
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        unasked: bool,
     },
     /// Вернулись: запрошено к выводу amount, на площадке покупки зачислено credited. Решение 236: sent — ушло с
     /// площадки после округления до точности вывода (остаток amount − sent лежит на площадке-отправителе — не затрата);
@@ -79,19 +56,6 @@ pub enum UsdtReturn {
         sent: Option<Decimal>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         fee_usd: Option<Decimal>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        cur: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        no: Option<u32>,
-        /// Решение 770: затраты возврата и обмена в валюте сети на момент завершения шага.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        cost: Option<Decimal>,
-        /// Решение 770: обмены этой части.
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        swaps: Vec<SwapDone>,
-        /// Решение 770: остаток обмена меньше шага ордера — валюта и сумма, лежит на бирже.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        rest: Option<(String, Decimal)>,
     },
     /// Не вернулись и бот сам не вернёт: сумма, где лежат, почему. Нужен перегон человеком.
     NotReturned {
@@ -104,10 +68,6 @@ pub enum UsdtReturn {
         /// Решение 611: перевод мог уйти (doubt.rs). None — старая запись: по словам причины.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         maybe_sent: Option<bool>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        cur: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        no: Option<u32>,
     },
     /// Решение 163: перегон не состоялся, а прежний вывод точно не ушёл — ждёт повтора через usdt.return_retry_s.
     /// tries — сколько повторов уже сделано (первая попытка при закрытии не считается), why — причина последнего сбоя.
@@ -118,10 +78,6 @@ pub enum UsdtReturn {
         to: VenueId,
         tries: u64,
         why: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        cur: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        no: Option<u32>,
     },
     /// Решение 163: «Перегнано вручную» — человек перевёл USDT сам; by — кто нажал (журнал и хронология).
     /// Решение 236, дополнение п. 2: credited — сколько зачислено на площадке покупки (ответ человека); затраты возврата
@@ -134,10 +90,6 @@ pub enum UsdtReturn {
         by: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         credited: Option<Decimal>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        cur: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        no: Option<u32>,
     },
 }
 

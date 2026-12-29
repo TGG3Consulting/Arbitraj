@@ -50,8 +50,6 @@ fn deal(step: Step, result: Option<i64>) -> Deal {
         },
         buy_on: VenueId("bingx".into()),
         sell_on: VenueId("bsc_dex".into()),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     };
     let mut d = Deal::new("t1CAKE".into(), dir, json!(null), Decimal::ONE);
     d.step = step;

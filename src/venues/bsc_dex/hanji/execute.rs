@@ -235,12 +235,12 @@ pub(in crate::venues::bsc_dex) async fn trade(
     if (input, output) != (o.input, o.output)
         || num::to_decimal(fixed, t.decs.0) != Some(r.qty)
         || r.qty <= rust_decimal::Decimal::ZERO
-        || r.worst_price.get() <= rust_decimal::Decimal::ZERO
+        || r.worst_price <= rust_decimal::Decimal::ZERO
         || r.remeasure.as_ref().is_some_and(|x| !x.any_executor)
     {
         return Err(stale());
     }
-    let mut limit = r.worst_price.get().checked_mul(r.qty).ok_or_else(stale)?;
+    let mut limit = r.worst_price.checked_mul(r.qty).ok_or_else(stale)?;
     if !buy && let Some(exit) = &r.remeasure {
         limit = limit.max(exit.floor);
     }

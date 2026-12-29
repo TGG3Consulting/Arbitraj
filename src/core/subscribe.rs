@@ -211,7 +211,9 @@ pub async fn sync(core: &Core, enabled: &[(VenueId, VenueKind)]) {
             super::feed_hold::mark(core, &venue, held).await;
             want
         };
+        super::subscribe_pairs::reseat(core, &venue, &want);
         if !lk(&core.inner.subs).begin(&venue, kind, &want.0, &want.1) {
+            super::subscribe_pairs::reorder(core, &venue, want);
             continue;
         }
         tokio::spawn(subscribe_one(core.clone(), venue, want));

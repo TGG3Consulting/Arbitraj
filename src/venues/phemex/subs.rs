@@ -50,6 +50,8 @@ struct Inner {
     tasks: Mutex<Vec<JoinHandle<()>>>,
     /// Фоновое обновление справочника пар текущей подписки.
     watch: Mutex<Option<JoinHandle<()>>>,
+    /// Решение 770: свежий порядок мест от ядра (contract reorder) — для следующей пересподписки (pairs_watch.rs).
+    order: Mutex<Vec<Pair>>,
     /// Поток аккаунта (решение 76): запускается с первой подпиской и живёт, пока жив канал ядра.
     account: Mutex<Option<JoinHandle<()>>>,
     /// Обновление ставок комиссии и его список символов (решение 131): тот же список — задача не перезапускается.
@@ -68,6 +70,7 @@ impl Subs {
     ) -> GatewayResult<()> {
         let _g = self.inner.gate.lock().await;
         let snap = self.start(p, assets.clone(), out.clone()).await?;
+        self.reorder(assets.clone());
         {
             let mut acc = self.inner.account.lock().unwrap_or_else(|e| e.into_inner());
             if acc.as_ref().is_none_or(|h| h.is_finished()) {
@@ -90,6 +93,16 @@ impl Subs {
             snap,
         )));
         Ok(())
+    }
+
+    /// Свежий порядок мест (решение 770): соединений не трогает. Ошибок нет.
+    pub fn reorder(&self, pairs: Vec<Pair>) {
+        *self.inner.order.lock().unwrap_or_else(|e| e.into_inner()) = pairs;
+    }
+
+    /// Последний порядок мест от ядра. Ошибок нет.
+    pub fn order(&self) -> Vec<Pair> {
+        self.inner.order.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     /// Пересподписка тем же списком монет (справочник пар изменил набор стаканов). Фоновое обновление

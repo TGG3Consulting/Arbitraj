@@ -159,17 +159,83 @@ async fn base_is_frozen_after_list_removed() {
     assert_eq!(vq::name(&s, at("mexc"), &Cash::default()).unwrap(), "USDC");
 }
 
+/// Откат: прежняя сборка отметки не знает и пишет настройку прямо в базу. Возвращает хранилище новой сборки после этого.
+async fn after_rollback(d: &std::path::Path, now: Option<&str>) -> Store {
+    let db = Db::open(&d.join("t.sqlite")).unwrap();
+    let now = now.map(|t| json!(t).to_string());
+    db.call(move |c| match now {
+        Some(v) => c.execute("UPDATE settings SET value=?1 WHERE name='venue.quote_asset' AND scope='venue:mexc'", [v]),
+        None => c.execute("DELETE FROM settings WHERE name='venue.quote_asset' AND scope='venue:mexc'", []),
+    })
+    .await
+    .unwrap();
+    open(d).await
+}
+
+/// О1: откат → сменили основную → вернулись. Причина названа, вернуть можно, поставить другую — нет.
+#[tokio::test]
+async fn base_can_be_restored_to_mark() {
+    let d = folder("restore");
+    let s = open(&d).await;
+    put(&s, "mexc", KEY, json!("USDC")).await.unwrap();
+    put(&s, "mexc", LIST, json!(["USDC", "USDT"])).await.unwrap();
+    assert_eq!(vq::drift(&s, "mexc"), None);
+    drop(s);
+    let s = after_rollback(&d, Some("USDT")).await;
+    let why = vq::drift(&s, "mexc").unwrap();
+    assert!(why.contains("— USDT, а старые записи биржи — в USDC") && why.contains("новых сделок"), "{why}");
+    put(&s, "mexc", KEY, json!("FDUSD")).await.unwrap_err();
+    // Файл с прежней валютой тоже её возвращает.
+    let r = import(&s, &[(KEY, "mexc", json!("USDC"))]).await;
+    assert!(r.failed.is_empty() && r.notes.is_empty(), "{:?}", r.notes);
+    assert_eq!((vq::drift(&s, "mexc"), list(&s, "mexc").len()), (None, 2));
+    put(&s, "mexc", KEY, json!("USDT")).await.unwrap_err();
+}
+
+/// О1: там же настройку очистили — её можно задать снова, и список сохраняется: основная — из отметки, а не первая из списка.
+#[tokio::test]
+async fn cleared_base_is_not_a_dead_end() {
+    for by_list in [false, true] {
+        let d = folder(&format!("cleared-{by_list}"));
+        let s = open(&d).await;
+        put(&s, "mexc", KEY, json!("USDC")).await.unwrap();
+        put(&s, "mexc", LIST, json!(["USDC", "USDT"])).await.unwrap();
+        drop(s);
+        let s = after_rollback(&d, None).await;
+        assert!(vq::drift(&s, "mexc").unwrap().contains("не задана"));
+        put(&s, "mexc", KEY, json!("USDT")).await.unwrap_err();
+        if by_list {
+            put(&s, "mexc", LIST, json!(["USDT", "USDC", "FDUSD"])).await.unwrap();
+        } else {
+            put(&s, "mexc", KEY, json!("USDC")).await.unwrap();
+        }
+        assert_eq!((vq::base(&s, at("mexc")).unwrap().as_str(), vq::drift(&s, "mexc")), ("USDC", None));
+    }
+}
+
+/// М1: валюту убрали из списка, её K остался — импорт пропускает эту строку, остальные принимает.
+#[tokio::test]
+async fn import_keeps_good_k_lines() {
+    let s = store("import-k").await;
+    let k = json!(["USDC 0.9997", "FDUSD 1.001"]);
+    let r = import(&s, &[(LIST, "mexc", json!(["USDT", "USDC"])), (K, "mexc", k)]).await;
+    assert!(r.failed.is_empty() && r.notes[0].contains("FDUSD пропущены"), "{:?} {:?}", reasons(&r), r.notes);
+    assert!(vq::k_of(&s, "mexc", "USDC").is_some() && vq::k_of(&s, "mexc", "FDUSD").is_none());
+}
+
 /// Отметку «список был» ставит только список; человеку и в файл она не видна.
 #[tokio::test]
 async fn mark_is_not_for_people() {
     let s = store("mark").await;
     put(&s, "mexc", LIST, json!(["USDT", "USDC"])).await.unwrap();
-    assert!(vq::is_fixed(&s, "mexc"));
-    for x in [json!(false), Value::Null] {
+    assert_eq!(vq::fixed(&s, "mexc").as_deref(), Some("USDT"));
+    for x in [json!("USDC"), Value::Null] {
         assert!(put(&s, "mexc", FIXED, x).await.unwrap_err().contains("служебная отметка"));
     }
-    assert!(!import(&s, &[(FIXED, "mexc", json!(false))]).await.failed.is_empty());
-    assert!(vq::is_fixed(&s, "mexc"));
+    // Прежняя сборка отметку выгружает: импорт её пропускает, а не жалуется.
+    let r = import(&s, &[(FIXED, "mexc", json!("USDC"))]).await;
+    assert!(r.failed.is_empty() && r.notes[0].contains("служебная отметка"), "{:?}", r.notes);
+    assert_eq!(vq::fixed(&s, "mexc").as_deref(), Some("USDT"));
     let names: Vec<String> = s.shown().into_iter().map(|x| x.0).collect();
     assert!(names.iter().any(|n| n == LIST) && !names.iter().any(|n| n == FIXED));
     let schema = arb::api::settings::schema().await.0;

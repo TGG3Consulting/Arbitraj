@@ -21,6 +21,7 @@ use arb::core::types::*;
 use arb::core::{cash_return_attempt, ledger};
 use arb::gateway::events::{MarketEvent, SpotPairState};
 use arb::settings::scope::Scope;
+use arb::settings::venue_quotes::{FIXED, LIST};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 
@@ -226,4 +227,28 @@ async fn bsc_coin_is_not_asked() {
     cash_row(&core, &None, "mexc", |i| Some(CoinNetworkInfo { deposit_enabled: false, ..i }));
     let cx = DirCtx::build(&core, &way).unwrap();
     assert_eq!((cx.usdt.chain, cx.usdt.contract), (None, Some(USDT_BSC)));
+}
+
+/// П1.1, О1: после отката основную валюту биржи сменили — новых сделок на ней нет, причина названа и в журнале; идущая доводится;
+/// вернули — торгует.
+#[tokio::test]
+async fn changed_base_currency_stops_new_deals() {
+    let (core, _) = ETHEREUM.core("770-refuse-drift", false).await;
+    tuned(&core).await;
+    set(&core, LIST, Scope::Venue("bingx".into()), json!(["USDT"])).await;
+    let way = ready(&core, Some(ETHEREUM.chain()));
+    DirCtx::build(&core, &way).expect("сходится — торгует");
+    let held = ledger::open(&core, &way, Value::Null, Decimal::ZERO, None);
+    // Как после отката: старые записи биржи — в USDC, а venue.quote_asset — USDT. Отметка ставится мимо правил записи человека.
+    let mark = |t: &'static str| core.inner.deps.settings.mark_now(FIXED, Scope::Venue("bingx".into()), move |_| Some(json!(t)), "тест").unwrap();
+    mark("USDC");
+    let e = DirCtx::build(&core, &way).err().expect("новой сделки нет");
+    assert!(e.contains("bingx: основная валюта (venue.quote_asset) — USDT, а старые записи биржи — в USDC"), "{e}");
+    DirCtx::build_held(&core, &held).expect("идущая сделка собирается");
+    arb::core::quotes::report_drift(&core).await;
+    core.inner.deps.journal.flushed().await;
+    let log = core.inner.deps.journal.list(200, None).await.unwrap();
+    assert!(log.iter().any(|x| x.kind == "core.quote_base" && x.message == e), "{e}");
+    mark("USDT");
+    DirCtx::build(&core, &way).expect("сошлось — торгует");
 }

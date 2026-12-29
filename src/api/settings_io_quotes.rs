@@ -5,7 +5,8 @@
 //!   файла;
 //! • в файле есть и список — действует он; venue.quote_asset файла берётся, только если у биржи её не было.
 //!
-//! Список — раньше коэффициентов (order): коэффициент принимается только у валюты списка. Что поменялось — в report.notes.
+//! Список — раньше коэффициентов (order): коэффициент принимается только у валюты списка; лишние строки пропускаются, годные
+//! принимаются. Служебная отметка (её отдаёт экспорт прежней сборки) пропускается. Что поменялось — в report.notes.
 //! Кто вызывает: api/settings_io_apply.rs (apply). От чего зависит: settings/venue_quotes.rs, api/settings_io_fmt.rs (Entry).
 //! Настройки: venue.quote_asset, venue.quote_list, venue.quote_k [биржа].
 
@@ -16,7 +17,7 @@ use serde_json::{Value, json};
 use crate::core::types::VenueId;
 use crate::settings::store::Store;
 use crate::settings::value::Scope;
-use crate::settings::venue_quotes::{K, KEY, LIST, is_fixed, own};
+use crate::settings::venue_quotes::{FIXED, K, KEY, LIST, fixed, own, split_k};
 
 use super::settings_io_fmt::Entry;
 
@@ -44,9 +45,17 @@ pub enum Take {
     Skip(String),
 }
 
-/// Что делает: правило шапки для venue.quote_asset. Принимает: хранилище, запись файла (имя, область, значение), есть ли в
+/// Что делает: правила шапки. Принимает: хранилище, запись файла (имя, область, значение), есть ли в
 /// файле список этой биржи. Возвращает: Take. Ошибок нет: неверное значение откажет Store::set.
 pub fn take(s: &Store, name: &str, scope: &Scope, value: &Value, listed: bool) -> Take {
+    if name == FIXED {
+        return Take::Skip(format!("{FIXED}: служебная отметка бота — из файла не берётся"));
+    }
+    if let (K, Scope::Venue(id)) = (name, scope) {
+        let Some((good, extra)) = split_k(s, id, value).filter(|x| !x.1.is_empty()) else { return Take::Same };
+        let note = format!("{K} у {id}: {} пропущены — таких валют нет в списке биржи", extra.join(", "));
+        return if good == json!([]) { Take::Skip(note) } else { Take::Other(K, good, note) };
+    }
     let (KEY, Scope::Venue(id), Some(new)) = (name, scope, value.as_str().map(str::trim)) else {
         return Take::Same;
     };
@@ -57,7 +66,9 @@ pub fn take(s: &Store, name: &str, scope: &Scope, value: &Value, listed: bool) -
             _ => Take::Same,
         };
     }
-    if !is_fixed(s, id) {
+    // Списка не было или файл возвращает основную валюту, сменённую после отката.
+    let main = fixed(s, id);
+    if main.is_none() || main.as_deref() == Some(new) && now != main {
         return Take::Same;
     }
     let note = format!("{LIST} у {id}: теперь одна валюта {new} (в файле только {KEY}); {KEY} не менялась");

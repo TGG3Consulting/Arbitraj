@@ -15,7 +15,7 @@
 //! Скидки за удержание OKB у OKX нет (справка «Trading Fee Rules FAQ»: «The platform currently doesn't offer a feature
 //! that lets you offset trading fees by holding OKB») — урок 23 (скидка своей монетой, решение 158) неприменим.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
@@ -36,12 +36,16 @@ pub const MAX_REQUESTS_PER_SEC: u64 = 2;
 pub struct Rates {
     pub taker: Decimal,
     pub maker: Decimal,
+    /// Ставка группы пары (feeGroup). false — группы нет в справочнике или в ответе: взята общая taker / maker.
+    pub of_group: bool,
 }
 
 /// Ставки по instId. Дешёво клонируется.
 #[derive(Clone, Default)]
 pub struct Fees {
     cache: Arc<RwLock<HashMap<String, Rates>>>,
+    /// Пары без группы ставок, о которых журнал уже знает.
+    told: Arc<RwLock<HashSet<String>>>,
 }
 
 impl Fees {
@@ -55,6 +59,13 @@ impl Fees {
                 format!("OKX {symbol}: ставка комиссии ещё не получена — котировки нет"),
             ))
         })
+    }
+
+    /// Строка журнала о парах, у которых ставка взята общая: о каждой — один раз за запуск. Принимает: instId пар круга. Ошибок нет.
+    pub fn news(&self, common: &[String]) -> Option<String> {
+        let mut told = self.told.write().unwrap_or_else(|p| p.into_inner());
+        let new: Vec<&str> = common.iter().filter(|s| told.insert(s.to_string())).map(String::as_str).collect();
+        (!new.is_empty()).then(|| format!("Ставка комиссии OKX: группы ставок пары нет в справочнике или в ответе — взята общая: {}", new.join(", ")))
     }
 
     /// Фоновое обновление ставок по списку instId: по одной паре, не чаще venue.fee_requests_per_sec, круг — раз в
@@ -88,10 +99,13 @@ impl Fees {
             // Решения 149, 449 (общее правило): номер изменения секретов на начало круга — круг со сбоями
             // повторяется сразу после разблокировки / смены секретов, а не через venue.fee_retry_s.
             let secrets_gen = crate::secrets::vault::generation();
-            let mut failed = false;
+            let (mut failed, mut common) = (false, vec![]);
             for sym in &list {
                 match fetch(&ctx, sym, symbols.fee_group(sym).as_deref()).await {
                     Ok(r) => {
+                        if !r.of_group {
+                            common.push(sym.clone());
+                        }
                         let mut c = self.cache.write().unwrap_or_else(|p| p.into_inner());
                         c.insert(sym.clone(), r);
                     }
@@ -102,6 +116,9 @@ impl Fees {
                     }
                 }
                 tokio::time::sleep(gap).await;
+            }
+            if let Some(m) = self.news(&common) {
+                ctx.log(Level::Warn, "venue.fees", m).await;
             }
             let retry = failed.then(|| ctx.int("venue.fee_retry_s").ok()).flatten();
             crate::secrets::wait::sleep_or_change(
@@ -123,14 +140,18 @@ pub async fn fetch(ctx: &Ctx, inst: &str, group: Option<&str>) -> GatewayResult<
     parse(rest::first(&data, "trade-fee")?, group)
 }
 
-/// Разбор строки trade-fee: ставка бота = −taker, −maker (знак — в шапке) строки feeGroup с группой пары; группы нет в справочнике или
-/// в ответе — общие taker, maker. Ошибка BadResponse — нет поля.
+/// Разбор строки trade-fee: ставка бота = −taker, −maker (знак — в шапке) строки feeGroup с группой пары. Группы нет в справочнике или в
+/// ответе, или её числа не разобраны — общие taker, maker, как до решения 770: торговля не встаёт. Ошибка BadResponse — нет и их.
 pub fn parse(row: &serde_json::Value, group: Option<&str>) -> GatewayResult<Rates> {
     let groups = row.get("feeGroup").and_then(serde_json::Value::as_array);
     let own = groups.zip(group).and_then(|(all, id)| all.iter().find(|g| num::text_opt(g, "groupId").as_deref() == Some(id)));
-    let row = own.unwrap_or(row);
-    Ok(Rates {
-        taker: -num::dec(row, "taker")?,
-        maker: -num::dec(row, "maker")?,
-    })
+    match own.map(|g| rates(g, true)) {
+        Some(Ok(r)) => Ok(r),
+        _ => rates(row, false),
+    }
+}
+
+/// Ставки из полей taker, maker. Ошибка BadResponse — нет поля.
+fn rates(row: &serde_json::Value, of_group: bool) -> GatewayResult<Rates> {
+    Ok(Rates { taker: -num::dec(row, "taker")?, maker: -num::dec(row, "maker")?, of_group })
 }

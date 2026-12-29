@@ -514,8 +514,6 @@ fn single_currency_precheck_hint() {
     alone(async {
         let d1 = desk("hint").await;
         d1.r.s.set("precheck.fast_recalc", None, serde_json::json!(true)).await;
-        d1.r.settled().await;
-        d1.market();
         let mut t = vec![];
         for q in ["7000", "11000", "1"] {
             let fast = Opts { qty: Some(d(q)), ..Opts::default() };
@@ -523,6 +521,7 @@ fn single_currency_precheck_hint() {
         }
         let mut dex = way();
         dex.sell_on = v("bsc_dex");
+        d1.r.s.coins(true, &["bingx", "bsc_dex"]);
         // Первый расчёт запоминает точки кривой, второй — на том же объёме — берёт подсказку, третий — на просевшем стакане.
         let ask = async |fast: Opts| Box::pin(precheck::run(&d1.r.s.core, &dex, false, fast, None)).await.map(|(c, l, _)| (c, l));
         let first = ask(Opts::default()).await;

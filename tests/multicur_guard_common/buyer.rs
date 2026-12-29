@@ -124,6 +124,9 @@ impl Venue for Buyer {
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         if req.side == Side::Buy { Ok(self.bought(req)) } else { self.lane.trade(req).await }
     }
+    async fn check_order(&self, _: &TradeRequest) -> GatewayResult<()> {
+        Ok(())
+    }
     async fn trade_market_sell(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         self.lane.trade_market_sell(req).await
     }

@@ -107,8 +107,13 @@ pub fn loaded(core: &Core, v: &VenueId) -> Vec<String> {
     known(core, v).into_iter().filter(|t| *t != main).collect()
 }
 
-/// Деньги ли этот тикер на бирже. Ошибок нет.
+/// Деньги ли этот тикер на бирже. Зовётся на каждое событие баланса: основная валюта — одно чтение настройки, как раньше (критик П3.2,
+/// О2). Ошибок нет.
 pub fn is_money(core: &Core, v: &VenueId, ticker: &str) -> bool {
+    let at = At { venue: Some(&v.0), coin: None };
+    if venue_quotes::base(&core.inner.deps.settings, at).is_ok_and(|main| main == ticker) {
+        return true;
+    }
     known(core, v).iter().any(|t| t == ticker)
 }
 

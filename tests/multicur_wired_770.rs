@@ -121,7 +121,7 @@ async fn end_of_return_drops_currency_at_once() {
     let (core, s) = wired("wired-return", rows()).await;
     until("LINK без списка", &s, || have(&core) == ["LINK"]).await;
     list(&s, json!(["USDT", "USDC"])).await;
-    until("обе пары", &s, || have(&core).contains(&"LINK/USDC".to_string())).await;
+    until("обе пары", &s, || have(&core).contains(&"LINK/USDC".to_string()) && !s.sent_with("LINK-USDC").is_empty()).await;
     // Продано в паре к USDC, выручка возвращается; USDC из списка убрали.
     let asset = core.inner.coins.read().unwrap().live.iter().find(|c| c.asset.ticker == "LINK").unwrap().asset.clone();
     let dir = Direction { asset, buy_on: v("gate"), sell_on: v("bingx"), buy_cash: Cash::Base, sell_cash: named("USDC") };

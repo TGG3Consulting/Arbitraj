@@ -62,7 +62,7 @@ pub async fn subscribe(
     }
     symbols.ensure_fresh(ctx).await?;
     let snap = Snapshot::of_pairs(symbols, &assets);
-    note(ctx, &snap).await;
+    note(ctx, &assets, &snap).await;
     // Ядру — состояние пар и монеты, которыми можно торговать через API (pairs.rs): по ним ядро ставит причины отсева
     // и подписывает DEX (core/subscribe.rs). Шлётся при каждой подписке, в том числе пустой (площадка выключена — пар нет).
     let loaded_at = symbols
@@ -94,10 +94,10 @@ pub async fn subscribe(
 }
 
 /// Запись в журнал: монеты без торгуемой пары и пары, закрытые для API. Ошибок нет.
-async fn note(ctx: &Ctx, snap: &Snapshot) {
+async fn note(ctx: &Ctx, assets: &[Pair], snap: &Snapshot) {
     let mut lines = vec![];
-    // Решение 770: пары к другой валюте — отдельной записью (gateway/by_pair.rs).
-    let missing = by_pair::missing_main(&ctx.journal, super::ctx::ID, &snap.missing).await;
+    // Решение 770: пара обмена и пары к другой валюте — отдельными записями (gateway/by_pair.rs).
+    let missing = by_pair::missing_main(&ctx.journal, &ctx.settings, super::ctx::ID, assets, &snap.missing).await;
     if !missing.is_empty() {
         lines.push(format!(
             "BingX: нет торгуемой пары для {} монет: {}",

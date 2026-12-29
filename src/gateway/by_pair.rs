@@ -5,12 +5,16 @@
 //! о монетах подписки без пары.
 //! Кто вызывает: у всех бирж, кроме CoinEx, — symbols, book, book_rest; страховки стакана bybit/backup.rs, okx/backup.rs,
 //! binance/fast.rs, htx/book_mode.rs, htx/fast_resync.rs, kraken/standby.rs, phemex/book_pick.rs.
-//! missing_main — market.rs тех же бирж. От чего зависит: core/types (Cash), storage/journal.rs. Настройки: нет.
+//! missing_main — market.rs тех же бирж. От чего зависит: core/types (Cash, Pair), storage/journal.rs,
+//! settings/venue_quotes.rs. Настройки: venue.quote_asset (missing_main).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, RwLock};
 
-use crate::core::types::Cash;
+use crate::core::types::{Cash, Pair};
+use crate::settings::read::At;
+use crate::settings::store::Store;
+use crate::settings::venue_quotes;
 use crate::storage::journal::{Journal, Level};
 
 /// Значения по (тикер, валюта).
@@ -119,11 +123,38 @@ pub fn name(ticker: &str, cash: &Cash) -> String {
     }
 }
 
-/// Монеты подписки без торгуемой пары (имена — как у `name`). У пары к другой валюте это норма, а не предупреждение: таких пар у биржи мало —
-/// одна запись Info с числом, без списка. Принимает: журнал, ID биржи. Возвращает: монеты без пары к основной валюте — о них адаптер
-/// предупреждает сам, прежним текстом. Ошибок нет.
-pub async fn missing_main<'a>(journal: &Journal, venue: &str, missing: &'a [String]) -> Vec<&'a str> {
-    let (other, main): (Vec<&str>, Vec<&str>) = missing.iter().map(String::as_str).partition(|n| n.contains('/'));
+/// Монеты подписки без торгуемой пары (имена — как у `Pair`). Пара обмена между двумя деньгами подписана в обе стороны, а есть у биржи обычно
+/// одна: вторая — молча, нет ни одной — предупреждение. У пары монеты к другой валюте это норма: таких пар у биржи мало — одна запись Info с
+/// числом, без списка. Принимает: журнал, настройки, ID биржи, пары подписки, имена пар, которых нет. Возвращает: монеты без пары к основной
+/// валюте — о них адаптер предупреждает сам, прежним текстом. Ошибок нет.
+pub async fn missing_main<'a>(journal: &Journal, settings: &Store, venue: &str, pairs: &[Pair], missing: &'a [String]) -> Vec<&'a str> {
+    // Списка валют нет и сделок в другой валюте нет — разбирать нечего.
+    if pairs.iter().all(|p| p.cash().is_base()) {
+        return missing.iter().map(String::as_str).collect();
+    }
+    let main = venue_quotes::base(settings, At { venue: Some(venue), coin: None }).unwrap_or_default();
+    let quote = |p: &Pair| match p.cash() {
+        Cash::Named(t) => t.to_string(),
+        _ => main.clone(),
+    };
+    // Пара (что, за что) → её имя. Пара обмена — та, у которой подписана и обратная.
+    let names: HashMap<(String, String), String> = pairs.iter().map(|p| ((p.ticker.clone(), quote(p)), p.to_string())).collect();
+    let no: HashSet<&str> = missing.iter().map(String::as_str).collect();
+    let (mut swaps, mut lost) = (HashSet::new(), vec![]);
+    for ((a, b), name) in &names {
+        let Some(back) = names.get(&(b.clone(), a.clone())) else { continue };
+        swaps.insert(name.as_str());
+        if a < b && no.contains(name.as_str()) && no.contains(back.as_str()) {
+            lost.push(format!("{a} и {b}"));
+        }
+    }
+    if !lost.is_empty() {
+        lost.sort();
+        let m = format!("подписка: у биржи нет пары обмена между валютами ни в одну сторону: {}", lost.join(", "));
+        let _ = journal.write(Level::Warn, "venue.subscribe", Some(venue), m, None).await;
+    }
+    let coins = missing.iter().map(String::as_str).filter(|n| !swaps.contains(n));
+    let (other, main): (Vec<&str>, Vec<&str>) = coins.partition(|n| n.contains('/'));
     if !other.is_empty() {
         let m = format!("подписка: нет торгуемой пары к другой валюте списка у {} монет", other.len());
         let _ = journal.write(Level::Info, "venue.subscribe", Some(venue), m, None).await;

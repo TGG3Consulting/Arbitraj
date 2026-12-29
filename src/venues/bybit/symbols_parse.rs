@@ -23,7 +23,7 @@ use super::symbols::{SymbolRules, status_code};
 /// Разбор instruments-info: пары с котируемой монетой quote (ключ — тикер монеты).
 /// Ошибка BadResponse — нет list или у пары нет обязательных полей.
 pub fn parse_list(data: &Value, quote: &str) -> GatewayResult<HashMap<String, SymbolRules>> {
-    of_quote(data, quote)?.map(|s| pair(s)).collect()
+    of_quote(data, quote)?.map(pair).collect()
 }
 
 /// То же по другой валюте (решение 770): пара с неразборчивым полем не роняет справочник, а пропускается. Возвращает: пары и

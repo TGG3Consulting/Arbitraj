@@ -1,8 +1,9 @@
 //! Файл: tests/multicur_channels_770.rs
-//! Что делает: решение 770, П2.1 — вторая валюта помещается в пределы каналов биржи (проект, 9.2): таблица «сейчас / станет / предел»
-//! для MEXC, KuCoin, BingX и настоящий адаптер MEXC — подписок на соединение не больше 30, лишние пары уходят в новые соединения.
-//! Числа пар: KuCoin — из записанного справочника; MEXC и BingX — живые справочники 28.12.2026 (таблица 9.2), записи их в
-//! репозитории нет. Остальные биржи добавляют пакеты П2.2 и П2.3.
+//! Что делает: решение 770, П2.1 и П2.2 — вторая валюта помещается в пределы каналов биржи (проект, 9.2): таблица «сейчас / станет /
+//! предел» и настоящие адаптеры: MEXC — подписок на соединение не больше 30, лишние пары уходят в новые соединения; OKX — предел 30
+//! соединений на канал относится к каналам счёта, при списке валют к стаканам не применяется, без списка — как раньше.
+//! Числа пар: KuCoin и Bybit — из записанных справочников; остальные — живые справочники 28.12.2026 (таблица 9.2): целиком они в
+//! репозиторий не кладутся. Биржи П2.3 добавит их пакет.
 //! Кто вызывает: cargo test. От чего зависит: tests/multicur_pairs_common, постоянные адаптеров.
 
 #[path = "common/lost_reply_619.rs"]
@@ -13,6 +14,7 @@ mod multicur_pairs_common;
 
 use std::collections::BTreeMap;
 
+use arb::gateway::errors::GatewayResult;
 use arb::venues::{bingx, kucoin, mexc};
 use multicur_pairs_common::{BASE, listing, named, pair, row, shop};
 use serde_json::{Value, json};
@@ -36,6 +38,12 @@ impl Row {
     }
 }
 
+/// Пар к валюте в записанном справочнике Bybit.
+fn bybit_pairs(quote: &str) -> usize {
+    let all = band_688_common::recorded("tests/data/cex_samples_2026_11_04/bybit_instruments_spot.json");
+    all["result"]["list"].as_array().unwrap().iter().filter(|r| r["quoteCoin"] == quote).count()
+}
+
 /// Пар к валюте в записанном справочнике KuCoin (торгуются или нет — верхняя граница).
 fn kucoin_pairs(quote: &str) -> usize {
     let text = cex_public_common::read("tests/data/cex_samples_2026_11_04/kucoin_symbols_v2.json").unwrap();
@@ -57,10 +65,15 @@ fn second_currency_fits_channels() {
             conns: Some(800),
         },
         Row { venue: "bingx", pairs: (530, 22), topics: bingx::market::MAX_TOPICS_PER_CONN as usize, per_pair: 1, per_topic: 1, conns: None },
+        // Пределы — docs бирж, те же числа в market.rs: Bybit 100 тем, Binance 1024 потока, Bitget 1000 каналов на соединение. У Gate и
+        // OKX предела пар на соединение в документации нет — делит настройка venue.ws_symbols_per_conn.
+        Row { venue: "bybit", pairs: (bybit_pairs("USDT"), bybit_pairs("USDC")), topics: 100, per_pair: 1, per_topic: 1, conns: None },
+        Row { venue: "binance", pairs: (541, 255), topics: 1024, per_pair: 1, per_topic: 1, conns: None },
+        Row { venue: "bitget", pairs: (3577, 31), topics: 1000, per_pair: 1, per_topic: 1, conns: None },
     ];
     let got: Vec<_> = rows.iter().map(|r| (r.venue, r.conns(r.pairs.0), r.conns(r.pairs.0 + r.pairs.1))).collect();
-    // MEXC — до +15 соединений; у KuCoin и BingX вторая валюта помещается в прежние.
-    assert_eq!(got, [("mexc", 77, 91), ("kucoin", 1, 1), ("bingx", 3, 3)]);
+    // MEXC — до +14 соединений, Bybit — +1; у остальных вторая валюта помещается в прежние.
+    assert_eq!(got, [("mexc", 77, 91), ("kucoin", 1, 1), ("bingx", 3, 3), ("bybit", 4, 5), ("binance", 1, 1), ("bitget", 4, 4)]);
     for r in rows {
         assert!(r.conns.is_none_or(|max| r.conns(r.pairs.0 + r.pairs.1) <= max), "{}", r.venue);
     }
@@ -81,7 +94,12 @@ async fn mexc_second_currency_opens_new_connections() {
     }
     let coins: Vec<String> = (0..8).map(|i| format!("COIN{i}")).collect();
     let quotes = [("USDT", BASE), ("USDC", named("USDC"))];
-    listing(&s.e, "mexc", quotes.iter().flat_map(|(q, _)| coins.iter().map(move |c| row("mexc", c, q))).collect());
+    let copy = |c: &str, q: &str| {
+        let mut r = row("mexc", "CAKE", q);
+        (r["symbol"], r["baseAsset"]) = (json!(format!("{c}{q}")), json!(c));
+        r
+    };
+    listing(&s.e, "mexc", quotes.iter().flat_map(|(q, _)| coins.iter().map(move |c| copy(c, q))).collect());
     let pairs = quotes.iter().flat_map(|(_, cash)| coins.iter().map(move |c| pair(c, cash.clone()))).collect();
     let (_rx, _, seen) = s.subscribe(pairs, &["USDT", "USDC"]).await;
     assert_eq!(seen.len(), 16);
@@ -92,4 +110,34 @@ async fn mexc_second_currency_opens_new_connections() {
     let mut counts: Vec<usize> = by_conn.into_values().collect();
     counts.sort();
     assert_eq!(counts, [2, 30]);
+}
+
+/// OKX с 31 монетой по одной паре на соединение: стаканам нужно 31 соединение.
+async fn okx_31(list: bool) -> GatewayResult<()> {
+    let s = shop(if list { "okx-list" } else { "okx-one" }, "okx").await;
+    s.set("venue.ws_symbols_per_conn", json!(1)).await;
+    if list {
+        s.set("venue.quote_list", json!(["USDT", "USDC"])).await;
+    }
+    let coins: Vec<String> = (0..31).map(|i| format!("COIN{i}")).collect();
+    let copy = |c: &String| {
+        let mut r = row("okx", "LINK", "USDT");
+        (r["instId"], r["baseCcy"]) = (json!(format!("{c}-USDT")), json!(c));
+        r
+    };
+    listing(&s.e, "okx", coins.iter().map(copy).collect());
+    let (tx, _rx) = tokio::sync::mpsc::channel(256);
+    let loaded = if list { vec!["USDT".to_string(), "USDC".to_string()] } else { vec![] };
+    s.x.subscribe_market(coins.iter().map(|c| pair(c, BASE)).collect(), loaded, tx).await
+}
+
+#[tokio::test]
+async fn okx_books_ignore_account_limit() {
+    okx_31(true).await.unwrap();
+}
+
+#[tokio::test]
+async fn okx_single_currency_unchanged() {
+    let e = okx_31(false).await.unwrap_err();
+    assert!(e.message.contains("31 соединений, а на канал не больше 30"), "{}", e.message);
 }

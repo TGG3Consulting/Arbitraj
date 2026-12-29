@@ -1,0 +1,21 @@
+# Временная ветка test/multicur-snap-770 решения 770 (не вливать): два теста сети денег.
+name: Multicur 770 net
+on:
+  push:
+    branches: ["test/multicur-snap-770"]
+env:
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: multicur-770
+      - run: sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
+      - run: cargo test --locked --no-fail-fast --test multicur_adapters_770 --test multicur_orders_770 --test multicur_channels_770 --test multicur_bingx_turn_770 --test cash_return_drift_770 --test cash_withdraw_closed_731 --test multicur_feed_770 --test cash_base_guard_770 --test cash_tag_guard_770 --test ask_door_guard_770 --test quote_asset_reads_guard_770 --test symbols_quote_542 --test symbols_quote_542_all --test quiet_rest_book_t79 --test rest_book_238 --test band_sell_688 --test band_venues_688 --test band_book_688 --test core_delist --test delist_parse --test delist_sources --test deep_venues_751 --test okx_order_result --test okx_book_backup --test bybit_backup_428 --test gate_fast_book --test bybit_real_data --test limits_662 --test limits_entry_662 --test limits_exec_rules_662 --test limits_money_662 --test price_band_390 --test own_order_619 --test bingx_rate_block_684 --test core_usdt_return_retry --test core_usdt_return_manual

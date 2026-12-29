@@ -251,7 +251,7 @@ impl Job {
                     return Err(No::Book(format!("стакан {name} старше {max} мс")));
                 }
                 match (book.best(Side::Sell), book.best(Side::Buy)) {
-                    (Some(bid), Some(ask)) if bid.get() > Decimal::ZERO && ask.get() > Decimal::ZERO => Ok(((bid.get() + ask.get()) / Decimal::TWO, name)),
+                    (Some(bid), Some(ask)) if bid.get() > Decimal::ZERO && ask >= bid => Ok(((bid.get() + ask.get()) / Decimal::TWO, name)),
                     _ => Err(No::Book(format!("стакан {name} негоден: нет покупателя или продавца либо цены перекрещены"))),
                 }
             })
@@ -264,11 +264,11 @@ impl Job {
             }
             None => {
                 let m = crate::market_rd!(self.core.inner.market);
-                if let Some((t, _, quote)) = sides.iter().find(|(t, q, _)| t == q && m.pair(&self.venue, t, q).is_some()) {
+                if let Some((t, _, quote)) = sides.iter().find(|(t, q, _)| m.pair(&self.venue, t, q).is_some()) {
                     return Err(No::Paused(format!("торги парой {t}/{quote} на бирже остановлены")));
                 }
                 // «Пары нет» — только если её спрашивали и ответ биржи уже применён: иначе валюту только что добавили.
-                let asked = |t: &str| t == main || t != main;
+                let asked = |t: &str| t == main || m.listed(&self.venue, t);
                 if asked(cur) && asked(usdt) {
                     Err(No::Pair(format!("пары {cur}/{usdt} у биржи нет, задайте K вручную")))
                 } else {
@@ -315,7 +315,7 @@ impl Job {
             self.told.insert(cur.to_string(), why.clone());
             deps.log(if person { Level::Warn } else { Level::Info }, LOG, Some(&self.venue.0), text, None).await;
         }
-        if person && self.missing.insert(cur.to_string()) {
+        if person && have.is_none() && self.missing.insert(cur.to_string()) {
             let then = match have {
                 Some(k) => format!("Действует прежний коэффициент {}", show(k)),
                 None => "Пары, которым он нужен, не торгуются; остальные работают".to_string(),

@@ -107,7 +107,7 @@ pub fn need_k(core: &Core, v: &VenueId) -> Vec<String> {
     // Площадки DEX в игре нет — валюта сети неизвестна: сравниваются валюты биржи между собой.
     let nets = Some(net_currencies(core)).filter(|n| !n.is_empty()).unwrap_or_else(|| own.clone());
     let mut out: Vec<String> = vec![];
-    for (a, d) in own.iter().flat_map(|a| nets.iter().map(move |d| (a, d))).filter(|(a, d)| a != d || a == d) {
+    for (a, d) in own.iter().flat_map(|a| nets.iter().map(move |d| (a, d))).filter(|(a, d)| a != d) {
         for t in [a, d] {
             if t != venue_quotes::K_MEASURE && !out.contains(t) {
                 out.push(t.clone());

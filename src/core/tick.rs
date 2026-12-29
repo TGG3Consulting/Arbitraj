@@ -48,7 +48,7 @@ pub(super) fn schedule_book(
     }
     // Решение 770: кадр не монеты или USDT (он бывает и монетой) — может быть, пары обмена: её ждёт задача K (cash_rate_job.rs). Никто не ждёт —
     // одно чтение счётчика, замков нет.
-    if !coin {
+    if !coin || ticker == crate::settings::venue_quotes::K_MEASURE {
         core.inner.cash_rates.frame(venue);
     }
 }

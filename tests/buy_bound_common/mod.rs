@@ -103,7 +103,7 @@ pub fn calc(v: &Value, ticker: &str) -> Calc {
         sell_quote: quote(Side::Sell, "bingx", &a, sell_qty, proceeds / sell_qty),
         at: Utc::now(),
         spend_max: invested * d("1.005"),
-        buy_worst: avg * d("1.005"),
+        buy_worst: arb::core::types::UnitPx::for_test(avg * d("1.005")),
         buy_band: false,
         spend_fee: zero,
         size: None,

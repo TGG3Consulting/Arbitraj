@@ -26,7 +26,7 @@ async fn plan_buy_worst_is_deepest_level_of_plan_book() {
         cash: arb::core::types::Cash::Base,
     };
     let deepest = arb::gateway::frozen::deepest(&book, Side::Buy, plan.qty).unwrap();
-    assert_eq!(plan.buy_worst, deepest, "худший уровень покупки плана");
-    assert!(plan.buy_worst >= plan.buy_quote.avg_price);
-    assert_eq!(plan.spend_max, plan.qty * plan.buy_worst + plan.spend_fee);
+    assert_eq!(plan.buy_worst.get(), deepest, "худший уровень покупки плана");
+    assert!(plan.buy_worst.get() >= plan.buy_quote.avg_price);
+    assert_eq!(plan.spend_max, plan.qty * plan.buy_worst.get() + plan.spend_fee);
 }

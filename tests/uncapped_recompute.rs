@@ -265,8 +265,8 @@ async fn window_recompute_equals_snapshot() {
     // Снимок того же стакана (решение 217) — источник Live со снимком.
     let c = cx(&rec, "mexc");
     let fz = Frozen {
-        a: Arc::new(frozen_side(&a.book, Side::Buy)),
-        b: Arc::new(frozen_side(&b.book, Side::Sell)),
+        a: arb::core::ask::View::over(Arc::new(frozen_side(&a.book, Side::Buy))),
+        b: arb::core::ask::View::over(Arc::new(frozen_side(&b.book, Side::Sell))),
         at: t,
         decided: None,
     };
@@ -464,8 +464,8 @@ async fn recompute_end_to_end() {
         b.remove(&VenueId(v.into())).unwrap().unwrap().book
     };
     let fz = Frozen {
-        a: Arc::new(frozen_side(&book("bingx"), Side::Buy)),
-        b: Arc::new(frozen_side(&book("mexc"), Side::Sell)),
+        a: arb::core::ask::View::over(Arc::new(frozen_side(&book("bingx"), Side::Buy))),
+        b: arb::core::ask::View::over(Arc::new(frozen_side(&book("mexc"), Side::Sell))),
         at: t,
         decided: None,
     };

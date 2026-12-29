@@ -1,0 +1,9 @@
+fn cycle_balance(&self, _key: &str) -> GatewayResult<Option<Balance>>
+fn dex_cycles(&self) -> GatewayResult<Vec<crate::core::types::DexCycle>>
+fn dex_cycle_tally(&self) -> Vec<(String, serde_json::Value)>
+fn dex_cycle_quote( &self, cycle: &crate::core::types::DexCycle, input: Decimal, with_wallet: bool, ) -> GatewayResult<crate::core::types::CycleQuote>
+fn dex_cycle_trade( &self, req: crate::core::types::CycleTradeRequest, ) -> GatewayResult<crate::core::types::CycleTradeResult>
+fn cycles_on_own_pools(&self) -> bool
+fn dex_convert_quote( &self, currency: &Asset, base: &Asset, qty: Decimal, ) -> GatewayResult<Quote>
+fn dex_convert_trade( &self, currency: &Asset, req: TradeRequest, ) -> GatewayResult<TradeResult>
+fn dex_convert_resolve( &self, currency: &Asset, req: TradeRequest, pending: &super::pending::PendingRef, ) -> GatewayResult<Option<TradeResult>>

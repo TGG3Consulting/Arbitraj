@@ -51,7 +51,7 @@ async fn worst_now(core: &Core, deal: &Deal) -> Option<Decimal> {
             .await
             .ok()?,
     };
-    Some(w.price)
+    Some(w.price.get())
 }
 
 #[cfg(test)]

@@ -44,9 +44,9 @@ impl Source for Src<'_> {
         Ok(q)
     }
 
-    fn worst(&self, dd: &Direction, sell: bool, qty: Decimal, avg: Decimal) -> Result<Decimal, Fail> {
+    fn worst(&self, dd: &Direction, sell: bool, qty: Decimal, avg: Decimal) -> Result<arb::core::types::Px, Fail> {
         // У DEX пары нет — пределов ордера нет; худшая цена продажи на выбор не влияет.
-        if sell { Ok(avg) } else { self.live.worst(dd, false, qty, avg) }
+        if sell { Ok(arb::core::types::Px::same(arb::core::types::OwnPx::for_test(avg))) } else { self.live.worst(dd, false, qty, avg) }
     }
 
     async fn withdraw(&self, cx: &DirCtx, amount: Decimal) -> Result<Vec<Cost>, Fail> {
@@ -168,7 +168,7 @@ fn book(rec: &Rec) -> FrozenBook {
 /// Подбор объёма целиком. Принимает: стенд, запись BingX, бюджет, монеты впереди, точек за раз. Ошибки: как у search.
 pub async fn run(st: &Stand, rec: &Rec, budget: Decimal, off: Decimal, points: u32) -> Result<Found<Calc>, Fail> {
     let cx = cx(rec);
-    let side = Arc::new(book(rec));
+    let side = arb::core::ask::View::over(Arc::new(book(rec)));
     let fz = Frozen { a: side.clone(), b: side, at: Utc::now(), decided: None };
     let src = Src { live: Live { core: &st.core, src: Some(&fz) }, st, off };
     let mut p = size_common::params(rec, Dir::BingxToDex, budget);

@@ -212,7 +212,7 @@ fn flag_off_no_marks_then_count_from_first_frame() {
     // Выключено: кадры применяются, отметок нет.
     m.apply(MarketEvent::Book(cake(t0)));
     m.apply(MarketEvent::Book(cake(at(t0, 100))));
-    assert!(m.book(&bingx(), "CAKE").is_some());
+    assert!(m.book_raw(&bingx(), "CAKE", &arb::core::types::Cash::Base).is_some());
     assert_eq!(since(&m, "10"), None);
     // Включили — до нового кадра отметок нет; первый кадр после включения (содержимое то же) — начало отсчёта.
     m.set_book_marks(true, HashMap::new());

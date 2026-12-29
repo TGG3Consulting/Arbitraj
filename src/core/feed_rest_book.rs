@@ -40,9 +40,8 @@ pub async fn install(
         .map_err(|e| e.message)?;
     let touched = {
         let mut m = crate::market_wr!(core.inner.market);
-        let newer = m
-            .book(venue, ticker)
-            .is_some_and(|x| x.received_at.timestamp_millis() > b.sent_ms);
+        let newer = super::ask::own_book(&m, venue, ticker, &book.cash)
+            .is_some_and(|x| x.at().timestamp_millis() > b.sent_ms);
         (!newer).then(|| m.apply(MarketEvent::Book(book)))
     };
     if let Some(Touched::Book {

@@ -33,7 +33,7 @@ use super::op_error::OpError;
 
 /// Хватает ли строк на количество. Только память. Ошибок нет.
 fn fits(b: &Book, qty: Decimal) -> bool {
-    b.snap.book().is_none_or(|x| coins(x) >= qty)
+    b.snap.own().is_none_or(|x| coins(x) >= qty)
 }
 
 /// Что делает: стакан для продажи `qty` монет — обычный (exec_book::book), а не хватило — самый полный. Принимает: ядро, биржу,
@@ -57,7 +57,7 @@ pub(super) async fn enough(core: &Core, v: &VenueId, a: &Asset, cash: &Cash, qty
 async fn deeper(core: &Core, v: &VenueId, a: &Asset, cash: &Cash, qty: Decimal, first: Book, manual: bool) -> Book {
     let on = super::venue_ticker::on_venue(core, a, v);
     let key = (v.clone(), on.ticker.clone());
-    let (Ok(x), Some(rows)) = (core.inner.deps.gw.get(v).await, first.snap.book().map(|b| b.bids.len())) else {
+    let (Ok(x), Some(rows)) = (core.inner.deps.gw.get(v).await, first.snap.own().map(|b| b.rows(Side::Sell).len())) else {
         return first;
     };
     let mut view = View { rows, ..View::default() };
@@ -85,7 +85,7 @@ async fn deeper(core: &Core, v: &VenueId, a: &Asset, cash: &Cash, qty: Decimal, 
     let mut best = first.clone();
     // Ступеней не больше списка; ответ, обогнанный нашим ордером, — одна попытка заново.
     for _ in 0..=steps.len() {
-        let look = match first.snap.book() {
+        let look = match first.snap.own() {
             Some(b) => {
                 let w = Want { first: b, qty, steps, stale, fail, rare, manual };
                 slot(core, &key, |s| s.look(&w, Instant::now()))
@@ -109,7 +109,7 @@ async fn deeper(core: &Core, v: &VenueId, a: &Asset, cash: &Cash, qty: Decimal, 
             Ok(snap) => {
                 done = next(&snap, steps, qty).is_none();
                 let text = format!("для продажи {qty} {} взят самый полный стакан: {}", a.ticker, snap.describe());
-                let base = first.snap.book();
+                let base = first.snap.own();
                 if !slot(core, &key, |s| base.is_some_and(|b| s.put(epoch, &snap, at, b, qty))) {
                     view.why = Some("пока ждали ответ, ушёл наш ордер".into());
                     continue;
@@ -131,16 +131,16 @@ async fn deeper(core: &Core, v: &VenueId, a: &Asset, cash: &Cash, qty: Decimal, 
             break;
         }
     }
-    if let (Some(asked), Some(b)) = (best.snap.asked(), best.snap.book()) {
-        view = View { rows: b.bids.len(), asked: Some(asked.rows), whole: asked.whole, why: view.why };
+    if let (Some(asked), Some(b)) = (best.snap.asked(), best.snap.own()) {
+        view = View { rows: b.rows(Side::Sell).len(), asked: Some(asked.rows), whole: asked.whole, why: view.why };
     }
     slot(core, &key, |s| s.view = Some(view));
     best
 }
 
 /// Самый полный, если монет в нём больше. Ошибок нет.
-fn better(old: Book, snap: crate::gateway::frozen::QuoteSnapshot) -> Book {
-    let sum = |s: &crate::gateway::frozen::QuoteSnapshot| s.book().map(coins).unwrap_or_default();
+fn better(old: Book, snap: super::ask::View) -> Book {
+    let sum = |s: &super::ask::View| s.own().map(coins).unwrap_or_default();
     if sum(&snap) > sum(&old.snap) { Book { snap, rest: true } } else { old }
 }
 
@@ -165,7 +165,7 @@ pub(super) async fn fill(core: &Core, v: &VenueId, a: &Asset, cash: &Cash, qty: 
         return seen;
     }
     let Ok(b) = Box::pin(book(core, v, a, cash, qty)).await else { return seen };
-    b.snap.book().map(coins).unwrap_or_default().min(qty).max(seen)
+    b.snap.own().map(coins).unwrap_or_default().min(qty).max(seen)
 }
 
 /// Наш ордер ушёл — снимок, окно и ответы в пути больше не годятся. Валюта пары в ключе — с пакета П0.3. Ошибок нет.

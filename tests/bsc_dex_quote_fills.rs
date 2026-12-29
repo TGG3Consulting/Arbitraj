@@ -212,10 +212,10 @@ impl Source for Src<'_> {
         sell: bool,
         qty: Decimal,
         avg: Decimal,
-    ) -> Result<Decimal, Fail> {
+    ) -> Result<arb::core::types::Px, Fail> {
         // У DEX пары нет — пределов ордера нет; худшая цена продажи на выбор не влияет.
         if sell {
-            return Ok(avg);
+            return Ok(arb::core::types::Px::same(arb::core::types::OwnPx::for_test(avg)));
         }
         self.live.worst(d, false, qty, avg)
     }
@@ -389,8 +389,8 @@ async fn size_choice_same_with_fewer_full_dex_quotes() {
     let rec = Rec::load("quote-fills").await;
     let c = cx(&rec);
     let fz = Frozen {
-        a: Arc::new(frozen_buy(&rec)),
-        b: Arc::new(frozen_buy(&rec)),
+        a: arb::core::ask::View::over(Arc::new(frozen_buy(&rec))),
+        b: arb::core::ask::View::over(Arc::new(frozen_buy(&rec))),
         at: Utc::now(),
         decided: None,
     };

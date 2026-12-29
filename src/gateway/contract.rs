@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 
 use crate::core::types::{
-    AccountBalances, Asset, Balance, CoinNetworkInfo, Cost, DexRoute, Pair, PoolDirectory, PoolKind,
+    AccountBalances, Asset, Balance, CoinNetworkInfo, Cost, DexRoute, OwnPx, Pair, PoolDirectory, PoolKind,
     Quote, SendChannelInfo, Side, TradeRequest, TradeResult, Transfer, VenueId, WalletQueue,
     WithdrawRequest,
 };
@@ -44,10 +44,11 @@ pub enum LocalSellRules {
 
 /// Параметры первой лимитной продажи до округления адаптером, по одному снимку стакана.
 pub struct LocalSellOrder {
-    pub asset: Asset,
+    pub asset: Pair,
     pub qty: Decimal,
-    pub worst: Decimal,
-    pub best_bid: Decimal,
+    /// Решение 770: обе цены — в валюте пары, как в ордере.
+    pub worst: OwnPx,
+    pub best_bid: OwnPx,
 }
 
 /// Решение 174: роль счёта биржи из account_balances для кнопки «Продать» панели «Балансы».

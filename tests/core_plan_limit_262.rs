@@ -53,7 +53,7 @@ async fn buy(
         qty,
         None,
         dec("0.9552"),
-        plan,
+        plan.map(arb::core::types::OwnPx::for_test),
         Some(cap),
         None,
         &mut seen,
@@ -72,7 +72,7 @@ async fn cex_buy_limit_is_plan_worst_not_order_time_book() {
     // Бюджет ровно spend_max плана: qty × 0.9552 = 20.95489104 — проходит, ордер дошёл до адаптера.
     let (e, seen) = buy(&core, Some(plan), spend_max).await;
     let w = seen.expect("лимит посчитан");
-    assert_eq!(w.price, plan, "лимит = худший уровень плана");
+    assert_eq!(w.price.get(), plan, "лимит = худший уровень плана");
     assert!(w.plan && !w.rest && w.book_age_ms.is_none());
     assert!(e.contains("venue.order_time_in_force"), "{e}");
     assert_eq!(

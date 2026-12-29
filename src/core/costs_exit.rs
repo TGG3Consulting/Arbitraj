@@ -128,7 +128,7 @@ pub(super) async fn quantities<S: Source>(
         qb.fillable_qty,
         depth,
     )?;
-    let worst_b = src.worst(d, true, sell_qty, qb.avg_price)?;
+    let worst_b = src.worst(d, true, sell_qty, qb.avg_price)?.unit.get();
     order_limits(&d.sell_on.0, cx.pair_b.as_ref(), sell_qty, worst_b)?;
     super::price_band::check(&d.sell_on.0, cx.band_b.as_deref(), Side::Sell, worst_b)?;
     lines.extend(qb.costs.iter().map(|c| (c.clone(), "B")));

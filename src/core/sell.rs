@@ -236,10 +236,10 @@ pub async fn market_guarded(core: &Core, deal: Deal, why: &str, g: Guard) {
 /// уровня этого стакана. Принимает: сделку, котировку, выручку, стакан. Возвращает: None — глубины нет. Ошибок нет.
 fn floor_lot(deal: &Deal, q: &Quote, net: Decimal, b: &super::exec_book::Book) -> Option<Box<Lot>> {
     let qty = super::relay_part::qty(deal);
-    let price = crate::gateway::frozen::deepest(b.snap.book()?, Side::Sell, qty)?;
+    let price = b.snap.own()?.deepest(Side::Sell, qty)?;
     Some(Box::new(Lot {
         qty,
-        price: crate::core::types::OwnPx::new(price),
+        price,
         q: q.clone(),
         net,
         rest: Decimal::ZERO,
@@ -340,7 +340,7 @@ pub(super) async fn sell(
         q.avg_price,
         // Решение 262: худший уровень плана — только у покупки; продажа — по текущему стакану, у части (решение 661) —
         // не дешевле её нижней цены.
-        lot.as_ref().map(|l| l.price.get()),
+        lot.as_ref().map(|l| l.price),
         None,
         book,
         &mut seen,
@@ -474,7 +474,7 @@ pub(super) async fn sell(
           // Решение 497 Q4: отказ предпроверки до отправки — худшая цена этой попытки запоминается; повтор с той же
           // ценой не уходит (sell_unsent::retry ждёт котировки с другой худшей ценой).
           deal.refused_worst = (e.code == Some(ErrorCode::QuoteMismatch) && !e.sent)
-              .then(|| seen.as_ref().map(|w| w.price))
+              .then(|| seen.as_ref().map(|w| w.price.get()))
               .flatten();
           match super::sell_unsent::decide(core, &deal, &e, why) {
             // Решение 235: повтор кнопки — снова продажа по рынку кнопкой (manual_sell.rs), не режим застрявшей

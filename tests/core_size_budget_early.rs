@@ -182,10 +182,10 @@ impl Source for Src<'_> {
         sell: bool,
         qty: Decimal,
         avg: Decimal,
-    ) -> Result<Decimal, Fail> {
+    ) -> Result<arb::core::types::Px, Fail> {
         // У DEX пары нет — пределов ордера нет (order_limits без пары); худшая цена на выбор не влияет.
         if sell {
-            return Ok(avg);
+            return Ok(arb::core::types::Px::same(arb::core::types::OwnPx::for_test(avg)));
         }
         self.live.worst(d, false, qty, avg)
     }
@@ -272,8 +272,8 @@ async fn held_coin_keeps_the_withdrawal_threshold_without_a_buy_book() {
     let mut c = cx(&rec);
     let mut book = frozen_buy(&rec);
     let snapshot = |book: FrozenBook| Frozen {
-        a: Arc::new(book.clone()),
-        b: Arc::new(book),
+        a: arb::core::ask::View::over(Arc::new(book.clone())),
+        b: arb::core::ask::View::over(Arc::new(book)),
         at: Utc::now(),
         decided: None,
     };
@@ -394,8 +394,8 @@ async fn budget_on_curve_same_choice_fewer_dex_quotes() {
     let rec = Rec::load("budget-early").await;
     let c = cx(&rec);
     let fz = Frozen {
-        a: Arc::new(frozen_buy(&rec)),
-        b: Arc::new(frozen_buy(&rec)),
+        a: arb::core::ask::View::over(Arc::new(frozen_buy(&rec))),
+        b: arb::core::ask::View::over(Arc::new(frozen_buy(&rec))),
         at: Utc::now(),
         decided: None,
     };
@@ -470,8 +470,8 @@ async fn sell_max_caps_size_search() {
     let core = core(&dirp).await;
     let rec = Rec::load("sell-max-380").await;
     let fz = Frozen {
-        a: Arc::new(frozen_buy(&rec)),
-        b: Arc::new(frozen_buy(&rec)),
+        a: arb::core::ask::View::over(Arc::new(frozen_buy(&rec))),
+        b: arb::core::ask::View::over(Arc::new(frozen_buy(&rec))),
         at: Utc::now(),
         decided: None,
     };
@@ -589,8 +589,8 @@ async fn sell_max_below_min_rejects() {
     let core = core(&dirp).await;
     let rec = Rec::load("sell-max-min-380").await;
     let fz = Frozen {
-        a: Arc::new(frozen_buy(&rec)),
-        b: Arc::new(frozen_buy(&rec)),
+        a: arb::core::ask::View::over(Arc::new(frozen_buy(&rec))),
+        b: arb::core::ask::View::over(Arc::new(frozen_buy(&rec))),
         at: Utc::now(),
         decided: None,
     };

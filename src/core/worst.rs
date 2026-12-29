@@ -26,7 +26,7 @@
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Asset, Cash, Side, VenueId};
+use crate::core::types::{Asset, Cash, OwnPx, Px, Side, VenueId};
 use crate::gateway::contract::VenueKind;
 use crate::settings::read::At;
 
@@ -37,8 +37,8 @@ use super::trade_ops::kind;
 /// Худшая цена ордера и по чему посчитана (решение 227: в хронологию сделки).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Worst {
-    /// Худшая допустимая цена.
-    pub price: Decimal,
+    /// Худшая допустимая цена. Решение 770: в валюте пары — она идёт в ордер.
+    pub price: OwnPx,
     /// Возраст стакана на момент расчёта, мс (биржа; от времени стакана снимка); None — DEX (от средней котировки с
     /// допуском).
     pub book_age_ms: Option<i64>,
@@ -51,7 +51,7 @@ pub struct Worst {
 /// Решение 262: лимит ордера покупки на бирже — худший уровень стакана ПЛАНА (Calc::buy_worst: тот, по которому прошла
 /// финальная котировка предпроверки и посчитан spend_max). Принимает: цену из плана. Возвращает: Worst без возраста
 /// стакана (стакан в момент ордера не берётся). Ошибок нет.
-pub fn of_plan(price: Decimal) -> Worst {
+pub fn of_plan(price: OwnPx) -> Worst {
     Worst {
         price,
         book_age_ms: None,
@@ -76,7 +76,7 @@ pub async fn worst_order(
     avg: Decimal,
 ) -> Result<Worst, OpError> {
     if kind(core, v)? == VenueKind::Dex {
-        let price = worst_price(core, v, a, cash, side, qty, avg)?;
+        let price = worst_price(core, v, a, cash, side, qty, avg)?.own;
         return Ok(Worst {
             price,
             book_age_ms: None,
@@ -99,10 +99,10 @@ pub fn worst_of(
 ) -> Result<Worst, OpError> {
     let book = b
         .snap
-        .book()
+        .own()
         .ok_or_else(|| format!("{}: в снимке нет стакана ({})", v.0, b.snap.describe()))?;
-    let age = (chrono::Utc::now() - book.received_at).num_milliseconds();
-    let price = crate::gateway::frozen::deepest(book, side, qty).ok_or_else(|| {
+    let age = (chrono::Utc::now() - book.at()).num_milliseconds();
+    let price = book.deepest(side, qty).ok_or_else(|| {
         let src = if b.rest {
             "снимка REST"
         } else {
@@ -110,7 +110,8 @@ pub fn worst_of(
         };
         format!(
             "{}: глубины {src} {} не хватает на {qty}",
-            v.0, book.asset.ticker
+            v.0,
+            book.raw().asset.ticker
         )
     })?;
     Ok(Worst {
@@ -122,22 +123,23 @@ pub fn worst_of(
 }
 
 /// Худшая допустимая цена ордера (у биржи — лимитная цена: ордер замораживает qty × её). Ту же цену берёт расчёт
-/// (costs_quote.rs) для бюджета и пределов ордера (решение 66). Валюта пары (решение 770) в ключе стакана — с пакета П0.3. Ошибки: нет стакана или глубины, не задан допуск DEX.
+/// (costs_quote.rs) для бюджета и пределов ордера (решение 66). Решение 770: обе цены одного уровня — `own` в ордер, `unit` в расчёт;
+/// у DEX — средняя с допуском. Ошибки: нет стакана или глубины, не задан допуск DEX.
 pub fn worst_price(
     core: &Core,
     v: &VenueId,
     a: &Asset,
-    _cash: &Cash,
+    cash: &Cash,
     side: Side,
     qty: Decimal,
     avg: Decimal,
-) -> Result<Decimal, String> {
+) -> Result<Px, String> {
     match kind(core, v)? {
         // Решение 211: стакан площадки — по её тикеру монеты.
         VenueKind::Cex => {
             let t = super::venue_ticker::ticker_on(core, a, v);
-            crate::market_rd!(core.inner.market)
-                .deepest_price(v, &t, side, qty)
+            let market = crate::market_rd!(core.inner.market);
+            super::ask::px_deepest(&market, v, &t, cash, side, qty)
                 .ok_or_else(|| format!("{}: глубины стакана {t} не хватает на {qty}", v.0))
         }
         VenueKind::Dex => {
@@ -154,11 +156,12 @@ pub fn worst_price(
                 )
                 .map_err(|e| e.message)?
                 / Decimal::ONE_HUNDRED;
-            Ok(if side == Side::Buy {
+            let price = if side == Side::Buy {
                 avg * (Decimal::ONE + slip)
             } else {
                 avg * (Decimal::ONE - slip)
-            })
+            };
+            Ok(Px::same(OwnPx::new(price)))
         }
     }
 }

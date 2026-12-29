@@ -126,7 +126,7 @@ async fn here_in(core: &Core, deal: &Deal) -> Option<Part> {
         .ok()?;
     if pair
         .as_ref()
-        .is_some_and(|p| super::dust::below_order(p, qty, q.avg_price))
+        .is_some_and(|p| super::dust::below_order(p, qty, q.own_price().get()))
     {
         return None;
     }

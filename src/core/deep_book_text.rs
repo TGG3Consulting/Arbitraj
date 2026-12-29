@@ -56,13 +56,13 @@ pub(super) fn unseen(core: &Core, deal: &Deal, net: Option<Decimal>) -> Option<S
 /// Откуда стакан котировки, если он самый полный. None — обычный. Ошибок нет.
 pub(super) fn source(b: Option<&Book>) -> Option<String> {
     let snap = &b?.snap;
-    let (asked, book) = (snap.asked()?, snap.book()?);
-    Some(format!("по полному стакану REST: {} строк, просили {}", book.bids.len(), asked.rows))
+    let (asked, book) = (snap.asked()?, snap.own()?);
+    Some(format!("по полному стакану REST: {} строк, просили {}", book.rows(Side::Sell).len(), asked.rows))
 }
 
 /// Цена последней строки, до которой дойдёт продажа, и сколько строк в стакане — человеку до нажатия. None — глубины нет.
 pub(super) fn last_row(b: &Book, qty: Decimal) -> Option<String> {
-    let book = b.snap.book()?;
-    let price = crate::gateway::frozen::deepest(book, Side::Sell, qty)?;
-    Some(format!("Последняя нужная цена {}, в стакане {} строк", price.normalize(), book.bids.len()))
+    let book = b.snap.own()?;
+    let price = book.deepest(Side::Sell, qty)?.get();
+    Some(format!("Последняя нужная цена {}, в стакане {} строк", price.normalize(), book.rows(Side::Sell).len()))
 }

@@ -254,9 +254,9 @@ impl Source for Src<'_> {
         sell: bool,
         qty: Decimal,
         avg: Decimal,
-    ) -> Result<Decimal, Fail> {
+    ) -> Result<arb::core::types::Px, Fail> {
         if (sell && self.dex_b) || (!sell && self.dex_a) {
-            return Ok(avg);
+            return Ok(arb::core::types::Px::same(arb::core::types::OwnPx::for_test(avg)));
         }
         self.live.worst(d, sell, qty, avg)
     }
@@ -365,8 +365,8 @@ pub async fn covers(
     seen: Option<&arb::core::bound_in::Seen>,
 ) -> (Bound, Vec<(Decimal, Decimal, Decimal)>) {
     let fz = Frozen {
-        a: Arc::new(books.a.clone()),
-        b: Arc::new(books.b.clone()),
+        a: arb::core::ask::View::over(Arc::new(books.a.clone())),
+        b: arb::core::ask::View::over(Arc::new(books.b.clone())),
         at: Utc::now(),
         decided: None,
     };
@@ -385,7 +385,7 @@ pub async fn covers(
         SideIn::Dex(&da)
     } else {
         SideIn::Book {
-            book: &books.a.book,
+            book: arb::core::types::UnitBook::same(&books.a.book),
             sample: &sa,
             ticker: "CAKE",
         }
@@ -394,7 +394,7 @@ pub async fn covers(
         SideIn::Dex(&db)
     } else {
         SideIn::Book {
-            book: &books.b.book,
+            book: arb::core::types::UnitBook::same(&books.b.book),
             sample: &sb,
             ticker: "CAKE",
         }

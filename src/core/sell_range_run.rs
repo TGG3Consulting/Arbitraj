@@ -45,7 +45,7 @@ use super::stuck_reason::StuckReason;
 #[derive(Clone, Copy)]
 pub struct Prev<'a> {
     pub q: &'a Quote,
-    pub worst: Option<Decimal>,
+    pub worst: Option<crate::core::types::OwnPx>,
 }
 
 /// Чем кончилась ветка для sell.rs (решение 661).
@@ -210,7 +210,7 @@ async fn branch_lot(
     // Решение 661: часть годится, только если её цена выше отклонённой.
     let better = lot
         .as_ref()
-        .is_none_or(|l| prev.worst.is_none_or(|w| l.price.get() > w));
+        .is_none_or(|l| prev.worst.is_none_or(|w| l.price > w));
     if act == Act::Market && ((split && lot.is_none() && !clean) || !better) {
         drop(turn);
         let relay = split;
@@ -288,8 +288,8 @@ async fn branch_lot(
         Some(b) => {
             let age = b
                 .snap
-                .book()
-                .map(|x| (chrono::Utc::now() - x.received_at).num_milliseconds());
+                .own()
+                .map(|x| (chrono::Utc::now() - x.at()).num_milliseconds());
             let age = age.map_or("неизвестен".to_string(), |a| format!("{a} мс"));
             let rest = if b.rest { ", снимок REST" } else { "" };
             format!("По стакану (возраст {age}{rest})")
@@ -319,7 +319,7 @@ async fn branch_lot(
     // Решение 661: рыночный — не больше отклонённого количества; лимитный на часть — не дешевле её нижней цены.
     let whole = super::relay_part::qty(deal);
     let (n, given) = match &lot {
-        Some(l) => (l.qty, Some(l.price.get())),
+        Some(l) => (l.qty, Some(l.price)),
         None => (sent.map_or(whole, |s| s.min(whole)), given),
     };
     let market = lot.is_none();
@@ -493,7 +493,7 @@ fn market_order<'a>(
     deal: &'a Deal,
     (q, qty, market): (&'a Quote, Decimal, bool),
     book: Option<super::exec_book::Book>,
-    given: Option<Decimal>,
+    given: Option<crate::core::types::OwnPx>,
     seen: &'a mut Option<super::trade_ops::Worst>,
     gas: &'a mut Vec<super::deal_gas::Wasted>,
 ) -> Pin<Box<dyn Future<Output = Result<TradeResult, OpError>> + Send + 'a>> {

@@ -23,7 +23,7 @@ use std::future::Future;
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Cost, Direction, Quote, Side};
+use crate::core::types::{Cost, Direction, Px, Quote, Side};
 
 use super::convert::Rates;
 use super::dirctx::DirCtx;
@@ -57,8 +57,7 @@ pub trait Source: Sync {
 
     /// Что делает: худшая цена ордера, как её поставит исполнение. Принимает: направление, сторону, количество, среднюю
     /// цену котировки. Возвращает: цену. Ошибки: Stop — нет стакана, глубины или допуска.
-    fn worst(&self, d: &Direction, sell: bool, qty: Decimal, avg: Decimal)
-    -> Result<Decimal, Fail>;
+    fn worst(&self, d: &Direction, sell: bool, qty: Decimal, avg: Decimal) -> Result<Px, Fail>;
 
     /// Что делает: стоимость вывода монеты с A. Принимает: контекст, сумму вывода. Возвращает: затраты.
     /// Ошибки: Stop — комиссия неизвестна, сбой шлюза.
@@ -159,7 +158,7 @@ impl Source for Live<'_> {
         sell: bool,
         qty: Decimal,
         avg: Decimal,
-    ) -> Result<Decimal, Fail> {
+    ) -> Result<Px, Fail> {
         let (v, cash, side) = if sell {
             (&d.sell_on, &d.sell_cash, Side::Sell)
         } else {
@@ -222,7 +221,7 @@ impl Source for Live<'_> {
             return p.rates(cx, coin, coin_price, must);
         }
         let deps = &self.core.inner.deps;
-        super::convert::rates(deps, &cx.cex, cx.quote.clone(), coin, coin_price, must)
+        super::convert::rates(deps, &cx.cex, cx.quote.clone(), coin, coin_price, must, None)
             .await
             .map_err(Fail::Stop)
     }

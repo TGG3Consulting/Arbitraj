@@ -22,7 +22,7 @@ use std::sync::{LazyLock, Mutex};
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Asset, ManualAction, VenueId};
+use crate::core::types::{Asset, ManualAction, Side, VenueId};
 use crate::gateway::contract::VenueKind;
 use crate::gateway::sell_band::SellBand;
 use crate::storage::journal::Level;
@@ -179,7 +179,7 @@ pub async fn read(core: &Core, v: &VenueId, a: &Asset, qty: Decimal) -> Result<O
         return Ok(None);
     };
     let book = super::deep_book::book(core, v, a, &crate::core::types::Cash::Base, qty).await.map_err(|e| e.to_string())?;
-    let bids = book.snap.book().map(|b| b.bids.clone()).unwrap_or_default();
+    let bids = book.snap.own().map(|b| b.rows(Side::Sell).to_vec()).unwrap_or_default();
     Ok(Some((band, bids)))
 }
 

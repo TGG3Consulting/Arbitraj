@@ -136,7 +136,7 @@ pub async fn probe(
         (Some(g), Ok(t)) => {
             let cex: Vec<VenueId> =
                 rd(&core.inner.kinds).iter().filter(|(_, k)| *k == VenueKind::Cex).map(|(v, _)| v.clone()).collect();
-            super::convert::price_of(&core.inner.deps, &cex, &t, *g).await.ok()
+            super::convert::price_of(&core.inner.deps, &cex, &t, *g, None).await.ok()
         }
         _ => None,
     };

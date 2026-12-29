@@ -66,6 +66,13 @@ pub struct Quote {
     pub raw: Option<Box<RawQuote>>,
 }
 
+impl Quote {
+    /// Решение 770: средняя цена в валюте пары — для правил пары и ордера. Перевода через K не было — та же цена. Ошибок нет.
+    pub fn own_price(&self) -> OwnPx {
+        OwnPx::new(self.raw.as_ref().map_or(self.avg_price, |r| r.avg_price))
+    }
+}
+
 /// Решение 770: цена котировки в валюте пары — до перевода в валюту сети через K.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RawQuote {

@@ -73,14 +73,15 @@ pub fn request(core: &Core, d: &Direction, plan: &Calc) -> Result<TradeRequest, 
         Side::Sell,
         qty,
         plan.sell_quote.avg_price,
-    )?;
+    )?
+    .own;
     Ok(TradeRequest {
         venue: d.sell_on.clone(),
         // Решение 211: ордер площадки — с её тикером монеты.
         asset: super::venue_ticker::on_venue(core, &d.asset, &d.sell_on),
         side: Side::Sell,
         qty,
-        worst_price: crate::core::types::OwnPx::new(worst),
+        worst_price: worst,
         // Сделки ещё нет (ID выдаёт учёт после предпроверки): для своего ID пробного ордера — метка «precheck».
         deal_id: "precheck".into(),
         route: plan.sell_quote.route.clone(),

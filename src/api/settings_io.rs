@@ -99,7 +99,7 @@ pub async fn export(
     State(st): State<AppState>,
     Query(q): Query<ExportQuery>,
 ) -> Result<Response, ApiError> {
-    let mut items = st.settings.all();
+    let mut items = st.settings.shown();
     items.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.to_key().cmp(&b.1.to_key())));
     let mut setting = Vec::with_capacity(items.len());
     for (name, scope, value) in items {

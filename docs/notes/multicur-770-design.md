@@ -251,7 +251,7 @@ pub struct Back {
 
 ### 3.3. K
 - **Смысл.** K(X) — цена одной X в USDT на этой бирже. K(USDT) = 1. Перевод X → Y = сумма × K(X) / K(Y). X = Y — без умножения.
-- Мера «USDT» названа владельцем («USDC/USDT»). Одна константа `K_MEASURE` в `core/cash_rate.rs` со ссылкой на С11; других упоминаний нет.
+- Мера «USDT» названа владельцем («USDC/USDT»). Одна константа `K_MEASURE` в `settings/venue_quotes.rs` со ссылкой на С11 (нужна и проверке ввода); других упоминаний нет.
 - **Третья валюта (К4).** Для FDUSD бот ищет пару FDUSD/USDT, затем USDT/FDUSD (тогда K = 1 / середина). Нет обеих — «пары FDUSD/USDT у биржи нет, задайте K вручную».
 - **Память.** `core/cash_rate.rs`: `ArcSwap<HashMap<(VenueId, String), Rate>>`, `Rate {k, manual, at, from}`. Расчёт читает без замка и без базы.
 - **Фон.** `core/cash_rate_job.rs`, одна задача на биржу со списком:
@@ -277,7 +277,7 @@ pub struct Back {
   | В файле | В базе | Итог |
   |---|---|---|
   | только `venue.quote_asset` | списка нет | как сейчас |
-  | только `venue.quote_asset` | список есть | список := одна валюта из файла; `venue.quote_asset` не трогаем; строка отчёта |
+  | только `venue.quote_asset` | список есть или был (отметка) | список := одна валюта из файла; `venue.quote_asset` не трогаем; строка отчёта |
   | список | любое | список из файла; `venue.quote_asset` — только если её не было |
   | оба | любое | сильнее список |
 - **Экспорт** пишет оба ключа, `venue.quote_k_manual`, `venue.quote_k`, период. Автоматический K — не настройка, в файл не идёт.
@@ -1200,7 +1200,7 @@ USDC, прошло перечитывание, ордер обмена ушёл;
 - Отказ «валюту бирж сеть монеты не принимает» — до сделки (net_cash.rs `gate`), причина словами: сеть и валюта. Идущая сделка берёт сеть из своей записи (dirctx.rs `build_held` → cash_chain.rs `of_deal`).
 
 **П1.1. Настройки, ядро.** settings/catalog/base.rs (5 ключей, подсказка `venue.quote_asset`), settings/catalog/dex.rs (подсказка `dex.net_currency`), settings/store.rs `set_checked` (:241), settings/value.rs (проверка `ТИКЕР число`),
-settings/venue_quotes.rs (настоящий список), api/settings_io_venues.rs, api/settings_io_apply.rs, core/rebuild_rule.rs, core/quote_switch.rs, gateway/network_hint.rs, settings/advice.rs, docs/SETTINGS_CASES.md, SETTINGS.md, FIRST_RUN.md. Тест
+settings/venue_quotes.rs (настоящий список, правила записи, `K_MEASURE`), новый api/settings_io_quotes.rs (импорт валют), api/settings_io_apply.rs, api/settings.rs и api/settings_io.rs (служебной отметки не видно), core/rebuild_rule.rs, gateway/network_hint.rs, settings/advice.rs, docs/SETTINGS_CASES.md, SETTINGS.md, FIRST_RUN.md. Тест
 `tests/multicur_settings_770.rs`, сторож описаний.
 
 **П2.1. Адаптеры MEXC, KuCoin, BingX.** Общее: gateway/symbols_quote.rs — набор валют `loaded` от ядра. У каждой: symbols.rs, symbols_parse.rs (фильтр по набору, ключ (тикер, `Cash`)), pairs.rs, book.rs (`Books`, валюта комиссии из правил

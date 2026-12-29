@@ -46,13 +46,30 @@ fn fee_is_of_the_group_of_the_pair() {
     });
     let rate = |g: Option<&str>| {
         let r = fees::parse(&row, g).unwrap();
-        (r.taker, r.maker)
+        (r.taker, r.maker, r.of_group)
     };
     let d = |n: i64| Decimal::new(n, 4);
-    assert_eq!(rate(group("LINK-USDC").as_deref()), (d(20), d(15)));
-    assert_eq!(rate(group("USDC-USDT").as_deref()), (d(5), d(-1)));
-    assert_eq!(rate(Some("99")), (d(10), d(8)), "группы нет в ответе — общая ставка");
-    assert_eq!(rate(None), (d(10), d(8)));
+    assert_eq!(rate(group("LINK-USDC").as_deref()), (d(20), d(15), true));
+    assert_eq!(rate(group("USDC-USDT").as_deref()), (d(5), d(-1), true));
+    assert_eq!(rate(Some("99")), (d(10), d(8), false), "группы нет в ответе — общая ставка");
+    assert_eq!(rate(None), (d(10), d(8), false));
+}
+
+/// В ответе нет feeGroup, нет группы пары или её числа пусты — прежнее поле taker; в журнал о паре — один раз.
+#[test]
+fn answer_without_group_keeps_common_rate() {
+    let old = json!({"taker": "-0.001", "maker": "-0.0008"});
+    let other = json!({"taker": "-0.001", "maker": "-0.0008", "feeGroup": [{"groupId": "11", "taker": "-0.0005", "maker": "0"}]});
+    let empty = json!({"taker": "-0.001", "maker": "-0.0008", "feeGroup": [{"groupId": "12", "taker": "", "maker": ""}]});
+    for row in [old, other, empty] {
+        let r = fees::parse(&row, Some("12")).unwrap();
+        assert_eq!((r.taker, r.maker, r.of_group), (Decimal::new(10, 4), Decimal::new(8, 4), false), "{row}");
+    }
+    let f = fees::Fees::default();
+    let round = ["LINK-USDT".to_string(), "LINK-USDC".to_string()];
+    assert!(f.news(&round).is_some_and(|m| m.ends_with("LINK-USDT, LINK-USDC")));
+    assert_eq!(f.news(&round), None);
+    assert_eq!(f.news(&[]), None);
 }
 
 #[test]

@@ -2,7 +2,7 @@
 //! Что делает: решение 770 (критик П0.3, О2) — адаптер биржи, который держит одну валюту, на пару в другой отвечает отказом, а не за
 //! основную пару: котировка, снимки, ордера, проверка ордера, подписка, переподписка и версия стакана. Настоящие адаптеры 14 бирж
 //! ходят в локальный сервер: до биржи не доходит ни один запрос. Сторож — проверка стоит у каждого метода с парой.
-//! П2.1, П2.2 — MEXC, KuCoin, BingX, Gate, Bybit, Binance, Bitget, OKX держат две валюты: справочник, событие пар, ставки, стаканы,
+//! П2.1–П2.3 — все биржи, кроме CoinEx, держат две валюты: справочник, событие пар, ставки, стаканы,
 //! комиссия, ордер, надзор, делистинг — у каждой пары свои; валюта, убранная из списка, работает, пока её просит ядро. Что записано, а
 //! что составлено — multicur_pairs_common. Денежные пути второй пары — multicur_orders_770.rs.
 //! Кто вызывает: cargo test. От чего зависит: tests/{band_688_common, cex_public_common, guard_770_common, multicur_pairs_common},
@@ -386,7 +386,7 @@ async fn phemex_asks_fees_of_each_currency() {
 #[tokio::test]
 async fn phemex_networks_know_every_currency() {
     let s = shop("nets", "phemex").await;
-    s.set("venue.networks_requests_per_min", serde_json::json!(60_000)).await;
+    s.set("venue.networks_requests_per_min", serde_json::json!(100)).await;
     let _rx = s.subscribe(three("phemex"), &["USDT", "USDC"]).await;
     let _ = s.x.coin_networks().await;
     let asked = |c: &str| s.e.srv.all("GET /").iter().filter(|l| l.contains(&format!("currency={c}"))).count();

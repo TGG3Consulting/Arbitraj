@@ -42,7 +42,7 @@ pub fn fill(store: &Store, sections: &mut [Section]) {
         if hidden(&r.name) {
             r.hidden = true;
         } else if let Some(now) = store.get_exact(&r.name, &scope) {
-            r.diff = if placed(store, &scope, &r.name) || super::venue_quotes::frozen(store, &r.name, &scope).is_some() { None } else { diff(def, &scope, &now, advice) };
+            r.diff = if placed(store, &scope, &r.name) || fixed_currency(store, &scope, &r.name, &now) { None } else { diff(def, &scope, &now, advice) };
             r.current = Some(shown(&now, r.diff == Some(Diff::Value)));
         }
     }
@@ -55,6 +55,12 @@ pub const PLACED: [(&str, &str); 2] = [("ethervista_native", "ethervista_v5"), (
 fn placed(store: &Store, scope: &Scope, name: &str) -> bool {
     matches!((name, scope), ("dex.kind" | "dex.router", Scope::Dex(_)))
         && store.get_exact("dex.kind", scope).is_some_and(|k| PLACED.iter().any(|(_, after)| k == *after))
+}
+
+/// Решение 770: основная валюта биржи, у которой был список, — менять её уже нельзя. Разошлась с отметкой — это отличие. Ошибок нет.
+fn fixed_currency(store: &Store, scope: &Scope, name: &str, now: &Value) -> bool {
+    matches!(scope, Scope::Venue(id) if name == super::venue_quotes::KEY
+        && super::venue_quotes::fixed(store, id).as_deref() == now.as_str() && now.is_string())
 }
 
 /// Деньги и риск: значение подбирает владелец, на экране советов текущее не показывается. Ошибок нет.

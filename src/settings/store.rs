@@ -339,7 +339,7 @@ impl Store {
             return Ok(None);
         }
         // Решение 770: у биржи был список валют — основная хранит смысл старых записей (под замком записи).
-        if let Some(why) = super::venue_quotes::frozen(self, name, &scope) {
+        if let Some(why) = super::venue_quotes::frozen(self, name, &scope, new.as_ref()) {
             return Err(SetError::Invalid(why));
         }
         let at = Utc::now();

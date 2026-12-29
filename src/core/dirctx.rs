@@ -190,6 +190,12 @@ impl DirCtx {
             return Err(format!("ни у одной стороны нет сети {net} биржи"));
         };
 
+        // Решение 770: после отката на прежнюю сборку основную валюту биржи сменили — новых сделок нет, пока её не вернут.
+        if matches!(at_m, Moment::Entry)
+            && let Some(why) = [&dir.buy_on, &dir.sell_on].into_iter().find_map(|v| crate::settings::venue_quotes::drift(s, &v.0))
+        {
+            return Err(why);
+        }
         let qa = crate::settings::venue_quotes::base(s, at(&dir.buy_on))
             .map_err(|e| e.message)?;
         let qb = crate::settings::venue_quotes::base(s, at(&dir.sell_on))

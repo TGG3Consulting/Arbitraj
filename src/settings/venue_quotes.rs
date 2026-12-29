@@ -7,7 +7,8 @@
 //! - manual, k_of, refresh_s — коэффициент K: галочка «вручную», число человека, период обновления ботом.
 //!
 //! Первая запись списка замораживает venue.quote_asset биржи (отметка venue.quote_base_fixed): по ней читаются записи без
-//! подписи, поэтому она не меняется и после удаления списка. Порядок записи (before_list): основная, если её не было, —
+//! подписи, поэтому она не меняется и после удаления списка. Отметка хранит её тикер: после отката на прежнюю сборку, где
+//! настройку сменили или очистили, видно, что вернуть, а до этого новых сделок на бирже нет (drift). Порядок записи (before_list): основная, если её не было, —
 //! отметка — список; сбой между ними оставляет одну валюту. У площадки DEX валюта одна (С6): списка и K у неё нет.
 //!
 //! Прямое чтение venue.quote_asset остаётся у адаптеров DEX и в местах списка сторожа tests/quote_asset_reads_guard_770.rs.
@@ -39,7 +40,7 @@ pub const K_MANUAL: &str = "venue.quote_k_manual";
 pub const K: &str = "venue.quote_k";
 /// Период обновления K ботом, с.
 pub const K_REFRESH: &str = "venue.quote_k_refresh_s";
-/// Служебная отметка «список был»: основная валюта биржи больше не меняется. На экране и в файле экспорта её нет.
+/// Служебная отметка «список был»: тикер основной валюты биржи, больше она не меняется. В настройках на экране и в экспорте её нет.
 pub const FIXED: &str = "venue.quote_base_fixed";
 /// Валюта, в которой измеряется K: владелец назвал её сам («коэффициент USDC/USDT», С11). Её K всегда 1.
 pub const K_MEASURE: &str = "USDT";
@@ -67,9 +68,9 @@ pub fn is_set(s: &Store, venue: &str) -> bool {
     stored(s, venue).is_some()
 }
 
-/// Был ли у биржи список: её основная валюта больше не меняется. Ошибок нет.
-pub fn is_fixed(s: &Store, venue: &str) -> bool {
-    s.get_exact(FIXED, &Scope::Venue(venue.into())) == Some(Value::Bool(true))
+/// Основная валюта биржи, у которой был список: в ней старые записи, больше она не меняется. None — списка не было. Ошибок нет.
+pub fn fixed(s: &Store, venue: &str) -> Option<String> {
+    s.get_exact(FIXED, &Scope::Venue(venue.into()))?.as_str().map(str::to_string)
 }
 
 /// Валюты, за которые биржа торгует. Основная — первой, если она в списке: порядок списка ни на что не влияет. Принимает:
@@ -172,6 +173,22 @@ pub(super) fn validate(name: &str, v: &Value) -> Option<Result<Value, String>> {
     }
 }
 
+/// Валюты, у которых на бирже бывает K: её список и валюты сетей бота. Ошибок нет.
+fn with_k(s: &Store, venue: &str) -> Vec<String> {
+    let mut all = list(s, At { venue: Some(venue), coin: None }).unwrap_or_default();
+    all.extend(s.all().into_iter().filter(|x| x.0 == super::net_currency::KEY).filter_map(|x| x.2.as_str().map(|t| t.trim().to_string())));
+    all
+}
+
+/// Что делает: строки K файла импорта, годные для этой биржи, и тикеры лишних: валюту убрали из списка, а её K остался (М1).
+/// Принимает: хранилище, биржу, значение файла. None — строки не разобрать: откажет Store::set. Ошибок нет.
+pub fn split_k(s: &Store, venue: &str, v: &Value) -> Option<(Value, Vec<String>)> {
+    let known = with_k(s, venue);
+    let (good, extra): (Vec<_>, Vec<_>) = lines(v).ok()?.into_iter().partition(|(t, _)| known.contains(t));
+    let good = good.into_iter().map(|(t, k)| Value::String(format!("{t} {k}"))).collect();
+    Some((good, extra.into_iter().map(|(t, _)| t).collect()))
+}
+
 /// Что делает: правила записи валют биржи, которым мало самого значения (settings/store.rs set_checked): отметку FIXED ставит
 /// только список; у DEX списка и K нет; K — у валюты списка или валюты сети. Принимает: хранилище, имя, область, новое
 /// значение (None — очистка). Ошибки: текст отказа.
@@ -188,33 +205,58 @@ pub(super) fn allowed(s: &Store, name: &str, scope: &Scope, new: Option<&Value>)
     if name != K {
         return Ok(());
     }
-    let at = At { venue: Some(id), coin: None };
-    let mut known = list(s, at).unwrap_or_default();
-    known.extend(s.all().into_iter().filter(|x| x.0 == super::net_currency::KEY).filter_map(|x| x.2.as_str().map(|t| t.trim().to_string())));
+    let known = with_k(s, id);
     match lines(v)?.into_iter().find(|(t, _)| !known.contains(t)) {
         Some((t, _)) => Err(format!("{t}: такой валюты нет ни в списке биржи {id}, ни среди валют сетей — сначала добавьте её в список")),
         None => Ok(()),
     }
 }
 
-/// Отказ менять основную валюту биржи, у которой был список. None — можно. Принимает: хранилище, имя, область. Ошибок нет.
-pub(super) fn frozen(s: &Store, name: &str, scope: &Scope) -> Option<String> {
+/// Отказ менять основную валюту биржи, у которой был список; вернуть её из отметки — можно. None — запись разрешена. Принимает:
+/// хранилище, имя, область, новое значение (None — очистка). Ошибок нет.
+pub(super) fn frozen(s: &Store, name: &str, scope: &Scope, new: Option<&Value>) -> Option<String> {
     let Scope::Venue(id) = scope else { return None };
-    (name == KEY && is_fixed(s, id)).then(|| {
-        format!("{KEY} у {id}: валюты биржи меняются в списке «Основные валюты биржи» ({LIST}); эта настройка хранит смысл старых записей")
+    let main = fixed(s, id).filter(|_| name == KEY)?;
+    (new.and_then(Value::as_str) != Some(&main)).then(|| {
+        format!("{KEY} у {id}: валюты биржи меняются в списке «Основные валюты биржи» ({LIST}); эта настройка хранит смысл старых записей ({main})")
     })
 }
 
-/// Что делает: записи перед списком валют биржи — основная валюта, если её не было (первая из списка), и отметка FIXED.
-/// Принимает: хранилище, биржу, новый список, кто меняет. Ошибки: как у Store::set; список неверный — текст.
+/// Расхождение после отката: прежняя сборка отметки не знает, и {KEY} там сменили или очистили. Старые записи биржи без подписи
+/// читались бы в другой валюте — новых сделок на ней нет, пока основную не вернут. None — всё сходится. Только память. Ошибок нет.
+pub fn drift(s: &Store, venue: &str) -> Option<String> {
+    let main = fixed(s, venue)?;
+    let now = own(s, &VenueId(venue.into()));
+    (now.as_ref() != Some(&main)).then(|| {
+        let now = now.unwrap_or_else(|| "не задана".into());
+        format!("{venue}: основная валюта ({KEY}) — {now}, а старые записи биржи — в {main}. Верните {main}: до этого новых сделок на бирже нет")
+    })
+}
+
+/// Что делает: записи перед списком валют биржи — основная валюта, если её нет (из отметки, иначе первая из списка), и отметка
+/// FIXED с её тикером. Основную, которую в этот миг задал человек, не затирает (М3). Принимает: хранилище, биржу, новый список,
+/// кто меняет. Ошибки: как у Store::set; список неверный — текст.
 pub(super) async fn before_list(s: &Store, venue: &str, new: &Value, by: &str) -> Result<(), SetError> {
     let all = tickers(new).map_err(SetError::Invalid)?;
-    let scope = Scope::Venue(venue.into());
-    if s.get_exact(KEY, &scope).is_none() {
-        s.write(KEY, scope.clone(), all.first().cloned().map(Value::String), by, None).await?;
+    let (scope, id) = (Scope::Venue(venue.into()), VenueId(venue.into()));
+    if own(s, &id).is_none() {
+        let main = fixed(s, venue).or_else(|| all.first().cloned()).map(Value::String);
+        if let Err(e) = s.write(KEY, scope.clone(), main, by, Some(None)).await
+            && own(s, &id).is_none()
+        {
+            return Err(e);
+        }
     }
-    if !is_fixed(s, venue) {
-        s.write(FIXED, scope, Some(Value::Bool(true)), by, None).await?;
+    while fixed(s, venue).is_none() {
+        let main = own(s, &id).map(Value::String);
+        if main.is_none() {
+            return Err(SetError::Invalid(format!("{KEY} у {venue} только что очистили — сохраните список ещё раз")));
+        }
+        s.write(FIXED, scope.clone(), main.clone(), by, None).await?;
+        // Основную сменили между чтением и отметкой — отметка снимается и ставится заново; после отметки сменить её нельзя.
+        if own(s, &id).map(Value::String) != main {
+            s.write(FIXED, scope.clone(), None, by, None).await?;
+        }
     }
     Ok(())
 }

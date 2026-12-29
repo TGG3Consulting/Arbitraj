@@ -79,6 +79,8 @@ impl Core {
         super::ledger::load(&core).await;
         // Решение 530: валюта сети живой базы — явно в настройки сети старых записей, если бот уже торговал.
         super::net_cash_migrate::run(&core).await;
+        // Решение 770: основная валюта биржи разошлась с её старыми записями (после отката) — в журнал.
+        super::quotes::report_drift(&core).await;
         super::channel_cost_recovery::start(&core);
         super::settlement_unit::start(&core);
         // Решение 163: возвраты USDT «ждёт повтора» продолжают повторы после перезапуска.

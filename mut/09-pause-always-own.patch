@@ -1,0 +1,11 @@
+--- a/src/core/route_pause.rs
++++ b/src/core/route_pause.rs
+@@ -79,7 +79,7 @@
+     let d = &deal.direction;
+     let Some(secs) = pause(core, d).await else { return };
+     // Списка валют нет ни у одной биржи — пара у монеты одна.
+-    if !core.inner.cash_rates.any() || !both(core, deal) {
++    if !core.inner.cash_rates.any() || both(core, deal) || true {
+         return;
+     }
+     let others = {

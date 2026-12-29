@@ -1,0 +1,11 @@
+--- a/src/core/evaluate_order.rs
++++ b/src/core/evaluate_order.rs
+@@ -159,7 +159,7 @@
+         if group.iter().all(|(_, s)| s.is_some()) {
+             group.sort_by_key(|(_, s)| std::cmp::Reverse(*s));
+         } else {
+-            group.sort_by_key(|(d, _)| !(d.buy_cash.is_base() && d.sell_cash.is_base()));
++            
+         }
+         for (j, (d, _)) in seats.into_iter().zip(group) {
+             dirs[j] = d;

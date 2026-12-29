@@ -1,0 +1,28 @@
+# Временная ветка test/multicur-snap-770 решения 770 (не вливать): два теста сети денег.
+name: Multicur 770 p33-mut
+on:
+  push:
+    branches: ["test/multicur-snap-770"]
+env:
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
+jobs:
+  guard:
+    name: ${{ matrix.m }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        m: ["01-frame-counts-all", "02-whole-tick-loses", "03-pair-frame-narrows-whole", "04-late-moves", "05-smaller-spread-first", "06-main-not-first", "07-dex-asked-twice", "08-old-pools", "09-pause-always-own", "10-pause-always-both", "11-arrival-ignored", "12-credit-wakes-all", "13-close-wakes-all", "14-no-stop-before-lock", "15-zero-of-any-currency", "16-button-keeps-counter", "17-hold-of-venue", "18-delist-any-pair", "19-withdraw-of-other-lost", "20-list-money-is-coin", "21-announce-unsigned", "22-buy-without-answer", "23-order-for-all"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: multicur-770
+      - run: sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
+      - run: git apply mut/${{ matrix.m }}.patch
+      - run: cargo test --locked --no-fail-fast --test multicur_directions_770 --test multicur_pass_single_770 --test off_venue_ticker_o5

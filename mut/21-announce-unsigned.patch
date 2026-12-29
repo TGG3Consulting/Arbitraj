@@ -1,0 +1,11 @@
+--- a/src/gateway/delist_ann.rs
++++ b/src/gateway/delist_ann.rs
+@@ -242,7 +242,7 @@
+     for o in others {
+         let known = Known { map: &o.map, quote: &o.quote };
+         let (mut got, _) = items(anns, pages, missed, &known, since, source);
+-        got.iter_mut().for_each(|i| i.cash = o.cash.clone());
++        let _ = (&mut got, &o.cash);
+         out.extend(got);
+     }
+     out

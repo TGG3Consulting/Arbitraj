@@ -1,0 +1,11 @@
+--- a/src/core/executor.rs
++++ b/src/core/executor.rs
+@@ -115,7 +115,7 @@
+         return Start::NotTradable(why);
+     }
+     // Решение 770: у биржи со списком валют направление, ждущее пополнения, до замка монеты не доходит.
+-    if let Some(why) = super::route_funds_hold::waits(core, &d) {
++    if let Some(why) = super::route_funds_hold::waits(core, &d).filter(|_| false) {
+         return Start::NotTradable(why);
+     }
+     let key = super::coin_key::CoinKey::of(&d.asset);

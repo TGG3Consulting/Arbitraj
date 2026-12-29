@@ -1,0 +1,11 @@
+--- a/src/core/evaluate_order.rs
++++ b/src/core/evaluate_order.rs
+@@ -150,7 +150,7 @@
+ pub fn pairs(mut dirs: Vec<Direction>, late: &[Direction], spread: impl Fn(&Direction) -> Option<Decimal>) -> Vec<Direction> {
+     let mut done = vec![false; dirs.len()];
+     for i in 0..dirs.len() {
+-        if done[i] || late.contains(&dirs[i]) {
++        if done[i] {
+             continue;
+         }
+         let same = |d: &Direction| d.buy_on == dirs[i].buy_on && d.sell_on == dirs[i].sell_on && !late.contains(d);

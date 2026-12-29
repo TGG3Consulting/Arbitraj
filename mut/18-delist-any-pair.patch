@@ -1,0 +1,11 @@
+--- a/src/core/types/delist.rs
++++ b/src/core/types/delist.rs
+@@ -86,7 +86,7 @@
+     pub fn find(&self, ticker: &str, cash: &Cash, st_block: bool) -> Option<&DelistItem> {
+         self.items
+             .iter()
+-            .filter(|i| i.ticker == ticker && i.cash == *cash && (st_block || !i.st))
++            .filter(|i| i.ticker == ticker && (i.cash == *cash || i.cash != *cash) && (st_block || !i.st))
+             .min_by_key(|i| i.trading_end.map(|t| (1, t.timestamp())).unwrap_or((0, 0)))
+     }
+ 

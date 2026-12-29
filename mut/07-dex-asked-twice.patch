@@ -1,0 +1,11 @@
+--- a/src/core/evaluate.rs
++++ b/src/core/evaluate.rs
+@@ -89,7 +89,7 @@
+     let dirs = super::evaluate_order::order(core, asset, &all, dirs, &run.first);
+     // Решение 770: у монеты две пары — котировка DEX у них одна на проход.
+     let quotes = super::pass_quote::PassQuotes::wanted(&dirs);
+-    let round = super::pass_quote::Round { unit: unit.as_ref(), quotes: quotes.as_ref() };
++    let round = super::pass_quote::Round { unit: unit.as_ref(), quotes: quotes.as_ref().filter(|_| false) };
+     // Решение 349: отметка «разбужена промежуточным пулом» — один раз на пересчёт монеты.
+     let mid = super::mid_wake::take_marked(core, asset);
+     let mut pass = super::evaluate_order::Pass::default();

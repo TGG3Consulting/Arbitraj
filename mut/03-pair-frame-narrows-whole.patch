@@ -1,0 +1,12 @@
+--- a/src/core/tick_plan.rs
++++ b/src/core/tick_plan.rs
+@@ -156,7 +156,8 @@
+     pub fn put_pair(&mut self, asset: &Asset, venue: VenueId, cash: Cash, now: Instant) -> Put {
+         if let Some(s) = self.slots.get_mut(asset) {
+             // Площадка уже ждёт пересчёта целиком — кадр пары в него входит.
+-            if s.pending.insert(venue.clone()) || s.only.contains_key(&venue) {
++            s.pending.insert(venue.clone());
++            {
+                 s.only.entry(venue).or_default().insert(cash);
+             }
+             return Put::Queued;

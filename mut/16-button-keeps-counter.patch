@@ -1,0 +1,10 @@
+--- a/src/core/route_funds.rs
++++ b/src/core/route_funds.rs
+@@ -100,7 +100,6 @@
+ pub fn release(v: &VenueId) -> usize {
+     let mut s = lock();
+     let v = s.entry(v.clone()).or_default();
+-    v.whole += 1;
+     v.cur.values_mut().filter_map(|c| c.wait.take()).map(|w| w.dirs.len()).sum()
+ }
+ 

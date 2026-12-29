@@ -185,6 +185,8 @@ async fn signal(name: &str, listed: bool) {
             d1.r.s.set("signal.probe_usd", None, serde_json::json!(p)).await;
         }
         assert!(d1.known());
+        // Ряд σ различает замеры по целым миллисекундам: проходы — в разные.
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
         let run = Run { venues: [way().buy_on, way().sell_on].into(), ..Default::default() };
         arb::core::evaluate::evaluate(core, &asset, &run, chrono::Utc::now()).await;
         let all = core.inner.spreads.read().unwrap().clone();

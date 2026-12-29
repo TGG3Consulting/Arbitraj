@@ -170,7 +170,7 @@ fn pass_quote_dies_with_pools() {
         let t = Two::new("pools").await;
         let core = t.core();
         let (one, two) = (to_dex(BASE), to_dex(usdc()));
-        assert!(PassQuotes::wanted(&[one.clone()]).is_none());
+        assert!(PassQuotes::wanted(std::slice::from_ref(&one)).is_none());
         let memo = PassQuotes::wanted(&[one.clone(), two.clone()]).expect("вторая пара есть");
         let q = d("10");
         let x = core.inner.deps.gw.get(&v("bsc_dex")).await.unwrap();

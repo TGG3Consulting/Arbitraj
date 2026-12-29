@@ -196,7 +196,7 @@ pub fn frozen(
             rate,
             per_coin: false,
             // Котируемая монета — из venue.quote_asset (CLAUDE.md: никаких хардкодов; BSC — USDT).
-            asset: ctx.text("venue.quote_asset")?,
+            asset: ctx.quote_asset()?,
             paid_in: in_gt.then(|| super::gt_balance::GT.to_string()),
         }
     };

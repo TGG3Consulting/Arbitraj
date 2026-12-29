@@ -71,6 +71,11 @@ impl Ctx {
         self.settings.text(name, self.at()).map_err(|e| self.tag(e))
     }
 
+    /// Основная валюта биржи (settings/venue_quotes.rs, решение 770). Ошибка NotConfigured — не задана.
+    pub fn quote_asset(&self) -> Result<String, GatewayError> {
+        crate::settings::venue_quotes::base(&self.settings, self.at()).map_err(|e| self.tag(e))
+    }
+
     /// Да/нет из настроек площадки. Ошибка NotConfigured — не задано.
     pub fn flag(&self, name: &str) -> Result<bool, GatewayError> {
         self.settings.flag(name, self.at()).map_err(|e| self.tag(e))

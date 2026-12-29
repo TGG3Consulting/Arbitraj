@@ -1,7 +1,7 @@
 //! Файл: tests/cex_net_533.rs
 //! Что делает: решение 533 (шаг 8 плана сетей; решение 516 п. 6) — биржа ↔ биржа и перевод денег между биржами по сети
 //! своего бота, на записанных справочниках сетей BingX и MEXC 2026-11-21 (помощники — t533_common):
-//! (1) старая база (живая база BSC) — направление и перевод по BSC, как раньше: сеть None, USDT BEP20, имя сети BingX
+//! (1) старая база (живая база BSC), монета без сети — направление и перевод по BSC, как раньше: сеть None, USDT BEP20, имя сети BingX
 //!     «BEP20», MEXC «BSC»;
 //! (2) новая база, процесс «только Base» (base_dex: dex.net_currency = USDC; venue.bsc_network не задана) — сеть Base:
 //!     USDC с адресом BASE, имя сети перевода у биржи — её имя сети Base из справочника («BASE»); перевод без сделки —
@@ -43,8 +43,8 @@ async fn old_base_cex_cex_goes_by_bsc_as_before() {
         assert_eq!(transfers::network(&core, &cash, &v("mexc")).unwrap(), "BSC");
     }
     assert_eq!(net_cash::of_venue(&core, &v("bingx")).unwrap(), "USDT");
-    // Правило без ядра — то же (пересчёт «без потолка», прогон).
-    assert_eq!(cash_chain::by_kinds(true, false, Some(&base())), None);
+    // Правило без ядра — то же (пересчёт «без потолка», прогон). Монета с сетью на старой базе — multicur_net_770.rs (С7).
+    assert_eq!(cash_chain::by_coin(None), None);
 }
 
 #[tokio::test]
@@ -82,8 +82,5 @@ async fn new_base_base_usdc_goes_by_base_name_of_each_exchange() {
         );
     }
     assert_eq!(net_cash::of_venue(&core, &v("bingx")).unwrap(), "USDC");
-    assert_eq!(
-        cash_chain::by_kinds(false, false, Some(&base())),
-        Some(base())
-    );
+    assert_eq!(cash_chain::by_coin(Some(&base())), Some(base()));
 }

@@ -182,6 +182,8 @@ fn confirmed_usdc_leaves_usdt_dead() {
         let (s, twin) = watched("770-dead").await;
         let t = twin.clone();
         watch(&s, &twin, move || t.asked("confirm", &usdc()) > 0 && t.asked("resub", &BASE) > 0).await;
+        // Сторож спрашивает биржу до срока свежести: ждём, пока кадры обеих пар устареют.
+        tokio::time::sleep(Duration::from_millis(STALE as u64 + 100)).await;
         let mut way = Direction { asset: asset(), buy_on: v("bsc_dex"), sell_on: v(ID), buy_cash: BASE, sell_cash: usdc() };
         assert_eq!(Ask::of(&twin, asset(), &way, true).price(Side::Sell, Decimal::ONE).await.unwrap().avg_price, d("2"));
         way.sell_cash = BASE;

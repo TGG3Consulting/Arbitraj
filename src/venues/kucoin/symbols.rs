@@ -80,7 +80,7 @@ impl Symbols {
     /// Загружает все пары с котируемой монетой venue.quote_asset. Возвращает: число пар.
     /// Ошибки: связь, ответ KuCoin, настройки. Пары с неразборчивыми полями — в журнал (при изменении списка).
     pub async fn refresh(&self, ctx: &Ctx) -> GatewayResult<usize> {
-        let quote = ctx.text("venue.quote_asset")?;
+        let quote = ctx.quote_asset()?;
         let data = rest::public(ctx, "/api/v2/symbols", vec![], Pool::Public).await?;
         let (map, skipped) = parse_list(&data, &quote)?;
         let n = map.len();

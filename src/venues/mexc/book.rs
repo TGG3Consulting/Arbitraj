@@ -194,7 +194,7 @@ pub fn frozen(
             rate: rates.taker,
             per_coin: false,
             // Котируемая монета — из venue.quote_asset (CLAUDE.md: никаких хардкодов; BSC — USDT).
-            asset: ctx.text("venue.quote_asset")?,
+            asset: ctx.quote_asset()?,
             paid_in: None,
         },
         taken_at: chrono::Utc::now(),

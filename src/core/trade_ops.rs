@@ -529,17 +529,7 @@ pub(super) async fn sell_quote_source(
         }
         return Err(OpError::from(reason));
     }
-    let quote = core
-        .inner
-        .deps
-        .settings
-        .text(
-            "venue.quote_asset",
-            At {
-                venue: Some(&v.0),
-                coin: None,
-            },
-        )
+    let quote = crate::settings::venue_quotes::base(&core.inner.deps.settings, At { venue: Some(&v.0), coin: None })
         .map_err(|e| OpError::keep_not_configured(&e, e.message.clone()))?;
     let cex: Vec<VenueId> = rd(&core.inner.kinds)
         .iter()

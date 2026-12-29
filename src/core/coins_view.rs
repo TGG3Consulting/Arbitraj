@@ -95,8 +95,7 @@ fn settle_map(core: &Core) -> HashMap<VenueId, (Address, String)> {
                 venue: Some(&v.0),
                 coin: None,
             };
-            let label = s
-                .text("venue.quote_asset", at)
+            let label = crate::settings::venue_quotes::base(s, at)
                 .unwrap_or_else(|_| format!("{addr:#x}"));
             Some((v, (addr, label)))
         })

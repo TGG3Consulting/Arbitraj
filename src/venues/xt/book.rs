@@ -172,7 +172,7 @@ pub fn frozen(
     side: Side,
     book: OrderBook,
 ) -> GatewayResult<FrozenBook> {
-    let quote_asset = ctx.text("venue.quote_asset")?;
+    let quote_asset = ctx.quote_asset()?;
     let rate = symbols
         .taker_fee(&asset.ticker)
         .ok_or_else(|| stale(ctx, &asset.ticker, "XT не сообщил takerFeeRate пары"))?;

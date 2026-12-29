@@ -127,17 +127,7 @@ async fn usd(
     list: &[Wasted],
 ) -> (Decimal, Result<Decimal, String>, Units) {
     let bnb: Decimal = list.iter().map(|w| w.bnb).sum();
-    let quote = core
-        .inner
-        .deps
-        .settings
-        .text(
-            "venue.quote_asset",
-            At {
-                venue: Some(&venue.0),
-                coin: None,
-            },
-        )
+    let quote = crate::settings::venue_quotes::base(&core.inner.deps.settings, At { venue: Some(&venue.0), coin: None })
         .unwrap_or_else(|_| "расчётную монету (venue.quote_asset не задана)".to_string());
     // Решение 416: тикер газа — dex.gas_ticker площадки (core/gas_ticker.rs); не задана — пересчёта нет, причина.
     // Решение 430: у биржи — газ сети сделки (chain; None — сеть по умолчанию).

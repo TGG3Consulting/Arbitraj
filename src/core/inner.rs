@@ -61,6 +61,8 @@ pub struct Inner {
     pub usdt_other: RwLock<HashMap<crate::core::types::ChainId, Address>>,
     /// Решение 770: адреса других валют списков бирж по сетям (registry_chains.rs cash_of). Одна валюта — пусто.
     pub cash_addr: RwLock<super::registry_chains::CashAddr>,
+    /// Решение 770: коэффициенты K валют бирж (cash_rate.rs). Списка валют нет — пусто.
+    pub cash_rates: super::cash_rate::CashRates,
     pub blacklist: RwLock<Blacklist>,
     /// Пулы, исключённые по крючку (чтобы уведомлять только о новых).
     pub excluded_pools: Mutex<HashSet<(VenueId, String)>>,
@@ -299,6 +301,7 @@ impl Inner {
             usdt: RwLock::new(Err("справочник бирж ещё не загружен".into())),
             usdt_other: RwLock::new(HashMap::new()),
             cash_addr: RwLock::new(HashMap::new()),
+            cash_rates: Default::default(),
             blacklist: RwLock::default(),
             excluded_pools: Mutex::default(),
             told_blocks: Mutex::default(),

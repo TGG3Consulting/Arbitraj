@@ -2,10 +2,11 @@
 //! Что делает: решение 770 — цена в валюте пары (OwnPx) и цена в валюте сети D (UnitPx): разные типы, перехода и
 //! арифметики между ними нет, перепутать не даёт сборка. OwnPx уходит в ордер, бронь и сверку с правилами пары; UnitPx —
 //! в расчёт, лимиты и сравнения. Px — обе цены одного уровня стакана. OwnBook и UnitBook — стакан в той и другой цене:
-//! при одной валюте это ссылка на тот же стакан, без копии. Unit — валюта сети D расчёта (курсы K добавит пакет П1.2).
+//! при одной валюте это ссылка на тот же стакан, без копии. Unit — валюта сети D расчёта и курсы бирж к ней.
 //! Кто вызывает: trade.rs (TradeRequest.worst_price), core/sell_split.rs (Lot.price), core/costs_types.rs (CashPlan),
 //! адаптеры (читают цену ордера); дверь котировок core/ask.rs (пакет П0.2).
-//! От чего зависит: market.rs (OrderBook), trade.rs (Side), gateway/frozen.rs (проход по уровням — одна формула).
+//! От чего зависит: market.rs (OrderBook), trade.rs (Side), gateway/frozen.rs (проход по уровням — одна формула),
+//! core/cash_unit.rs (курсы).
 //! Настройки: нет.
 //!
 //! Это стык: менять только через запрос на изменение стыка (docs/AGENTS.md).
@@ -16,6 +17,7 @@ use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
+use crate::core::cash_unit::Rates;
 use crate::gateway::frozen;
 
 use super::market::{OrderBook, PriceLevel};
@@ -204,9 +206,9 @@ impl<'a> UnitBook<'a> {
     }
 }
 
-/// Единица расчёта: валюта сети D. Собирается вместе с контекстом направления; K бирж добавит пакет П1.2.
+/// Единица расчёта: валюта сети D и курсы бирж к ней (core/cash_unit.rs) — одни на весь расчёт. Собирается вместе с контекстом направления, у
+/// идущей сделки — из её записи (пакет П4.1).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unit {
-    /// Тикер валюты сети.
-    pub d: String,
+    pub rates: Rates,
 }

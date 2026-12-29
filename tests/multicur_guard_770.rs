@@ -521,7 +521,6 @@ fn single_currency_precheck_hint() {
             t.extend(shown(plan(&d1, fast).await));
         }
         // Продажа на DEX: направление биржа ↔ DEX, для которого подсказка и заведена.
-        d1.r.s.sigma("bsc_dex").await;
         *d1.r.s.dex.0.bids.lock().unwrap() = level("0.0095", "1000000");
         let mut dex = way();
         dex.sell_on = v("bsc_dex");

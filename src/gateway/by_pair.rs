@@ -1,15 +1,17 @@
 //! Файл: gateway/by_pair.rs
 //! Что делает: решение 770 — карта адаптера биржи по паре «тикер монеты, валюта пары»: справочник пар, стаканы, привязка пар к
 //! сессии. У монеты может быть две пары (X/USDT и X/USDC): по одному тикеру вторая затёрла бы первую. Поиск — без копии тикера;
-//! валют у монеты единицы, поэтому внутри — короткий список. Skipped — журнал о парах, которые справочник пропустил.
+//! валют у монеты единицы, поэтому внутри — короткий список. Skipped — журнал о парах, которые справочник пропустил; missing_main —
+//! о монетах подписки без пары.
 //! Кто вызывает: у всех бирж, кроме CoinEx, — symbols, book, book_rest; страховки стакана bybit/backup.rs, okx/backup.rs,
 //! binance/fast.rs, htx/book_mode.rs, htx/fast_resync.rs, kraken/standby.rs, phemex/book_pick.rs.
-//! От чего зависит: core/types (Cash). Настройки: нет.
+//! missing_main — market.rs тех же бирж. От чего зависит: core/types (Cash), storage/journal.rs. Настройки: нет.
 
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
 use crate::core::types::Cash;
+use crate::storage::journal::{Journal, Level};
 
 /// Значения по (тикер, валюта).
 #[derive(Debug, Clone)]
@@ -115,6 +117,18 @@ pub fn name(ticker: &str, cash: &Cash) -> String {
         Cash::Token(x) => format!("{ticker}/{}", x.0),
         _ => ticker.to_string(),
     }
+}
+
+/// Монеты подписки без торгуемой пары (имена — как у `name`). У пары к другой валюте это норма, а не предупреждение: таких пар у биржи мало —
+/// одна запись Info с числом, без списка. Принимает: журнал, ID биржи. Возвращает: монеты без пары к основной валюте — о них адаптер
+/// предупреждает сам, прежним текстом. Ошибок нет.
+pub async fn missing_main<'a>(journal: &Journal, venue: &str, missing: &'a [String]) -> Vec<&'a str> {
+    let (other, main): (Vec<&str>, Vec<&str>) = missing.iter().map(String::as_str).partition(|n| n.contains('/'));
+    if !other.is_empty() {
+        let m = format!("подписка: нет торгуемой пары к другой валюте списка у {} монет", other.len());
+        let _ = journal.write(Level::Info, "venue.subscribe", Some(venue), m, None).await;
+    }
+    main
 }
 
 /// Пары справочника с неразборчивыми полями, о которых уже сказано в журнале. Дешёво клонируется.

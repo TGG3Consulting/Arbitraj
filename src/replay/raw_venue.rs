@@ -111,5 +111,6 @@ pub fn book(
         asks,
         exchange_time,
         received_at: at(t),
+        cash: crate::core::types::Cash::Base,
     })
 }

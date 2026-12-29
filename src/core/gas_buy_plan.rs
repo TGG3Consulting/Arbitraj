@@ -17,7 +17,7 @@
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Asset, CoinNetworkInfo, CostKind, DexAccountId, PriceLevel, Side, VenueId};
+use crate::core::types::{Asset, CoinNetworkInfo, CostKind, DexAccountId, OwnPx, PriceLevel, Side, VenueId};
 use crate::gateway::contract::VenueKind;
 
 use super::engine::{Core, rd};
@@ -40,7 +40,8 @@ pub struct Plan {
     /// Средняя цена по стакану.
     pub avg: Decimal,
     /// Худший уровень (лимит ордера, решение 262).
-    pub worst: Decimal,
+    /// Решение 770: в валюте пары.
+    pub worst: OwnPx,
     /// Торговая комиссия в монете газа.
     pub trade_fee: Decimal,
     /// Сеть вывода биржи.
@@ -118,12 +119,12 @@ pub async fn plan(core: &Core, dex: &VenueId, wallet: &str, cex: &VenueId, usdt:
     let on = super::venue_ticker::on_venue(core, &asset, cex);
     let t = on.ticker.clone();
     let pair = super::dirctx_venue::pair_rules(core, cex, &t)?.ok_or_else(|| format!("{}: пары {t} нет", cex.0))?;
-    let book = super::exec_book::book(core, cex, &asset, Side::Buy).await.map_err(|e| e.message)?;
-    let asks = book.snap.book().map(|b| b.asks.clone()).ok_or_else(|| format!("{}: в снимке нет стакана", cex.0))?;
-    let (qty, worst) = size(&asks, usdt, pair.step_size)
+    let book = super::exec_book::book(core, cex, &asset, &crate::core::types::Cash::Base, Side::Buy).await.map_err(|e| e.message)?;
+    let asks = book.snap.own().ok_or_else(|| format!("{}: в снимке нет стакана", cex.0))?;
+    let (qty, worst) = size(asks.rows(Side::Buy), usdt, pair.step_size)
         .ok_or_else(|| format!("Купить газ: {usdt} USDT меньше шага пары {t} на {} ({})", cex.0, pair.step_size))?;
-    let q = book.snap.quote(qty).await.map_err(|e| e.message)?;
-    if super::dust::below_order(&pair, qty, q.avg_price) {
+    let q = book.snap.price(qty).await.map_err(|e| e.message)?;
+    if super::dust::below_order(&pair, qty, q.own_price().get()) {
         let m = pair.min_notional.map_or_else(|| format!("minQty {}", pair.min_qty.unwrap_or_default()), |x| format!("{x} USDT"));
         return Err(format!("Купить газ: {usdt} USDT меньше минимума ордера {} ({m}).", cex.0));
     }
@@ -158,7 +159,7 @@ pub async fn plan(core: &Core, dex: &VenueId, wallet: &str, cex: &VenueId, usdt:
         usdt,
         qty,
         avg: q.avg_price,
-        worst,
+        worst: OwnPx::new(worst),
         trade_fee,
         net,
         withdraw_fee,

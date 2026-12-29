@@ -286,6 +286,8 @@ async fn local_deal_return_and_mixed_budget_are_read_from_the_current_ledger_cut
             },
             buy_on: v.clone(),
             sell_on: other.clone(),
+            buy_cash: crate::core::types::Cash::Base,
+            sell_cash: crate::core::types::Cash::Base,
         },
         serde_json::json!({"settlement_cycle":{"market":{"cex":v,"quote":"USDT"},"quote_cap":"45"}}),
         Decimal::ZERO,
@@ -295,6 +297,9 @@ async fn local_deal_return_and_mixed_budget_are_read_from_the_current_ledger_cut
         amount: money(30),
         from: v,
         to: other,
+        cur: None,
+        no: None,
+        unasked: false,
     });
     crate::core::persist::save(&db, crate::core::ledger::KIND, &d.id, &d)
         .await

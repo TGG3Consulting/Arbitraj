@@ -66,7 +66,7 @@ pub enum Cash {
     #[default]
     Base,                      // основная валюта площадки; в JSON не пишется
     Named(Arc<str>),           // другая валюта списка биржи: "USDC"
-    Token(Arc<str>, Address),  // только в вызове DEX: продать за эту монету сети
+    Token(Box<(Arc<str>, Address)>),  // только в вызове DEX: продать за эту монету сети; в коробке — Cash 24 байта (критик, М4)
 }
 impl Cash { pub fn is_base(&self) -> bool }
 
@@ -316,17 +316,21 @@ pub struct Back {
 ```rust
 pub struct Ask<'a> { venue: &'a dyn Venue, pair: Pair, unit: Option<&'a Unit> }
 impl Ask<'_> {
-    pub fn of(cx: &DirCtx, side) / of_deal(core, &deal, venue) / of_coin(venue, coin, cash, unit: &Unit) / dex_dex(…);
-    pub async fn price(&self, side, qty) -> GatewayResult<Quote>;          // цена в D; q.own_price() -> OwnPx
-    pub async fn price_sized / fillable / fillable_sized / rest_view / breaks_of / local_view / price_after / edge / band_of / warm (…);
-    pub async fn view(&self, side) -> GatewayResult<View>;                 // снимок: price(), unit() -> UnitBook, own() -> OwnBook, upper()
+    pub fn of(venue, on, &Direction, sell) / of_coin(venue, on, &Cash, unit: Option<&Unit>) / dex_dex(venue, on);   // on — монета с тикером площадки
+    pub fn price(&self, side, qty) -> ответ площадки Quote;                // цена в D; q.own_price() -> OwnPx
+    pub fn price_sized / fillable / fillable_sized / breaks_of / local_view / edge / band_of / floor_of / rest_ready / epoch / warm / tap / untap (…);
+    pub async fn view / rest_view / deep_view(&self, side, …) -> GatewayResult<View>;   // снимок: price(), unit() -> UnitBook, own() -> OwnBook, upper(), asked()
 }
-pub fn unit_best / unit_book / unit_deepest (…);                           // память рынка → UnitPx, UnitBook
+pub fn price_after(venue, &Quote, &[AheadSell]);  pub fn local_order(on, &Cash, qty, worst: OwnPx, best_bid: OwnPx) -> LocalSellOrder;
+pub fn unit_best / unit_book (рынок, площадка, тикер, &Cash, …);           // память рынка → UnitPx, UnitBook
 pub fn own_best / own_book / own_deepest / px_deepest (…);                 // память рынка → OwnPx, OwnBook, Px
 ```
 - У методов двери **свои имена**, ни одно не совпадает с методом площадки: сторож отличает обход по тексту.
 - Контракт принимает `&Pair`, а создаёт `Pair` только дверь (2.1): вызов мимо неё не соберётся. Чтения рынка в market_read.rs получают имена `best_raw`, `book_raw`,
   `deepest_raw` и остаются открытыми — их зовут тесты; в `src` вне ask.rs их запрещает сторож.
+- `quote`, снимки и прочее площадка отдаёт готовой работой: дверь её не оборачивает. Чистые функции расчёта (`cumulative`, `regions`, `sell_split::walk`, `sell_band_walk`) берут уровни через `UnitBook::rows` или `OwnBook::rows`:
+  какая это валюта, выбрано вызовом `unit()` или `own()`.
+- `Px::same` («валюта одна») и `OwnPx::new` — список мест с причиной в tests/own_px_guard_770.rs: пакет П4.1 заменяет каждое `Px::same` вне `None`.
 - `Unit` дверь получает готовым (3.3, М2). `dex_dex` — без K; его зовёт один файл — core/cycle_curve.rs, сторож проверяет имя файла.
 - **Нет ни направления, ни сделки (М3).** `Ask::of_coin` получает валюту пары и `Unit` параметрами. `convert::{rates, price_of, bnb_price, quote_one}` и `convert_at::price_at` берут `unit: Option<&Unit>`;
   `None` — прежний код. Кто что передаёт:
@@ -351,7 +355,8 @@ pub fn own_best / own_book / own_deepest / px_deepest (…);                 // 
 | core/size_breaks.rs:145 | `quote_breaks` | D |
 | core/ride_cross.rs:165, ride_pair.rs:50 | `quote_after`, `quote_local` | D |
 | core/return_depth.rs:134, 147, 152; return_depth_book.rs:28, 30, 31 | снимок, `quote_local`, `quote_fills` | D |
-| core/exec_book.rs:121, exec_book_flight.rs:73 (стакан ордера) | `quote_snapshot`, `quote_rest` | `Book {view}`: обе стороны, каждая своим типом |
+| core/exec_book.rs:121, exec_book_flight.rs:73 (стакан ордера) | `quote_snapshot`, `quote_rest` | `Book {snap: View}`: обе стороны, каждая своим типом |
+| core/deep_book.rs:85, 107 (решение 751: самый полный стакан при продаже) | `rest_book_prerequisite`, `quote_deep` | `Book {snap: View}`; сколько строк и монет, годен ли снимок — `own` |
 | core/trade_ops.rs:471, 478; dust.rs:221; relay_part.rs:101; relay_part_target.rs:90 | `quote`, `quote_fills` | D; правила пары — `own_price()` |
 | core/sale_preview.rs:42, 61 | `quote_rest`, снимок | D, рядом сырая — для показа |
 | core/gas_buy_plan.rs:125, native.rs:112, convert.rs:139 | снимок, `quote` | gas_buy_plan — цена пары и D; остальные — выше |
@@ -363,13 +368,16 @@ pub fn own_best / own_book / own_deepest / px_deepest (…);                 // 
 | replay/source.rs:75, 77 | записанный снимок | K из записи |
 | core/feed_watch.rs:210, feed_watch_act.rs:54, 146, feed_rest_book.rs:39 | надзор потока (9.6) | цены нет, `Pair` — из ключа надзора |
 
-**Худшая цена.** `worst_of` (core/worst.rs:93) и `worst_price` (:125) возвращают `Px` — обе цены одного и того же уровня. Дальше каждый берёт свою, и тип не даёт взять чужую:
+**Худшая цена.** `worst_price` (core/worst.rs) возвращает `Px` — обе цены одного и того же уровня; `worst_of`, `worst_order` и `of_plan` — `Worst.price: OwnPx`: их читает только ордер и сверка, а у цены из плана второй цены нет.
+Дальше каждый берёт свою, и тип не даёт взять чужую:
 | Место | Что берёт |
 |---|---|
 | core/trade_ops.rs:168, 170 → :201 `worst_price` ордера | `own` |
 | core/precheck_sell.rs:68 → :82 | `own` |
 | core/balance_sell_check.rs:145 → :153 | `own` |
 | core/partial.rs:202, 203; core/manual_price.rs:245, 249 — сверка с правилами пары | `own` |
+| core/deep_book_rule.rs:53 — цена порога для лимита по самому полному стакану (решение 751) | `own` |
+| core/deep_book_text.rs:66 — «последняя нужная цена» человеку | `own` |
 | core/sell.rs:238 `floor_lot`, core/sell_split.rs `Lot.price` → нижняя цена ордера | `own` |
 | core/sell_fresh.rs:49, 50 — «цена та же или новая» | `own`: смена K — не новая цена |
 | core/costs_quote.rs:129, 136 → costs.rs:123, costs_exit.rs:131 — бюджет и пределы плана | `unit`; рядом `own` пишется в `CashPlan.own` |
@@ -383,6 +391,8 @@ pub fn own_best / own_book / own_deepest / px_deepest (…);                 // 
 | **D**, снимок расчёта | size_params.rs:64–66; uncapped.rs:123; costs_quote.rs:128; size_market.rs:93; tip_reprice.rs:73, 120; tip_reprice_source.rs:99, 104; sieve_side.rs:38, 110–115; bound_in.rs:90, 109; bound_in_parts.rs:52; frozen.rs:71 |
 | **D**, стакан ордера | sell_split.rs:127, 128, 155–156, 173 — границы и выручка; sale_preview.rs:61–66; return_depth.rs:134; return_depth_book.rs:28–34 (`After` несёт обе стороны) |
 | **Цена пары** (`OwnPx`, `OwnBook`), в ордер или сверку | worst.rs:101, 138; balance_sell_check.rs:145; sell.rs:238; partial.rs:197, 202; manual_price.rs:249; sell_band.rs:180 → sell_band_walk.rs:36, 59 и sell_band_cmd.rs:75, 91, 93 — коридор биржи; gas_buy_plan.rs:122, 125 — сколько купить на деньги биржи |
+| **Цена пары**, самый полный стакан (решение 751): хватает ли строк, сколько монет, не просел ли верх | deep_book.rs `fits`, `better`, `fill`, `deeper`; deep_book_rows.rs `coins`, `rows_for`, `next`, `good`; deep_book_mem.rs `look`, `put`; deep_book_text.rs `source`, `last_row` |
+| **Идут через `deep_book::{book, enough, fill, forget}`** — берут `Book`, дальше по строкам этой таблицы | trade_ops.rs `sell_quote_source`, `trade_seen`; return_depth.rs `cex`; manual_price/near.rs `book`; sale_preview.rs `rest_book`; sell_band.rs `read`; relay_part.rs `here_in`; relay_part_target.rs `depth` |
 | **Цена пары, только показ**, с подписью валюты | card.rs:155 → card_book.rs:43 (коридор тоже цена пары); trade_ops.rs:494 — текст причины; episode_snap.rs:46 — запись окна с валютой; feed_print.rs:43 |
 | **Цена не нужна**: есть ли стакан, время, длина | presence.rs:53; balance_sell_check.rs:132; feed_rest_book.rs:44; precheck_hint.rs:85; signal_ctx.rs:90; sell_range_run.rs:290; size_live.rs:105; sieve_side.rs:49; replay/raw_run.rs:88 |
 | **Правила пары**, стакана нет | presence.rs:40; dirctx_venue.rs:31; dust.rs:33, 41; relay_part.rs:110; sell_split.rs:166; signal_probe.rs:107; pairs_fresh.rs:65; balance_sell_check.rs:133; subscribe.rs:181. Время справочника — на всю биржу: pairs_fresh.rs:39, credit_recover_try.rs:70 |
@@ -391,7 +401,7 @@ pub fn own_best / own_book / own_deepest / px_deepest (…);                 // 
 | **Новый код 770** | cash_rate_job.rs — `own_best`, из него и получается K; cash_swap/* — `own_book`, обмен считает в своей паре |
 
 **Сторож `tests/ask_door_guard_770.rs`** читает исходники и красен, если:
-1. `Pair::new(` или `OwnPx::new(` стоит вне разрешённых файлов (2.1);
+1. `Pair::new(` стоит вне разрешённых файлов (2.1); `OwnPx::new` и `Px::same` — сторож `tests/own_px_guard_770.rs`, список по файлу и числу мест;
 2. методы площадки `.quote(`, `.quote_for_size(`, `.quote_fills(`, `.quote_fills_for_size(`, `.quote_snapshot(`, `.quote_rest(`, `.quote_breaks(`, `.quote_local(`, `.quote_after(`, `.rate_bound(`, `.price_band(`,
    `.sell_band(`, `.warm_presell(` есть в `src` вне ask.rs и `venues`. Имена двери другие, поэтому в списке исключений только одноимённый метод источника расчёта: costs.rs:112, costs_exit.rs:123, size_rules.rs:121,
    costs_source.rs:55, 137, size_point.rs:66 и `api/modules.rs:59` (это мост, не площадка) — по файлу и числу мест;
@@ -404,7 +414,7 @@ pub fn own_best / own_book / own_deepest / px_deepest (…);                 // 
 - Постоянные причины: определение типа; `tag()`; сторона DEX направления; `Ask::dex_dex`; пара газа к основной валюте; расчётная монета кошелька; CoinEx; чтение старой записи.
 - Временная причина — «заменит пакет П…». Пакет, который назван, строку убирает. П9 требует: временных строк нет.
 - У функций, которые знают монету, но не валюту, параметр `&Cash` обязателен, значения по умолчанию нет: `exec_book::{book, book_on, forget}`, `worst::{worst_price, worst_order}`, `trade_ops::{sell_quote_of, sell_quote_source}`,
-  `venue_ticker::on_pair`, чтения market_read.rs. Тест `requests: sale_uses_its_pair_everywhere`: продажа X/USDT при живом стакане X/USDC — ключ стакана, лимит, правила и символ одной пары.
+  чтения market_read.rs. Тест `requests: sale_uses_its_pair_everywhere`: продажа X/USDT при живом стакане X/USDC — ключ стакана, лимит, правила и символ одной пары.
 
 Каждый сторож проверяет сам себя: подставляет строку с обходом и ждёт красного.
 
@@ -925,7 +935,11 @@ enum Swap {
 (core/cash_holds.rs:78). Валюту сети даёт core/cash_order_prepare.rs:50 через `net_cash::of_venue`. На старой базе для биржи это валюта **сети по умолчанию**
 (core/net_cash.rs:76), то есть BSC.
 
-**Что получается у бота Base.** База старая, `venue.quote_asset` KuCoin — USDC, сеть по умолчанию — BSC: её валюта USDT или не задана. `USDC ≠ USDT` — возвраты не
+**Когда проявляется (проверено по коду при П0-К).** Эта бронь включается, только когда у покупки есть «охрана»: core/cash_order.rs `required` (внешний ключ шага
+или `configured`: у DEX задан dex.settlement_contract и монета расчёта ≠ venue.quote_asset) либо storage/cex_funds_watch.rs `guarded` (есть незавершённые прежние брони).
+Обычная покупка USDC-пары у бота Base идёт без брони, и возвраты там вычитает core/limits.rs:124 без сравнения валют. Ошибка — только на пути с бронью.
+
+**Что получается у бота Base на пути с бронью.** База старая, `venue.quote_asset` KuCoin — USDC, сеть по умолчанию — BSC: её валюта USDT или не задана. `USDC ≠ USDT` — возвраты не
 вычитаются. Ждёт возврата 300 USDC, на счёте 500 — новая покупка на 500 проходит и тратит чужие 300. Вывод сделан по коду; на живом боте не проверялось. По словам
 судьи, сделок KuCoin в Base пока нет, решение 761 их включит.
 
@@ -1164,7 +1178,7 @@ USDC, прошло перечитывание, ордер обмена ушёл;
 - 20 реализаций в src и 13 в tests: меняются сигнатуры; тела читают поля через `Deref`, `asset.clone()` — на `pair.asset().clone()`. CoinEx — только сигнатуры.
 - Новый **core/ask.rs**: все функции 4.2 под своими именами, `UnitBook`/`OwnBook`, `Px` у worst.rs. Перевода пока нет, `unit = None`, обе цены равны. Обязательный `&Cash` у функций из 4.2. **Все вызовы первой таблицы 4.2** переходят на дверь: costs_quote.rs, size_point.rs, sieve_side.rs, frozen.rs, side_quote.rs, signal_dex.rs, prices_quotes.rs,
   profit.rs, size_breaks.rs, ride_cross.rs, ride_pair.rs, return_depth.rs, return_depth_book.rs, exec_book.rs, exec_book_flight.rs, trade_ops.rs, dust.rs, relay_part.rs, relay_part_target.rs, sale_preview.rs, gas_buy_plan.rs,
-  native.rs, convert.rs, window_deal_run.rs, price_band.rs, sell_band.rs, precheck.rs, tip_reprice_source.rs, cycle_curve.rs (`Ask::dex_dex`), convert_at.rs, report/snap_price.rs, replay/source.rs. core/venue_ticker.rs — тикер площадки для двери.
+  native.rs, convert.rs, window_deal_run.rs, price_band.rs, sell_band.rs, precheck.rs, tip_reprice_source.rs, cycle_curve.rs (`Ask::dex_dex`), convert_at.rs, report/snap_price.rs, replay/source.rs. Тикер площадки для двери даёт прежний `venue_ticker::on_venue`.
 - **Таблицы «Худшая цена» и «Все чтения стакана» из 4.2 — целиком в этом пакете**: worst.rs, costs_quote.rs, costs.rs, costs_exit.rs, trade_ops.rs, precheck_sell.rs, balance_sell_check.rs, partial.rs, manual_price.rs, manual_price/near.rs, sell.rs, sell_fresh.rs, sell_split.rs,
   sell_band.rs, sell_band_walk.rs, sell_band_cmd.rs, sale_preview.rs, card.rs, card_book.rs, evaluate.rs, card_max.rs, uncapped.rs, gas_low.rs, tip_budget.rs, channel_cost_rate.rs, size_params.rs, precheck_hint.rs, episode_snap.rs, feed_print.rs, signal_ctx.rs, bound_in.rs, bound_in_parts.rs,
   tip_reprice.rs, replay/raw_signal.rs. Смысл чисел не меняется — меняется тип.
@@ -1265,7 +1279,8 @@ restart.rs, restart/close.rs, restart/press.rs, search.rs, trace.rs, ledger_load
 **П7.1. Докупка и общий возврат.** coin_ride.rs, coin_group.rs, coin_group_flush.rs, coin_group_left.rs, deal_group.rs, deal_closed_group.rs, group_notice.rs, coin_counter.rs, ride_quote.rs, ride_ahead.rs. Тест `tests/multicur_group_770.rs` (и `top_up_plan_has_swap_price`, `fixed_part_once`).
 
 **П7.2. Продажа, перегон, частичная покупка.** sell.rs, sell_split.rs, sell_rest.rs, sell_turn_fresh.rs, sell_fresh.rs, sell_range_run.rs, sell_unsent.rs, relay.rs, relay_currency.rs, relay_value.rs, relay_reserve.rs, relay_part.rs, relay_part_target.rs, partial.rs, dust.rs. Тест
-`tests/multicur_relay_770.rs`: Д10, Д11, Д12; `best_pair_on_spot`, `stale_second_book_is_ignored`, `no_extra_rest_before_sale`, `split_border_in_unit`, `foreign_pair_minimum_is_not_used`, `restart_in_local_swap`.
+`tests/multicur_relay_770.rs`: Д10, Д11, Д12; `best_pair_on_spot`, `stale_second_book_is_ignored`, `no_extra_rest_before_sale`, `split_border_in_unit`, `foreign_pair_minimum_is_not_used`, `restart_in_local_swap`,
+`split_order_price_is_own_level` (`Lot.price` — `own` того же уровня, sell_split.rs `part`), `deep_floor_is_own_price` (цена порога 751 из remeasure.rs — в валюту пары, deep_book_rule.rs `guard`).
 
 **П7.3. Ручные кнопки.** Новый core/cash_swap/hand.rs, api/cash_swap.rs; manual_cash.rs, manual_cash_credit.rs, manual_return.rs, manual_relay.rs, manual_relay_targets.rs, manual_price.rs, manual_rows.rs, sale_preview.rs, manual_own/{sold, sold_check, human_sale, sold_back, late_ask, human_hold}.rs, balance_sell.rs,
 balance_sell_check.rs, manual_feed.rs, manual_outcome.rs, types/control.rs. Тест `tests/multicur_manual_770.rs` (и `returned_by_hand_is_swapped`, `release_by_hand_wakes_y`, `check_now_wakes_ready`, `button_key_fits_64_bytes`).
@@ -1296,7 +1311,7 @@ balance_sell_check.rs, manual_feed.rs, manual_outcome.rs, types/control.rs. Те
 | costs_types.rs, costs.rs, **costs_exit.rs** | П0.1, П0.2, П4.1 | план денег и границы в валюте пары; худшая цена приходит парой `Px` (costs.rs:123, costs_exit.rs:131); формула не меняется |
 | exec_book.rs, exec_book_fail.rs, exec_book_flight.rs | П0.2, П0.3, П4.1 | ключ стакана ордера: иначе цена чужой пары; сырой стакан рядом с приведённым |
 | trade_ops.rs, worst.rs | П0.1, П0.2, П4.1, П4.4 | литерал запроса; валюта ордера; `Px` из одного уровня; D в курсах (:510) |
-| executor.rs | П0.4, П3.1, П3.3, П4.4, П7.5 | временный замок; «ждёт пополнения» до замка; сырой предел брони; снимок сделки |
+| executor.rs | П0.2 (тип `Calc.buy_worst`), П0.4, П3.1, П3.3, П4.4, П7.5 | временный замок; «ждёт пополнения» до замка; сырой предел брони; снимок сделки |
 | precheck.rs, precheck_balance.rs, precheck_withdraw.rs, precheck_sell.rs, precheck_dex_sell.rs, precheck_dex_cut.rs, precheck_hint.rs, precheck_fast.rs | П0.1–П0.3, П4.4 | валюта пары, баланс V, проверка R |
 | price_band.rs, buy_bound_read.rs | П0.2, П4.4 | вызов контракта; уровни продажи; сырая худшая цена в ордер |
 | sell.rs, sell_split.rs, sell_rest.rs, sell_turn_fresh.rs, sell_fresh.rs, sell_range_run.rs, sell_unsent.rs | П0.1–П0.3, П7.2 | правила и стакан своей пары, себестоимость и граница в D |
@@ -1304,7 +1319,7 @@ balance_sell_check.rs, manual_feed.rs, manual_outcome.rs, types/control.rs. Те
 | relay.rs, relay_currency.rs, relay_value.rs, relay_reserve.rs, relay_part.rs, relay_part_target.rs | П0.1–П0.3, П8.1, П7.2 | сравнение целей в D, цена обмена, цена покупки |
 | **relay_owner.rs** | П6.1 | новые виды `v2` и `x{n}`: иначе газ и перевод не найдут сделку; прежние ответы не меняются |
 | subscribe.rs, sub_state.rs (579) | П0.2, П3.2 | подписка — список пар, а не монет |
-| venues/bsc_dex/venue.rs: quote, quote_fills, quote_breaks, quote_snapshot, trade, resolve_trade (579) | П0.2, П4.3 | сигнатура; ветка «за R» |
+| venues/bsc_dex/venue.rs: quote, quote_fills, quote_breaks, quote_snapshot, trade, trade_logs, resolve_trade (579) | П0.2, П4.3 | сигнатура; `trade_logs` — строка вызова `quote` получает пару запроса; ветка «за R» |
 
 **Не меняются, поимённо:** costs_withdraw.rs, buy_bound.rs, gateway/buy_bound.rs, gateway/buy_bound_model.rs, executor_deploy.rs, relay_pick.rs, relay_here.rs, relay_locked.rs, stuck*.rs, sell_turn.rs, sell_turn_last.rs, sell_approve.rs, sell_entry.rs, sell_fact.rs, sell_here_ok.rs, sell_loop.rs, sell_next.rs, sell_range.rs, precheck_nets.rs, precheck_par.rs,
 precheck_deposit.rs, precheck_hint_v3.rs, precheck_hint_warm.rs и остальные файлы 521; в 579 — `Tokens::usdt`, pools/market.rs, parts.rs, resubscribe*.rs, universe_link.rs, wallet/balances.rs. sell_here_ok.rs:150, 167 получает котировку уже в D — от двери; в валюту R пол выхода переводит remeasure.rs (№ 20 таблицы 4.4).
@@ -1396,7 +1411,7 @@ size_bounds_rules_644, nocex_579_t7, sell_band_guard_521, closed_always_670, cor
 |---|---|---|---|
 | Биржа ↔ биржа: сеть денег новых сделок | без изменений | сеть монеты вместо сети по умолчанию | С7; решение судьи по Б3 |
 | Биржа ↔ биржа: сделки, открытые до обновления | без изменений | без изменений | `Deal.cash_net` (5.1) |
-| Бронь KuCoin перед покупкой (П0-К) | без изменений | бот начнёт вычитать незавершённые возвраты — у **обоих**; покупка на чужие деньги будет отказана | раздел 8 |
+| Бронь KuCoin перед покупкой (П0-К) | без изменений | только на пути с бронью: бот начнёт вычитать незавершённые возвраты — у **обоих**; обычную покупку и раньше закрывал limits.rs:124 | раздел 8 |
 | Пауза «ждёт пополнения», разбор старых ID, сверка, источники ручного перевода | без изменений | без изменений | 5.2, 6.8, 5.1 |
 | Всё остальное | без изменений | без изменений | К18, `multicur_guard_770` |
 

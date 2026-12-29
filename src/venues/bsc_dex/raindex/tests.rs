@@ -347,7 +347,7 @@ async fn lost_response_keeps_the_original_outer_action_after_reopening_the_datab
         },
         side: Side::Buy,
         qty: Decimal::ONE,
-        worst_price: Decimal::ONE,
+        worst_price: crate::core::types::OwnPx::for_test(Decimal::ONE),
         deal_id: "interrupted".into(),
         exit_position: false,
         remeasure: None,
@@ -359,6 +359,8 @@ async fn lost_response_keeps_the_original_outer_action_after_reopening_the_datab
             executable: true,
             exec_note: Some(LABEL.into()),
         }),
+        cash: crate::core::types::Cash::Base,
+        client_id: None,
     };
     let marker = PendingRef {
         nonce: Some(3),

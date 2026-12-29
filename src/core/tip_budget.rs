@@ -75,14 +75,14 @@ pub(super) fn admitted(
             continue;
         };
         let market = crate::market_rd!(core.inner.market);
-        let Some(book) = market.book(&cex, &ticker) else {
+        let Some(book) = super::ask::unit_book(&market, &cex, &ticker, &super::types::Cash::Base) else {
             continue;
         };
-        let Some(expires) = ProfitBudget::deadline(book.received_at, ttl) else {
+        let Some(expires) = ProfitBudget::deadline(book.at(), ttl) else {
             continue;
         };
         let Some(level) = book
-            .asks
+            .rows(super::types::Side::Buy)
             .first()
             .filter(|a| a.price > Decimal::ZERO && a.qty > Decimal::ZERO)
         else {

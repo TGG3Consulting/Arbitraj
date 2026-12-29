@@ -116,7 +116,7 @@ fn enter(ctx: &Ctx, mut req: TradeRequest) -> GatewayResult<(TradeRequest, Optio
     let plan = buy_bound::plan_price(&req).filter(|_| ethereum && rules.wide.is_none());
     if let Some(avg) = plan {
         let slip = ctx.dec("exec.dex_slippage_pct")? / Decimal::ONE_HUNDRED;
-        req.worst_price = req.worst_price.min(avg * (Decimal::ONE + slip));
+        req.worst_price = crate::core::types::OwnPx::new(req.worst_price.get().min(avg * (Decimal::ONE + slip)));
     }
     if closed.is_none() && plan.is_none() && !rules.tips() {
         return Ok((req, None));

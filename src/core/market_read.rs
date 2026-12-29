@@ -10,7 +10,7 @@ use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 
 use crate::core::types::{
-    CoinCheck, OrderBook, Pool, PoolCheck, PoolRef, SendChannelStats, Side, VenueId,
+    Cash, CoinCheck, OrderBook, Pool, PoolCheck, PoolRef, SendChannelStats, Side, VenueId,
 };
 use crate::gateway::events::SpotPairState;
 
@@ -65,8 +65,9 @@ impl MarketState {
         self.pairs_at.get(venue).copied()
     }
 
-    /// Стакан монеты на площадке. None — стакана нет (не пришёл или объявлен недостоверным).
-    pub fn book(&self, venue: &VenueId, ticker: &str) -> Option<&OrderBook> {
+    /// Стакан монеты на площадке как прислала биржа. Ядро читает его через core/ask.rs (own_book, unit_book). Валюта пары
+    /// (решение 770) в ключе — с пакета П0.3. None — стакана нет (не пришёл или объявлен недостоверным).
+    pub fn book_raw(&self, venue: &VenueId, ticker: &str, _cash: &Cash) -> Option<&OrderBook> {
         self.books.get(&(venue.clone(), ticker.to_string()))
     }
 
@@ -92,9 +93,10 @@ impl MarketState {
         self.book_marks.get(&key)?.still_since(book, side, qty)
     }
 
-    /// Лучшая цена стакана: для покупки — лучший ask, для продажи — лучший bid. None — нет уровней.
-    pub fn best(&self, venue: &VenueId, ticker: &str, side: Side) -> Option<Decimal> {
-        let b = self.book(venue, ticker)?;
+    /// Лучшая цена стакана: для покупки — лучший ask, для продажи — лучший bid. Ядро — через core/ask.rs (own_best,
+    /// unit_best). None — нет уровней.
+    pub fn best_raw(&self, venue: &VenueId, ticker: &str, cash: &Cash, side: Side) -> Option<Decimal> {
+        let b = self.book_raw(venue, ticker, cash)?;
         let levels = match side {
             Side::Buy => &b.asks,
             Side::Sell => &b.bids,
@@ -103,15 +105,17 @@ impl MarketState {
     }
 
     /// Цена самого глубокого уровня, до которого дойдёт объём qty (худшая цена лимитного ордера,
-    /// чтобы исполнить весь объём по текущему стакану). None — нет стакана или глубины не хватает.
-    pub fn deepest_price(
+    /// чтобы исполнить весь объём по текущему стакану). Ядро — через core/ask.rs (own_deepest, px_deepest). None — нет
+    /// стакана или глубины не хватает.
+    pub fn deepest_raw(
         &self,
         venue: &VenueId,
         ticker: &str,
+        cash: &Cash,
         side: Side,
         qty: Decimal,
     ) -> Option<Decimal> {
-        let b = self.book(venue, ticker)?;
+        let b = self.book_raw(venue, ticker, cash)?;
         let levels = match side {
             Side::Buy => &b.asks,
             Side::Sell => &b.bids,
@@ -172,6 +176,7 @@ impl MarketState {
                         asks: vec![],
                         exchange_time: b.exchange_time,
                         received_at: b.received_at,
+                        cash: b.cash.clone(),
                     };
                     (k.clone(), head)
                 })

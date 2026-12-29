@@ -51,6 +51,8 @@ fn entry() -> CoinEntry {
         excluded: vec![],
         info,
         via: None,
+        more: vec![],
+        base_off: vec![],
     };
     CoinEntry {
         asset: cake(),
@@ -102,7 +104,7 @@ async fn stand(name: &str) -> Core {
 
 /// Частичная покупка 20 CAKE на BingX; `unsure` — сделка с неизвестным исходом продажи на DEX.
 fn bought(id: &str, unsure: bool) -> Deal {
-    let direction = Direction { asset: cake(), buy_on: v("bingx"), sell_on: v("bsc_dex") };
+    let direction = Direction { asset: cake(), buy_on: v("bingx"), sell_on: v("bsc_dex"), buy_cash: arb::core::types::Cash::Base, sell_cash: arb::core::types::Cash::Base };
     let mut x = Deal::new(id.into(), direction, json!(null), Decimal::ONE);
     (x.qty, x.invested) = (Decimal::from(20), Decimal::from(30));
     if unsure {

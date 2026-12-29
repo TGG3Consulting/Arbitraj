@@ -135,7 +135,7 @@ impl Venue for CoinEx {
     /// price» без процентов. Явно: NotApplicable (ядро продаёт кнопкой как раньше,
     /// отказ биржи разбирает существующий код). Источник: https://docs.coinex.com/api/v2/error,
     /// https://docs.coinex.com/api/v2/spot/market/http/list-market.
-    async fn sell_band(&self, asset: &Asset) -> GatewayResult<Option<crate::gateway::sell_band::SellBand>> {
+    async fn sell_band(&self, asset: &crate::core::types::Pair) -> GatewayResult<Option<crate::gateway::sell_band::SellBand>> {
         let _ = asset;
         Err(crate::gateway::errors::GatewayError::new(
             crate::gateway::errors::ErrorCode::NotApplicable,
@@ -169,7 +169,8 @@ impl Venue for CoinEx {
         wallet::coin_networks_of(&self.ctx, ticker).await
     }
 
-    async fn subscribe_market(&self, assets: Vec<Asset>, out: mpsc::Sender<MarketEvent>) -> GatewayResult<()> {
+    async fn subscribe_market(&self, assets: Vec<crate::core::types::Pair>, _loaded: Vec<String>, out: mpsc::Sender<MarketEvent>) -> GatewayResult<()> {
+        let assets: Vec<Asset> = assets.iter().map(|p| p.asset().clone()).collect();
         let parts = Parts {
             ctx: self.ctx.clone(),
             symbols: self.symbols.clone(),
@@ -179,7 +180,7 @@ impl Venue for CoinEx {
         self.subs.subscribe(&parts, assets, out).await
     }
 
-    async fn quote(&self, asset: &Asset, side: Side, qty: Decimal) -> GatewayResult<Quote> {
+    async fn quote(&self, asset: &crate::core::types::Pair, side: Side, qty: Decimal) -> GatewayResult<Quote> {
         let symbol = self.symbols.get(&self.ctx, &asset.ticker)?.symbol;
         self.books
             .quote(&self.ctx, &self.fees, &symbol, asset, side, qty)
@@ -188,7 +189,7 @@ impl Venue for CoinEx {
 
     /// Решение 217: снимок стакана монеты на момент решения (book.rs freeze — копия стакана из памяти, без запросов).
     /// Ошибки: как у котировки до прохода по уровням (стакана нет, устарел, комиссия, настройка).
-    async fn quote_snapshot(&self, asset: &Asset, side: Side) -> GatewayResult<QuoteSnapshot> {
+    async fn quote_snapshot(&self, asset: &crate::core::types::Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
         let symbol = self.symbols.get(&self.ctx, &asset.ticker)?.symbol;
         let f = self
             .books
@@ -198,7 +199,7 @@ impl Venue for CoinEx {
 
     /// Решение 238: снимок стакана по REST для ордера (стакан потока устарел) — book_print.rs snapshot
     /// (GET /v2/spot/depth), комиссия — тот же план, что у стакана потока (book.rs frozen).
-    async fn quote_rest(&self, asset: &Asset, side: Side) -> GatewayResult<QuoteSnapshot> {
+    async fn quote_rest(&self, asset: &crate::core::types::Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
         let symbol = self.symbols.get(&self.ctx, &asset.ticker)?.symbol;
         let book = book_print::snapshot(&self.ctx, &symbol, asset).await?;
         let f = book::frozen(&self.ctx, &self.fees, &symbol, asset, side, book)?;
@@ -213,7 +214,7 @@ impl Venue for CoinEx {
 
     /// Решение 513 (как у Gate и MEXC): локальная предпосылка REST-стакана — ставка комиссии пары в памяти (без неё
     /// book::frozen откажет уже после HTTP). Нет — StaleData без запроса. Только память. Ошибки: StaleData, справочник.
-    fn rest_book_prerequisite(&self, asset: &Asset) -> GatewayResult<()> {
+    fn rest_book_prerequisite(&self, asset: &crate::core::types::Pair) -> GatewayResult<()> {
         let symbol = self.symbols.get(&self.ctx, &asset.ticker)?.symbol;
         self.fees.get(&self.ctx, &symbol)?;
         Ok(())
@@ -237,7 +238,7 @@ impl Venue for CoinEx {
             low: crate::venues::band_low::any_price,
             spent: &spent,
         };
-        let bids = |a: Asset| async move { band_sell::bids(self.quote_snapshot(&a, Side::Sell).await) };
+        let bids = |a: crate::core::types::Pair| async move { band_sell::bids(self.quote_snapshot(&a, Side::Sell).await) };
         let order = |r: TradeRequest| trade::trade(&self.ctx, &self.symbols, r, None);
         // Решение 686: отказ «уменьшите объём» у продажи — половина (venues/cut_sell.rs); остальное — прежний trade::trade.
         let cut = crate::venues::cut_sell::Cut {

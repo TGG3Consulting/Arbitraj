@@ -86,6 +86,8 @@ pub(super) async fn for_books(
                     asset: dir.asset.clone(),
                     buy_on: dir.buy_on.clone(),
                     sell_on: venue.clone(),
+                    buy_cash: crate::core::types::Cash::Base,
+                    sell_cash: crate::core::types::Cash::Base,
                 };
                 let unit = settlement_unit::ratio(core, &reference).ok()?;
                 unit.to_sell(*p).ok().filter(|p| *p > Decimal::ZERO)

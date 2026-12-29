@@ -245,6 +245,7 @@ fn deep_buy_beyond_band_shrinks_not_kills() {
         asks: lv("asks"),
         exchange_time: None,
         received_at: chrono::Utc::now(),
+        cash: arb::core::types::Cash::Base,
     };
     let info = file("tests/data/mexc_2026-11-02/exchange_info.json");
     let cake = &info["symbols"][0];

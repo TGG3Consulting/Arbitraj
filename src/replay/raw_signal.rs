@@ -57,7 +57,7 @@ fn plan(
 /// Возвращает: Quote. Ошибки: стакана нет, ставки нет, плана нет.
 fn quote(m: &MarketState, s: &SideIn, side: Side, q: &str, qty: Decimal) -> Result<Quote, String> {
     let book = m
-        .book(s.venue, s.ticker)
+        .book_raw(s.venue, s.ticker, &crate::core::types::Cash::Base)
         .ok_or_else(|| format!("{}: стакана {} нет", s.venue.0, s.ticker))?
         .clone();
     let rate = s.fee.clone()?;
@@ -124,7 +124,7 @@ pub fn prices(
         ));
     }
     let ref_price = m
-        .best(a.venue, a.ticker, Side::Buy)
+        .best_raw(a.venue, a.ticker, &crate::core::types::Cash::Base, Side::Buy)
         .filter(|p| *p > Decimal::ZERO)
         .ok_or("нет опорной цены: стакан монеты не пришёл ни с одной биржи")?;
     let vd = venue_dir::rule(dir, Some(VenueKind::Cex), Some(VenueKind::Cex));

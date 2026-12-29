@@ -155,8 +155,8 @@ async fn a_restart_does_not_lose_the_message() {
     let (core, _) = start(&path).await;
     let (mut lead, mut next) = (selling(LEAD, "30"), selling(NEXT, "28.84"));
     let (amount, from, to) = (d("58.84"), v("bingx"), v("bsc_dex"));
-    put(&mut lead, UsdtReturn::Done { amount, credited: d("58.69"), from: from.clone(), to, sent: Some(amount), fee_usd: None });
-    lead.group.as_mut().unwrap().sum = Some(GroupSum { deals: vec![NEXT.into()], others: d("0.02"), usdt: d("28.84") });
+    put(&mut lead, UsdtReturn::Done { amount, credited: d("58.69"), from: from.clone(), to, sent: Some(amount), fee_usd: None, cur: None, no: None, cost: None, swaps: vec![], rest: None });
+    lead.group.as_mut().unwrap().sum = Some(GroupSum { deals: vec![NEXT.into()], others: d("0.02"), usdt: d("28.84"), cur: None });
     next.group.as_mut().unwrap().wait = Some((from, d("28.84")));
     next.closed_notice = Some("продано".into());
     for x in [&mut lead, &mut next] {

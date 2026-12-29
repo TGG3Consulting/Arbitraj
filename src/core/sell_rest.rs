@@ -60,6 +60,8 @@ pub fn cost(core: &Core, deal: &Deal) -> Cost {
                     asset: a.clone(),
                     buy_on: from.clone(),
                     sell_on: deal.at.clone(),
+                    buy_cash: crate::core::types::Cash::Base,
+                    sell_cash: crate::core::types::Cash::Base,
                 };
                 super::settlement_unit::ratio(core, &d)
             })

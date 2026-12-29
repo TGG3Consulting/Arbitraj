@@ -126,7 +126,7 @@ async fn side(
     }
     let on = super::venue_ticker::on_venue(core, &d.asset, v);
     let got = match core.inner.deps.gw.get(v).await {
-        Ok(gw) => gw.price_band(&on).await,
+        Ok(gw) => super::ask::Ask::of(gw.as_ref(), on, d, s == Side::Sell).band_of().await,
         Err(e) => Err(e),
     };
     match got {

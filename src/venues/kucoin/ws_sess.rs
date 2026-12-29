@@ -93,6 +93,7 @@ impl<'a> Sess<'a> {
                     asks,
                     exchange_time,
                     received_at: chrono::Utc::now(),
+                    cash: crate::core::types::Cash::Base,
                 };
                 self.on_depth(&symbol, asset, book).await
             }

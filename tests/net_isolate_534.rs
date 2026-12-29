@@ -40,6 +40,8 @@ fn to_dex(c: &str, dex: &str) -> Direction {
         },
         buy_on: v("bingx"),
         sell_on: v(dex),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     }
 }
 

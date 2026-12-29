@@ -78,7 +78,7 @@ pub async fn begin(path: &Path, tapes: (Tape, Tape)) -> (Core, Replay, Journal) 
 pub async fn send(path: &Path, id: &'static str, tapes: (Tape, Tape)) -> Case {
     let (core, cex, journal) = begin(path, tapes).await;
     let mut x = doge(id);
-    x.direction = Direction { asset: cake(), buy_on: v("bingx"), sell_on: v("bsc_dex") };
+    x.direction = Direction { asset: cake(), buy_on: v("bingx"), sell_on: v("bsc_dex"), buy_cash: arb::core::types::Cash::Base, sell_cash: arb::core::types::Cash::Base };
     (x.at, x.transit_to, x.step) = (v("bingx"), Some(v("bsc_dex")), Step::Transfer);
     (x.qty, x.proceeds, x.dex_account) = (d("10"), Decimal::ZERO, Some(DexAccountId("w1".into())));
     x.sells.clear();

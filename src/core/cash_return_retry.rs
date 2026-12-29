@@ -119,6 +119,8 @@ pub async fn fail(
             to: to.clone(),
             tries,
             why: e.to_string(),
+            cur: None,
+            no: None,
         };
         // Повтор > 0: строка «попытка N из M — причина» уже в хронологии и журнале (note).
         let shown = if tries == 0 { text.as_str() } else { "" };

@@ -168,6 +168,8 @@ impl Search<'_> {
             signal_route: None,
             at: chrono::Utc::now(),
             pick: Some(LABEL.into()),
+            cash: crate::core::types::Cash::Base,
+            raw: None,
         };
         let total = hashflow::routing::total(p, &q).await?;
         if let Some(t) = ticket.as_mut() {

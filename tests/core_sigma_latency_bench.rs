@@ -52,6 +52,8 @@ async fn benchmark_sigma_check() {
         asset: Asset { ticker: "BENCH".into(), chain: None, contract: None },
         buy_on: VenueId("bsc_dex".into()),
         sell_on: VenueId("gate".into()),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     };
     let now = DateTime::from_timestamp(1_796_318_660, 0).unwrap();
 

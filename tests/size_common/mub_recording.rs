@@ -102,7 +102,7 @@ impl Recording {
                 price,
                 qty: num(model, "single_level_depth"),
             }];
-            Arc::new(FrozenBook {
+            arb::core::ask::View::over(Arc::new(FrozenBook {
                 venue: venue.clone(),
                 asset: dir.asset.clone(),
                 side,
@@ -115,8 +115,9 @@ impl Recording {
                     received_at: taken_at,
                     bids: levels.clone(),
                     asks: levels,
+                    cash: arb::core::types::Cash::Base,
                 },
-            })
+            }))
         };
         let books = Frozen {
             a: leg(Side::Buy, 0, fee, &dir.buy_on, num(plan, "buy_avg")),
@@ -191,7 +192,7 @@ impl Source for TransferReplay<'_> {
         sell: bool,
         qty: Decimal,
         avg: Decimal,
-    ) -> Result<Decimal, Fail> {
+    ) -> Result<arb::core::types::Px, Fail> {
         self.live.worst(dir, sell, qty, avg)
     }
     async fn withdraw(&self, cx: &DirCtx, sent: Decimal) -> Result<Vec<Cost>, Fail> {

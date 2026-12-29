@@ -52,11 +52,13 @@ pub fn request(deal: &str, at: &VenueId, asset: &Asset, qty: rust_decimal::Decim
         asset: asset.clone(),
         side: Side::Sell,
         qty,
-        worst_price: rust_decimal::Decimal::new(1, 3),
+        worst_price: arb::core::types::OwnPx::for_test(rust_decimal::Decimal::new(1, 3)),
         deal_id: deal.into(),
         route: None,
         exit_position: true,
         remeasure: None,
+        cash: arb::core::types::Cash::Base,
+        client_id: None,
     }
 }
 
@@ -99,7 +101,7 @@ pub fn dex_unknown() -> GatewayError {
 
 /// Ошибка «исход неизвестен» биржи: свой ID ордера.
 pub fn cex_unknown() -> GatewayError {
-    let p = PendingRef::order("JCT-USDT", "s587", rust_decimal::Decimal::new(219433, 1));
+    let p = PendingRef::order("JCT-USDT", "s587", rust_decimal::Decimal::new(219433, 1), &arb::core::types::Cash::Base);
     GatewayError::new(ErrorCode::OutcomeUnknown, None, "нет ответа биржи").pending(p)
 }
 

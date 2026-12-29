@@ -89,6 +89,8 @@ fn entry(rec: &Rec, cex: &[&str]) -> CoinEntry {
         excluded: vec![],
         info,
         via: None,
+        more: vec![],
+        base_off: vec![],
     };
     let mut presence: Vec<Presence> = cex.iter().map(|id| p(id, Some(rec.net.clone()))).collect();
     presence.push(p("bsc_dex", None));
@@ -142,6 +144,8 @@ fn dir(a: &str, b: &str) -> Direction {
         asset: size_common::calc::direction().asset,
         buy_on: v(a),
         sell_on: v(b),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     }
 }
 

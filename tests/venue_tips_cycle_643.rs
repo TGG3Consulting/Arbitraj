@@ -116,8 +116,10 @@ async fn the_share_waits_while_the_matrix_is_on() {
     assert_eq!(own, Some((1_500_000_000, true)), "матрица вместо доли");
     // Круг вошёл строителю с этими чаевыми; победа долю не снижает и в счёт не идёт.
     let req = TradeRequest {
-        venue: env.ctx.venue(), asset: coin(0x77), side: Side::Sell, qty: Decimal::ONE, worst_price: Decimal::ONE,
+        venue: env.ctx.venue(), asset: coin(0x77), side: Side::Sell, qty: Decimal::ONE, worst_price: arb::core::types::OwnPx::for_test(Decimal::ONE),
         deal_id: "круг643".into(), route: None, exit_position: false, remeasure: None,
+        cash: arb::core::types::Cash::Base,
+        client_id: None,
     };
     let slot = nonces.acquire(&env.ctx).await.unwrap_or_else(|e| panic!("{}", e.message));
     let call = (Address::repeat_byte(0x42), vec![0xc1, 0xc1].into(), U256::ZERO);

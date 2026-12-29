@@ -6,6 +6,7 @@
 
 pub mod auto_pause;
 pub mod auto_resume;
+pub mod ask;
 pub mod balance_sell;
 pub mod balance_sell_check;
 pub mod balance_sell_report;
@@ -197,6 +198,7 @@ pub mod day_view;
 pub mod deal;
 pub mod deal_book;
 pub mod deal_card;
+pub mod deal_cash;
 pub mod deal_ceiling;
 pub mod deal_closed; mod deal_closed_group; // решение 672
 pub mod deal_gas;

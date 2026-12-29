@@ -35,6 +35,8 @@ pub fn of_window(dir: &Path, w: &WindowInfo, decode: Decode<'_>) -> Vec<Moment> 
                 asset: w.asset.clone(),
                 buy_on: VenueId(String::new()),
                 sell_on: VenueId(String::new()),
+                buy_cash: crate::core::types::Cash::Base,
+                sell_cash: crate::core::types::Cash::Base,
             });
             return vec![Moment {
                 id: format!("win:{}:file", w.id),
@@ -63,6 +65,8 @@ pub fn of_window(dir: &Path, w: &WindowInfo, decode: Decode<'_>) -> Vec<Moment> 
             asset: w.asset.clone(),
             buy_on: p.buy_on.clone(),
             sell_on: p.sell_on.clone(),
+            buy_cash: crate::core::types::Cash::Base,
+            sell_cash: crate::core::types::Cash::Base,
         };
         // Сторона биржи — противоположная стороне DEX точки (Sell — продаём на DEX, покупаем на бирже).
         let cex = match p.side {

@@ -169,6 +169,8 @@ async fn one_binance_book_wakes_both_ape_networks() {
                 excluded: vec![],
                 info: None,
                 via: None,
+                more: vec![],
+                base_off: vec![],
             })
             .collect();
         coins.push(CoinEntry {

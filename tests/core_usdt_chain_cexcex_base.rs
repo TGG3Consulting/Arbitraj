@@ -85,6 +85,8 @@ fn dir(asset: &Asset, a: &str, b: &str) -> Direction {
         asset: asset.clone(),
         buy_on: v(a),
         sell_on: v(b),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     }
 }
 

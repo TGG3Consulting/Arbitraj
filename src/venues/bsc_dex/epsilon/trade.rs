@@ -45,7 +45,7 @@ pub(in crate::venues::bsc_dex) async fn trade(
     }
     let bound = req
         .qty
-        .checked_mul(req.worst_price)
+        .checked_mul(req.worst_price.get())
         .filter(|x| *x > rust_decimal::Decimal::ZERO)
         .ok_or_else(bad)?;
     let raw = direct::ceil_units(req.qty, t.decs.0).ok_or_else(bad)?;

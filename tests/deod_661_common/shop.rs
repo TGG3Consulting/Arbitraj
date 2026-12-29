@@ -83,6 +83,7 @@ impl Shop {
                 asks: vec![],
                 exchange_time: None,
                 received_at: now,
+                cash: arb::core::types::Cash::Base,
             },
             // Ставка BingX 0,1 % из плана сделки; у DEX стенда комиссии нет.
             fee: BookFee {
@@ -115,7 +116,7 @@ impl Shop {
                 };
                 let (mut got, mut sum) = (Decimal::ZERO, Decimal::ZERO);
                 for l in s.bids.lock().unwrap().iter_mut() {
-                    if got >= max || (!market && l.price < req.worst_price) {
+                    if got >= max || (!market && l.price < req.worst_price.get()) {
                         break;
                     }
                     let take = l.qty.min(max - got);

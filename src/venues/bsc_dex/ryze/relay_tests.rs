@@ -97,11 +97,13 @@ async fn saved_digest_survives_lost_ack_reopen_and_competing_deals_without_resub
         },
         side: Side::Sell,
         qty: Decimal::ONE,
-        worst_price: Decimal::ONE,
+        worst_price: crate::core::types::OwnPx::for_test(Decimal::ONE),
         deal_id: "ephemeral".into(),
         route: None,
         exit_position: false,
         remeasure: None,
+        cash: crate::core::types::Cash::Base,
+        client_id: None,
     };
     let folder = std::env::temp_dir().join(format!("arb-ryze-{}", owner));
     std::fs::create_dir(&folder).unwrap();

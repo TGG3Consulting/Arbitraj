@@ -7,7 +7,7 @@
 //! цену ордера или число расчёта, решает тип, а не память.
 //! Перевод через K — только здесь: quote_in (котировка), View::within (снимок), unit_best, unit_px, unit_sum. Переведённое помечено валютой сети,
 //! сырая цена остаётся рядом (Quote.raw, View::own); второй перевод видит метку и ничего не делает. Курсов нет, а пара не к основной
-//! валюте — отказ, а не 1:1, и у самих вопросов тоже: price, price_sized, View::price, View::unit. Кому нужна цена пары (её переведут
+//! валюте — отказ, а не 1:1, и у самих вопросов тоже: price, View::price, View::unit. Кому нужна цена пары (её переведут
 //! позже или берут одни объёмы), зовёт price_own*: такие места перечислены в стороже. Валюта одна (unit = None) — ответ площадки как
 //! есть, тем же запросом, без копий и умножений: добавлена одна проверка метки.
 //! Нет K — код NotConfigured (NO_RATE): сам он не появится, продажа по нему не повторяется, причину видит человек.
@@ -105,18 +105,13 @@ impl<'a> Ask<'a> {
         self.given(self.venue.quote(&self.pair, side, qty))
     }
 
-    /// Котировка точки подбора объёма (contract quote_for_size). Ошибки: как у price.
-    pub fn price_sized(&self, side: Side, qty: Decimal) -> Answer<'_, Quote> {
-        self.given(self.venue.quote_for_size(&self.pair, side, qty))
-    }
-
     /// Котировка на объём в валюте ПАРЫ: её ещё переведут (quote_in видит метку валюты) или берут одни объёмы. Кому можно — список сторожа
     /// ask_door_guard_770. Ошибки: как у площадки.
     pub fn price_own(&self, side: Side, qty: Decimal) -> Answer<'_, Quote> {
         self.venue.quote(&self.pair, side, qty)
     }
 
-    /// То же для точки подбора объёма. Ошибки: как у площадки.
+    /// То же для точки подбора объёма (contract quote_for_size). Ошибки: как у площадки.
     pub fn price_own_sized(&self, side: Side, qty: Decimal) -> Answer<'_, Quote> {
         self.venue.quote_for_size(&self.pair, side, qty)
     }

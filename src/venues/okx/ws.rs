@@ -22,7 +22,7 @@ use std::time::Duration;
 
 use tokio::sync::mpsc;
 
-use crate::core::types::{Asset, Cash, Pair};
+use crate::core::types::Pair;
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
 
@@ -59,12 +59,12 @@ pub struct Cfg {
 }
 
 /// Работает, пока жив канал out: подключается заново после каждого обрыва.
-/// Принимает: окружение, имя соединения, монеты (монета, instId), стаканы, канал ядра, сдвиг подключения (не больше
+/// Принимает: окружение, имя соединения, пары (пара, instId), стаканы, канал ядра, сдвиг подключения (не больше
 /// venue.ws_connects_per_sec подключений в секунду — market.rs), роль соединения (решение 429).
 pub async fn run(
     ctx: Ctx,
     name: String,
-    assets: Vec<(Asset, String)>,
+    assets: Vec<(Pair, String)>,
     books: Books,
     out: mpsc::Sender<MarketEvent>,
     delay: Duration,
@@ -74,7 +74,7 @@ pub async fn run(
     // Решение 429: страховочное соединение регистрируется без пар — сторож видит его живость, но не переподписывает
     // и не подтверждает пары по нему (стакан пары в памяти — от основного соединения, пока оно синхронизировано).
     let pairs: Vec<Pair> = match role {
-        Role::Main => assets.iter().map(|(a, _)| Pair::new(a.clone(), Cash::Base)).collect(),
+        Role::Main => assets.iter().map(|(p, _)| p.clone()).collect(),
         Role::Backup => Vec::new(),
     };
     let (feed, mut cmd) = books.feed.register(&name, &pairs);
@@ -115,11 +115,11 @@ pub async fn run(
     }
 }
 
-/// Объявляет стакан монеты недостоверным: убирает из памяти и сообщает ядру (без ожидания).
-pub fn invalidate(ctx: &Ctx, books: &Books, out: &mpsc::Sender<MarketEvent>, ticker: &str) {
-    books.drop_ticker(ticker);
+/// Объявляет стакан пары недостоверным: убирает из памяти и сообщает ядру (без ожидания).
+pub fn invalidate(ctx: &Ctx, books: &Books, out: &mpsc::Sender<MarketEvent>, on: &Pair) {
+    books.drop_pair(on);
     // Решение 324: не теряется при полном канале ядра (в общий набор срочным, старый кадр пары снимается).
-    crate::gateway::core_out_book::invalidated(out, ctx.venue(), ticker, &Cash::Base);
+    crate::gateway::core_out_book::invalidated(out, ctx.venue(), &on.ticker, on.cash());
 }
 
 /// Сроки пинга и тишины: (ping, silence). venue.ws_ping_ms < 30000 (сервер рвёт молчащее дольше 30 с).

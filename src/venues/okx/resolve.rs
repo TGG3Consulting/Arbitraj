@@ -51,16 +51,16 @@ pub async fn trade(
     order_result::result(ctx, req, &state, order_id).map(Some)
 }
 
-/// Что делает: пара в справочнике в state live (условие запроса ордера по instId). Принимает: справочник, instId.
+/// Что делает: пара в справочнике в state live (условие запроса ордера по instId). Принимает: справочник, instId (в любой
+/// валюте: ордер ищется и после того, как она ушла из набора ядра — решение 770).
 /// Ошибки: текст — пары нет в справочнике или state не live.
 pub fn live(symbols: &Symbols, inst: &str) -> Result<(), String> {
-    let all = symbols.all();
-    match all.values().find(|r| r.symbol == inst) {
-        Some(r) if r.state.split('/').next() == Some("live") => Ok(()),
-        Some(r) => Err(format!(
+    match symbols.state_of(inst) {
+        Some(state) if state.split('/').next() == Some("live") => Ok(()),
+        Some(state) => Err(format!(
             "OKX: пара {inst} в state/ruleType {} — запрос ордера GET /api/v5/trade/order «Only applicable to live \
              instruments», исход ордера проверяет человек",
-            r.state
+            state
         )),
         None => Err(format!(
             "OKX: пары {inst} нет в справочнике — запрос ордера GET /api/v5/trade/order «Only applicable to live \

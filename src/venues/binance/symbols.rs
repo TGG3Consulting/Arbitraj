@@ -10,20 +10,22 @@
 //! GET /api/v3/account (вес 20) — permissions аккаунта для permissionSets пары. Шаги у Binance явные (tickSize,
 //! stepSize) — толкования precision, как у MEXC, нет. Справочник — тысячи пар: разбор вне рабочих потоков (решение 131).
 
-use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 
+use crate::core::types::{Cash, Pair};
+use crate::gateway::by_pair::{ByPair, Skipped, name};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::SpotPairState;
 use crate::gateway::symbols_quote::LoadedQuote;
+use crate::storage::journal::Level;
 
 use super::ctx::{Ctx, ID};
 use super::rest;
-use super::symbols_parse::{account_permissions, parse_list};
+use super::symbols_parse::{account_permissions, parse_all};
 
 /// Статусы пары из перечня enums.md по порядку; код — номер в перечне (TRADING = 2). Код нужен ядру для показа
 /// «пара не торгуется (status N)»; имя — status_name. Это не настройка: это перечень документации.
@@ -109,28 +111,29 @@ impl SymbolRules {
 /// Когда справочник получен: для срока (Instant) и для ядра (время UTC).
 type Loaded = Option<(Instant, DateTime<Utc>)>;
 
-/// Справочник пар (ключ — тикер монеты). Дешёво клонируется.
+/// Справочник пар (ключ — тикер монеты и валюта пары, решение 770). Дешёво клонируется.
 #[derive(Clone, Default)]
 pub struct Symbols {
-    map: Arc<RwLock<Arc<HashMap<String, SymbolRules>>>>,
+    map: Arc<RwLock<Arc<ByPair<SymbolRules>>>>,
     loaded: Arc<RwLock<Loaded>>,
-    /// Решение 542: валюта, с которой справочник загружен (gateway/symbols_quote.rs).
+    /// Решение 770: пары к другим валютам с неразборчивыми полями, о которых уже сказано в журнале.
+    skipped: Skipped,
+    /// Решения 542, 770: валюты, с которыми справочник загружен и которые нужны ядру (gateway/symbols_quote.rs).
     pub quote: LoadedQuote,
     /// Решение 662: правила исполнения PRICE_RANGE (exec_rules.rs) — обновляет только фон; refresh и load их не трогают.
     pub exec: super::exec_rules::ExecRules,
 }
 
 impl Symbols {
-    /// Загружает пары с котируемой монетой venue.quote_asset и права аккаунта. Возвращает: число пар.
+    /// Загружает пары к основной валюте биржи и к валютам, нужным ядру (решение 770), и права аккаунта. Возвращает: число пар.
     /// Ошибки: связь, ответ Binance, настройки, ключи (account — подписанный).
     pub async fn refresh(&self, ctx: &Ctx) -> GatewayResult<usize> {
-        let quote = ctx.quote_asset()?;
-        let q = quote.clone();
+        let quotes = self.quote.needed(&ctx.quote_asset()?);
         let account = super::account::info(ctx).await?;
         let perms = account_permissions(&account)?;
         let info = rest::public_heavy(ctx, "/api/v3/exchangeInfo", vec![]).await?;
-        let c = ctx.clone();
-        let map = tokio::task::spawn_blocking(move || parse_list(&info, &q, &perms))
+        let (c, wanted) = (ctx.clone(), quotes.clone());
+        let (map, skipped) = tokio::task::spawn_blocking(move || parse_all(&info, &wanted, &perms))
             .await
             .map_err(|e| {
                 c.tag(GatewayError::new(
@@ -141,13 +144,17 @@ impl Symbols {
             })??;
         let n = map.len();
         self.load(map, Utc::now());
-        self.quote.set(&quote);
+        self.quote.set_all(quotes.into_iter().map(|(_, q)| q).collect());
+        if let Some(m) = self.skipped.news(&skipped) {
+            let _ = ctx.journal.write(Level::Warn, "venue.symbols", Some(ID), m, None).await;
+        }
         Ok(n)
     }
 
-    /// Ставит разобранный справочник и время получения. Ошибок нет.
-    pub fn load(&self, map: HashMap<String, SymbolRules>, at: DateTime<Utc>) {
-        *self.map.write().unwrap_or_else(|p| p.into_inner()) = Arc::new(map);
+    /// Ставит разобранный справочник и время получения. Принимает: карту пар; карта по одному тикеру — пары к основной валюте
+    /// (прогон записи, тесты). Ошибок нет.
+    pub fn load(&self, map: impl Into<ByPair<SymbolRules>>, at: DateTime<Utc>) {
+        *self.map.write().unwrap_or_else(|p| p.into_inner()) = Arc::new(map.into());
         *self.loaded.write().unwrap_or_else(|p| p.into_inner()) = Some((Instant::now(), at));
     }
 
@@ -159,42 +166,56 @@ impl Symbols {
             .map(|(_, at)| at)
     }
 
-    /// Перечитывает справочник, если он не загружен, старше venue.symbols_refresh_s или загружен для другой
-    /// venue.quote_asset (решение 542 — сразу, не по сроку). Ошибки: как у refresh.
+    /// Перечитывает справочник, если он не загружен, старше venue.symbols_refresh_s, загружен для другой
+    /// venue.quote_asset (решение 542 — сразу, не по сроку) или без валюты, нужной ядру. Ошибки: как у refresh.
     pub async fn ensure_fresh(&self, ctx: &Ctx) -> GatewayResult<()> {
+        self.reread_if(ctx, self.quote.stale(&ctx.settings, ID)).await
+    }
+
+    /// То же перед ордером и коридором пары: нужна свежесть справочника и валюта этой пары. Нехватка другой валюты ордер не задерживает —
+    /// её дочитает подписка (решение 770). Ошибки: как у refresh.
+    pub async fn ensure_pair(&self, ctx: &Ctx, cash: &Cash) -> GatewayResult<()> {
+        self.reread_if(ctx, self.quote.check_pair(&ctx.settings, ID, cash).is_err()).await
+    }
+
+    /// Перечитывает, если справочник чужой (`foreign`), не загружен или старше срока. Ошибки: как у refresh.
+    async fn reread_if(&self, ctx: &Ctx, foreign: bool) -> GatewayResult<()> {
         let max_age = Duration::from_secs(ctx.int("venue.symbols_refresh_s")?);
         let loaded = *self.loaded.read().unwrap_or_else(|p| p.into_inner());
-        if loaded.is_none_or(|(at, _)| at.elapsed() >= max_age)
-            || self.quote.stale(&ctx.settings, ID)
-        {
+        if foreign || loaded.is_none_or(|(at, _)| at.elapsed() >= max_age) {
             self.refresh(ctx).await?;
         }
         Ok(())
     }
 
     /// Справочник целиком (указатель, без копии). Ошибок нет.
-    fn all(&self) -> Arc<HashMap<String, SymbolRules>> {
+    fn all(&self) -> Arc<ByPair<SymbolRules>> {
         self.map.read().unwrap_or_else(|p| p.into_inner()).clone()
     }
 
-    /// Правила пары по тикеру. Ошибка BadResponse — такой пары у Binance нет.
+    /// Правила пары: тикер монеты и валюта пары (решение 770). Ошибка BadResponse — такой пары у Binance нет.
     /// Решение 542: справочник загружен для другой venue.quote_asset — StaleData «перечитывается», правил нет.
-    pub fn get(&self, ctx: &Ctx, ticker: &str) -> GatewayResult<SymbolRules> {
-        self.quote.check(&ctx.settings, ID)?;
-        self.all().get(ticker).cloned().ok_or_else(|| {
+    pub fn rules(&self, ctx: &Ctx, ticker: &str, cash: &Cash) -> GatewayResult<SymbolRules> {
+        self.quote.check_pair(&ctx.settings, ID, cash)?;
+        self.all().get(ticker, cash).cloned().ok_or_else(|| {
             ctx.tag(GatewayError::new(
                 ErrorCode::BadResponse,
                 None,
-                format!("Пары {ticker} нет в справочнике Binance"),
+                format!("Пары {} нет в справочнике Binance", name(ticker, cash)),
             ))
         })
     }
 
+    /// Правила пары к основной валюте по тикеру. Ошибки: как у rules.
+    pub fn get(&self, ctx: &Ctx, ticker: &str) -> GatewayResult<SymbolRules> {
+        self.rules(ctx, ticker, &Cash::Base)
+    }
+
     /// Состояние пары монеты для ядра (MarketEvent::SpotPairs), с признаком «Binance не примет наш ордер» (решение 254,
     /// order_rules::order_block). None — пары нет. Ошибок нет.
-    pub fn state(&self, ticker: &str) -> Option<SpotPairState> {
-        self.all().get(ticker).map(|r| SpotPairState {
-            ticker: ticker.to_string(),
+    pub fn state(&self, on: &Pair) -> Option<SpotPairState> {
+        self.all().get(&on.ticker, on.cash()).map(|r| SpotPairState {
+            ticker: on.ticker.clone(),
             status: r.status,
             online: r.status == STATUS_TRADING,
             api_buy: r.api_buy,
@@ -206,21 +227,21 @@ impl Symbols {
             max_qty: r.max_qty,
             order_block: super::order_rules::order_block(r),
             price_band: super::price_band::summary(&r.price_bands).map(Box::new),
-            cash: crate::core::types::Cash::Base,
+            cash: on.cash().clone(),
         })
     }
 
-    /// Тикер монеты по символу Binance (решение 175: делистинги приходят символами). None — такой пары с
-    /// venue.quote_asset в справочнике нет. Ошибок нет.
-    pub fn ticker_of(&self, symbol: &str) -> Option<String> {
+    /// Тикер монеты и валюта пары по символу Binance (решение 175: делистинги приходят символами). None — такой пары к валютам,
+    /// нужным ядру, в справочнике нет. Ошибок нет.
+    pub fn pair_of(&self, symbol: &str) -> Option<(String, Cash)> {
         self.all()
             .iter()
-            .find(|(_, r)| r.symbol == symbol)
-            .map(|(t, _)| t.clone())
+            .find(|(_, _, r)| r.symbol == symbol)
+            .map(|(t, cash, _)| (t.to_string(), cash.clone()))
     }
 
-    /// Символ Binance пары монеты. None — пары нет. Ошибок нет.
-    pub fn symbol_of(&self, ticker: &str) -> Option<String> {
-        self.all().get(ticker).map(|r| r.symbol.clone())
+    /// Символ Binance пары. None — пары нет. Ошибок нет.
+    pub fn symbol_of(&self, on: &Pair) -> Option<String> {
+        self.all().get(&on.ticker, on.cash()).map(|r| r.symbol.clone())
     }
 }

@@ -95,7 +95,7 @@ pub fn check_rules(
 /// Принимает: окружение, справочник пар (свежесть — у вызывающего), запрос. Возвращает: Prepared.
 /// Ошибки: OrderRejected (правила, предел цены покупки), PriceOutOfRange (предел цены продажи), NotConfigured (настройки), BadResponse (пары нет), связь.
 pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayResult<Prepared> {
-    let rules = symbols.get(ctx, &req.asset.ticker)?;
+    let rules = symbols.rules(ctx, &req.asset.ticker, &req.cash)?;
     let tif = ctx.text("venue.order_time_in_force")?;
     if !TIF_OK.contains(&tif.as_str()) {
         return Err(ctx.tag(GatewayError::not_set(

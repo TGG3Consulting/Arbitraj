@@ -353,7 +353,7 @@ impl Venue for Bingx {
     }
 
     async fn withdraw(&self, req: WithdrawRequest) -> GatewayResult<Transfer> {
-        transfers::withdraw(&self.ctx, req).await
+        transfers::withdraw(&self.ctx, &self.symbols.quote, req).await
     }
 
     /// Решение 685: сколько ещё закрыт путь вывода по частоте (transfers.rs closed); пауза всей биржи 418 сюда не входит.

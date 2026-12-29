@@ -17,9 +17,10 @@
 //! отправляем, «не вернулись» с причиной «запрещено правилом: …» и страховкой; повторов больше нет.
 //! Решение 731: биржа закрыла вывод до известного срока — перед повтором ждём его конца (withdraw_closed_cash.rs): состояние остаётся «ждёт
 //! повтора» и переживает перезапуск, счёт повторов не растёт.
+//! Решение 770: основная валюта биржи разошлась с отметкой — часть без подписи валюты ждёт исправления настройки (cash_return_drift.rs).
 //! Решение 587: у части с вводом «Продано вручную» повтор — только если вся сумма была видна на счёте (human_hold.rs).
 //! Кто вызывает: cash_return_job.rs (сбой первой попытки), engine.rs (resume при запуске), manual_cash.rs.
-//! От чего зависит: cash_return_attempt.rs (попытка, захват), cash_return_state.rs, human_hold.rs, gateway/urgency.rs.
+//! От чего зависит: cash_return_attempt.rs (попытка, захват), cash_return_state.rs, human_hold.rs, cash_return_drift.rs, gateway/urgency.rs.
 //! Настройки: usdt.return_retry_s, usdt.return_retries_max (по площадке, где лежат USDT; без значений по умолчанию:
 //! не заданы — без повторов, как до решения 163).
 
@@ -199,6 +200,10 @@ async fn run(core: &Core, deal: &str, at: &VenueId) {
         };
         tokio::time::sleep(p.every).await;
         super::withdraw_closed_cash::opened(core, &from, &format!("Возврат USDT сделки {deal}")).await;
+        // Решение 770: основная валюта биржи разошлась с отметкой — часть без подписи валюты ждёт исправления, повтор не потрачен.
+        if !super::cash_return_drift::settled(core, deal, at).await {
+            return;
+        }
         // Решение 249, дополнение 10.11 (п. 4): правило могли поменять, пока ждали повтора — запрещено: не отправляем.
         if let Some(why) = rule_block(core, deal, &from, &to) {
             return st::mark_not_returned(core, deal, amount, &from, st::Why::unsent(&why)).await;

@@ -78,13 +78,13 @@ struct Loaded {
     at: Option<Stamp>,
 }
 
-/// Справочник пар (ключ — тикер монеты). Дешёво клонируется; правила — за Arc (без копии всего справочника).
+/// Справочник пар (ключ — тикер монеты и валюта пары, решение 770). Дешёво клонируется; правила — за Arc (без копии всего справочника).
 #[derive(Clone)]
 pub struct Symbols {
     loaded: tokio::sync::watch::Sender<Loaded>,
     refresh_lock: Arc<tokio::sync::Mutex<()>>,
     told: Arc<RwLock<String>>,
-    /// Решение 542: валюта, с которой справочник загружен (gateway/symbols_quote.rs).
+    /// Решения 542, 770: валюты, с которыми справочник загружен и которые нужны ядру (gateway/symbols_quote.rs).
     pub quote: LoadedQuote,
 }
 

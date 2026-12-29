@@ -56,7 +56,7 @@ pub fn ready(
         let m = "рыночным ордером — только продажа (решение 268)";
         return Err(ctx.tag(GatewayError::new(ErrorCode::NotApplicable, None, m)));
     }
-    let mut rules = symbols.get(ctx, &req.asset.ticker)?;
+    let mut rules = symbols.rules(ctx, &req.asset.ticker, &req.cash)?;
     // Решение 662: предел суммы с флагом «к MARKET не применяется» (filters.md NOTIONAL, MIN_NOTIONAL) не проверяется.
     if !rules.min_to_market {
         rules.min_notional = None;
@@ -104,7 +104,7 @@ pub async fn sell(
     top: Top,
 ) -> GatewayResult<TradeResult> {
     let p = ready(ctx, symbols, &req, top)?;
-    let note = symbols.get(ctx, &req.asset.ticker).ok().and_then(|r| {
+    let note = symbols.rules(ctx, &req.asset.ticker, &req.cash).ok().and_then(|r| {
         let (rule, limit) = market_rule(&r, req.qty);
         market_cap::note(&p.symbol, (req.qty, p.qty), r.step_size, rule, limit)
     });

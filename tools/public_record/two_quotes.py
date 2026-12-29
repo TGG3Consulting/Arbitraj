@@ -26,8 +26,8 @@ def get(url, body=None):
     return json.loads(pub.fetch(url, PACE, body, tries=3))
 
 
-def rows(name, doc, path, of):
-    """Урезает список справочника. of(строка) → (монета, валюта). Возвращает: выбранную монету. Ошибки: KeyError — монеты нет."""
+def rows(name, doc, path, of, live=lambda r: True):
+    """Урезает список справочника. of(строка) → (монета, валюта), live — пара торгуется. Возвращает: выбранную монету. Ошибки: KeyError — монеты нет."""
     box = doc
     for k in path[:-1]:
         box = box[k]
@@ -35,6 +35,8 @@ def rows(name, doc, path, of):
     items = list(all_.items()) if isinstance(all_, dict) else [(None, r) for r in all_]
     have = {}
     for k, r in items:
+        if not live(r):
+            continue
         coin, quote = of(r)
         have.setdefault(coin.upper(), {})[quote.upper()] = (k, r)
     both = [c for c in COINS if {"USDT", "USDC"} <= set(have.get(c, {}))][:2]
@@ -158,7 +160,7 @@ def okx():
 
 def htx():
     a = "https://api.huobi.pro"
-    c = rows("htx", get(a + "/v1/settings/common/market-symbols"), ["data"], lambda r: (r["bc"], r["qc"])).lower()
+    c = rows("htx", get(a + "/v1/settings/common/market-symbols"), ["data"], lambda r: (r["bc"], r["qc"]), lambda r: r["state"] == "online").lower()
     s = [c + "usdt", c + "usdc"]
     books("htx", a + "/market/depth?symbol={s}&type=step0&depth=20", *s)
     pong = lambda m: json.dumps({"pong": json.loads(m)["ping"]}) if '"ping"' in m else None

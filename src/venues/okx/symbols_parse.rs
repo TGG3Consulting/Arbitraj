@@ -51,6 +51,16 @@ pub fn parse_list(
     Ok((map, skipped))
 }
 
+/// instId → «state/ruleType» всех пар ответа, в любой валюте (решение 770; правило то же, что у parse). Пара без instId или state —
+/// пропуск. Ошибок нет.
+pub fn states(data: &Value) -> HashMap<String, String> {
+    let one = |s: &Value| {
+        let rule = num::text_opt(s, "ruleType").unwrap_or_else(|| "normal".into());
+        Some((num::text_opt(s, "instId")?, format!("{}/{rule}", num::text_opt(s, "state")?)))
+    };
+    data.as_array().into_iter().flatten().filter_map(one).collect()
+}
+
 /// Что делает: решение 662 — предел суммы рыночного ордера в котируемой монете. Официально (Get instruments,
 /// https://www.okx.com/docs-v5/en/#public-data-rest-api-get-instruments): maxMktAmt «Max USD amount for a single market order»,
 /// maxMktSz у спота — «quantity in USDT». USD берётся числом как USDT или USDC — допущение (docs/DECISIONS.md, 662); у прочих

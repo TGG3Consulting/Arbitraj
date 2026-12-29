@@ -13,7 +13,7 @@
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use crate::core::types::{Asset, VenueId};
+use crate::core::types::{Pair, VenueId};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
@@ -27,13 +27,13 @@ use super::ws;
 /// Предел потоков на соединение — из официальной документации.
 const MAX_STREAMS_PER_CONN: u64 = 1024;
 
-/// Подписывается на стаканы монет. Возвращает: задачи соединений, снимок пар и символы подписанных пар (по ним
+/// Подписывается на стаканы пар (решение 770: монета и валюта), порядок — ядра: по нему же идёт круг ставок. Возвращает: задачи соединений, снимок пар и символы подписанных пар (по ним
 /// subs.rs ведёт обновление комиссий). Ошибки: NotConfigured (настройки вне пределов или не заданы), справочник пар.
 pub async fn subscribe(
     ctx: &Ctx,
     symbols: &Symbols,
     books: &Books,
-    assets: Vec<Asset>,
+    assets: Vec<Pair>,
     out: mpsc::Sender<MarketEvent>,
 ) -> GatewayResult<(Vec<JoinHandle<()>>, Snapshot, Vec<String>)> {
     let per_conn = ctx.int("venue.ws_symbols_per_conn")?;
@@ -50,7 +50,7 @@ pub async fn subscribe(
         ws::config(ctx).map_err(|m| bad(ctx, m))?;
     }
     symbols.ensure_fresh(ctx).await?;
-    let snap = Snapshot::build(symbols, &assets);
+    let snap = Snapshot::of_pairs(symbols, &assets);
     note(ctx, &snap).await;
     let loaded_at = symbols
         .loaded_at()

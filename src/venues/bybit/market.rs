@@ -20,7 +20,7 @@ use std::sync::Arc;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use crate::core::types::{Asset, VenueId};
+use crate::core::types::{Pair, VenueId};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
@@ -40,7 +40,7 @@ pub const DEPTH_LEVELS: [u64; 4] = [1, 50, 200, 1000];
 /// Наибольшая длина args на одно соединение, символов — из официальной документации («over 21,000 characters»).
 const MAX_ARGS_CHARS: usize = 21_000;
 
-/// Подписывается на стаканы монет. Монеты, которых нет среди торгуемых пар Bybit, пропускаются
+/// Подписывается на стаканы пар (решение 770: монета и валюта), порядок — ядра: по нему же идёт круг ставок. Монеты, которых нет среди торгуемых пар Bybit, пропускаются
 /// с записью в журнал. Возвращает: запущенные задачи соединений и символы подписанных пар (по ним subs.rs ведёт
 /// обновление комиссий) —
 /// вызывающий хранит их и останавливает перед новой подпиской, — и снимок пар (pairs.rs), с которым
@@ -50,7 +50,7 @@ pub async fn subscribe(
     ctx: &Ctx,
     symbols: &Symbols,
     books: &Books,
-    assets: Vec<Asset>,
+    assets: Vec<Pair>,
     out: mpsc::Sender<MarketEvent>,
 ) -> GatewayResult<(Vec<JoinHandle<()>>, Snapshot, Vec<String>)> {
     let per_conn = ctx.int("venue.ws_symbols_per_conn")?;
@@ -70,7 +70,7 @@ pub async fn subscribe(
         ));
     }
     symbols.ensure_fresh(ctx).await?;
-    let snap = Snapshot::build(symbols, &assets);
+    let snap = Snapshot::of_pairs(symbols, &assets);
     note(ctx, &snap).await;
     // Ядру — состояние пар и монеты, которыми можно торговать через API (pairs.rs): по ним ядро ставит причины отсева
     // и подписывает DEX (core/subscribe.rs). Шлётся при каждой подписке, в том числе пустой (площадка выключена — пар нет).

@@ -114,11 +114,11 @@ fn convert(items: &[RawLevel<'_>], side: &str) -> Result<Vec<PriceLevel>, String
 pub fn to_book(asset: Asset, bids: Vec<PriceLevel>, asks: Vec<PriceLevel>) -> OrderBook {
     OrderBook {
         venue: VenueId(super::ctx::ID.to_string()),
-        asset,
+        asset: on.asset().clone(),
         bids,
         asks,
         exchange_time: None,
         received_at: Utc::now(),
-        cash: crate::core::types::Cash::Base,
+        cash: on.cash().clone(),
     }
 }

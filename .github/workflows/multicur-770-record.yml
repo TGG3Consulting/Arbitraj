@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - run: python3 tools/public_record/two_quotes.py
+      - run: python3 tools/public_record/two_quotes.py htx
       - if: always()
         run: tar czf - -C tests/data $(cd tests/data && ls -d two_quotes_*) | base64 -w0; echo
       - uses: actions/upload-artifact@v4

@@ -161,18 +161,18 @@ pub fn levels(r: &Value, side: &str) -> Result<Vec<PriceLevel>, String> {
 
 /// Собирает OrderBook ядра.
 pub fn to_book(
-    asset: Asset,
+    on: &Pair,
     bids: Vec<PriceLevel>,
     asks: Vec<PriceLevel>,
     exchange_time: Option<DateTime<Utc>>,
 ) -> OrderBook {
     OrderBook {
         venue: crate::core::types::VenueId(super::ctx::ID.to_string()),
-        asset,
+        asset: on.asset().clone(),
         bids,
         asks,
         exchange_time,
         received_at: Utc::now(),
-        cash: crate::core::types::Cash::Base,
+        cash: on.cash().clone(),
     }
 }

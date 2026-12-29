@@ -32,7 +32,7 @@ use crate::settings::{net_currency, venue_quotes};
 use crate::storage::journal::Level;
 
 use super::cash_rate::Rate;
-use super::engine::{Core, lk, rd};
+use super::engine::{Core, rd};
 
 /// Вид записи в учёте ядра и в журнале.
 const KIND: &str = "quote_k";
@@ -165,7 +165,7 @@ impl Job {
         let rate = |cur: &String| if manual { hand(cur) } else { self.auto.get(cur).cloned() };
         let new: HashMap<String, Rate> = all.iter().filter_map(|c| Some((c.clone(), rate(c)?))).collect();
         // То же самое (и у биржи без списка: ничего и не было) — память не трогается.
-        if old.is_none() && new.is_empty() {
+        if old.map_or(new.is_empty(), |o| *o == new) {
             return;
         }
         self.core.inner.cash_rates.put(&self.venue, new);

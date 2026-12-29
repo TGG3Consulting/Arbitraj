@@ -14,7 +14,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 
 use arb::core::deal::Step;
-use arb::core::evaluate_order::pairs;
+use arb::core::evaluate_order::{self, pairs};
 use arb::core::executor::{self, Start};
 use arb::core::pass_quote::PassQuotes;
 use arb::core::signal::State;
@@ -126,6 +126,34 @@ fn deferred_directions_keep_order() {
     // Отложенное b стоит на месте; a и c меняются между собой.
     assert_eq!(pairs(vec![b.clone(), a.clone(), c.clone()], std::slice::from_ref(&b), spread), [b.clone(), c.clone(), a.clone()]);
     assert_eq!(pairs(vec![a.clone(), b.clone(), c.clone()], &[a.clone(), b.clone(), c.clone()], spread), [a, b, c]);
+}
+
+/// То же на проходе ядра: первый проход — основная раньше; дальше — по спредам прошлого прохода; отложенное направление идёт на своём месте.
+#[test]
+fn pass_takes_pairs_by_last_spread() {
+    alone(async {
+        let t = Two::new("order").await;
+        // У пар к USDC на poloniex K выше: спред второй пары больше.
+        t.k("0.5", "0.9").await;
+        let four = [way(), ways(usdc(), BASE), ways(BASE, usdc()), ways(usdc(), usdc())];
+        let order = || {
+            let mut all: Vec<_> = four.iter().map(|x| t.view(x)).collect();
+            all.sort_by_key(|x| x.at);
+            all
+        };
+        t.core().inner.spreads.write().unwrap().clear();
+        t.eval(&["bingx"]).await;
+        assert_eq!(order()[0].direction, way());
+        t.eval(&["bingx"]).await;
+        let got = order();
+        assert!(got.windows(2).all(|x| x[0].spread_pct > x[1].spread_pct), "{:?}", got.iter().map(|x| x.spread_pct).collect::<Vec<_>>());
+        assert_ne!(got[0].direction, way());
+        let least = got[3].direction.clone();
+        evaluate_order::store(arb::core::signal_deadline::owner(t.core()), &asset(), vec![(least.clone(), evaluate_order::Why::Cut)]);
+        t.eval(&["bingx"]).await;
+        let late = order();
+        assert_eq!((&late[0].direction, &late[1].direction), (&least, &got[0].direction));
+    });
 }
 
 /// Две пары на тех же площадках не ждут друг друга: монету берёт первая прошедшая, вторая — отказ «занято».

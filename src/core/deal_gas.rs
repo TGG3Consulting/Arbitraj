@@ -9,16 +9,16 @@
 //!   только статистика газа монеты (gas_stats.rs);
 //! - газ неудачного вывода из кошелька DEX (откат перевода, отмена, занявшая nonce) — раньше нигде (transfers.rs).
 //!
-//! BNB → USDT — живой ценой BNB, как остальной газ (fills::usdt → convert.rs); нет цены — в итог не входит, строка в
+//! BNB → USDT — живой ценой BNB, как остальной газ (fills::usdt_in → convert.rs); нет цены — в итог не входит, строка в
 //! хронологию и журнал (как fills.rs). Строка хронологии — что и сколько.
 //! Открытая сделка (у вызывающего своя копия) — charge; закрытая (возврат USDT после закрытия) — charge_closed: итог
 //! сделки, итог дня (daily::settle с −затратой), итог монеты (gas_stats), журнал — как deal_return_cost::after.
 //! Кто вызывает: trade_ops.rs (собирает), transfers.rs (собирает), executor.rs, sell.rs, relay.rs, manual_relay.rs
 //! (charge), cash_relay_retry.rs (charge_closed; сделка по ID перегона — relay_owner.rs), cycle_deal.rs (лист approve и
 //! чаевых цикла).
-//! От чего зависит: deal.rs, fills.rs (usdt), convert.rs (GAS_TICKER), ledger.rs, daily.rs, daily_commit.rs,
+//! От чего зависит: deal.rs, fills.rs (usdt_in), convert.rs (GAS_TICKER), ledger.rs, daily.rs, daily_commit.rs,
 //! gas_stats.rs, core/types (ChainTx, TradeResult, Cost), deal_book.rs (статьи затрат и начисления дня, решение 257).
-//! Настройки: venue.quote_asset (подпись расчётной монеты; пересчёт — через fills::usdt), dex.gas_ticker (подпись газа).
+//! Настройки: venue.quote_asset (подпись расчётной монеты; пересчёт — через fills::usdt_in), dex.gas_ticker (подпись газа).
 
 use rust_decimal::Decimal;
 
@@ -116,7 +116,7 @@ pub fn of_err_approve(e: &GatewayError) -> Vec<Wasted> {
         .collect()
 }
 
-/// Что делает: сумма статей в USDT живой ценой BNB (fills::usdt; монета сделки не участвует — у сделки с BNB газ тоже по
+/// Что делает: сумма статей в USDT живой ценой BNB (fills::usdt_in; монета сделки не участвует — у сделки с BNB газ тоже по
 /// живой цене BNB). Принимает: ядро, площадку (котируемая монета venue.quote_asset), статьи. Возвращает: (BNB, USDT).
 /// Ошибки: текст — нет живой цены BNB или не задана venue.quote_asset. Аудит 28.11.2026: третьим — подписи
 /// (Units: тикер газа и расчётная монета площадки) для текстов хронологии и журнала. Решение 770: `unit` — валюта сети сделки и её K; None — одна валюта.

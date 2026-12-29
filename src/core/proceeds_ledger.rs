@@ -44,6 +44,10 @@ pub async fn add(core: &Core, deal: &mut Deal, venue: &VenueId, cash: &Cash, raw
         deal.proceeds += raw;
         return;
     };
+    // «Продано вручную» с нулём: денег нет — нет и части.
+    if raw.is_zero() {
+        return;
+    }
     let quote = c.name(venue, cash).map_or_else(|_| super::quote_unit::of(core, venue), str::to_string);
     let got = c.to_unit(venue, &quote, raw);
     let at = deal.cash_parts.iter().position(|p| &p.venue == venue && p.quote == quote).unwrap_or_else(|| {

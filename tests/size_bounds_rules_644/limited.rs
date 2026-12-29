@@ -35,7 +35,7 @@ impl Source for Limited<'_> {
         sell: bool,
         qty: Decimal,
         avg: Decimal,
-    ) -> Result<arb::core::types::OwnPx, Fail> {
+    ) -> Result<arb::core::types::Px, Fail> {
         self.src.worst(d, sell, qty, avg)
     }
 

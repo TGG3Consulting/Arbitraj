@@ -30,8 +30,6 @@
 //! перед покупкой — price_band.rs): за коридором «дальше» — Fail::TooLarge, подбор берёт меньший объём.
 //! Решение 358 (только журнал): при сравнении σ в контексте (DirCtx::sigma_check) — запас и прибыль по σ на горизонте T
 //! рядом с прежними (reserve_check.rs priced); прибыль и решение — по прежнему запасу.
-//! Решение 770: ответ источника сразу переводится в валюту сети (ask.rs quote_in, unit_px; курсы — DirCtx.unit, одни на расчёт); пределы ордера и
-//! коридор сверяются с худшей ценой в валюте пары — той, что уйдёт в ордер; границы в валюте пары — в Calc::cash. Валюта одна — чисел не трогает.
 //! Кто вызывает: core/size_curve.rs (подбор объёма: CoreCurve — evaluate_capped, SourceCurve), core/partial.rs.
 //! От чего зависит: core/types, convert.rs, costs_quote.rs, costs_source.rs, costs_withdraw.rs, dirctx.rs, precheck_dex_cut.rs (решение 380: предел продажи), reserve.rs,
 //! reserve_check.rs, size.rs, engine.rs (шлюз), price_band.rs (решение 392).
@@ -46,7 +44,6 @@ use super::calc_timing::stage;
 use super::costs_quote::order_limits;
 pub use super::costs_source::{Live, Source};
 pub use super::costs_types::{Calc, CostLine};
-use super::costs_types::{CashPlan, OwnPlan};
 use super::dirctx::DirCtx;
 use super::engine::Core;
 use super::frozen::Frozen;
@@ -115,8 +112,6 @@ pub(super) async fn evaluate_observed<S: Source>(
         src.quote(d, false, qty),
     )
     .await?;
-    let unit = cx.unit.as_ref();
-    let qa = super::ask::quote_in(qa, unit)?;
     super::final_depth::check(
         &d.buy_on.0,
         super::final_depth::Leg::Buy,
@@ -125,12 +120,11 @@ pub(super) async fn evaluate_observed<S: Source>(
         depth.as_deref_mut(),
     )?;
     // Списание по бюджету — по худшей цене покупки (лимит биржи, допуск DEX): столько может уйти или замёрзнуть.
-    let own = src.worst(d, false, qty, qa.own_price().get())?;
-    let worst = super::ask::unit_px(own, &d.buy_on, &d.buy_cash, unit)?;
+    let worst = src.worst(d, false, qty, qa.avg_price)?.unit;
     let worst_a = worst.get();
-    order_limits(&d.buy_on.0, cx.pair_a.as_ref(), qty, own.get())?;
+    order_limits(&d.buy_on.0, cx.pair_a.as_ref(), qty, worst_a)?;
     // Решение 392 (t180): лимит покупки внутри ценового коридора биржи A (прочитан перед покупкой; иначе — None).
-    super::price_band::check(&d.buy_on.0, cx.band_a.as_deref(), Side::Buy, own.get())?;
+    super::price_band::check(&d.buy_on.0, cx.band_a.as_deref(), Side::Buy, worst_a)?;
     // Решение 246: та же формула списания, что в итоге ниже (spend_max), — до стороны B.
     if let Some(b) = budget {
         let spend =
@@ -150,19 +144,11 @@ pub(super) async fn evaluate_observed<S: Source>(
         costs,
         costs_usdt,
         rates,
-        sell_worst,
     } = super::costs_exit::calculate(cx, src, held_qty, qa.avg_price, lines, depth).await?;
     let invested = qty * qa.avg_price;
     // Решение 219: комиссия покупки в котируемой монете A по худшей цене — часть списания (MEXC 30004).
     let spend_fee = super::costs_types::quote_fee_at_worst(&qa, &cx.quote[0], worst_a);
     let profit = proceeds - invested - costs_usdt;
-    // Решение 770: границы в валюте пары — из сырой котировки, без обратного пересчёта. Обе пары — к валюте сети: плана денег нет.
-    let second = !d.buy_cash.is_base() || !d.sell_cash.is_base();
-    let cash = unit.filter(|_| second || qa.raw.is_some() || qb.raw.is_some()).map(|u| {
-        let spend_fee = super::costs_types::own_fee_at_worst(&qa, &cx.quote[0], own);
-        let own = OwnPlan { buy_worst: own, spend_max: qty * own.get() + spend_fee, spend_fee, sell_worst };
-        Box::new(CashPlan { own, unit: u.clone() })
-    });
     // Решение 358 (только журнал): запас и прибыль по σ на горизонте T рядом с прежними; решение — по прежним.
     // Здесь фиксируются только денежные входы фонового расчёта.
     let sigma_check = super::reserve_check::prepare(cx, &costs, proceeds, &qa, &qb, profit, &rates);
@@ -198,6 +184,7 @@ pub(super) async fn evaluate_observed<S: Source>(
         buy_band: cx.band_a.is_some(),
         spend_fee,
         size: None,
-        cash,
+        // Решение 770: валюта одна — плана денег нет (появится в пакете П4.1).
+        cash: None,
     })
 }

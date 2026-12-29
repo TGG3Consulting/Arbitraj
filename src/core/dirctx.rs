@@ -18,7 +18,7 @@
 //! Решения 358, 364 (только журнал): план входа всегда несёт сравнение σ (reserve_check.rs), решение не меняется.
 //! Решение 242: profit.price_move_k и profit.closure_share — сначала площадка + тип направления (core/venue_dir.rs);
 //! дополнение п. 2 (Тигран 09.11): у profit.price_move_k монета сильнее пары (монета → пара → вся система).
-//! Решение 770: cash_rate.rs unit — валюта сети и один снимок курсов на весь расчёт (DirCtx.unit); stops — у пары во второй валюте есть K.
+//! Решение 770: cash_rate.rs stops — у пары во второй валюте есть K.
 //! Настройки: venue.quote_asset, profit.price_move_k (можно по монете), profit.liquidity_share_h (по B),
 //! profit.sigma_window_min, usdt_return.mode (+ transit.rs), profit.closure_share, profit.sigma_floor_per_s,
 //! profit.sigma_min_changes (reserve.rs).
@@ -87,9 +87,6 @@ pub struct DirCtx {
     /// нет или он не прочитан (всегда, кроме пересчёта предпроверки). Box — не растит DirCtx (стек).
     pub band_a: Option<Box<crate::gateway::price_band::PriceBand>>,
     pub band_b: Option<Box<crate::gateway::price_band::PriceBand>>,
-    /// Решение 770: валюта сети и курсы бирж этого расчёта; None — списка валют нет ни у одной биржи, K не нужен. Правила пар и коридор выше —
-    /// в валюте своей пары: с ней их и сверяют.
-    pub unit: Option<crate::core::types::Unit>,
 }
 
 /// Решение 240: момент сборки контекста — от него зависят σ, доля закрытия и хранилище настроек.
@@ -104,8 +101,6 @@ enum Moment<'a> {
         transit_s: Decimal,
         units: super::settlement_unit::UnitRatio,
         settings: &'a Store,
-        /// Курсы плана.
-        unit: Option<crate::core::types::Unit>,
     },
 }
 
@@ -127,8 +122,7 @@ impl DirCtx {
     /// Решение 237: контекст на момент решения о входе (core/frozen.rs take) — σ и время в пути T берутся из плана
     /// сделки (те же, что у плана входа), а не измеряются заново; всё прочее — как у build, в тот же момент.
     /// Решение 240: настройки (k, h, доля закрытия и прочие) — из копии на момент входа `settings` (решение 239).
-    /// Решение 770: курсы — плана (`unit`, CashPlan), а не свежие: K мог смениться после решения.
-    /// Принимает: ядро, направление, σ и T плана, единицы, копию настроек, курсы плана. Ошибки: как у build (кроме σ и T).
+    /// Принимает: ядро, направление, σ и T плана, копию настроек. Ошибки: как у build (кроме σ и T).
     pub fn build_decided(
         core: &Core,
         dir: &Direction,
@@ -136,7 +130,6 @@ impl DirCtx {
         transit_s: Decimal,
         units: super::settlement_unit::UnitRatio,
         settings: &Store,
-        unit: Option<crate::core::types::Unit>,
     ) -> Result<DirCtx, String> {
         Self::build_with(
             core,
@@ -146,7 +139,6 @@ impl DirCtx {
                 transit_s,
                 units,
                 settings,
-                unit,
             },
         )
     }
@@ -227,21 +219,12 @@ impl DirCtx {
         };
         // Решение 530: валюта сети денег задана и равна валюте площадок; не задана — сеть не торгует.
         let net = super::net_cash::gate(core, dir, usdt_chain.as_ref(), &qa)?;
-        // Решение 770: один снимок курсов на весь расчёт. Идущая сделка — по курсам входа, решение о входе — по курсам плана.
-        let second = !dir.buy_cash.is_base() || !dir.sell_cash.is_base();
-        let unit = match &at_m {
-            Moment::Decided { unit, .. } => unit.clone(),
-            Moment::Held(deal) if deal.cash.is_some() => super::cash_rate::unit_of_deal(core, deal),
-            _ => super::cash_rate::unit(core, &net, second),
-        };
-        // К8: пара во второй валюте без K не торгуется; паре к основной валюте он не нужен — её проверка на этом кончается.
+        // Решение 770 (К8): пара во второй валюте без K не торгуется; паре к основной валюте он не нужен — её проверка на этом кончается.
         if matches!(at_m, Moment::Entry)
-            && second
-            && let Some(u) = &unit
             && let Some(why) = [(&dir.buy_on, &a.ticker, &dir.buy_cash), (&dir.sell_on, &b.ticker, &dir.sell_cash)]
                 .into_iter()
                 .filter(|(_, _, c)| !c.is_base())
-                .find_map(|(v, t, c)| super::cash_rate::stops(u, v, t, c))
+                .find_map(|(v, t, c)| super::cash_rate::stops(core, v, t, c, &net))
         {
             return Err(why);
         }
@@ -391,7 +374,6 @@ impl DirCtx {
             sell_max: None,
             band_a: None,
             band_b: None,
-            unit,
         })
     }
 

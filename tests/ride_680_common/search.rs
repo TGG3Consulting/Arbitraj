@@ -44,9 +44,9 @@ impl Source for Src<'_> {
         Ok(q)
     }
 
-    fn worst(&self, dd: &Direction, sell: bool, qty: Decimal, avg: Decimal) -> Result<arb::core::types::OwnPx, Fail> {
+    fn worst(&self, dd: &Direction, sell: bool, qty: Decimal, avg: Decimal) -> Result<arb::core::types::Px, Fail> {
         // У DEX пары нет — пределов ордера нет; худшая цена продажи на выбор не влияет.
-        if sell { Ok(arb::core::types::OwnPx::for_test(avg)) } else { self.live.worst(dd, false, qty, avg) }
+        if sell { Ok(arb::core::types::Px::same(arb::core::types::OwnPx::for_test(avg))) } else { self.live.worst(dd, false, qty, avg) }
     }
 
     async fn withdraw(&self, cx: &DirCtx, amount: Decimal) -> Result<Vec<Cost>, Fail> {
@@ -141,7 +141,6 @@ fn cx(rec: &Rec) -> DirCtx {
         sell_max: None,
         band_a: None,
         band_b: None,
-        unit: None,
     }
 }
 

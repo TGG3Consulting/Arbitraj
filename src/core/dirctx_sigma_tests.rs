@@ -95,7 +95,6 @@ async fn new_network_gets_sigma_from_signal_prices() {
             qty: Decimal::ONE,
             buy_at: at,
             sell_at: at,
-            own: None,
         };
         crate::core::evaluate::sample(&core, &d, &p, at);
         if i == 0 {

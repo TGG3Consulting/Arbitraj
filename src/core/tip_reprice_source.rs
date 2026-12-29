@@ -8,7 +8,7 @@ use super::{
     engine::Core,
     plan_costs::PlanCosts,
     size::Fail,
-    types::{Cost, Direction, OwnPx, Quote, Side},
+    types::{Cost, Direction, Px, Quote, Side},
 };
 use rust_decimal::Decimal;
 
@@ -93,7 +93,7 @@ impl Source for Exit<'_> {
         ))
     }
 
-    fn worst(&self, _: &Direction, sell: bool, qty: Decimal, _: Decimal) -> Result<OwnPx, Fail> {
+    fn worst(&self, _: &Direction, sell: bool, qty: Decimal, _: Decimal) -> Result<Px, Fail> {
         let book = self
             .book
             .own()
@@ -102,6 +102,7 @@ impl Source for Exit<'_> {
             return Err(Fail::Stop("exit source only quotes a sale".into()));
         }
         book.deepest(Side::Sell, self.total(qty)?)
+            .map(Px::same)
             .ok_or_else(|| Fail::TooLarge("CEX sell depth".into()))
     }
 

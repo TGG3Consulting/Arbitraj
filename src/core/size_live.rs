@@ -51,7 +51,7 @@ async fn dex(core: &Core, d: &Direction) -> Result<Option<DexBound>, Na> {
     };
     let s = if sell { Side::Sell } else { Side::Buy };
     // Решение 632: этот файл работает только при заданной size.bound_mode — верх берётся без пустых пулов, как в search.
-    match without_empty(side(core, d, &v, s, None)).await? {
+    match without_empty(side(core, d, &v, s)).await? {
         Got::Dex(b) => Ok(Some(b)),
         Got::Book(..) => Err(("no_data", "у стороны DEX — стакан".into())),
     }

@@ -33,7 +33,7 @@ pub async fn compute(core: &Core, calc: &Calc) -> Result<MaxVolume, String> {
     let cx = DirCtx::build(core, d)?;
     let best = {
         let market = crate::market_rd!(core.inner.market);
-        super::ask::unit_best(&market, &d.buy_on, &cx.a.ticker, &d.buy_cash, Side::Buy, cx.unit.as_ref())
+        super::ask::unit_best(&market, &d.buy_on, &cx.a.ticker, &d.buy_cash, Side::Buy)
     };
     let price = best
         .map(UnitPx::get)

@@ -71,14 +71,14 @@ async fn four_networks_keep_only_the_active_deal_and_its_shared_reserve() {
         ledger::save(&core, &deal).await;
         assert_eq!(chain_play::active_dexes(&core), vec![v(id)]);
         assert!(!registry_sync::enabled(&core, &v(id)));
-        let (assets, held) = feed_hold::want_disabled(&core, &v(id));
-        assert!(held && assets.contains(&deal.direction.asset));
+        let ((assets, _), held) = feed_hold::want_disabled(&core, &v(id));
+        assert!(held && assets.iter().any(|a| *a.asset() == deal.direction.asset));
         assert_eq!(
             cash_return_hold::held(&core, &v("bingx"), None).amount,
             Decimal::from(80)
         );
         for (other, _) in chains.iter().filter(|(other, _)| other != id) {
-            assert!(feed_hold::want_disabled(&core, &v(other)).0.is_empty());
+            assert!(feed_hold::want_disabled(&core, &v(other)).0.0.is_empty());
             assert!(
                 cash_return_hold::held(&core, &v(other), None)
                     .amount

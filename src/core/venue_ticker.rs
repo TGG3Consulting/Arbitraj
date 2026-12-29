@@ -65,7 +65,7 @@ pub fn balance_key(core: &Core, asset: &Asset, venue: &VenueId) -> String {
 }
 
 /// Монета из события площадки (баланс, перевод) — в монету ядра: тикер площадки известен справочнику и адрес не
-/// противоречит — монета ядра (адрес, показное имя); котируемая монета площадки (venue.quote_asset, USDT) без адреса —
+/// противоречит — монета ядра (адрес, показное имя); деньги площадки (venue.quote_asset; решение 770 — любая валюта её списка) без адреса —
 /// с адресом USDT ядра (тот же, что в ожиданиях перегона USDT, cash_return.rs; второе ревью 211, п.1), если сеть события
 /// однозначна (quote_multi_chain); иначе как есть
 /// (BNB, монета вне справочника). Ошибок нет.
@@ -88,10 +88,10 @@ pub fn asset_back(core: &Core, venue: &VenueId, asset: Asset) -> Asset {
     }
     drop(idx);
     if asset.contract.is_none()
-        && is_quote(core, venue, &asset.ticker)
+        && super::quotes::is_money(core, venue, &asset.ticker)
         && !quote_multi_chain(core, venue, &asset)
         && let Some(chain) = super::chain_rec::quote_net(core, venue, &asset)
-        && let Ok(a) = super::registry_chains::usdt_of(core, chain.as_ref())
+        && let Ok(a) = money_addr(core, venue, chain.as_ref(), &asset.ticker)
     {
         // Решение 416 (ревью С-2): сеть — исходной монеты (не теряется); решение 532 — в новой базе явная (quote_net).
         return Asset {
@@ -101,6 +101,17 @@ pub fn asset_back(core: &Core, venue: &VenueId, asset: Asset) -> Asset {
         };
     }
     asset
+}
+
+/// Адрес денег события в сети: основная валюта биржи без списка — валюта сети, как раньше; остальное — своей валюты
+/// (registry_chains::cash_of). Ошибки: текст — адрес не известен.
+fn money_addr(core: &Core, venue: &VenueId, chain: Option<&crate::core::types::ChainId>, ticker: &str) -> Result<alloy_primitives::Address, String> {
+    let s = &core.inner.deps.settings;
+    let at = crate::settings::read::At { venue: Some(&venue.0), coin: None };
+    if !crate::settings::venue_quotes::is_set(s, &venue.0) && crate::settings::venue_quotes::base(s, at).is_ok_and(|q| q == ticker) {
+        return super::registry_chains::usdt_of(core, chain);
+    }
+    super::registry_chains::cash_of(core, chain, ticker)
 }
 
 /// Аудит Base/Ethereum: событие без сети, а у биржи котируемая монета в справочнике сетей есть в нескольких сетях (USDT
@@ -122,16 +133,6 @@ fn quote_multi_chain(core: &Core, venue: &VenueId, asset: &Asset) -> bool {
         })
         .unwrap_or_default();
     chains.len() > 1
-}
-
-/// Тикер — котируемая монета площадки (venue.quote_asset). Не задана — нет. Ошибок нет.
-fn is_quote(core: &Core, venue: &VenueId, ticker: &str) -> bool {
-    let at = crate::settings::read::At {
-        venue: Some(&venue.0),
-        coin: None,
-    };
-    crate::settings::venue_quotes::base(&core.inner.deps.settings, at)
-        .is_ok_and(|q| q == ticker)
 }
 
 /// Имя в ответе площадки (затрата «в монете», fee_asset, баланс) — в имя ядра: тикер этой монеты на площадке →

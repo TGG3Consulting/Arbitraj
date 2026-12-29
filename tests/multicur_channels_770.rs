@@ -1,9 +1,10 @@
 //! Файл: tests/multicur_channels_770.rs
-//! Что делает: решение 770, П2.1–П2.3 — вторая валюта помещается в пределы каналов биржи (проект, 9.2): таблица «сейчас / станет /
+//! Что делает: решение 770, П2.1–П2.3, П3.2 — вторая валюта помещается в пределы каналов биржи (проект, 9.2): таблица «сейчас / станет /
 //! предел» и настоящие адаптеры: MEXC — подписок на соединение не больше 30, лишние пары уходят в новые соединения; OKX — предел 30
 //! соединений на канал относится к каналам счёта, при списке валют к стаканам не применяется, без списка — как раньше.
 //! Числа пар: KuCoin и Bybit — из записанных справочников; остальные — живые справочники 28.12.2026 (таблица 9.2): целиком они в
-//! репозиторий не кладутся. Phemex — 100 стаканов на биржу: не поместившаяся вторая валюта режется с причиной, основная работает.
+//! репозиторий не кладутся. Phemex — 100 стаканов на биржу: места — по порядку списка ядра (core/subscribe_pairs.rs), пара идущей сделки
+//! стакан не теряет, у отрезанной — причина. Ставки — в том же порядке; добавленная валюта стаканов не гасит.
 //! Кто вызывает: cargo test. От чего зависит: tests/multicur_pairs_common, постоянные адаптеров.
 
 #[path = "common/lost_reply_619.rs"]
@@ -16,7 +17,7 @@ use std::collections::BTreeMap;
 
 use arb::gateway::errors::GatewayResult;
 use arb::venues::{bingx, kucoin, mexc};
-use multicur_pairs_common::{BASE, listing, named, pair, row, shop};
+use multicur_pairs_common::{BASE, MULTI, coin, fee_path, listing, live, named, pair, row, shop, symbol};
 use serde_json::{Value, json};
 
 struct Row {
@@ -73,7 +74,7 @@ fn second_currency_fits_channels() {
     ];
     let got: Vec<_> = rows.iter().map(|r| (r.venue, r.conns(r.pairs.0), r.conns(r.pairs.0 + r.pairs.1))).collect();
     // У HTX, Kraken, Poloniex и XT предел пар на соединение — настройка venue.ws_symbols_per_conn. Phemex: 20 подписок × 5 соединений — 150
-    // пар к USDT не помещаются и с одной валютой (phemex_keeps_base_first).
+    // пар к USDT не помещаются и с одной валютой (phemex_deal_pair_keeps_its_channel).
     assert_eq!((arb::venues::phemex::market::SUBS_PER_CONN * arb::venues::phemex::market::CONNS_MAX) as usize, 100);
     // MEXC — до +14 соединений, Bybit — +1; у остальных вторая валюта помещается в прежние.
     assert_eq!(got, [("mexc", 77, 91), ("kucoin", 1, 1), ("bingx", 3, 3), ("bybit", 4, 5), ("binance", 1, 1), ("bitget", 4, 4)]);
@@ -154,25 +155,83 @@ async fn cut(rx: &mut tokio::sync::mpsc::Receiver<arb::gateway::events::MarketEv
     }
 }
 
-/// Phemex, каналов на 2 стакана: пара обмена и монета к USDT подписаны, вторая валюта отрезана с причиной — и после перечитывания справочника.
-/// Одна валюта: лишнее режется, как раньше, без причины в событии.
+/// Phemex, каналов на 2 стакана: место — по порядку списка ядра, у каждой отрезанной пары причина, и после перечитывания справочника. Идущая
+/// сделка в USDC стакан не теряет: уступает монета к основной валюте. Одна валюта — то же правило.
 #[tokio::test]
-async fn phemex_keeps_base_first() {
+async fn phemex_deal_pair_keeps_its_channel() {
     let s = shop("phemex-cut", "phemex").await;
     for (k, x) in [("venue.ws_max_conns", json!(1)), ("venue.ws_symbols_per_conn", json!(2)), ("venue.symbols_refresh_s", json!(1))] {
         s.set(k, x).await;
     }
+    let why = |n: usize| format!("нет места в каналах: {n} из {n}");
+    let (swap, main, second) = (pair("USDC", BASE), pair("LINK", BASE), pair("LINK", named("USDC")));
+    // Порядок core/subscribe_pairs.rs: пара обмена, пара идущей сделки, основная валюта.
+    let both = || vec!["USDC".to_string()];
     let (tx, mut rx) = tokio::sync::mpsc::channel(256);
-    let both = vec!["USDT".to_string(), "USDC".to_string()];
-    s.x.subscribe_market(multicur_pairs_common::three("phemex"), both, tx).await.unwrap();
-    let want = vec![("LINK".to_string(), named("USDC"), "нет места в каналах: 2 из 2".to_string())];
+    s.x.subscribe_market(vec![swap.clone(), second.clone(), main.clone()], both(), tx).await.unwrap();
     for _ in 0..2 {
-        assert_eq!(cut(&mut rx).await, (3, want.clone()));
+        assert_eq!(cut(&mut rx).await, (3, vec![("LINK".to_string(), BASE, why(2))]));
     }
-    s.wait_sent("sLINKUSDT", 1).await;
-    assert!(!s.sent_with("sUSDCUSDT").is_empty() && s.sent_with("sLINKUSDC").is_empty(), "{:?}", s.sent.lock().unwrap());
+    s.wait_sent("sLINKUSDC", 1).await;
+    assert!(!s.sent_with("sUSDCUSDT").is_empty() && s.sent_with("sLINKUSDT").is_empty(), "{:?}", s.sent.lock().unwrap());
+    // Сделки нет: вторая пара — последняя и уступает.
+    let (tx, mut rx) = tokio::sync::mpsc::channel(256);
+    s.x.subscribe_market(vec![swap.clone(), main.clone(), second], both(), tx).await.unwrap();
+    assert_eq!(cut(&mut rx).await, (3, vec![("LINK".to_string(), named("USDC"), why(2))]));
     s.set("venue.ws_symbols_per_conn", json!(1)).await;
     let (tx, mut rx) = tokio::sync::mpsc::channel(256);
-    s.x.subscribe_market(vec![pair("USDC", BASE), pair("LINK", BASE)], vec![], tx).await.unwrap();
-    assert_eq!(cut(&mut rx).await, (2, vec![]));
+    s.x.subscribe_market(vec![swap, main], vec![], tx).await.unwrap();
+    assert_eq!(cut(&mut rx).await, (2, vec![("LINK".to_string(), BASE, why(1))]));
+}
+
+/// К28: ставки спрашиваются в порядке списка ядра — пара обмена, основная валюта, вторая. Биржи, где запрос называет пару.
+#[tokio::test]
+async fn base_fees_warm_first() {
+    let mut named_in_request = vec![];
+    for v in MULTI {
+        let s = shop("fees-order", v).await;
+        let order = [multicur_pairs_common::swap(v), pair(coin(v), BASE), pair(coin(v), named("USDC"))];
+        let _rx = s.subscribe(order.to_vec(), &["USDC"]).await;
+        let symbols = [("USDC", "USDT"), (coin(v), "USDT"), (coin(v), "USDC")].map(|(a, b)| symbol(v, a, b));
+        let asked = || s.e.srv.all(fee_path(v)).join("\n");
+        for _ in 0..200 {
+            if symbols.iter().all(|x| asked().contains(x.as_str())) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        let at: Vec<usize> = symbols.iter().filter_map(|x| asked().find(x.as_str())).collect();
+        if at.len() == 3 {
+            assert!(at.is_sorted(), "{v}: {}", asked());
+            named_in_request.push(v);
+        }
+    }
+    assert!(named_in_request.len() >= 4, "{named_in_request:?}");
+}
+
+/// К31: к подписанной паре добавили вторую валюту — ядро не получает «стакан недостоверен» по прежней паре, её кадры идут дальше.
+#[tokio::test]
+async fn add_currency_keeps_old_book() {
+    use arb::gateway::events::MarketEvent;
+    for v in MULTI {
+        let s = live("add-currency", v).await;
+        let main = pair(coin(v), BASE);
+        let (tx, mut rx) = tokio::sync::mpsc::channel(4096);
+        let next = async |rx: &mut tokio::sync::mpsc::Receiver<MarketEvent>, cash: &arb::core::types::Cash| {
+            loop {
+                let e = tokio::time::timeout(std::time::Duration::from_secs(20), rx.recv()).await;
+                match e.unwrap_or_else(|_| panic!("{v}: стакана {cash:?} нет")).expect("канал жив") {
+                    MarketEvent::Book(b) if b.cash == *cash && b.asset.ticker == coin(v) => return,
+                    MarketEvent::Invalidated { ticker, cash, .. } => assert!(ticker != coin(v) || !cash.is_base(), "{v}: стакан погас"),
+                    _ => {}
+                }
+            }
+        };
+        s.x.subscribe_market(vec![main.clone()], vec![], tx.clone()).await.unwrap();
+        next(&mut rx, &BASE).await;
+        let both = vec![multicur_pairs_common::swap(v), main, pair(coin(v), named("USDC"))];
+        s.x.subscribe_market(both, vec!["USDC".into()], tx).await.unwrap();
+        next(&mut rx, &named("USDC")).await;
+        next(&mut rx, &BASE).await;
+    }
 }

@@ -93,8 +93,8 @@ impl Symbols {
             skipped.extend(bad);
         }
         let n = map.len();
-        self.load(map, Utc::now());
-        *self.names.write().unwrap_or_else(|p| p.into_inner()) = Arc::new(names(&result));
+        // Имена — всех пар ответа, одной записью со справочником: потерянный ордер ушедшей валюты ищется в любой миг (критик П2.3, М3).
+        self.put(map, names(&result), Utc::now());
         self.quote.set_all(quotes.into_iter().map(|(_, q)| q).collect());
         if let Some(m) = self.skipped.news(&skipped) {
             ctx.log(Level::Warn, "venue.symbols", m).await;
@@ -107,6 +107,10 @@ impl Symbols {
     pub fn load(&self, map: impl Into<ByPair<SymbolRules>>, at: DateTime<Utc>) {
         let map = map.into();
         let names = map.iter().map(|(_, _, r)| (r.symbol.clone(), r.wsname.clone())).collect();
+        self.put(map, names, at);
+    }
+
+    fn put(&self, map: ByPair<SymbolRules>, names: HashMap<String, String>, at: DateTime<Utc>) {
         *self.names.write().unwrap_or_else(|p| p.into_inner()) = Arc::new(names);
         *self.map.write().unwrap_or_else(|p| p.into_inner()) = Arc::new(map);
         *self.loaded.write().unwrap_or_else(|p| p.into_inner()) = Some((Instant::now(), at));

@@ -11,7 +11,7 @@
 //! (rebuild_build.rs held_only).
 //! Решение 760: сеть по умолчанию с выключенной DEX справочник не собирает, если включена другая (without_idle_default).
 //! USDT сети по умолчанию — Inner.usdt (как раньше), других сетей — Inner.usdt_other (по справочникам бирж этой сети;
-//! биржи отдают адреса по сетям — шаг 3 плана).
+//! биржи отдают адреса по сетям — шаг 3 плана). Решение 770: адреса других валют списков бирж — Inner.cash_addr (cash_other, cash_of).
 //! Кто вызывает: core/rebuild_build.rs (сборка), core/rebuild.rs (USDT других сетей), core/subscribe.rs (USDT площадки
 //! DEX), core/transfer_tax.rs.
 //! От чего зависит: core/chain.rs, core/chain_play.rs, registry_build.rs (Networks, usdt_address), unsettled.rs, engine.rs.
@@ -25,6 +25,7 @@ use alloy_primitives::Address;
 use crate::core::types::{ChainId, VenueId};
 
 use super::engine::{Core, lk, rd};
+use super::quotes::Quotes;
 use super::registry_build::Networks;
 
 /// Группа площадок DEX одной сети (tag — канонический вид сети: None — сеть по умолчанию).
@@ -111,7 +112,7 @@ pub fn usdt_other(
     core: &Core,
     groups: &[Group],
     nets: &Networks,
-    quote: &HashMap<VenueId, String>,
+    quote: &HashMap<VenueId, Quotes>,
 ) -> HashMap<ChainId, Address> {
     let mut out = HashMap::new();
     for g in groups {
@@ -123,6 +124,43 @@ pub fn usdt_other(
         }
     }
     out
+}
+
+/// Адреса денег бирж по сети и тикеру, кроме валюты самой сети (Inner.cash_addr).
+pub type CashAddr = HashMap<(Option<ChainId>, String), Address>;
+
+/// Что делает: решение 770 — адреса валют списка в каждой сети групп, по справочникам сетей бирж (usdt_address_in: биржи обязаны
+/// сходиться). Валюта самой сети — в Inner.usdt и usdt_other. Списка нет ни у одной биржи — пусто, справочник не проходится.
+/// Принимает: ядро, группы, справочник сетей, валюты бирж. Адреса нет или биржи расходятся — без записи. Ошибок нет.
+pub fn cash_other(core: &Core, groups: &[Group], nets: &Networks, quote: &HashMap<VenueId, Quotes>) -> CashAddr {
+    let mut out = HashMap::new();
+    let listed = quote.values().filter(|q| q.money.len() > 1);
+    let all: std::collections::BTreeSet<&String> = listed.flat_map(|q| q.pairs().map(|(_, t)| t)).collect();
+    if all.is_empty() {
+        return out;
+    }
+    for g in groups {
+        let own = super::net_cash::of_tag(core, g.tag.as_ref()).ok();
+        for t in all.iter().filter(|t| own.as_ref() != Some(**t)) {
+            if let Ok(a) = super::registry_build::usdt_address_in(nets, quote, g.tag.as_ref(), t) {
+                out.insert((g.tag.clone(), t.to_string()), a);
+            }
+        }
+    }
+    out
+}
+
+/// Что делает: адрес денег `ticker` в сети (решение 770): валюта самой сети — usdt_of, другая — по справочникам бирж (cash_other).
+/// Принимает: ядро, сеть (None — сеть по умолчанию), тикер. Ошибки: текст — адрес не известен.
+pub fn cash_of(core: &Core, tag: Option<&ChainId>, ticker: &str) -> Result<Address, String> {
+    if super::net_cash::of_tag(core, tag).is_ok_and(|own| own == ticker) {
+        return usdt_of(core, tag);
+    }
+    let found = rd(&core.inner.cash_addr).get(&(tag.cloned(), ticker.to_string())).copied();
+    found.ok_or_else(|| {
+        let net = tag.map_or("по умолчанию".to_string(), |c| c.0.clone());
+        format!("адрес {ticker} в сети {net} не известен: биржи его не сообщили или дают разные")
+    })
 }
 
 /// Что делает: адрес USDT сети (None — сеть по умолчанию: Inner.usdt, как раньше). Принимает: ядро, сеть.

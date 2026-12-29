@@ -23,7 +23,7 @@ use arb::core::precheck_fast::Opts;
 use arb::core::sell::{BUTTON, market, sell_or_stuck};
 use arb::core::types::*;
 use arb::core::{
-    buy_bound_read, costs_quote, costs_types, executor, ledger, precheck, precheck_sell, precheck_withdraw, price_band, relay_part, relay_part_target,
+    buy_bound_read, costs_quote, costs_types, executor, ledger, precheck, precheck_sell, precheck_withdraw, price_band, relay, relay_part, relay_part_target,
     relay_reserve, relay_value, sell_fresh, sell_rest, sell_split, trade_ops,
 };
 use arb::gateway::price_band::PriceBand;
@@ -240,6 +240,29 @@ async fn relay(name: &str) -> (Desk, arb::core::deal::Deal) {
     *d1.r.s.bingx.0.coin.lock().unwrap() = d(LEFT);
     ledger::save(&d1.r.s.core, &x).await;
     (d1, x)
+}
+
+/// Цели перегона: как есть; у poloniex закрыта продажа, ввод, сама монета. Снимок снят на 4bb1eda20 — до П3.1 файл решением не менялся.
+#[test]
+fn single_currency_relay() {
+    alone(async {
+        let (d1, x) = relay("targets").await;
+        let core = &d1.r.s.core;
+        let set = |f: fn(&mut arb::core::registry::Presence)| {
+            let mut book = core.inner.coins.write().unwrap();
+            for c in std::sync::Arc::make_mut(&mut book.live) {
+                c.presence.iter_mut().filter(|p| p.venue.0 == "poloniex").for_each(f);
+            }
+        };
+        let mut t = vec![format!("как есть: {:?}", relay::targets_why(core, &x))];
+        set(|p| p.can_sell = false);
+        t.push(format!("продажа закрыта: {:?}", relay::targets_why(core, &x)));
+        set(|p| (p.can_sell, p.can_receive) = (true, false));
+        t.push(format!("ввод закрыт: {:?}", relay::targets_why(core, &x)));
+        set(|p| (p.can_receive, p.excluded) = (true, vec![arb::core::registry::Exclusion::NoSpotBook]));
+        t.push(format!("монеты нет: {:?}", relay::targets_why(core, &x)));
+        same("relay", &t);
+    });
 }
 
 #[test]

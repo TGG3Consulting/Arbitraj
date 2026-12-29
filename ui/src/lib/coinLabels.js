@@ -100,45 +100,4 @@ export function poolRefText(p) {
   return JSON.stringify(p);
 }
 
-const EXCLUSION = {
-  NoBscNetwork: 'нет сети BSC',
-  NoContract: 'сеть BSC есть, адреса контракта нет',
-  NoSpotBook: 'нет стакана: пары нет на споте или стакан ещё не пришёл',
-  NoApiTrading: 'пара не торгуется через API (apiStateBuy/Sell)',
-  NoUsdtAddress: 'неизвестен адрес USDT в BSC',
-  NoUsdtPool: 'нет пула с USDT',
-  PoolsLoading: 'пулы найдены и проверены, состояние ещё загружается (решение 61)',
-};
-
-/**
- * Причина отсева монеты на площадке (core/registry.rs, Exclusion). Принимает: строку или {вариант: данные}.
- * Возвращает: текст по-русски.
- */
-export function exclusionText(e) {
-  if (typeof e === 'string') return EXCLUSION[e] ?? e;
-  if (e?.PairsStale !== undefined) return `справочнику пар не верим: ${e.PairsStale}`;
-  // Решение 254: биржа не примет наш ордер на паре (LIMIT / timeInForce по справочнику пар биржи).
-  if (e?.OrderTypeNotAccepted !== undefined) return `биржа не примет наш ордер на паре: ${e.OrderTypeNotAccepted}`;
-  if (e?.PairNotTrading !== undefined) return `пара не торгуется (status ${e.PairNotTrading})`;
-  if (e?.PoolsExcluded) return `все пулы исключены: ${e.PoolsExcluded.join('; ')}`;
-  if (e?.NativeVsToken) return `нативная монета и токен обёртки — разные активы: ${e.NativeVsToken}`;
-  if (e?.TickerConflict) return `у адреса на бирже несколько тикеров, выбрать нельзя: ${e.TickerConflict}`;
-  // Аудит 28.11.2026: расчётный токен сети площадки DEX (dex.settlement_contract) не подтверждён биржами.
-  if (e?.NoSettlementToken !== undefined) return `расчётный токен сети площадки DEX не подтверждён: ${e.NoSettlementToken}`;
-  if (e?.IntermediateNotConfigured) return `промежуточные монеты (решение 52) не заданы: ${e.IntermediateNotConfigured}`;
-  return JSON.stringify(e);
-}
-
-/**
- * Что закрыто у монеты на площадке, где она есть (presence без причин отсева): ввод, вывод, покупка или продажа
- * через API (core/registry.rs Presence: can_receive, can_send, can_buy, can_sell). Направления с закрытой стороной
- * не считаются. Принимает: элемент presence. Возвращает: массив строк (пусто — всё открыто).
- */
-export function limitsText(p) {
-  const out = [];
-  if (!p.can_receive) out.push('ввод закрыт');
-  if (!p.can_send) out.push('вывод закрыт');
-  if (p.can_buy === false) out.push('покупка через API закрыта (apiStateBuy)');
-  if (p.can_sell === false) out.push('продажа через API закрыта (apiStateSell)');
-  return out;
-}
+export { closedPairs, exclusionText, limitsText } from './coinExclusions.js';

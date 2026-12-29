@@ -59,6 +59,10 @@ pub enum Exclusion {
     /// Решение 211, ревью К1: на этой бирже под адресом обёртки — BEP20-токен (например WBNB), а на других биржах этот
     /// адрес — нативная монета (BNB, решение 62). Разные активы: присутствие-токен не торгуется (registry_native.rs).
     NativeVsToken(String),
+    /// Решение 770 (К27): паре не хватило канала подписки биржи (SpotPairs.cut) — стакана у неё не будет; текст — причина от адаптера.
+    NoChannel(String),
+    /// Решение 770: валюту (тикер) убрали из списка валют биржи: новых сделок в ней нет, идущие доводятся. Только в base_off и more.
+    NotInList(String),
 }
 
 /// Монета на одной площадке.
@@ -74,11 +78,13 @@ pub struct Presence {
     pub can_receive: bool,
     /// Можно выводить отсюда (вывод открыт; у DEX — всегда).
     pub can_send: bool,
-    /// Можно купить здесь через API (у биржи — пара разрешает покупку через API; у DEX — всегда).
+    /// Можно купить здесь через API (у биржи — пара разрешает покупку через API; у DEX — всегда). Решение 770: пара к основной валюте;
+    /// закрыта она (base_off) — любая из остальных.
     pub can_buy: bool,
-    /// Можно продать здесь через API (у биржи — пара разрешает продажу через API; у DEX — всегда).
+    /// Можно продать здесь через API (у биржи — пара разрешает продажу через API; у DEX — всегда). Решение 770: как can_buy.
     pub can_sell: bool,
-    /// Пусто — монета на площадке есть.
+    /// Пусто — монета на площадке есть. Решение 770: причины монеты и сети; причина пары к основной валюте — только если не годна ни
+    /// одна пара монеты на бирже.
     pub excluded: Vec<Exclusion>,
     /// Данные биржи о сети BSC (комиссия, минимумы, подтверждения); у DEX — None.
     pub info: Option<CoinNetworkInfo>,
@@ -102,6 +108,56 @@ pub struct PairSide {
     pub can_sell: bool,
     /// Пусто — пара торгуется.
     pub excluded: Vec<Exclusion>,
+}
+
+/// Основная валюта — для ссылок в `Presence::open`.
+static BASE: Cash = Cash::Base;
+
+impl Presence {
+    /// Решение 770: годные пары монеты на площадке, к основной валюте — первой: валюта, можно купить, можно продать. У DEX пара одна.
+    /// Ошибок нет.
+    pub fn open(&self) -> impl Iterator<Item = (&Cash, bool, bool)> {
+        let here = self.excluded.is_empty();
+        let base = (here && self.base_off.is_empty()).then_some((&BASE, self.can_buy, self.can_sell));
+        let more = self.more.iter().filter(move |m| here && m.excluded.is_empty());
+        base.into_iter().chain(more.map(|m| (&m.cash, m.can_buy, m.can_sell)))
+    }
+
+    /// Решение 770: годна ли пара монеты к этой валюте. Ошибок нет.
+    pub fn is_open(&self, cash: &Cash) -> bool {
+        self.open().any(|(c, ..)| c == cash)
+    }
+
+    /// Решение 770: можно ли продать монету здесь в паре к этой валюте. Ошибок нет.
+    pub fn sells(&self, cash: &Cash) -> bool {
+        self.open().any(|(c, _, sell)| c == cash && sell)
+    }
+
+    /// Решение 770: состояние одной пары с её причинами. None — такой валюты у биржи в справочнике нет. Ошибок нет.
+    pub fn pair(&self, cash: &Cash) -> Option<PairSide> {
+        let mut p = if cash.is_base() {
+            let open = self.base_off.is_empty();
+            PairSide {
+                cash: cash.clone(),
+                can_buy: open && self.can_buy,
+                can_sell: open && self.can_sell,
+                excluded: self.base_off.clone(),
+            }
+        } else {
+            self.more.iter().find(|m| &m.cash == cash)?.clone()
+        };
+        if !self.excluded.is_empty() {
+            p.excluded.clone_from(&self.excluded);
+        }
+        Some(p)
+    }
+
+    /// Решение 770: ведёт ли биржа пару идущей сделки: пара годна, или её валюту только убрали из списка (проект, 9.4). Ошибок нет.
+    pub fn serves(&self, cash: &Cash) -> bool {
+        let why = if cash.is_base() { Some(&self.base_off) } else { self.more.iter().find(|m| &m.cash == cash).map(|m| &m.excluded) };
+        let dropped = why.is_some_and(|w| matches!(w.as_slice(), [Exclusion::NotInList(_)]));
+        self.is_open(cash) || (dropped && self.excluded.is_empty())
+    }
 }
 
 /// Монета справочника.
@@ -138,7 +194,8 @@ impl CoinEntry {
 
     /// Рабочие направления: на A можно купить и вывести, на B — принять и продать, монета не в чёрном списке. Оба направления
     /// каждой пары считаются независимо (решение 5). Биржа ↔ биржа — только если налог перевода измерен или разрешено
-    /// без него (поле cex_cex, решение 118). Пусто — у монеты нет направлений.
+    /// без него (поле cex_cex, решение 118). Решение 770: направление — на каждое сочетание годных пар обеих сторон, пары к основной
+    /// валюте первыми; одна валюта — одно направление, как раньше. Пусто — у монеты нет направлений.
     pub fn directions(&self) -> Vec<Direction> {
         if self.block.is_some() || self.problem.is_some() {
             return vec![];
@@ -149,10 +206,10 @@ impl CoinEntry {
             .filter(|p| p.excluded.is_empty())
             .collect();
         let mut out = vec![];
-        for a in ok.iter().filter(|p| p.can_send && p.can_buy) {
+        for a in ok.iter().filter(|p| p.can_send) {
             for b in ok
                 .iter()
-                .filter(|p| p.can_receive && p.can_sell && p.venue != a.venue)
+                .filter(|p| p.can_receive && p.venue != a.venue)
             {
                 // Решение 118 (Я-3): обе стороны — биржи (у DEX нет данных сети биржи), налог перевода не измерен.
                 if a.info.is_some() && b.info.is_some() && self.cex_cex.is_some() {
@@ -173,13 +230,17 @@ impl CoinEntry {
                 {
                     continue;
                 }
-                out.push(Direction {
-                    asset: self.asset.clone(),
-                    buy_on: a.venue.clone(),
-                    sell_on: b.venue.clone(),
-                    buy_cash: crate::core::types::Cash::Base,
-                    sell_cash: crate::core::types::Cash::Base,
-                });
+                for (buy_cash, ..) in a.open().filter(|(_, buy, _)| *buy) {
+                    for (sell_cash, ..) in b.open().filter(|(.., sell)| *sell) {
+                        out.push(Direction {
+                            asset: self.asset.clone(),
+                            buy_on: a.venue.clone(),
+                            sell_on: b.venue.clone(),
+                            buy_cash: buy_cash.clone(),
+                            sell_cash: sell_cash.clone(),
+                        });
+                    }
+                }
             }
         }
         out
@@ -210,6 +271,11 @@ impl CoinEntry {
         self.presence
             .iter()
             .find(|p| &p.venue == venue && p.excluded.is_empty())
+    }
+
+    /// Решение 770: то же, если годна пара монеты к валюте `cash`. Одна валюта — как at. Ошибок нет.
+    pub fn at_pair(&self, venue: &VenueId, cash: &Cash) -> Option<&Presence> {
+        self.at(venue).filter(|p| p.is_open(cash))
     }
 }
 

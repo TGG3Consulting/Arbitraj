@@ -33,7 +33,7 @@ pub struct Snapshot {
     pub pairs: Vec<SpotPairState>,
     /// Сколько стаканов помещается в каналы (cut). None — предел ещё не считался.
     pub cap: Option<usize>,
-    /// Решение 770: пары к другим валютам, которым не хватило канала подписки, с причиной (cut).
+    /// Решение 770: пары, которым не хватило канала подписки, с причиной (cut).
     pub no_channel: Vec<(String, Cash, String)>,
 }
 
@@ -75,11 +75,12 @@ impl Snapshot {
         Self::of_pairs(symbols, &pairs)
     }
 
-    /// Решение 770 (К27): каналов хватает на `cap` стаканов — у пар к другой валюте за этим пределом причина для экрана. Ошибок нет.
+    /// Решение 770 (К27): каналов хватает на `cap` стаканов — у каждой пары за этим пределом причина для экрана. Кто поместится, решает
+    /// порядок списка ядра (core/subscribe_pairs.rs), адаптер его не меняет. Ошибок нет.
     pub fn cut(&mut self, cap: usize) {
         self.cap = Some(cap);
         let why = format!("нет места в каналах: {cap} из {cap}");
-        let over = self.books.iter().skip(cap).filter(|(p, _)| !p.cash().is_base());
+        let over = self.books.iter().skip(cap);
         self.no_channel = over.map(|(p, _)| (p.ticker.clone(), p.cash().clone(), why.clone())).collect();
     }
 

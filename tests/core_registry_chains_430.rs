@@ -77,7 +77,7 @@ async fn registry_by_chain() {
     );
     let mut nets: Networks = HashMap::new();
     nets.insert(v("bingx"), Arc::new(bsc.clone()));
-    let quote = HashMap::from([(v("bingx"), "USDT".to_string())]);
+    let quote = HashMap::from([(v("bingx"), "USDT".to_string().into())]);
     assert_eq!(
         registry_chains::nets_of(&nets, None)[&v("bingx")].len(),
         bsc.len()

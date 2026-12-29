@@ -70,6 +70,15 @@ fn answer_without_group_keeps_common_rate() {
     assert!(f.news(&round).is_some_and(|m| m.ends_with("LINK-USDT, LINK-USDC")));
     assert_eq!(f.news(&round), None);
     assert_eq!(f.news(&[]), None);
+    // Ставка группы и общая разошлись: одна запись с обоими числами, только у пар к USDT; ставка — группы.
+    let row = json!({"taker": "-0.001", "maker": "-0.0008", "feeGroup": [{"groupId": "12", "taker": "-0.002", "maker": "-0.0015"}]});
+    let r = fees::parse(&row, Some("12")).unwrap();
+    assert_eq!(f.apart("LINK-USDC", &r), None);
+    let m = f.apart("LINK-USDT", &r).unwrap();
+    assert!(m.contains("taker 0.002") && m.contains("общая — taker 0.001"), "{m}");
+    assert_eq!(f.apart("SOL-USDT", &r), None);
+    let same = json!({"taker": "-0.002", "maker": "-0.0015", "feeGroup": [{"groupId": "12", "taker": "-0.002", "maker": "-0.0015"}]});
+    assert_eq!(fees::parse(&same, Some("12")).unwrap().common, None);
 }
 
 #[test]

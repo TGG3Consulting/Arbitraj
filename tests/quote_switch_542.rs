@@ -16,7 +16,7 @@ use tokio::sync::broadcast;
 use arb::core::Core;
 use arb::core::deps::Deps;
 use arb::core::quote_switch;
-use arb::core::types::{Asset, VenueId};
+use arb::core::types::{Pair, VenueId};
 use arb::gateway::contract::VenueKind;
 use arb::gateway::registry::Registry;
 use arb::notify::dispatch::Notifier;
@@ -31,12 +31,8 @@ fn v(s: &str) -> VenueId {
 }
 
 /// Монета подписки (тикер; сети и адреса для состояния подписок не нужно).
-fn cake() -> Vec<Asset> {
-    vec![Asset {
-        ticker: "CAKE".into(),
-        chain: None,
-        contract: None,
-    }]
+fn cake() -> Vec<Pair> {
+    vec![Pair::for_test_coin("CAKE")]
 }
 
 /// Изменение настройки площадки: имя, площадка, было → стало.
@@ -93,8 +89,8 @@ async fn quote_change_resubscribes_cex_only() {
     };
     for id in ["gate", "bsc_dex"] {
         subs(&mut |s| {
-            assert!(s.begin(&v(id), &cake()));
-            s.done(&v(id), cake(), Ok(()));
+            assert!(s.begin(&v(id), &cake(), &[]));
+            s.done(&v(id), (cake(), vec![]), Ok(()));
         });
     }
     // Другая настройка биржи и смена у площадки DEX — подписка не тронута.
@@ -108,11 +104,11 @@ async fn quote_change_resubscribes_cex_only() {
     );
     subs(&mut |s| {
         assert!(
-            !s.begin(&v("gate"), &cake()),
+            !s.begin(&v("gate"), &cake(), &[]),
             "gate: тот же список — без подписки"
         );
         assert!(
-            !s.begin(&v("bsc_dex"), &cake()),
+            !s.begin(&v("bsc_dex"), &cake(), &[]),
             "bsc_dex: тот же список — без подписки"
         );
     });
@@ -124,7 +120,7 @@ async fn quote_change_resubscribes_cex_only() {
     subs(&mut |s| {
         assert!(s.have(&v("gate")).is_none());
         assert!(
-            s.begin(&v("gate"), &cake()),
+            s.begin(&v("gate"), &cake(), &[]),
             "после смены валюты — подписка заново"
         );
     });
@@ -134,15 +130,15 @@ async fn quote_change_resubscribes_cex_only() {
         &change("venue.quote_asset", "gate", json!("USDC"), json!("USDT")),
     );
     subs(&mut |s| {
-        s.done(&v("gate"), cake(), Ok(()));
+        s.done(&v("gate"), (cake(), vec![]), Ok(()));
         assert!(
             s.have(&v("gate")).is_none(),
             "итог подписки по прежней валюте не запомнен"
         );
-        assert!(s.begin(&v("gate"), &cake()));
-        s.done(&v("gate"), cake(), Ok(()));
+        assert!(s.begin(&v("gate"), &cake(), &[]));
+        s.done(&v("gate"), (cake(), vec![]), Ok(()));
         assert!(
-            !s.begin(&v("gate"), &cake()),
+            !s.begin(&v("gate"), &cake(), &[]),
             "подписан по новой валюте — без повтора"
         );
     });

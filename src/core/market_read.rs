@@ -5,6 +5,8 @@
 //! От чего зависит: market_state.rs (MarketState), core/types, gateway/events.
 //! Настройки: нет.
 
+use std::collections::HashSet;
+
 use alloy_primitives::Address;
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
@@ -20,6 +22,12 @@ impl MarketState {
     /// Пулы монеты на DEX найдены, но ещё не прочитаны (решение 61). Ошибок нет.
     pub fn pools_loading(&self, venue: &VenueId, token: Address) -> bool {
         self.loading.get(venue).is_some_and(|s| s.contains(&token))
+    }
+
+    /// Сколько известных пулов у этих монет на площадке (журнал подписки, решение 770). Ошибок нет.
+    pub fn pools_of(&self, venue: &VenueId, coins: &HashSet<Address>) -> usize {
+        let ours = |p: &&Pool| &p.venue == venue && (coins.contains(&p.token0) || coins.contains(&p.token1));
+        self.pools.values().filter(ours).count()
     }
 
     /// Удаляет пулы токена на площадке (DEX объявил данные монеты недостоверными).
@@ -62,6 +70,12 @@ impl MarketState {
     pub fn pair(&self, venue: &VenueId, ticker: &str, cash: &Cash) -> Option<&SpotPairState> {
         let all = self.pairs.get(venue)?.get(ticker)?;
         all.iter().find(|p| &p.cash == cash)
+    }
+
+    /// Решение 770: почему у пары нет канала подписки (SpotPairs.cut). None — канал есть. Ошибок нет.
+    pub fn no_channel(&self, venue: &VenueId, ticker: &str, cash: &Cash) -> Option<&str> {
+        let all = self.cut.get(venue)?;
+        all.iter().find(|(t, c, _)| t == ticker && c == cash).map(|(.., why)| why.as_str())
     }
 
     /// Когда справочник пар биржи последний раз получен от неё. None — SpotPairs ещё не было. Ошибок нет.
@@ -194,6 +208,7 @@ impl MarketState {
             loading: self.loading.clone(),
             pairs: self.pairs.clone(),
             pairs_at: self.pairs_at.clone(),
+            cut: self.cut.clone(),
             ..Default::default()
         }
     }

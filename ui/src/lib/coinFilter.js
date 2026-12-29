@@ -45,7 +45,8 @@ function exclusionCode(e) {
   if (e === 'NoSpotBook') return 'no_book';
   if (e === 'NoApiTrading') return 'no_api';
   if (e?.OrderTypeNotAccepted !== undefined) return 'order_type';
-  if (e?.PairNotTrading !== undefined) return 'pair_off';
+  if (e?.PairNotTrading !== undefined || e?.NotInList !== undefined) return 'pair_off';
+  if (e?.NoChannel !== undefined) return 'no_book';
   if (e?.PairsStale !== undefined) return 'pairs_stale';
   if (e === 'NoUsdtPool' || e === 'NoUsdtAddress' || e?.IntermediateNotConfigured !== undefined || e?.NoSettlementToken !== undefined) return 'no_usdt_pool';
   if (e === 'PoolsLoading') return 'pools_loading';
@@ -77,7 +78,9 @@ export function reasons(c) {
     if (!p.can_receive) out.add('deposit_closed');
     if (!p.can_send) out.add('withdraw_closed');
     // Покупка или продажа через API закрыта с одной стороны — закрыто только своё направление.
-    if (p.can_buy === false || p.can_sell === false) out.add('no_api');
+    // Решение 770: пара к основной валюте закрыта своей причиной, а годной другой нет — причина её.
+    if (p.base_off?.length && !p.can_buy && !p.can_sell) for (const e of p.base_off) out.add(exclusionCode(e));
+    else if (p.can_buy === false || p.can_sell === false) out.add('no_api');
   }
   if (c.block) out.add(blockCode(c.block.reason));
   if (c.taxes === 'NotChecked') out.add('not_checked');

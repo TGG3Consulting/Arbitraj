@@ -59,6 +59,8 @@ pub struct Inner {
     pub usdt: RwLock<Result<Address, String>>,
     /// Решение 430: адреса USDT сетей не по умолчанию (registry_chains.rs); адрес сети по умолчанию — `usdt`.
     pub usdt_other: RwLock<HashMap<crate::core::types::ChainId, Address>>,
+    /// Решение 770: адреса других валют списков бирж по сетям (registry_chains.rs cash_of). Одна валюта — пусто.
+    pub cash_addr: RwLock<super::registry_chains::CashAddr>,
     pub blacklist: RwLock<Blacklist>,
     /// Пулы, исключённые по крючку (чтобы уведомлять только о новых).
     pub excluded_pools: Mutex<HashSet<(VenueId, String)>>,
@@ -296,6 +298,7 @@ impl Inner {
             tickers: RwLock::default(),
             usdt: RwLock::new(Err("справочник бирж ещё не загружен".into())),
             usdt_other: RwLock::new(HashMap::new()),
+            cash_addr: RwLock::new(HashMap::new()),
             blacklist: RwLock::default(),
             excluded_pools: Mutex::default(),
             told_blocks: Mutex::default(),

@@ -24,7 +24,7 @@ use crate::exec_range_common::lane::Lane;
 use crate::exec_range_common::{Range, range};
 use buyer::{Buyer, Till};
 
-/// Текст без того, что меняется от запуска к запуску: времени суток, миллисекунд, ID сделки и алерта.
+/// Текст без того, что меняется от запуска к запуску: дня, времени суток, миллисекунд, ID сделки и алерта.
 pub fn calm(text: &str) -> String {
     // ID алерта — UUID, 36 знаков.
     let mut parts = text.split("(алерт ");
@@ -48,7 +48,16 @@ pub fn calm(text: &str) -> String {
         out.push_str(if deal { "<сделка>" } else if time { "<время>" } else if spent { "<n>" } else { &word });
         i = end;
     }
-    out
+    // День перед временем: «2026-12-29T<время>».
+    let mut days = out.split("T<время>").peekable();
+    let mut whole = String::new();
+    while let Some(d) = days.next() {
+        match days.peek() {
+            Some(_) => whole = whole + d.get(..d.len().saturating_sub(10)).unwrap_or(d) + "<день>T<время>",
+            None => whole.push_str(d),
+        }
+    }
+    whole
 }
 
 /// Сверяет строки сценария со снимком прежней сборки.

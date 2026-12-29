@@ -10,7 +10,8 @@
 //! они уходят по очереди в этой же задаче и одной части учёта (cash_return_pieces.rs); без кусков — как раньше.
 //! Решение 731: вывод закрыт биржей до известного срока — повторы заданы: сразу «ждёт повтора» без потраченной попытки (переживает
 //! перезапуск), не заданы — ждём здесь.
-//! Решение 770: основная валюта биржи разошлась с отметкой — первая попытка не отправляется (cash_return_drift.rs): «ждёт повтора».
+//! Решение 770: основная валюта биржи — не та, в которой получена выручка (cash_return_drift.rs): первая попытка не отправляется, «ждёт
+//! повтора» (и куски) или «не вернулись».
 //! Возврата путём денежного круга нет (решение 03.12.2026, шаг 4, часть 1): каждая часть — прямой перегон.
 //! Кто вызывает: core/cash_return_deal.rs (prepare создаёт Job), core/ledger.rs (finish запускает после сохранения),
 //! coin_group_flush.rs (start_recorded — общий возврат группы).
@@ -58,10 +59,19 @@ impl Job {
         if self.pieces.len() > 1 {
             return st::mark_not_returned(core, &self.deal, self.amount, &self.from, st::Why::unsent(why)).await;
         }
-        let (way, e) = ((&self.from, &self.to), super::op_error::OpError::from(why.to_string()));
-        if super::cash_return_retry::fail(core, &self.deal, self.amount, way, 0, &e).await {
-            super::cash_return_retry::schedule(core, &self.deal, &self.from);
+        wait(core, &self.deal, self.amount, (&self.from, &self.to), why).await;
+    }
+
+    /// Решение 770: можно ли отправлять часть в нынешней основной валюте биржи (cash_return_drift.rs). Нельзя — состояние части уже
+    /// поставлено: «ждёт повтора» (и куски: продолжатся сами, cash_return_retry.rs) или «не вернулись». Возвращает: true — нельзя. Ошибок нет.
+    async fn held(&self, core: &Core) -> bool {
+        use super::cash_return_drift::{Verdict, stop, verdict};
+        match verdict(core, &self.deal, &self.from).await {
+            Verdict::Go => return false,
+            Verdict::Wait(why) => wait(core, &self.deal, self.amount, (&self.from, &self.to), &why).await,
+            Verdict::Never(cur, why) => stop(core, &self.deal, self.amount, &self.from, cur, &why).await,
         }
+        true
     }
 
     /// Решение 731: вывод закрыт, а повторы заданы и части с вводом человека нет — причина для «ждёт повтора». None — попытка идёт. Ошибок нет.
@@ -85,10 +95,10 @@ impl Job {
                 from: self.from.clone(),
                 done: false,
             };
-            // Решение 770: основная валюта биржи разошлась с отметкой — часть без подписи валюты не отправляется.
-            if let Some(why) = super::cash_return_drift::refusal(&c, &self.deal, &self.from) {
+            // Решение 770: уходит только та валюта, в которой получена выручка.
+            if Box::pin(self.held(&c)).await {
                 guard.done = true;
-                return self.refused(&c, &why).await;
+                return;
             }
             // Решение 394 (ревью 3, Б1): куски — по очереди, одна часть учёта (cash_return_pieces.rs).
             if self.pieces.len() > 1 {
@@ -104,6 +114,11 @@ impl Job {
                 return self.refused(&c, &why).await;
             }
             super::withdraw_closed_cash::opened(&c, &self.from, &format!("Возврат USDT {id}")).await;
+            // Пока ждали конца закрытия вывода, основную валюту могли сменить.
+            if Box::pin(self.held(&c)).await {
+                guard.done = true;
+                return;
+            }
             let res = if super::cash_return_retry::plan(&c, &self.from).is_some() {
                 super::cash_return::relay_try(&c, &id, &self.from, &self.to, acc, self.amount, own)
                     .await
@@ -135,6 +150,15 @@ impl Job {
                 }
             }
         }));
+    }
+}
+
+/// Перевод не начат: часть «ждёт повтора» с причиной, повторы usdt.return_retry_*; не заданы — «не вернулись» со страховкой.
+/// Принимает: ядро, сделку, сумму части, откуда и куда, причину. Ошибок нет.
+pub(super) async fn wait(core: &Core, deal: &str, amount: Decimal, way: (&VenueId, &VenueId), why: &str) {
+    let e = super::op_error::OpError::from(why.to_string());
+    if super::cash_return_retry::fail(core, deal, amount, way, 0, &e).await {
+        super::cash_return_retry::schedule(core, deal, way.0);
     }
 }
 

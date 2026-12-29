@@ -33,7 +33,7 @@ pub fn v(s: &str) -> VenueId {
 }
 
 /// Продажа бота: qty по avg на площадке, комиссия (монета, сумма). Ошибок нет.
-fn sell(at: &str, qty: &str, avg: &str, fee: (&str, &str)) -> TradeResult {
+pub fn sell(at: &str, qty: &str, avg: &str, fee: (&str, &str)) -> TradeResult {
     TradeResult {
         request: TradeRequest {
             venue: v(at),

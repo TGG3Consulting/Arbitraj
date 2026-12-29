@@ -172,9 +172,13 @@ pub fn unit(core: &Core, deal: &str, at: &VenueId) -> String {
 /// Страховка: журнал (Error, core.usdt_not_returned) и событие usdt.not_returned. Принимает: ядро, id сделки,
 /// сумму, где лежат, причину. Ошибок нет.
 pub async fn alarm(core: &Core, deal: &str, amount: Decimal, at: &VenueId, why: Why<'_>) {
-    let unit = unit(core, deal, at);
-    logged(core, deal, amount, at, why, &unit).await;
-    told(core, deal, amount, at, why, &unit).await;
+    alarm_in(core, deal, amount, at, why, &unit(core, deal, at)).await;
+}
+
+/// Как alarm, валюта — от вызывающего (решение 770: сделка ещё не в учёте). Ошибок нет.
+pub(super) async fn alarm_in(core: &Core, deal: &str, amount: Decimal, at: &VenueId, why: Why<'_>, unit: &str) {
+    logged(core, deal, amount, at, why, unit).await;
+    told(core, deal, amount, at, why, unit).await;
 }
 
 /// Строка журнала страховки. Принимает: как alarm, монету. Ошибок нет.

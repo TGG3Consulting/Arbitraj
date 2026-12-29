@@ -37,6 +37,28 @@ impl UsdtReturn {
     pub fn finished(&self) -> bool {
         matches!(self, Self::Done { .. } | Self::Manual { .. })
     }
+
+    /// Подпись валюты части (решение 770): тикер; None — в записи не названа. Ошибок нет.
+    pub fn cur(&self) -> Option<&str> {
+        match self {
+            Self::Pending { cur, .. }
+            | Self::Done { cur, .. }
+            | Self::Retrying { cur, .. }
+            | Self::NotReturned { cur, .. }
+            | Self::Manual { cur, .. } => cur.as_deref(),
+        }
+    }
+
+    /// Валюта и номер части — для записи (put, sign). Ошибок нет.
+    fn tag_mut(&mut self) -> (&mut Option<String>, &mut Option<u32>) {
+        match self {
+            Self::Pending { cur, no, .. }
+            | Self::Done { cur, no, .. }
+            | Self::Retrying { cur, no, .. }
+            | Self::NotReturned { cur, no, .. }
+            | Self::Manual { cur, no, .. } => (cur, no),
+        }
+    }
 }
 
 /// Все части возврата сделки: первая (Deal.usdt_return), затем остальные. Ошибок нет.
@@ -62,8 +84,19 @@ pub fn get<'a>(d: &'a Deal, at: Option<&VenueId>) -> Option<&'a UsdtReturn> {
 }
 
 /// Ставит состояние части (по её площадке): заменяет часть с той же площадкой, иначе — первой (если её нет) или
-/// новой остальной. Принимает: сделку, состояние. Ошибок нет.
+/// новой остальной. Решение 770: валюта и номер части переходят в новое состояние, если оно их не называет — сбой, захват,
+/// кусок и «Перегнать» подпись не теряют. Принимает: сделку, состояние. Ошибок нет.
 pub fn put(d: &mut Deal, mut state: UsdtReturn) {
+    let old = get(d, Some(state.venue())).cloned();
+    if let Some(mut old) = old {
+        let (had, new) = (old.tag_mut(), state.tag_mut());
+        if new.0.is_none() {
+            *new.0 = had.0.take();
+        }
+        if new.1.is_none() {
+            *new.1 = had.1.take();
+        }
+    }
     // Решение 611: «перевод мог уйти» переживает новую неудачу, снимается с окончанием части.
     super::cash_return_state::doubt::track(d, &mut state);
     // Переход части в ручной разбор. Позднейшие комиссии других частей изменят итог сделки.
@@ -88,6 +121,17 @@ pub fn put(d: &mut Deal, mut state: UsdtReturn) {
             Some(x) => *x = state,
             None => d.usdt_return_parts.push(state),
         },
+    }
+}
+
+/// Подписывает часть площадки валютой выручки, если подписи нет (решение 770). Принимает: сделку, площадку, тикер (None — неясна:
+/// ничего). Ошибок нет.
+pub(super) fn sign(d: &mut Deal, at: &VenueId, cur: Option<String>) {
+    let part = d.usdt_return.iter_mut().chain(d.usdt_return_parts.iter_mut()).find(|p| p.venue() == at);
+    if let Some((had, _)) = part.map(UsdtReturn::tag_mut)
+        && had.is_none()
+    {
+        *had = cur;
     }
 }
 

@@ -64,6 +64,7 @@ pub mod cash_return_parts;
 pub mod cash_return_pieces;
 mod cash_return_quote;
 pub mod cash_return_retry;
+mod cash_return_sold;
 pub mod cash_return_split;
 pub mod cash_return_state;
 pub mod cash_same;

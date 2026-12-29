@@ -32,7 +32,7 @@ use crate::settings::{net_currency, venue_quotes};
 use crate::storage::journal::Level;
 
 use super::cash_rate::Rate;
-use super::engine::{Core, lk, rd};
+use super::engine::{Core, rd};
 
 /// Вид записи в учёте ядра и в журнале.
 const KIND: &str = "quote_k";

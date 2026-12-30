@@ -149,6 +149,33 @@ fn unasked_return_goes_on_after_the_restart() {
     });
 }
 
+/// То же у двух частей одной биржи в разных валютах: после перезапуска каждая на своём месте, со своей суммой и валютой, удержаны обе.
+#[test]
+fn numbered_unasked_part_survives_the_restart() {
+    big(async {
+        let (core, _) = two("770-state-unasked-two").await;
+        let unasked = |cur: &str, sum: &str, no: Option<u32>| UsdtReturn::Pending { amount: d(sum), from: v("mexc"), to: v("bingx"), cur: Some(cur.into()), no, unasked: true };
+        let x = deal("a1", to("bingx", "mexc"), vec![unasked("USDC", "99", None), unasked("USDT", "40", Some(2))]);
+        keep(&core, &[x]).await;
+        core.inner.deals.lock().unwrap().clear();
+        core.inner.unsettled.lock().unwrap().clear();
+        arb::core::ledger_load::load(&core).await;
+        let read = core.inner.deps.db.ledger().read(|c| c.query_row("SELECT body FROM core_state WHERE kind='deal' AND id='a1'", [], |r| r.get::<_, String>(0)));
+        let saved: Deal = serde_json::from_str(&read.await.unwrap()).unwrap();
+        let memory = core.inner.deals.lock().unwrap().get("a1").cloned().unwrap();
+        for now in [memory, saved] {
+            assert_eq!(all(&now).len(), 2, "{:?}", all(&now));
+            for (no, cur, sum) in [(None, "USDC", "99"), (Some(2), "USDT", "40")] {
+                let p = part(&now, &Spot { at: v("mexc"), no }).unwrap_or_else(|| panic!("нет части {no:?}: {:?}", all(&now)));
+                assert!(p.can_press(Button::Retry) && p.cur() == Some(cur) && p.amount() == d(sum), "{p:?}");
+            }
+        }
+        for (cur, sum) in [("USDC", "99"), ("USDT", "40")] {
+            assert_eq!(held(&core, &v("mexc"), None, cur).amount, d(sum), "{cur}");
+        }
+    });
+}
+
 /// Сделка «закрыта» и известна человеку только после обмена; затраты — один раз.
 #[test]
 fn not_closed_until_swapped() {

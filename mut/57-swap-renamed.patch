@@ -1,0 +1,11 @@
+--- a/src/core/convert.rs
++++ b/src/core/convert.rs
+@@ -53,7 +53,7 @@
+ /// резерва монеты газа кошелька, в количество монет не идёт — in_coin; предпроверка резерва его видит — решение 62). Обмен валют (решение 770) — своим видом.
+ /// Принимает: затрату стоимости вывода USDT. Возвращает: затрату для строки «возврат USDT». Ошибок нет.
+ pub fn usdt_return(mut c: Cost) -> Cost {
+-    if !is_gas(c.kind) && !matches!(c.kind, CostKind::SwapCex | CostKind::SwapDex) {
++    if !is_gas(c.kind) {
+         c.kind = CostKind::UsdtReturn;
+     }
+     c

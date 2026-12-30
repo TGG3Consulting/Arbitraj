@@ -1,0 +1,11 @@
+--- a/src/core/deal_cash.rs
++++ b/src/core/deal_cash.rs
+@@ -188,7 +188,7 @@
+         main: vec![],
+         sell: String::new(),
+         dex_out: None,
+-        back: plan.cash.as_ref().and_then(|c| c.route.as_deref()).map(Back::of),
++        back: plan.cash.as_ref().and_then(|c| c.route.as_deref()).map(Back::of).filter(|_| false),
+         unpriced: Decimal::ZERO,
+         closing: None,
+     };

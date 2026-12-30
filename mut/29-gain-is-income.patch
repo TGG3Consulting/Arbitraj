@@ -1,0 +1,11 @@
+--- a/src/core/cash_route_cost.rs
++++ b/src/core/cash_route_cost.rs
+@@ -170,7 +170,7 @@
+             }
+         };
+         let lost = (self.sum - rest) * self.k(&x.at, &x.give)? - got * self.k(&x.at, &x.take)?;
+-        self.costs.push(Cost::new(kind, lost.max(Decimal::ZERO), self.cx.quote[0].clone(), false));
++        self.costs.push(Cost::new(kind, lost, self.cx.quote[0].clone(), false));
+         self.sum = got;
+         Ok(())
+     }

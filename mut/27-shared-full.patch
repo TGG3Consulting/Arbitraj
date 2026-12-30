@@ -1,0 +1,11 @@
+--- a/src/core/cash_route_cost.rs
++++ b/src/core/cash_route_cost.rs
+@@ -117,7 +117,7 @@
+     let all = i.fee_for(sum).ok_or_else(unknown)?;
+     let at = At { venue: Some(&i.venue.0), coin: None };
+     let own = deps.settings.flag("exec.top_up_own_return", at).unwrap_or(false);
+-    Ok(if own { all } else { i.withdraw_fee_pct.unwrap_or_default() * sum })
++    Ok(if own || !all.is_zero() { all } else { i.withdraw_fee_pct.unwrap_or_default() * sum })
+ }
+ 
+ /// Комиссия ответа, взятая этой валютой. Ошибок нет.

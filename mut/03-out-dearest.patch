@@ -1,0 +1,11 @@
+--- a/src/core/cash_route.rs
++++ b/src/core/cash_route.rs
+@@ -114,7 +114,7 @@
+         let asset = Asset { ticker: unit.d().to_string(), ..i.asset.clone() };
+         Some(CoinNetworkInfo { asset, withdraw_fee: x(i.withdraw_fee), withdraw_min: x(i.withdraw_min), withdraw_max: x(i.withdraw_max), ..i.clone() })
+     });
+-    rows.min_by_key(|i| (i.withdraw_fee.is_none(), i.withdraw_fee))
++    rows.max_by_key(|i| (i.withdraw_fee.is_none(), i.withdraw_fee))
+ }
+ 
+ /// Обмена валют бот ещё не делает (его включает пакет П7.5): план с обменом сделкой не становится — выручка осталась бы не в той валюте. None —

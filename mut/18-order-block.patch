@@ -1,0 +1,11 @@
+--- a/src/core/cash_route.rs
++++ b/src/core/cash_route.rs
+@@ -228,7 +228,7 @@
+     if !p.online || !(if buy { p.api_buy } else { p.api_sell }) || p.step_size <= Decimal::ZERO {
+         return Err(format!("{what}: торги парой {base}/{quote} через API закрыты"));
+     }
+-    if let Some(why) = &p.order_block {
++    if let Some(why) = p.order_block.as_ref().filter(|x| x.is_empty()) {
+         return Err(format!("{what}: {why}"));
+     }
+     let cash = venue_quotes::label(&main, quote);

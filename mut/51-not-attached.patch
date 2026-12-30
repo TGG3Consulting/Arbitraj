@@ -1,0 +1,11 @@
+--- a/src/core/final_depth.rs
++++ b/src/core/final_depth.rs
+@@ -145,7 +145,7 @@
+     ))
+     .await?;
+     // Решение 770: маршрут возврата — в план. Списка валют нет — маршрутов нет, план прежний.
+-    if cx.cash.is_some() {
++    if cx.cash.is_some() && qty.is_zero() {
+         Box::pin(super::cash_route::attach(core, cx, &mut plan)).await?;
+     }
+     Ok(plan)

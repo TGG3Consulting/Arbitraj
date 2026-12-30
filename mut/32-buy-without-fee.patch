@@ -1,0 +1,11 @@
+--- a/src/core/cash_route_cost.rs
++++ b/src/core/cash_route_cost.rs
+@@ -191,7 +191,7 @@
+             if paid <= Decimal::ZERO {
+                 return Err(Fail::Stop(format!("{}: цены нет", what(x))));
+             }
+-            qty = floor(self.sum / (probe.avg_price * (Decimal::ONE + fee_in(&probe, &x.give) / paid)));
++            qty = floor(self.sum / (probe.avg_price ));
+         }
+         if qty <= Decimal::ZERO || rules.min_qty.is_some_and(|min| qty < min) {
+             return Err(Fail::TooSmall(format!("{}: {qty} {base} меньше минимума ордера", what(x))));

@@ -1,0 +1,11 @@
+--- a/src/core/costs_source.rs
++++ b/src/core/costs_source.rs
+@@ -206,7 +206,7 @@
+         // фиксированной, если у биржи продажи включена exec.top_up_own_return.
+         let shared = self.shared(&cx.dir);
+         // Решение 770: возврат по маршруту — с обменами валют; продажа на DEX со входами момента решения — затраты плана, как ниже.
+-        if let Some(routes) = cx.cash.as_ref().filter(|_| cx.b.info.is_some() || self.plan().is_none()) {
++        if let Some(routes) = cx.cash.as_ref().filter(|_| cx.b.info.is_some() && self.plan().is_some()) {
+             return Box::pin(super::cash_route_cost::ret(self.core, cx, routes, amount, shared)).await;
+         }
+         if shared {

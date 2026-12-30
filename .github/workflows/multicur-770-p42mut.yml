@@ -1,0 +1,28 @@
+# Временная ветка test/multicur-snap-770 решения 770 (не вливать): два теста сети денег.
+name: Multicur 770 p42-mut
+on:
+  push:
+    branches: ["test/multicur-snap-770"]
+env:
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
+jobs:
+  guard:
+    name: ${{ matrix.m }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        m: ["01-any-list", "02-dex-main-unchecked", "03-out-dearest", "04-out-raw", "05-never-locked", "06-worst-not-checked", "07-plan-always-made", "08-route-not-kept", "09-own-list-only", "10-no-reasons", "11-dex-any-currency", "12-directory-age", "13-withdraw-not-checked", "14-deposit-not-checked", "15-one-side-pair", "16-closed-pair", "17-api-closed", "18-order-block", "19-stale-book", "20-any-intermediate", "21-shared-minimum", "22-dearest-route", "23-first-route", "24-proceeds-not-converted", "25-fee-stays", "26-fee-raw", "27-shared-full", "28-shared-own-ignored", "29-gain-is-income", "30-rest-is-lost", "31-gas-of-wallet", "32-buy-without-fee", "33-min-notional", "34-max-notional", "35-got-gross", "40-plan-route-forgotten", "41-held-refused", "42-k-of-main", "43-mode-ignored", "44-usdt-b-main", "50-ret-old", "51-not-attached", "52-candidate-starts", "53-open-anyway", "54-refit-anyway", "55-replan-anyway", "56-back-lost", "57-swap-renamed", "58-default-net-unchecked"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: multicur-770
+      - run: sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
+      - run: git apply mut/${{ matrix.m }}.patch
+      - run: cargo test --locked --no-fail-fast --test multicur_cases_770 --test multicur_route_770 --test multicur_refusals_single_770

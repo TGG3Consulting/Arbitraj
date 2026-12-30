@@ -1,0 +1,11 @@
+--- a/src/core/cash_route.rs
++++ b/src/core/cash_route.rs
+@@ -220,7 +220,7 @@
+     let stale = s.integer("venue.book_stale_ms", at).map_err(|e| e.message)?;
+     let what = format!("обмен {give} → {take} на {}", name(&v.0));
+     let m = crate::market_rd!(core.inner.market);
+-    let sides = [(give, take, false), (take, give, true)];
++    let sides = [(give, take, false), (give, take, false)];
+     let found = sides.iter().find_map(|(b, q, buy)| Some((*b, *q, *buy, m.pair(v, b, &venue_quotes::label(&main, q))?)));
+     let Some((base, quote, buy, p)) = found else {
+         return Err(format!("{what}: пары у биржи нет"));

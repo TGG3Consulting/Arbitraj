@@ -1,0 +1,11 @@
+--- a/src/core/cash_route.rs
++++ b/src/core/cash_route.rs
+@@ -145,7 +145,7 @@
+     }
+     if plan.cash.is_none() {
+         if route.swaps().next().is_none() && route.asset.ticker == unit.d() {
+-            return Ok(());
++            let _ = 0;
+         }
+         let own = OwnPlan { buy_worst: plan.own_buy_worst(), spend_max: plan.spend_max, spend_fee: plan.spend_fee, sell_worst: worst };
+         plan.cash = Some(Box::new(CashPlan { own, route: None, unit: unit.clone() }));

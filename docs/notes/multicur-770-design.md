@@ -1331,6 +1331,11 @@ cash_order_prepare.rs, fund_book_core.rs (`close` с тикером), fund_book_
 **П4.2. Маршрут и план.** Новые core/cash_route.rs, core/cash_route_cost.rs; dirctx.rs (выбор R раньше сети вывода :298, замена отказа :197), dirctx_venue.rs:47, 58, net_cash.rs `gate`, net_ready.rs, costs_source.rs `ret` (и докупка, 5.2), core/types/cost.rs (2 вида), convert.rs `usdt_return`, start_reason.rs и no_price.rs (причины на
 экране), intermediate.rs. Тесты `tests/multicur_cases_770.rs` — план всех Д; `d06_context_and_sieve_apply`, `no_route_reason_is_shown`, `below_minimum_is_too_small`, `mode_off_needs_no_route`, `single_currency_bsc_same_refusals`.
 
+**Уточнено в П4.2.** Маршрут плана кладёт одно место — final_depth.rs `evaluate` → cash_route.rs `attach`: через него идут все окончательные планы; Д13б (валюты пар и есть D, а возврат в обход) получает план денег там же. start_reason.rs, no_price.rs и intermediate.rs
+не менялись: причину даёт контекст, и она уже видна в «Кандидатах» и журнале. Обмен, который выгоднее K, — затрата 0, а не доход: `Cost.amount` неотрицательна, и отсев считает верх прибыли без обмена. Поэтому план Д7 — 7,35, а 8,56 таблицы — факт.
+`usdt_return.mode` знает два значения, поэтому «не per_trade» и есть `separate`: сделка идёт без возврата, отказан сам отдельный перегон (reconcile.rs, П5.2). Продажа на DEX за R ≠ D (Д2, Д13а) — П4.3. Замок обмена до П7.5 — candidates.rs, deal_cash.rs `open`,
+refit.rs, buy_replan.rs (решение судьи 30.12). Тесты причин, минимумов и замка — tests/multicur_route_770.rs, `single_currency_bsc_same_refusals` — tests/multicur_refusals_single_770.rs. Стоимость обмена докупки «вся группа − уже в группе» и минимумы на сумме группы — П7.1.
+
 **П4.3. DEX: продать за R.** venues/bsc_dex: venue.rs (`quote`, `quote_fills`, `quote_breaks`, `quote_snapshot`, `trade`, `resolve_trade` — ветка `Cash::Token`), новый venue_sell_for.rs, tokens.rs (`cash_label`), tokens_convert.rs, quote/mod.rs:401, exec/trade.rs,
 exec/presell.rs, exec/verify_gate.rs, exec/dry_swap.rs, exec/swap_send.rs; core: tip_budget.rs, tip_reprice.rs, channel_cost_rate.rs, remeasure.rs. Тест `tests/multicur_dex_out_770.rs`: `quote_for_r_is_not_cached_as_d`,
 `minimum_is_in_r`, `foreign_sources_are_skipped_with_reason`, `sale_for_d_unchanged`. Чаевые: `k_once: row_18_tips` — tip_budget.rs:78 и channel_cost_rate.rs:72 сейчас берут только биржи с V = D; выход: `row_20_floor` (remeasure.rs:68).
@@ -1394,7 +1399,7 @@ balance_sell_check.rs, manual_feed.rs, manual_outcome.rs, types/control.rs. Те
 |---|---|---|
 | costs_quote.rs | П0.2, П4.1 | вызывает `quote`, `quote_fills` контракта; П4.1 — `worst` отдаёт цену пары вместо `Px::same` (О1 № 21) |
 | costs_source.rs | П0.2, П4.1, П4.2 | один из входов котировок; цена возврата из маршрута, и у докупки |
-| costs_types.rs, costs.rs, **costs_exit.rs** | П0.1, П0.2, П4.1 | план денег и границы в валюте пары; худшая цена приходит парой `Px` (costs.rs:123, costs_exit.rs:131); формула не меняется |
+| costs_types.rs, costs.rs, **costs_exit.rs** | П0.1, П0.2, П4.1, П4.2 (costs_types.rs и строка сборки плана в costs.rs) | план денег и границы в валюте пары; П4.2 — поле `CashPlan.route`; худшая цена приходит парой `Px` (costs.rs:123, costs_exit.rs:131); формула не меняется |
 | exec_book.rs, exec_book_fail.rs, exec_book_flight.rs | П0.2, П0.3, П4.1 | ключ стакана ордера: иначе цена чужой пары; сырой стакан рядом с приведённым |
 | trade_ops.rs, worst.rs | П0.1, П0.2, П0.3 и П0.4 (trade_ops.rs, строка вызова), П4.1, П4.4 | литерал запроса; валюта ордера; `Px` из одного уровня; D в курсах (:510) |
 | executor.rs | П0.2 (тип `Calc.buy_worst`), П0.4, П3.1, П3.3, П4.4, П7.5 | временный замок; «ждёт пополнения» до замка; сырой предел брони; снимок сделки |

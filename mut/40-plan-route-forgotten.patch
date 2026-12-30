@@ -1,0 +1,11 @@
+--- a/src/core/dirctx.rs
++++ b/src/core/dirctx.rs
+@@ -288,7 +288,7 @@
+             .map_err(|e| e.message)?;
+         // Решение 770 (О14): маршрут возврата — раньше сети вывода. У идущей сделки и решения о входе без годного маршрута — прежний возврат валюты сети.
+         let cash = match (&own, &at_m) {
+-            (Some(_), Moment::Decided { cash: Some(CashPlan { route: Some(r), .. }), .. }) if cx_return(&mode) => Some(vec![Route::clone(r)]),
++            (Some(_), Moment::Decided { cash: Some(CashPlan { route: Some(r), .. }), .. }) if cx_return(&mode) => { let _ = r; let money = super::cash_route::Money { buy: &own.as_ref().unwrap().0, sell: &own.as_ref().unwrap().1, d: &net, chain: usdt_chain.as_ref() }; Some(super::cash_route::find(core, dir, &money, unit.as_ref().unwrap())?) }
+             (Some((buy, sell)), _) if cx_return(&mode) => {
+                 let money = super::cash_route::Money { buy, sell, d: &net, chain: usdt_chain.as_ref() };
+                 let unit = unit.as_ref().ok_or("курсы валют бирж не собраны")?;

@@ -1,0 +1,11 @@
+--- a/src/core/dirctx.rs
++++ b/src/core/dirctx.rs
+@@ -371,7 +371,7 @@
+             None => None,
+         };
+         let usdt_b = if let (Some(routes), Some(u)) = (&cash, &unit) {
+-            super::cash_route::out_in_net(routes, u)
++            { let _ = (routes, u); None }
+         } else if cx_return(&mode) && b.info.is_some() {
+             // Сеть возврата USDT у B — та же, которой пойдёт перегон (cash_chain::return_net; BSC — net_b, как раньше).
+             let cash = Asset {

@@ -54,7 +54,7 @@ pub fn holders(core: &Core, venue: &VenueId) -> Vec<(String, Asset, Cash)> {
 }
 
 /// Другие валюты, которыми сделка занимает биржу (решение 770): пара идущей сделки; незаконченная часть возврата, где биржа — отправитель
-/// или биржа покупки; выручка, которая ждёт общего возврата группы. Часть без подписи (валюта неясна) держит все валюты, в которых выручка
+/// или биржа покупки; выручка, которая ждёт общего возврата группы; суммы, ждущие K. Часть без подписи (валюта неясна) держит все валюты, в которых выручка
 /// могла прийти. Одна валюта — пусто. Повторы возможны. Ошибок нет.
 fn money(d: &Deal, venue: &VenueId) -> Vec<String> {
     let named = |c: &Cash| if let Cash::Named(t) = c { Some(t.to_string()) } else { None };
@@ -78,6 +78,11 @@ fn money(d: &Deal, venue: &VenueId) -> Vec<String> {
         && let Some((from, _)) = &g.wait
     {
         owed(from, g.cur.as_deref());
+    }
+    // Сделка ждёт K: монет в ней нет, но без K этой валюты её итога не будет — валюта и её пара обмена держатся и после удаления списка.
+    if let Some(c) = &d.cash {
+        out.extend(d.cash_parts.iter().filter(|p| &p.venue == venue && !p.unpriced.is_zero()).map(|p| p.quote.clone()));
+        out.extend((&d.direction.buy_on == venue && !c.unpriced.is_zero()).then(|| c.buy.clone()));
     }
     out
 }

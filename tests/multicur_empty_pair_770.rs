@@ -272,14 +272,16 @@ fn wrong_memory_does_not_stop_the_pair() {
         t.d1.r.s.set("venue.balance_events", Some("bingx"), json!(false)).await;
         t.d1.r.s.set("ledger.reconcile_interval_s", None, json!(1)).await;
         let (core, poor, rich) = (t.core(), way(), ways(usdc(), usdc()));
-        core.inner.queued.lock().unwrap().remove(&rich);
+        // Расчёты обеих пар к USDC кончились.
+        let ended = || core.inner.queued.lock().unwrap().retain(|x| x.buy_cash != usdc());
+        ended();
         money(&t, "500", "500");
         read(&t).await;
         rfh::hold(core, &poor, 0);
         assert!(free_cash::short(core, &poor));
         for frame in 0..3 {
             t.eval(&["bingx", "poloniex"]).await;
-            core.inner.queued.lock().unwrap().remove(&rich);
+            ended();
             assert_eq!(t.view(&rich).state, State::Candidate);
             assert!(free_cash::yields(core, &poor, |_| true).is_none(), "кадр {frame}");
         }

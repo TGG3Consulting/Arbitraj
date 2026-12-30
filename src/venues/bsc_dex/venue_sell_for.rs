@@ -113,3 +113,7 @@ pub(super) fn own(p: &Parts, req: &TradeRequest) -> GatewayResult<()> {
         Some(_) => Err(p.ctx.err(ErrorCode::NoRoute, "продажа за другую валюту: маршрут внешнего источника платит расчётной монетой площадки")),
     }
 }
+
+#[cfg(test)]
+#[path = "venue_sell_for_tests.rs"]
+mod tests;

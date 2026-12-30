@@ -111,6 +111,8 @@ struct Shelf {
     sized: Mutex<Vec<Decimal>>,
     /// После первого ответа окончательному расчёту цена этой пары станет такой.
     flip: Mutex<Option<(Row, Decimal)>>,
+    /// Живая окончательная котировка этой пары — отказ.
+    shut: Mutex<Option<Row>>,
     asked: Mutex<Vec<Asked>>,
     /// Сколько раз окончательный расчёт спросил газ перевода с кошелька.
     moves: Mutex<usize>,
@@ -165,6 +167,9 @@ impl Shop {
     fn price(&self, on: &Pair, side: Side, snap: bool) -> GatewayResult<Decimal> {
         let (row, last) = (self.row(on), arb::gateway::quote_stage::is_final());
         self.shelf.asked.lock().unwrap().push(Asked { at: self.id.into(), coin: on.ticker.clone(), cur: row.2.clone(), snap, last, quiet: arb::gateway::quote_stage::is_memory_only() });
+        if last && !snap && self.shelf.shut.lock().unwrap().as_ref() == Some(&row) {
+            return Err(GatewayError::new(ErrorCode::NoRoute, Some(self.id()), "стенд: окончательной котировки нет"));
+        }
         let mut pairs = self.shelf.pairs.lock().unwrap();
         let Some((bid, ask)) = pairs.get(&row).copied() else {
             return Err(GatewayError::new(ErrorCode::NoRoute, Some(self.id()), format!("стенд: пары {row:?} нет")));
@@ -441,6 +446,11 @@ impl Desk {
     /// Цена пары сменится сразу после первого ответа окончательному расчёту.
     pub fn flip(&self, id: &str, base: &str, cur: &str, price: &str) {
         *self.shelf.flip.lock().unwrap() = Some(((id.into(), base.into(), cur.into()), d(price)));
+    }
+
+    /// Живая окончательная котировка пары отвечает отказом.
+    pub fn shut(&self, id: &str, base: &str, cur: &str) {
+        *self.shelf.shut.lock().unwrap() = Some((id.into(), base.into(), cur.into()));
     }
 
     /// Вопросы о ценах с прошлого вызова.

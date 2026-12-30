@@ -1,0 +1,10 @@
+--- a/src/core/manual_own/sold_text.rs
++++ b/src/core/manual_own/sold_text.rs
+@@ -79,7 +79,6 @@
+         a.bot.0 = d.sells.iter().map(|r| r.filled_qty).sum();
+         a.back = Some(plan(core, d, qty, &unit));
+         a.waits = crate::core::proceeds_wait::sums(d);
+-        a.advice = crate::core::proceeds_wait::advice(core, d);
+         a.unsure = d.sale_unsure.then(|| {
+             let q = d.unsure_ask.as_ref();
+             let sold = q.map_or(&d.at, |q| &q.req.venue);

@@ -1,0 +1,11 @@
+--- a/src/core/drawdown_cash.rs
++++ b/src/core/drawdown_cash.rs
+@@ -105,7 +105,7 @@
+             };
+             own.clone().map(one).sum()
+         };
+-        self.rows.iter().filter_map(|(cur, _)| self.to_unit(pl, cur, raw(cur)).ok()).sum()
++        self.rows.iter().filter_map(|(cur, _)| Some(raw(cur))).sum()
+     }
+ 
+     /// Строки резерва возвратов на счёте: (сделка, сумма в D по K слепка). Ошибок нет.

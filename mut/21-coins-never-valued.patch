@@ -1,0 +1,11 @@
+--- a/src/core/proceeds_wait.rs
++++ b/src/core/proceeds_wait.rs
+@@ -74,7 +74,7 @@
+     let day: Vec<String> = lk(&core.inner.risk).day.waits_k.iter().cloned().collect();
+     for id in day {
+         let core = core.clone();
+-        tokio::spawn(async move { revalue(&core, &id).await });
++        tokio::spawn(async move { let _ = (&core, &id); });
+     }
+ }
+ 

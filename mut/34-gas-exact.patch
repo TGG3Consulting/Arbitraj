@@ -1,0 +1,10 @@
+--- a/src/core/deal_gas.rs
++++ b/src/core/deal_gas.rs
+@@ -201,7 +201,6 @@
+             }
+         }
+         Err(e) => {
+-            deal.uncounted.push(unpriced(bnb, &n));
+             warn(core, venue, &deal.id, bnb, &e, &n).await;
+         }
+     }

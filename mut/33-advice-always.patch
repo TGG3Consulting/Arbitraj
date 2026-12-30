@@ -1,0 +1,12 @@
+--- a/src/core/proceeds_wait.rs
++++ b/src/core/proceeds_wait.rs
+@@ -46,8 +46,7 @@
+     let bought = (cash.unpriced > Decimal::ZERO).then_some((&d.direction.buy_on, cash.buy.as_str()));
+     let (rates, whys) = (core.inner.cash_rates.all(), core.inner.cash_rates.whys());
+     let stuck = |(v, cur): &(&super::types::VenueId, &str)| {
+-        !crate::settings::venue_quotes::is_set(&core.inner.deps.settings, &v.0)
+-            && !rates.get(*v).is_some_and(|m| m.contains_key(*cur))
++        !rates.get(*v).is_some_and(|m| m.contains_key(*cur))
+             && whys.contains_key(&(v.0.clone(), cur.to_string()))
+     };
+     let (v, cur) = sold.chain(bought).find(stuck)?;

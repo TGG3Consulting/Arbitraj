@@ -1,0 +1,11 @@
+--- a/src/core/daily_load.rs
++++ b/src/core/daily_load.rs
+@@ -23,7 +23,7 @@
+     let _receipt_lock = core.inner.channel_day.read().await;
+     let (today, mut book) = today_book(core);
+     // Решение 770: прежняя сделка ждала K — оценки у неё не было: итог даст новая, когда кончится.
+-    if book.waits_k.remove(&from.id) {
++    if book.waits_k.contains(&from.id) {
+         if share < Decimal::ONE {
+             from.note("Не вернувшаяся боту доля в итог дня не вошла: K валюты нет".to_string());
+         }

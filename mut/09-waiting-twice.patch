@@ -1,0 +1,11 @@
+--- a/src/core/drawdown_ledger.rs
++++ b/src/core/drawdown_ledger.rs
+@@ -134,7 +134,7 @@
+                 others.insert(d.id.clone());
+                 // Решение 770: выручка сделки, ждущей K, уже в резерве возвратов (cash_return_hold.rs) — второй раз не считается.
+                 let reserved = d.cash.as_ref().is_some_and(|c| c.closing.is_some()) && pl.venue != d.direction.buy_on;
+-                if !matches!(d.step, Step::Closed | Step::TakenOver) && !reserved {
++                if !matches!(d.step, Step::Closed | Step::TakenOver) {
+                     let f = money.map_or_else(|| on_place(d, pl, quote), |m| m.on_place(d, pl));
+                     if f > Decimal::ZERO {
+                         *foreign.entry(d.id.clone()).or_default() += f;

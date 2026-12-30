@@ -1,0 +1,11 @@
+--- a/src/core/drawdown_snap.rs
++++ b/src/core/drawdown_snap.rs
+@@ -100,7 +100,7 @@
+         let snap = apply_in(core, p, &pl, &q, fact, Some(&m)).await;
+         if let Some(why) = gap {
+             super::drawdown_ask::request(core, &[p.to_string()], "ждали K валюты", false).await;
+-            super::drawdown_note::note(core, p, &why).await;
++            let _ = &why;
+         }
+         return Ok(snap);
+     }

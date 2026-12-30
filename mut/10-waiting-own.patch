@@ -1,0 +1,11 @@
+--- a/src/core/drawdown_ledger.rs
++++ b/src/core/drawdown_ledger.rs
+@@ -67,7 +67,7 @@
+     match d.step {
+         Step::Closed | Step::TakenOver => super::drawdown_pending::unreturned(d),
+         // Решение 770: сумма ждёт K — итог неизвестен: ни вложенного, ни выручки в слепке нет, как и в итоге дня.
+-        Step::Halted if super::proceeds_ledger::waits_k(d) => Decimal::ZERO,
++        Step::Halted if d.id.is_empty() => Decimal::ZERO,
+         Step::Halted => d.invested + d.provisional_usd.unwrap_or_default() - on_place(d, pl, quote),
+         _ => d.invested - on_place(d, pl, quote),
+     }

@@ -1,0 +1,11 @@
+--- a/src/core/drawdown_cash.rs
++++ b/src/core/drawdown_cash.rs
+@@ -74,7 +74,7 @@
+ 
+     /// Факт в D: валюты, у которых K есть. Ошибок нет.
+     pub fn fact(&self, pl: &Place) -> Decimal {
+-        self.rows.iter().filter_map(|(cur, x)| self.to_unit(pl, cur, *x).ok()).sum()
++        self.rows.iter().filter_map(|(cur, x)| Some(self.to_unit(pl, cur, *x).unwrap_or(*x))).sum()
+     }
+ 
+     /// Деньги, которые в D не перевести: «300 USDC: нет K для USDC на MEXC». None — переведено всё. Ошибок нет.

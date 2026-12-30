@@ -12,7 +12,7 @@
 //! - unready — замок до пакета П7.5 (LOCKED): план, у которого есть деньги не в валюте сети, сделкой не становится — ни с обменом, ни без него.
 //!
 //! find зовётся, только если список валют задан хоть у одной биржи направления (applies): без списка расчёт прежний.
-//! Кто вызывает: dirctx.rs (find), cash_route_final.rs (attach), profit.rs (note), candidates.rs, deal_cash.rs, refit.rs, buy_replan.rs (unready). От чего
+//! Кто вызывает: dirctx.rs (find), cash_route_final.rs (attach), profit.rs (note, noted), size_topup.rs (noted), candidates.rs, deal_cash.rs, refit.rs, buy_replan.rs (unready). От чего
 //! зависит: quotes.rs, registry_chains.rs (адрес), net_ready.rs (строка сети биржи), market_read.rs (пара и стакан обмена), intermediate.rs, cash_unit.rs (K).
 //! Настройки: venue.quote_list, venue.quote_asset, venue.book_stale_ms, venue.networks_stale_s, dex.intermediate_enabled, dex.intermediate_tokens — чтение.
 
@@ -205,6 +205,15 @@ pub(super) fn note(cx: &DirCtx, plan: &Calc) -> Option<String> {
     let r = kept.or_else(|| routes.all.iter().find(|r| r.straight()))?;
     let i = r.into.as_ref().filter(|i| i.deposit_min.is_none())?;
     Some(format!("; {}: минимальный депозит {} неизвестен — возврат по нему не проверен", name(&i.venue.0), i.asset.ticker))
+}
+
+/// Та же оговорка — в текст уже собранного плана (быстрый пересчёт предпроверки, добор объёма). Списка валют нет — план прежний. Ошибок нет.
+pub(super) fn noted(cx: &DirCtx, plan: &mut Calc) {
+    if let Some(note) = note(cx, plan)
+        && let Some(size) = plan.size.as_mut()
+    {
+        size.why.push_str(&note);
+    }
 }
 
 /// Что делает: годные маршруты возврата, которые стоит считать (keep), меньше обменов — раньше. Принимает: ядро, направление, его деньги, курсы расчёта. Ошибки: текст — почему не годится

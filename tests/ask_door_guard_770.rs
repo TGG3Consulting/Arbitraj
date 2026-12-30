@@ -36,8 +36,9 @@ const METHODS: [&str; 19] = [
 ];
 
 /// Одноимённые вызовы не к площадке: файл, метод, сколько, что это.
-const SAME_NAME: [(&str, &str, usize, &str); 13] = [
+const SAME_NAME: [(&str, &str, usize, &str); 14] = [
     ("src/api/modules.rs", "quote", 1, "мост модулей"),
+    ("src/core/cash_route_final.rs", "quote", 2, "источник расчёта: обёртка Live, площадку спрашивает он (costs_quote.rs, через дверь)"),
     ("src/core/costs.rs", "quote", 1, "источник расчёта"),
     ("src/core/costs_exit.rs", "quote", 1, "источник расчёта"),
     ("src/core/costs_source.rs", "quote", 2, "источник расчёта"),
@@ -54,7 +55,7 @@ const SAME_NAME: [(&str, &str, usize, &str); 13] = [
 
 /// Кому нужна котировка в валюте пары: файл, метод, сколько, почему перевод здесь не нужен.
 const OWN: [(&str, &str, usize, &str); 8] = [
-    ("src/core/cash_route_cost.rs", "price_own", 4, "обмен валют: сумма в валюте пары, переводит сам — по K"),
+    ("src/core/cash_route_cost.rs", "price_own", 5, "обмен валют: снимок взят у двери (Ask::view); сумма в валюте пары, переводит сам — по K"),
     ("src/core/costs_quote.rs", "price_own", 2, "источник расчёта: переводят costs.rs и costs_exit.rs"),
     ("src/core/profit.rs", "price_own", 2, "только исполнимый объём"),
     ("src/core/side_quote.rs", "price_own", 1, "цены сигнала: переводит prices.rs"),

@@ -19,8 +19,9 @@ const MAX_POINTS: usize = 300;
 #[derive(Default)]
 pub(super) struct Cache(VecDeque<(Direction, Arc<Samples>)>);
 
+/// Отметка рынка точек кривой: время стакана пары направления (решение 770: своей пары) и поколение пулов. Публична для теста.
 #[derive(Clone, Copy, PartialEq)]
-pub(super) struct Stamp {
+pub struct Stamp {
     book: DateTime<Utc>,
     pools: u64,
 }
@@ -75,7 +76,8 @@ pub(super) fn enabled(core: &Core, cx: &DirCtx) -> bool {
             .flag(super::precheck_fast::FAST, Default::default())
             .unwrap_or(false)
 }
-pub(super) fn stamp(core: &Core, cx: &DirCtx) -> Option<Stamp> {
+/// Отметка рынка направления сейчас. Принимает: ядро, контекст. None — стакана пары или адреса монеты нет. Ошибок нет.
+pub fn stamp(core: &Core, cx: &DirCtx) -> Option<Stamp> {
     let token = cx.dir.asset.contract?;
     let (cex, ticker, dex) = if cx.pair_a.is_some() {
         (&cx.dir.buy_on, &cx.a.ticker, &cx.dir.sell_on)

@@ -1,7 +1,7 @@
 //! Файл: tests/multicur_sell_for_common/mod.rs
 //! Что делает: решение 770 — стенд продажи монеты за валюту возврата R (её роль играет BTCB): площадка на пулах записи route_common или на составленном пути
 //! «монета — D — R», локальный узел и канал. Ответы узла составлены по документации методов, выход обмена и квотера — расчёт самого пула.
-//! Кто вызывает: tests/multicur_sell_for_770.rs. От чего зависит: arb::venues::bsc_dex, tests/route_common, contracts/out/v2, axum. Моков бота нет.
+//! Кто вызывает: tests/multicur_sell_for_770.rs. От чего зависит: arb::venues::bsc_dex, tests/route_common, contracts/out/{v2, v6}, axum. Моков бота нет.
 #![allow(dead_code)]
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -34,6 +34,8 @@ pub const VENUE: &str = "bsc_dex";
 
 /// Адрес исполнителя кошелька и пулы составленного пути.
 pub const EXECUTOR: Address = Address::repeat_byte(0xec);
+/// Кому канал стенда платит чаевые (пример из документации канала, send/jetbuilder.rs).
+pub const TIP_TO: Address = alloy_primitives::address!("e89c42BC188c993273Ab34231e12ae60c73042E4");
 const CAKE_NET: Address = Address::repeat_byte(0x5c);
 const NET_R: Address = Address::repeat_byte(0x5a);
 
@@ -65,6 +67,8 @@ pub enum Way {
     Bundle,
     /// Пулы у разных роутеров: одной транзакцией через исполнитель кошелька.
     Executor,
+    /// То же, исполнитель — v6, а канал платит чаевые от прибыли по матрице.
+    Tipped,
 }
 
 impl Way {
@@ -98,6 +102,10 @@ pub struct Node {
     pub mined: AtomicBool,
     /// Симуляция не показывает прихода: остаток кошелька после обмена тот же.
     pub silent: AtomicBool,
+    /// Исполнитель стенда — v6 (contracts/out/v6), иначе v2.
+    v6: AtomicBool,
+    /// Адреса, чей код спрашивали.
+    pub coded: Mutex<Vec<Address>>,
     /// Резервы составленных пулов V2.
     reserves: Mutex<Vec<Reserve>>,
 }
@@ -163,8 +171,18 @@ impl Node {
         let hash = |raw: &[u8]| json!(keccak256(raw));
         let mined = self.mined.load(Ordering::SeqCst);
         let sent = self.sent.lock().unwrap().clone();
+        let v6 = self.v6.load(Ordering::SeqCst);
+        if method == "eth_getCode" {
+            self.coded.lock().unwrap().push(p[0].as_str().unwrap().parse().unwrap());
+        }
+        let code = |text: &str| json!(format!("0x{}", text.trim().trim_start_matches("0x")));
         let result = match method {
             "eth_chainId" => json!("0x38"),
+            // Исполнитель v6: свой код, движок — первый CREATE исполнителя (слот 2); получатель чаевых — кошелёк без кода.
+            "eth_getCode" if v6 && p[0] == json!(EXECUTOR) => code(include_str!("../../contracts/out/v6/ArbExecutor.bin-runtime")),
+            "eth_getCode" if v6 && p[0] == json!(EXECUTOR.create(1)) => code(include_str!("../../contracts/out/v6/ArbExecutorV6Engine.bin-runtime")),
+            "eth_getCode" if p[0] == json!(TIP_TO) => json!("0x"),
+            "eth_getStorageAt" if v6 && p[1].as_str().unwrap().ends_with('2') => json!(pad(EXECUTOR.create(1))),
             "eth_blockNumber" => json!(format!("{HEAD:#x}")),
             "eth_gasPrice" => json!("0x5f5e100"),
             "eth_estimateGas" => json!("0x2b7e6"),
@@ -302,7 +320,20 @@ pub async fn shop_with(way: Way) -> (Parts, Arc<Node>) {
     // Ключ из примера EIP-155 (https://eips.ethereum.org/EIPS/eip-155).
     ctx.vault.change(pw(), "wallet.w1.key", Some(Zeroizing::new("46".repeat(32))), KDF).await.unwrap();
     ctx.settings.accounts().add("w1", "w1", "wallet.w1.key", "bsc_dex:w1", "тест").await.unwrap();
-    if way == Way::Executor {
+    if way == Way::Tipped {
+        node.v6.store(true, Ordering::SeqCst);
+        let bands = json!([{"from": "0", "to": "6", "pct": "1"}, {"from": "6", "to": null, "pct": "2"}]);
+        for (k, v) in [
+            ("channel.enabled", json!(true)), ("channel.url", json!(url)), ("channel.method", json!("single")), ("channel.min_gas_price_gwei", json!("0.05")),
+            ("channel.tip_address", json!(TIP_TO)), ("channel.tip_matrix", bands), ("channel.tip_matrix_enabled", json!(true)),
+        ] {
+            put(ctx, k, Scope::Channel("jetbuilder".into()), v).await;
+        }
+        for (k, v) in [("dex.quoter_check_s", json!(300)), ("dex.net_currency", json!("USDT")), ("dex.gas_ticker", json!("BNB"))] {
+            put(ctx, k, Scope::Venue(VENUE.into()), v).await;
+        }
+    }
+    if matches!(way, Way::Executor | Way::Tipped) {
         ctx.settings.accounts().set_executor("w1", Some(EXECUTOR.to_string()), "тест").await.unwrap();
     }
     p.ctx = p.ctx.with_account("w1");

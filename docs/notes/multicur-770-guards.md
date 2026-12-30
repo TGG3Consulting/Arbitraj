@@ -226,3 +226,11 @@ relay.rs в разделе 12.3 стоит с пакетами П0.x, П8.1, П7
 | src/core/precheck_hint.rs | `895e2eee924470a6fbde54161ca0e18fac826acefa60c14e33678932d5158fe7` | `e382f5ba2ee489850e8436fe0dd26d6cfb9b5de44ca412a0e579d40fe4eea90c` | строки стакана второй валюты — через K (ask.rs unit_rows) |
 | src/core/precheck_balance.rs | `5ecd22937e0557480ae4074297e2afb1b78382212cce4919787dbfb2c268cf21` | `007964f287b7b35663cc93be720921997f6345c5406a396d7edffb6fe3bc511c` | расчёт own — общей функцией limits.rs own_left |
 | src/core/precheck_withdraw.rs | `a56448f99ff58742920f47798895ad6504c8fd04981304e76872fcee31e2009c` | `6ec78e820f11935d5e0ad6a77c7f7c377a8d61754863cce4350adb0c06bdc28c` | покупка за вторую валюту без курсов: удержание в чужой монете — отказ (судья, С1) |
+
+## П4.4, часть 4 — нет курса второй валюты: ордера нет (С2)
+| Файл | Было | Стало | Почему |
+|---|---|---|---|
+| src/core/costs_types.rs | `9f580914c6abe0ae8b6d00d02b3bd81852c99844cea3c3e417a8d2d0c2adfd66` | `01e08f201616acf6dc37c2bedb62fb560eb79c2e4a2fbecce59fc11a1c9a5172` | own_rate и own_order_cap различают «валюта одна» и «курса нет»: во втором случае предела нет (судья, С2) |
+| src/core/trade_ops.rs | `7f983ca11b9cdc19e0ef2f434e6ac7bf6cc9207f3c9bdf5a2cc3f4452b15dc21` | `ce3c7d28a4da31c7f409e9311bd27a17de55b725a77af689ba8c4fc62759b88f` | buy: нет курса второй валюты у плана — ордера нет, с причиной |
+| src/core/executor.rs | `ee44077c0d15af2599d7993178c17e755ccd73fed7f24bbb25ff8b1d3deda145` | `b17e38f60f4b9f5c5c1be5578250b9ee0cd640e822bd86a2d16772e16b38260a` | limit_note — под новый own_rate; без курса строка без тикера |
+| src/core/precheck_hint.rs | `e382f5ba2ee489850e8436fe0dd26d6cfb9b5de44ca412a0e579d40fe4eea90c` | `729819d64af5d1fc936e25ddc1dca1139477e9601436d4442eef5fc4a0500ec1` | отметка рынка (Stamp, stamp) публична для теста; действия прежние |

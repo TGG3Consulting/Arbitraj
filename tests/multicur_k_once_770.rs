@@ -505,6 +505,37 @@ fn row_18_tips() {
     });
 }
 
+/// № 19: граница цены покупки на DEX. Покупка — за валюту сети, выручка второй пары в план уже вошла через K: граница та же, что у такого же плана в одной
+/// валюте, и в ордер идёт в валюте сети.
+#[test]
+fn row_19_buy_bound() {
+    use arb::core::{buy_bound, buy_bound_read, ledger};
+    use multicur_cases_common::{BSC, Desk, X, big};
+    big(async {
+        let t = Desk::new("row19", BSC, "USDT", &["USDT", "USDC"]).await;
+        t.wallet(&["USDC"]).await;
+        t.depth("1000");
+        t.price("bsc_dex", X, "USDT", "1");
+        t.price("mexc", X, "USDC", "1.0200");
+        t.price("mexc", X, "USDT", "1.0100");
+        let at = arb::settings::scope::Scope::Venue("bsc_dex".into());
+        t533_common::set(&t.core, buy_bound::MAX, at, serde_json::json!("20")).await;
+        let way = t.way(("bsc_dex", ""), ("mexc", "USDC"));
+        let plan = t.plan(&way, "1000").await;
+        assert_eq!(plan.proceeds, plan.sell_qty * d("1.0200") * d("0.9980"));
+        let bound = |c: &Calc| {
+            let deal = ledger::open(&t.core, &c.direction, serde_json::Value::Null, Decimal::ZERO, None);
+            let o = buy_bound_read::order(&t.core, &deal, c, d("5000"), Some(d("5000"))).unwrap();
+            (o.worst.expect("граница").get(), o.mark.expect("признак").model.proceeds)
+        };
+        let mut plain = plan.clone();
+        (plain.cash, plain.sell_quote.raw, plain.direction.sell_cash) = (None, None, Cash::Base);
+        let got = bound(&plan);
+        assert_eq!(got, bound(&plain));
+        assert!(got.0 > plan.buy_avg && got.1 == plan.proceeds, "{got:?}");
+    });
+}
+
 /// № 20: наименьший выход повторной продажи на DEX — в валюте продажи: выручка сделки, пересчитанная по K входа, ровно на пороге. Продажа за валюту сети — прежнее число.
 #[test]
 fn row_20_floor() {
@@ -533,4 +564,26 @@ fn row_20_floor() {
         deal.cash.as_mut().unwrap().k.clear();
         assert!(of_at(&t.core, &deal, value, gross, g).await.is_none());
     });
+}
+
+/// Подсказка объёма: строки стакана второй пары — в валюте сети, по K своей биржи; пара к валюте сети — как в памяти; нет K — подсказки нет.
+#[tokio::test]
+async fn hint_rows_are_in_net_currency() {
+    let b = Bench::new("hint").await;
+    let (mut rows, mut ticker) = (vec![], String::new());
+    for cash in [Cash::Base, named("USDC")] {
+        let book = snap(&b.rec, "gate", Side::Sell, cash).book;
+        (rows, ticker) = (book.bids.clone(), book.asset.ticker.clone());
+        b.core.inner.market.write().unwrap().apply(MarketEvent::Book(book));
+    }
+    let m = b.core.inner.market.read().unwrap();
+    let ask = |cash: &Cash, u: Option<&Unit>| ask::unit_rows(&m, &v("gate"), &ticker, cash, Side::Sell, 3, u);
+    let u = unit("USDT", "0.5", "0.25");
+    assert!(rows.len() > 3);
+    let want = |k: &str| rows[..3].iter().map(|x| (x.price * d(k), x.qty)).collect::<Vec<_>>();
+    let got = |r: Option<Vec<PriceLevel>>| r.unwrap().into_iter().map(|x| (x.price, x.qty)).collect::<Vec<_>>();
+    assert_eq!(got(ask(&named("USDC"), Some(&u))), want("0.25"));
+    assert_eq!((got(ask(&Cash::Base, Some(&u))), got(ask(&Cash::Base, None))), (want("1"), want("1")));
+    assert!(ask(&named("USDC"), None).is_none(), "курсов нет");
+    assert!(ask(&named("EUR"), Some(&u)).is_none(), "стакана нет");
 }

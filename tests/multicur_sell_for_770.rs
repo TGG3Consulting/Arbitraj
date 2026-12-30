@@ -12,10 +12,11 @@ mod stack_depth;
 
 use alloy::consensus::{Transaction, TxEnvelope};
 use alloy::eips::eip2718::Decodable2718;
-use alloy_primitives::{Address, U256, hex};
+use alloy_primitives::{Address, U256, hex, keccak256};
 use arb::core::types::{Cash, Pair, PresellOutcome, Side, TradeRequest};
 use arb::gateway::contract::Venue;
 use arb::gateway::errors::ErrorCode;
+use arb::gateway::tip_budget::{self, Gross, ProfitBudget};
 use arb::settings::scope::Scope;
 use arb::storage::journal::Journal;
 use arb::venues::bsc_dex::BscDex;
@@ -220,6 +221,72 @@ fn live_foreign_signature_stops_the_sale() {
             assert!(e.message.contains("не читается"), "{}", e.message);
         }
         assert!(node.sent.lock().unwrap().is_empty());
+    });
+}
+
+async fn wait(node: &Node, ok: fn(&Node) -> bool, what: &str) {
+    for _ in 0..1000 {
+        if ok(node) {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("не дождались: {what}; {:?}", node.calls.lock().unwrap());
+}
+
+/// Чаевые, ушедшие в канал при продаже за R через исполнитель: прибыль 10 и цена газа 600 — в валюте сети, выход плана — `k` за единицу R, `rate` — курс,
+/// который ядро положило в бюджет. None — обмен ушёл без чаевых.
+async fn tip_sent(k: Decimal, rate: Decimal) -> Option<U256> {
+    let (p, node) = shop_with(Way::Tipped).await;
+    node.mined.store(false, std::sync::atomic::Ordering::SeqCst);
+    net_tax_measured(&p).await;
+    let shop = BscDex::of(p);
+    let (out, _events) = tokio::sync::mpsc::channel(1024);
+    shop.attach_place(out, false).await.unwrap();
+    // Получателя чаевых сверяет фоновая задача площадки.
+    wait(&node, |n| n.coded.lock().unwrap().contains(&TIP_TO), "сверка получателя").await;
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    let (req, sold) = ask(&shop, &node, r()).await;
+    let budget = ProfitBudget {
+        profit_usdt: Decimal::TEN, min_usdt: Decimal::ONE, planned_gross: Some(Gross::Sell { proceeds: sold * k, rate: Decimal::ONE }), native_usdt: Some(Decimal::from(600)),
+        rate_capacity_usdt: None, expires: std::time::Instant::now() + std::time::Duration::from_secs(60),
+    };
+    // executeWithTip(bytes swapCall, address recipient, uint256 tipWei) исполнителя v6.
+    let paid = || node.sent.lock().unwrap().iter().find_map(|raw| {
+        let tx = TxEnvelope::decode_2718(&mut raw.as_slice()).unwrap();
+        let data = tx.input();
+        (data[..4] == keccak256("executeWithTip(bytes,address,uint256)")[..4]).then(|| {
+            assert_eq!(Address::from_slice(&data[48..68]), TIP_TO);
+            U256::from_be_slice(&data[68..100])
+        })
+    });
+    let seen = async {
+        wait(&node, |n| !n.sent.lock().unwrap().is_empty(), "обмен в канале").await;
+        for _ in 0..100 {
+            if let Some(tip) = paid() {
+                return Some(tip);
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        None
+    };
+    tokio::select! {
+        tip = seen => tip,
+        done = tip_budget::scope(Some(budget.sold_at(rate)), sell(&shop, req)) => panic!("итог раньше канала: {done:?}"),
+    }
+}
+
+/// Чаевые от прибыли при продаже за R — как у продажи за валюту сети: 2 % от 10 по цене газа 600, при любом курсе R. Ступень матрицы берётся по прибыли в
+/// валюте сети. Курс в бюджет не положен — выход в R принят за убыток, чаевых нет.
+#[test]
+fn tips_do_not_depend_on_the_rate() {
+    on_worker(async {
+        let want = U256::from(333_333_333_333_333u64);
+        for k in [1, 20] {
+            let tip = Box::pin(tip_sent(Decimal::from(k), Decimal::from(k))).await.unwrap_or_else(|| panic!("K {k}: чаевых нет"));
+            assert!(tip.abs_diff(want) <= U256::from(2), "K {k}: {tip}");
+        }
+        assert_eq!(Box::pin(tip_sent(Decimal::from(20), Decimal::ONE)).await, None);
     });
 }
 

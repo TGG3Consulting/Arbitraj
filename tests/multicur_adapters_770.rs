@@ -102,6 +102,7 @@ async fn unknown_currency_is_refused(v: &'static str) {
     refused(v, "trade", x.trade(order()).await);
     refused(v, "trade_market_sell", x.trade_market_sell(order()).await);
     refused(v, "check_order", x.check_order(&order()).await);
+    refused(v, "prepare_order", x.prepare_order(order()).await);
     refused(v, "resubscribe_pair", x.resubscribe_pair("market-1", &on).await);
     refused(v, "book_version", x.book_version(&on).await);
     let levels = BookPrint { bids: vec![], asks: vec![] };

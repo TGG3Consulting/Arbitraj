@@ -24,6 +24,7 @@ pub mod kyberswap;
 pub mod market_cap;
 pub mod mexc;
 pub mod okx;
+pub mod own_id;
 pub mod phemex;
 pub mod poloniex;
 pub mod record_view;

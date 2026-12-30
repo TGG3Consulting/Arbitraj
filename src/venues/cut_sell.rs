@@ -52,6 +52,10 @@ pub async fn trade<F>(
 where
     F: Future<Output = GatewayResult<TradeResult>>,
 {
+    // Решение 770: ID ордера обмена один — делить объём на ордера с ним нельзя.
+    if super::own_id::fixed(&req) {
+        return order(req).await;
+    }
     let (mut qty, mut max) = (req.qty, 0);
     let mut last: Option<GatewayError> = None;
     let mut cuts = 0;

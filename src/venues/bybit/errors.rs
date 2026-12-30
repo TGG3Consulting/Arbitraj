@@ -96,6 +96,8 @@ pub fn from_code(code: i64, msg: &str, op: Op, raw: &str) -> GatewayError {
         // Решение 263 (Тигран 13.11): 170035 «Submitted to the system for processing!» (Error Codes → Spot Trade) — у
         // ордера не отказ: принят в обработку, итог неизвестен (Timeout → unsure; поиск по orderLinkId — order_state.rs).
         170035 if op == Op::Trade => ErrorCode::Timeout,
+        // Решение 770: 170141 «Duplicate clientOrderId», 110072 — ордер с этим своим ID уже есть (https://bybit-exchange.github.io/docs/v5/error).
+        170141 | 110072 if op == Op::Trade => ErrorCode::DuplicateOrderId,
         _ => rejected(op),
     };
     let msg = if msg.is_empty() {

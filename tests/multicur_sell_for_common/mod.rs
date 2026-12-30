@@ -46,6 +46,8 @@ const NET_R: Address = Address::repeat_byte(0x5a);
 pub enum Way {
     /// Свой пул «монета — R» записи.
     Own,
+    /// Пул «монета — R» один и записан стороной R: обе — среди промежуточных.
+    Turned,
     /// Прямого пула нет: «монета — D — R», оба пула одного роутера.
     Router,
     /// То же, пул «D — R» — у форка со своим роутером: бандл из двух обменов.
@@ -93,6 +95,12 @@ impl Node {
             return format!("0x{}{}{}", word(x.1), word(x.2), word(U256::from(1)));
         }
         let (many, one) = (U256::from(10).pow(U256::from(30)), U256::from(1));
+        if input.starts_with("0xd06ca61f") {
+            // getAmountsOut(сумма, путь): последний элемент — выход.
+            let n = U256::from_str_radix(&input[10 + 128..10 + 192], 16).unwrap();
+            let all = (0..n.to::<usize>()).map(|_| word(*self.out.lock().unwrap())).collect::<String>();
+            return format!("0x{}{}{all}", word(U256::from(32)), word(n));
+        }
         let words = match &input[..10] {
             // allowance(owner, spender) токена и allowance(user, token, spender) Permit2: (сумма, срок, номер).
             "0xdd62ed3e" => vec![many],
@@ -290,24 +298,31 @@ pub fn r() -> Cash {
 /// Пулы пути «монета — D — R» вместо записанных: цены составлены — CAKE 2 USDT, BTCB 20 USDT. Пул «D — R» записан стороной R, как у бота.
 async fn through_net(p: &Parts, node: &Node, way: Way) {
     let e24 = U256::from(10).pow(U256::from(24));
-    let of = |coin: Address, ticker: &str, at: Address, price: u64| {
+    // `price` — единиц `base` за монету записи.
+    let of = |coin: Address, ticker: &str, base: Address, at: Address, price: u64| {
         let mut e: Entry = p.registry.get(&PoolRef::Contract(route_common::WBNB_USDT_V2)).unwrap();
         (e.coin, e.ticker, e.pool.reference) = (coin, ticker.into(), PoolRef::Contract(at));
         // Порядок адресов пулов: CAKE < USDT < BTCB.
-        let turned = coin > USDT;
-        (e.pool.token0, e.pool.token1) = if turned { (USDT, coin) } else { (coin, USDT) };
+        let turned = coin > base;
+        e.usdt = base;
+        (e.pool.token0, e.pool.token1) = if turned { (base, coin) } else { (coin, base) };
         let (net, own) = (e24 * U256::from(price), e24);
         let (reserve0, reserve1) = if turned { (net, own) } else { (own, net) };
         e.pool.state = PoolState::V2 { reserve0, reserve1 };
         node.reserves.lock().unwrap().push((at, reserve0, reserve1));
         e
     };
-    let (first, mut last) = (of(CAKE, "CAKE", CAKE_NET, 2), of(BTCB, "BTCB", NET_R, 20));
-    if way != Way::Router {
-        last.family = families::make("biswap", "v2_fork").unwrap();
-    }
+    let all = if way == Way::Turned {
+        vec![of(BTCB, "BTCB", CAKE, NET_R, 10)]
+    } else {
+        let (first, mut last) = (of(CAKE, "CAKE", USDT, CAKE_NET, 2), of(BTCB, "BTCB", USDT, NET_R, 20));
+        if way != Way::Router {
+            last.family = families::make("biswap", "v2_fork").unwrap();
+        }
+        vec![first, last]
+    };
     p.registry.retain(|_| false);
-    for e in [first, last] {
+    for e in all {
         let at = e.pool.reference.clone();
         p.registry.put(e);
         p.checks.update_pool(&at, |f| {

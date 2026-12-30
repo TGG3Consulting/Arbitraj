@@ -60,6 +60,15 @@ pub fn chain(entries: &[Entry], start: Address) -> Option<Vec<(Address, Address,
 pub fn sold_token<'a>(entries: impl DoubleEndedIterator<Item = &'a Entry>) -> Option<Address> {
     let mut rest = entries.rev().peekable();
     let cash = rest.peek()?.usdt;
+    back(rest, cash)
+}
+
+/// То же при продаже за валюту R (решение 770): последний пул бывает записан стороной R, поэтому цепочка идёт от самой `cash`. Ошибок нет.
+pub fn sold_for<'a>(entries: impl DoubleEndedIterator<Item = &'a Entry>, cash: Address) -> Option<Address> {
+    back(entries.rev(), cash)
+}
+
+fn back<'a>(mut rest: impl Iterator<Item = &'a Entry>, cash: Address) -> Option<Address> {
     rest.try_fold(cash, |at, e| hop_side(e, at).map(|s| if s == Side::Buy { e.coin } else { e.usdt }))
 }
 

@@ -10,7 +10,7 @@
 //! Кто вызывает: tick.rs, rebuild.rs, engine.rs, credit_event.rs, free_cash.rs, ledger_now.rs; run.rs, send.rs, resolve.rs. От чего зависит: cash_return_hold.rs, unsettled.rs,
 //! route_funds.rs. Настройки: через free_cash.rs — venue.quote_list, venue.quote_asset (только чтение).
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -39,7 +39,7 @@ pub enum Event {
 /// Биржа и валюта.
 type Place = (VenueId, String);
 /// Сколько держит сделка по местам.
-type Sums = BTreeMap<Place, Decimal>;
+type Sums = HashMap<Place, Decimal>;
 
 /// Обмены ядра (Inner.swaps).
 pub struct Swaps {
@@ -172,7 +172,7 @@ fn sums(core: &Core, d: &Deal) -> Sums {
     }
     let main = |v: &VenueId| crate::core::quote_unit::of(core, v);
     let place = |v: &VenueId, cur: Option<&str>| (v.clone(), cur.map_or_else(|| main(v), str::to_string));
-    let mut places: BTreeSet<Place> = parts::all(d).iter().flat_map(|p| p.holding()).map(|m| place(m.at, m.cur)).collect();
+    let mut places: HashSet<Place> = parts::all(d).iter().flat_map(|p| p.holding()).map(|m| place(m.at, m.cur)).collect();
     if let Some(g) = &d.group
         && let Some((from, _)) = &g.wait
     {

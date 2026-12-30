@@ -186,6 +186,9 @@ fn exchange<'a>(core: &Core, d: &'a crate::core::types::Direction) -> Option<&'a
 pub fn entry(core: &Core, d: &crate::core::types::Direction, plan: &Calc) -> Result<Option<Box<DealCash>>, String> {
     let unit = if let Some(c) = &plan.cash {
         c.unit.clone()
+    } else if let Some((v, _)) = [(&d.buy_on, &d.buy_cash), (&d.sell_on, &d.sell_cash)].into_iter().find(|(_, cash)| !cash.is_base()) {
+        // Без снимка суммы второй валюты легли бы в учёт как валюта сети (судья, С3).
+        return Err(format!("{}: пара не к основной валюте, а курсов у плана нет", v.0));
     } else {
         let Some(base) = cash_rate::listed(core) else {
             return Ok(None);

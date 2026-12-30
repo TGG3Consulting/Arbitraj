@@ -202,7 +202,7 @@ async fn node(p: &Parts, reply: Reply) {
     for (key, scope, value) in [
         ("bsc.node_http_url", own.clone(), json!(url)), ("bsc.node_http_rps", own.clone(), json!(1000)), ("http.timeout_ms", Scope::Global, json!(3000)),
         ("http.body_idle_ms", Scope::Global, json!(5000)), ("http.total_ms", Scope::Global, json!(8000)), ("http.max_body_bytes", Scope::Global, json!(2_000_000)),
-        ("send.deposit_confirmations", own, json!(1)),
+        ("send.deposit_confirmations", own.clone(), json!(1)), ("dex.chain", own, json!("arbitrum")),
     ] {
         p.ctx.settings.set(key, scope, Some(value), "test").await.unwrap();
     }

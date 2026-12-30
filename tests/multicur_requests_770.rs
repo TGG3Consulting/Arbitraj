@@ -10,9 +10,10 @@ mod multicur_guard_common;
 mod multicur_two_common;
 
 use arb::core::costs::Calc;
+use arb::core::deal::Deal;
 use arb::core::precheck_balance::{self, Bal, Cand, Read};
 use arb::core::precheck_fast::Opts;
-use arb::core::{executor, precheck, precheck_hint, precheck_sell, precheck_withdraw, trade_ops};
+use arb::core::{deal_cash, executor, limits, precheck, precheck_hint, precheck_sell, precheck_withdraw, trade_ops};
 use arb::core::types::*;
 use arb::gateway::events::MarketEvent;
 use deod_661_common::{COIN, asset, d, v};
@@ -138,15 +139,13 @@ fn foreign_hold_is_refused() {
     });
 }
 
-/// Прочитанный баланс: в валюте сети — для расчёта, как у биржи — для ордера. Нет K — отказ с причиной, хотя биржа баланс отдала.
+/// Прочитанный баланс: в валюте сети — для расчёта, как у биржи — для ордера; верен и до первого расчёта. Нет K — отказ с причиной, хотя биржа баланс отдала.
 #[test]
 fn free_is_known_in_both_currencies() {
     alone(async {
         let t = Two::new("req-free").await;
         *t.d1.till.usdc.lock().unwrap() = d("250");
         let dir = ways(usdc(), BASE);
-        // Списки валют бирж ядро собирает первым расчётом.
-        t.calc(&dir, "9000").await;
         let got = precheck_balance::read(t.core(), &dir, None).await.unwrap();
         assert_eq!(got, Read::Got { free: d("125"), quote: "USDT".into(), own: d("250") });
         let got = precheck_balance::read(t.core(), &way(), None).await.unwrap();
@@ -307,5 +306,51 @@ fn hint_of_other_pair_is_stale() {
             frame(&own);
             assert!(now() != was, "{own:?}: своя пара");
         }
+    });
+}
+
+/// Списка валют у ядра нет (не прочитан или пуст), а покупка — за вторую валюту: K неизвестен, а не 1. Отказ, а не 250 USDC как 250 в валюте сети
+/// (судья, С3). Основная валюта — прежнее число.
+#[test]
+fn unread_list_is_a_refusal() {
+    alone(async {
+        let t = Two { d1: multicur_guard_common::desk("req-unread").await };
+        *t.d1.till.usdc.lock().unwrap() = d("250");
+        let dir = ways(usdc(), BASE);
+        let refused = async || {
+            let all = [precheck_balance::read(t.core(), &dir, None).await.map(|_| ()).unwrap_err(), limits::buy_cap(t.core(), &dir, d("100"), None).await.map(|_| ()).unwrap_err()];
+            assert!(all.iter().all(|e| e.contains("bingx: курс USDC неизвестен")), "{all:?}");
+        };
+        refused().await;
+        // Список задан, но ядро его ещё не прочло: задача K не запущена.
+        t.d1.r.s.set("venue.quote_list", Some("bingx"), json!(["USDT", "USDC"])).await;
+        refused().await;
+        let got = precheck_balance::read(t.core(), &way(), None).await.unwrap();
+        assert_eq!(got, Read::Got { free: d("500"), quote: "USDT".into(), own: d("500") });
+    });
+}
+
+/// У плана нет курсов, а пара — не к основной валюте: снимка сделки нет — ордера нет. Факт такой сделки в итог один к одному не входит, а помечается.
+#[test]
+fn second_currency_without_rates_is_never_one_to_one() {
+    alone(async {
+        let t = Two::new("req-bare").await;
+        let mut c = t.calc(&way(), "9000").await;
+        c.cash = None;
+        for dir in [ways(usdc(), BASE), ways(BASE, usdc())] {
+            let why = deal_cash::entry(t.core(), &dir, &c).unwrap_err();
+            assert!(why.contains("курсов у плана нет"), "{why}");
+        }
+        assert!(deal_cash::entry(t.core(), &way(), &c).is_ok());
+        let mut deal = Deal::new("770-BARE".into(), way(), json!({}), Decimal::ZERO);
+        let price = |deal: &Deal, cash: &Cash| deal_cash::value(deal, &v("bingx"), cash, d("10")).map_err(|e| e.to_string());
+        assert_eq!((price(&deal, &BASE), price(&deal, &usdc())), (Ok(d("10")), Err("нет K для USDC на BingX".into())));
+        let mut r = deod_661_common::deal("770-FACT", "10", "10").buy.unwrap();
+        (r.request.venue, r.request.cash) = (v("bingx"), usdc());
+        deal_cash::bought(&mut deal, &r);
+        assert_eq!((deal.invested, deal.uncounted.len()), (Decimal::ZERO, 1));
+        (deal.cash, r.request.cash) = (None, BASE);
+        deal_cash::bought(&mut deal, &r);
+        assert_eq!((deal.invested, deal.uncounted.len()), (d("10"), 1));
     });
 }

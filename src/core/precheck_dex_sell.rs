@@ -193,7 +193,8 @@ async fn once(
 /// курсам плана (K — биржи покупки: своих курсов у кошелька нет). Принимает: расчёт, валюту запроса, итог симуляции (меняется). Возвращает: дописку в
 /// журнал; продажа за валюту сети — пусто, суммы прежние. Ошибки: нет K.
 fn in_net(plan: &Calc, cash: &Cash, sim: &mut DexPresell) -> Result<String, String> {
-    let (Cash::Token(x), Some(money)) = (cash, &plan.cash) else { return Ok(String::new()) };
+    let Cash::Token(x) = cash else { return Ok(String::new()) };
+    let money = plan.cash.as_ref().ok_or_else(|| format!("продажа за {}: у плана нет курсов", x.0))?;
     let Some(k) = money.unit.ratio(&plan.direction.buy_on, cash).map_err(|e| e.to_string())? else { return Ok(String::new()) };
     let raw = sim.out;
     for sum in [&mut sim.out, &mut sim.expected].into_iter().chain(&mut sim.min_legs) {

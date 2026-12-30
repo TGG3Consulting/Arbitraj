@@ -331,6 +331,7 @@ fn closed_r_stops_before_order() {
         set(&t.core, "risk.auto_resume_check_s", Scope::Global, json!(60)).await;
         for id in ["bingx", "mexc", "bsc_dex"] {
             set(&t.core, "risk.max_errors_in_row", Scope::Venue(id.into()), json!(100)).await;
+            set(&t.core, "venue.networks_poll_ms", Scope::Venue(id.into()), json!(3_600_000)).await;
         }
         t.core.inner.risk.lock().unwrap().mode = arb::core::risk::Mode::Running;
         t.presell("1.0170");
@@ -355,6 +356,7 @@ fn cut_is_labelled_with_the_net_currency() {
         let t = Desk::new("sale-label", BASE, "USDT", &["USDT", "USDC"]).await;
         t.depth("1000");
         t.price("bingx", X, "USDT", "1");
+        t.price("bingx", "USDC", "USDT", "0.9990");
         t.price("base_dex", X, "USDC", "1.0200");
         let way = t.way(("bingx", "USDT"), ("base_dex", ""));
         let p = t.plan(&way, "1000").await;

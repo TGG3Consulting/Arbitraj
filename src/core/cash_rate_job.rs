@@ -102,6 +102,8 @@ pub async fn start(core: &Core) {
             HashMap::new()
         }
     };
+    // Список валют ядро знает с запуска, а не с первого прохода монеты: до него деньги второй валюты сошли бы за монету (quotes.rs is_cash).
+    super::cash_rate::listed(core);
     let kinds = rd(&core.inner.kinds).clone();
     for (venue, _) in kinds.into_iter().filter(|(v, k)| *k == VenueKind::Cex && !crate::gateway::pair_cash::one_cash(&v.0)) {
         let auto = saved.remove(&venue).unwrap_or_default();
@@ -182,6 +184,8 @@ impl Job {
 
     /// Один проход: что пора обновить — обновляет. Возвращает: чего ждать. Ошибок нет.
     async fn step(&mut self) -> Next {
+        // Настройки могли измениться: список валют — в памяти ядра до первого расчёта по ним.
+        super::cash_rate::listed(&self.core);
         let all = super::quotes::need_k(&self.core, &self.venue);
         self.publish(&all);
         for cur in self.told.keys().filter(|c| !all.contains(c)) {

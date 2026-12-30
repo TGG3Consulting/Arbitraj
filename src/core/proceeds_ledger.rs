@@ -44,7 +44,10 @@ pub struct CashPart {
 pub async fn add(core: &Core, deal: &mut Deal, venue: &VenueId, cash: &Cash, raw: Decimal) {
     deal_cash::learn(core, deal, venue);
     let Some(c) = &deal.cash else {
-        deal.proceeds += raw;
+        match deal_cash::value(deal, venue, cash, raw) {
+            Ok(x) => deal.proceeds += x,
+            Err(no) => deal_cash::unvalued(deal, format!("выручка {} {}, {no}", raw.normalize(), no.cur)),
+        }
         return;
     };
     // «Продано вручную» с нулём: денег нет — нет и части.

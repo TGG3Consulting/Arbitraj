@@ -252,7 +252,7 @@ async fn tip_sent(net: &str, k: Decimal, rate: Decimal) -> Option<U256> {
     p.tokens.set(&[Asset { chain: None, ticker: net.into(), contract: Some(USDT) }, cake()]);
     let shop = BscDex::of(p);
     let (out, _events) = tokio::sync::mpsc::channel(1024);
-    shop.attach_place(out, false).await.unwrap();
+    shop.attach_place(out, true).await.unwrap();
     // Получателя чаевых сверяет фоновая задача площадки.
     wait(&node, |n| n.coded.lock().unwrap().contains(&TIP_TO), "сверка получателя").await;
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;

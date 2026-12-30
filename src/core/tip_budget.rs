@@ -63,19 +63,18 @@ pub(super) fn admitted(
     let mut best_capacity = Decimal::ZERO;
     // Решение 530: книги бирж в валюте сети площадки DEX (раньше — зашитый USDT).
     let cash = super::net_cash::of_venue(core, venue).ok()?;
-    for cex in core.cex_ids() {
-        if super::balance_sell_check::quote_of(core, &cex)
-            .ok()
-            .as_deref()
-            != Some(cash.as_str())
-        {
-            continue;
-        }
+    // Решение 770: и книги других валют биржи — через K (gas_cash.rs); списков валют нет — как раньше.
+    let unit = super::cash_rate::unit(core, &cash, false);
+    let books = core.cex_ids().into_iter().flat_map(|cex| {
+        let pairs = super::gas_cash::of(core, &cex, &cash, unit.as_ref());
+        pairs.into_iter().map(move |(pair, k)| (cex.clone(), pair, k))
+    });
+    for (cex, pair, k) in books {
         let Some(ttl) = limit("venue.book_stale_ms", &cex) else {
             continue;
         };
         let market = crate::market_rd!(core.inner.market);
-        let Some(book) = super::ask::unit_book(&market, &cex, &ticker, &super::types::Cash::Base) else {
+        let Some(book) = super::ask::own_book(&market, &cex, &ticker, &pair) else {
             continue;
         };
         let Some(expires) = ProfitBudget::deadline(book.at(), ttl) else {
@@ -88,7 +87,10 @@ pub(super) fn admitted(
         else {
             continue;
         };
-        let Some(capacity) = level.qty.checked_mul(level.price) else {
+        let Some(price) = level.price.checked_mul(k) else {
+            continue;
+        };
+        let Some(capacity) = level.qty.checked_mul(price) else {
             continue;
         };
         if capacity <= best_capacity {
@@ -109,7 +111,7 @@ pub(super) fn admitted(
                     Gross::Sell { proceeds: value }
                 }
             }),
-            native_usdt: Some(level.price),
+            native_usdt: Some(price),
             rate_capacity_usdt: Some(capacity),
             expires: expires.min(swap_expires),
         });

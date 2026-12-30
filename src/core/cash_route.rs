@@ -7,7 +7,8 @@
 //! - Порядок — меньше обменов; дальше цену на сумму плана даёт cash_route_cost.rs. Не годится ни один R — направления нет, причина — по каждому R.
 //! - Есть прямой маршрут (без обмена) — путь через кошелёк DEX не считается: лишних котировок DEX у обычной сделки нет. Пока обмен не включён, при прямом
 //!   маршруте не считается ни один путь с обменом (keep).
-//! - Продажа на DEX — только за валюту сети D: за другую R адаптер продавать не умеет до пакета П4.3.
+//! - Продажа на DEX — за саму R: за D или за другую, если она в промежуточных монетах сети (К9), — тогда обмена на DEX нет вовсе. Валют продажи несколько —
+//!   cash_route_sale.rs.
 //! - attach — маршрут в окончательный план: тот самый, чья цена в него вошла (cash_route_final.rs), второго выбора нет.
 //! - unready — замок до пакета П7.5 (LOCKED): план, у которого есть деньги не в валюте сети, сделкой не становится — ни с обменом, ни без него.
 //!
@@ -72,6 +73,9 @@ pub struct Route {
     pub before: Option<Swap>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub after: Option<Swap>,
+    /// За что продаём монету на DEX, если не за валюту сети: сама R с адресом. Base — за валюту сети или продаёт биржа.
+    #[serde(skip_serializing_if = "Cash::is_base")]
+    pub sold: Cash,
 }
 
 impl Route {
@@ -102,7 +106,10 @@ pub fn keep(mut all: Vec<Route>, locked: bool) -> Vec<Route> {
 
 /// Маршруты одного расчёта.
 pub struct Routes {
+    /// Маршруты основной валюты продажи: по ней идёт подбор объёма.
     pub all: Vec<Route>,
+    /// Маршруты других валют продажи на DEX, по валютам: считаются один раз на найденном объёме (cash_route_sale.rs).
+    pub other: Vec<Vec<Route>>,
     /// Котировка обмена на кошельке — одна на расчёт (cash_route_cost.rs).
     pub(super) wallet: Wallet,
 }
@@ -110,7 +117,18 @@ pub struct Routes {
 impl Routes {
     /// Принимает: маршруты (find) или один маршрут плана. Ошибок нет.
     pub fn of(all: Vec<Route>) -> Routes {
-        Routes { all, wallet: Wallet::wide() }
+        let mut groups = super::cash_route_sale::split(all).into_iter();
+        Routes { all: groups.next().unwrap_or_default(), other: groups.collect(), wallet: Wallet::wide() }
+    }
+
+    /// Валюты продажи на DEX: основная — первой. Ошибок нет.
+    pub(super) fn sells(&self) -> impl Iterator<Item = &Cash> {
+        self.all.first().into_iter().chain(self.other.iter().filter_map(|g| g.first())).map(|r| &r.sold)
+    }
+
+    /// Основная валюта продажи. Ошибок нет.
+    pub(super) fn sold(&self) -> &Cash {
+        self.sells().next().unwrap_or(&Cash::Base)
     }
 
     /// Есть ли обмен на кошельке DEX: его цену нужно спросить у площадки. Ошибок нет.
@@ -249,12 +267,15 @@ pub fn find(core: &Core, dir: &Direction, m: &Money, unit: &Unit) -> Result<Vec<
 
 /// Маршрут через одну валюту. Ошибки: чем она не годится.
 fn one(core: &Core, dir: &Direction, m: &Money, unit: &Unit, cur: &str, (from_dex, to_dex): (bool, bool)) -> Result<Route, String> {
-    if from_dex && cur != m.d {
-        return Err("продажа на DEX — только за валюту сети".into());
-    }
     let contract = super::registry_chains::cash_of(core, m.chain, cur)?;
     let asset = Asset { chain: m.chain.cloned(), ticker: cur.to_string(), contract: Some(contract) };
     let (sell, buy) = (&dir.sell_on, &dir.buy_on);
+    let sold = if from_dex && cur != m.d {
+        known_mid(core, sell, &asset).map_err(|fix| format!("продажа на DEX за {cur}: {fix}"))?;
+        Cash::Token(Box::new((cur.into(), contract)))
+    } else {
+        Cash::Base
+    };
     let row = |v: &VenueId, out: bool| {
         unit.rates.ratio(v, cur).map_err(|no| no.to_string())?;
         // Причина называет биржу: у биржа ↔ биржа иначе не понять, какая из двух отказала.
@@ -271,7 +292,7 @@ fn one(core: &Core, dir: &Direction, m: &Money, unit: &Unit, cur: &str, (from_de
         _ => None,
     };
     let net = out.as_ref().or(into.as_ref()).map(|i| i.network.clone()).unwrap_or_default();
-    Ok(Route { asset, net, out, into, before, after })
+    Ok(Route { asset, net, out, into, before, after, sold })
 }
 
 /// Пара обмена биржи — какая из двух сторон есть: торгуется, доступна через API, стакан в памяти свежий. Ошибки: чего нет.
@@ -309,11 +330,16 @@ fn on_pair(core: &Core, v: &VenueId, give: &str, take: &str) -> Result<Swap, Str
 
 /// Обмен R на валюту сети кошельком DEX: пулы монеты читаются, только если она — в промежуточных (К9). Ошибки: что настроить.
 fn on_wallet(core: &Core, dex: &VenueId, asset: &Asset, d: &str) -> Result<Swap, String> {
+    known_mid(core, dex, asset).map_err(|fix| format!("обмен {} → {d} на кошельке: {fix}", asset.ticker))?;
+    Ok(Swap { at: dex.clone(), give: asset.ticker.clone(), take: d.into(), how: How::Wallet(asset.clone()) })
+}
+
+/// Валюта — в промежуточных монетах сети: её пулы читаются, налог проверен. Ошибки: что настроить.
+fn known_mid(core: &Core, dex: &VenueId, asset: &Asset) -> Result<(), String> {
     use super::intermediate::Intermediate as I;
     let known = matches!(super::intermediate::read(&core.inner.deps.settings, dex), I::On(list) if asset.contract.is_some_and(|a| list.contains(&a)));
     if !known {
-        let t = &asset.ticker;
-        return Err(format!("обмен {t} → {d} на кошельке: добавьте {t} в промежуточные монеты сети (dex.intermediate_tokens)"));
+        return Err(format!("добавьте {} в промежуточные монеты сети (dex.intermediate_tokens)", asset.ticker));
     }
-    Ok(Swap { at: dex.clone(), give: asset.ticker.clone(), take: d.into(), how: How::Wallet(asset.clone()) })
+    Ok(())
 }

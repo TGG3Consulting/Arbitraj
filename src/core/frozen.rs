@@ -89,7 +89,8 @@ pub async fn take(core: &Core, plan: &Calc) -> Result<Frozen, String> {
     let settings = core.inner.deps.settings.pinned();
     let unit = plan.cash.as_ref().map(|c| &c.unit);
     let a = side(core, d, &d.buy_on, Side::Buy, unit).await?;
-    let b = side(core, d, &d.sell_on, Side::Sell, unit).await?;
+    // Решение 770: продажа на DEX — за валюту плана.
+    let b = side(core, &super::cash_route_sale::sale_dir(plan), &d.sell_on, Side::Sell, unit).await?;
     Ok(Frozen {
         a,
         b,

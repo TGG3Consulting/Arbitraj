@@ -66,6 +66,13 @@ pub async fn gas_usdt(q: &Quoting, x: &Quote, usdt_dec: u8) -> Option<Decimal> {
     // достоверных (rate::best_in), как route_gas.rs; знаки обёртки нативной монеты — num::BNB_DECIMALS (18).
     let units = num::to_units(bnb, num::BNB_DECIMALS)?;
     let pools = q.reg.pair_arcs(wbnb, usdt);
+    if pools.is_empty() && q.tokens.home().usdt(ctx).is_ok_and(|d| d != usdt) {
+        // Решение 770: продажа за валюту R — газ через расчётную монету площадки.
+        let d = q.tokens.home().usdt(ctx).ok()?;
+        let paid = super::rate::best_in(ctx, &q.reg.pair_arcs(wbnb, d), wbnb, wbnb, units).ok()?;
+        let out = super::rate::best_in(ctx, &super::rate::bridge_pools(&q.reg, usdt, d), usdt, d, paid).ok()?;
+        return num::to_decimal(out, usdt_dec);
+    }
     let out = super::rate::best_in(ctx, &pools, wbnb, wbnb, units).ok()?;
     num::to_decimal(out, usdt_dec)
 }

@@ -51,14 +51,13 @@ fn legacy_rate(core: &Core, charge: &Charge) -> Option<rust_decimal::Decimal> {
     let gas = crate::core::gas_ticker::at(&core.inner.deps.settings, &charge.venue).ok()?;
     // Решение 530: книги бирж в валюте сети площадки DEX чаевых (раньше — зашитый USDT).
     let cash = crate::core::net_cash::of_venue(core, &charge.venue).ok()?;
-    for venue in core.cex_ids() {
-        if crate::core::balance_sell_check::quote_of(core, &venue)
-            .ok()
-            .as_deref()
-            != Some(cash.as_str())
-        {
-            continue;
-        }
+    // Решение 770: и книги других валют биржи — через K (gas_cash.rs); списков валют нет — как раньше.
+    let unit = crate::core::cash_rate::unit(core, &cash, false);
+    let books = core.cex_ids().into_iter().flat_map(|venue| {
+        let pairs = crate::core::gas_cash::of(core, &venue, &cash, unit.as_ref());
+        pairs.into_iter().map(move |(pair, k)| (venue.clone(), pair, k))
+    });
+    for (venue, pair, k) in books {
         let Ok(ms) = core.inner.deps.settings.integer(
             "venue.book_stale_ms",
             At {
@@ -69,7 +68,7 @@ fn legacy_rate(core: &Core, charge: &Charge) -> Option<rust_decimal::Decimal> {
             continue;
         };
         let market = crate::market_rd!(core.inner.market);
-        let Some(book) = crate::core::ask::unit_book(&market, &venue, &gas, &crate::core::types::Cash::Base) else {
+        let Some(book) = crate::core::ask::own_book(&market, &venue, &gas, &pair) else {
             continue;
         };
         if ProfitBudget::deadline(book.at(), ms).is_none() {
@@ -85,7 +84,7 @@ fn legacy_rate(core: &Core, charge: &Charge) -> Option<rust_decimal::Decimal> {
             total = total.checked_add(qty.checked_mul(ask.price)?)?;
             left -= qty;
             if left.is_zero() {
-                return total.checked_div(amount);
+                return total.checked_mul(k)?.checked_div(amount);
             }
         }
     }

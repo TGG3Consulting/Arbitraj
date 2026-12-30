@@ -14,6 +14,7 @@
 //! настроен и его маршрут лучше; у остальных путей с пере-замером признака нет — только свой сборщик (п. Г, как было).
 //! Решение арбитра 29.11.2026 (аудит USDT/USDC): площадка в другой монете (base_dex — USDC) — граница в её монете по
 //! курсу к единице учёта (floor_in, of_at).
+//! Решение 770: продажа на DEX за валюту возврата R (Deal.cash.dex_out) — граница в R, по K входа сделки (sold_rate).
 //! Решение 751: of_at даёт и цену порога биржи (Remeasure.limit, limit): средняя заявки может пройти порог, а последняя нужная строка
 //! самого полного стакана — быть дешевле него; лимит ордера не ставится ниже этой цены (core/deep_book_rule.rs guard).
 //! Кто вызывает: core/sell.rs (market_guarded; sell_or_stuck — PROFITABLE_OPEN, sell_after_relay — PROFITABLE),
@@ -109,12 +110,15 @@ pub async fn of_at(
     g: Guard,
 ) -> Option<Remeasure> {
     use super::sell_rest::{Cost, cost, is_rest};
+    // Решение 770: продажа на DEX за валюту R — value и gross в валюте сети, а наименьший выход R адаптер сверит в ней самой.
+    let rate = sold_rate(deal)?;
     super::closed_rule::decided(deal, g); // Решение 670: по какому правилу решена продажа — повтору после невхода.
     // Решение 751: цена порога нужна только лимитному ордеру биржи; у DEX запрос прежний.
     let cex = super::trade_ops::kind(core, &deal.at) == Ok(crate::gateway::contract::VenueKind::Cex);
     let price = |v_min: Decimal| limit(deal, value, gross, v_min).filter(|_| cex);
     let whole = || {
         let mut r = of(deal, value, gross, g)?;
+        r.floor /= rate;
         r.limit = v_deal(deal, g).and_then(price);
         Some(r)
     };
@@ -128,7 +132,7 @@ pub async fn of_at(
             let base = e * super::relay_part::qty(deal);
             let v_min = base - max * base / Decimal::ONE_HUNDRED;
             Some(Remeasure {
-                floor: (gross + v_min - value).max(Decimal::ZERO),
+                floor: (gross + v_min - value).max(Decimal::ZERO) / rate,
                 tax_seen_pct: tax_seen_pct(deal),
                 any_executor: matches!(g, Guard::Open(_)),
                 // «Итог сделки ≥ 0» требует и порога всей сделки (sell_here_ok.rs holds): при пороге 0 — большее из двух, если котировка
@@ -137,6 +141,16 @@ pub async fn of_at(
             })
         }
     }
+}
+
+/// Сколько единиц учёта стоит единица валюты, за которую DEX продаёт монету сделки: 1 — за валюту сети или продаёт биржа. None — курса в снимке сделки нет:
+/// границу не перевести, пере-замера нет. Ошибок нет.
+fn sold_rate(deal: &Deal) -> Option<Decimal> {
+    let cash = deal.cash.as_ref();
+    let Some((cash, r)) = cash.and_then(|c| Some((c, c.dex_out.as_ref()?))).filter(|_| deal.at == deal.direction.sell_on) else {
+        return Some(Decimal::ONE);
+    };
+    cash.to_unit(&deal.at, &r.ticker, Decimal::ONE).ok().filter(|k| *k > Decimal::ZERO)
 }
 
 /// Решение 751: выручка чистыми, при которой убыток сделки равен порогу. None — порога нет или вложено 0. Ошибок нет.

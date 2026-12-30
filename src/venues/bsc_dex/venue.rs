@@ -7,6 +7,7 @@
 //! Настройки: docs/SETTINGS.md — «Узел BSC», «DEX», «Отправка транзакций», venue.* и feed.* с областью bsc_dex;
 //! exec.via_kyber, exec.dex_best_of (решение 123, «лучший из двух» — best_of/).
 //! Решение 132: деньги и адрес кошелька — только у вида на счёт (venue_account.rs); без привязки — отказ (Ctx::bound).
+//! Решение 770: ветка «за R» (валюта пары Cash::Token) у методов с ценой, сделкой и предпроверкой продажи — venue_sell_for.rs.
 //! t78: продажа выхода сделки целиком или вывод её монеты — налоги кошелька сделки сняты (check/deal_taxes.rs).
 
 use async_trait::async_trait;
@@ -91,12 +92,16 @@ impl Venue for BscDex {
 
     /// Решение 352: эпоха котировки DEX (signal_epoch.rs).
     fn signal_epoch(&self, asset: &crate::core::types::Pair) -> Option<String> {
+        if matches!(asset.cash(), crate::core::types::Cash::Token(_)) { return None; } // решение 770: отпечаток — про расчётную монету
         if super::rfq_active::by_mode(&self.p, asset, None) { return None; }
         super::signal_epoch::of(&self.p, asset)
     }
 
     /// Решение 372: строгий верх курса стороны DEX без котировок (quote/bound.rs). Ошибок нет.
     fn rate_bound(&self, asset: &crate::core::types::Pair, side: Side) -> crate::gateway::rate_bound::RateBound {
+        if matches!(asset.cash(), crate::core::types::Cash::Token(_)) {
+            return crate::gateway::rate_bound::RateBound::na("cash", "Верх курса считается в расчётной монете площадки, а продажа — за другую валюту");
+        }
         if super::rfq_active::by_mode(&self.p, asset, Some(side)) {
             return crate::gateway::rate_bound::RateBound::na("rfq", "Индикативные уровни RFQ не доказывают верх цены подписанной котировки");
         }
@@ -105,6 +110,7 @@ impl Venue for BscDex {
 
     /// Решение 680: внешних источников у монеты нет — то же правило, что у quote_fills (rfq_active.rs). Ошибок нет.
     fn quote_local(&self, asset: &crate::core::types::Pair, side: Side) -> bool {
+        if matches!(asset.cash(), crate::core::types::Cash::Token(_)) { return true; } // решение 770: за R — только свои пулы
         !super::rfq_active::active(&self.p, asset, Some(side))
     }
 
@@ -220,6 +226,10 @@ impl Venue for BscDex {
 
     /// Котировка на объём по пулам (своя математика — quote/, math/). Ошибки: StaleData, CoinNotChecked / CoinCheckFailed, NoRoute, NotConfigured, узел.
     async fn quote(&self, asset: &crate::core::types::Pair, side: Side, qty: Decimal) -> GatewayResult<Quote> {
+        // Решение 770: продажа за валюту возврата R — venue_sell_for.rs, только свои пулы.
+        if let Some(q) = super::venue_sell_for::quoting(&self.p, asset.cash(), side)? {
+            return scope(urgency::is_set().unwrap_or(Class::Quote), q.quote(asset, side, qty)).await;
+        }
         if super::quote::vista_pricing::cash_market(&self.p) {
             return scope(
                 urgency::is_set().unwrap_or(Class::Quote),
@@ -278,15 +288,21 @@ impl Venue for BscDex {
 
     /// Решение 642: котировка и доля глубины подбора — с памятью (quote/size_memory/mod.rs); все прочие пути — quote, quote_fills.
     async fn quote_for_size(&self, asset: &crate::core::types::Pair, side: Side, qty: Decimal) -> GatewayResult<Quote> {
+        // Решение 770: память подбора — про расчётную монету площадки.
+        if matches!(asset.cash(), crate::core::types::Cash::Token(_)) { return self.quote(asset, side, qty).await; }
         super::quote::size_memory::quote(self, asset, side, qty).await
     }
     async fn quote_fills_for_size(&self, asset: &crate::core::types::Pair, side: Side, qty: Decimal) -> GatewayResult<Decimal> {
+        if matches!(asset.cash(), crate::core::types::Cash::Token(_)) { return self.quote_fills(asset, side, qty).await; }
         super::quote::size_memory::fills(self, asset, side, qty).await
     }
 
     /// Решение 250: исполнимость объёма (доля глубины h) — quote/fills.rs: хватает прямого пути одного пула — ответ сразу,
     /// иначе полная котировка, как quote; финальная через KyberSwap (решение 95) — как quote. Ошибки: как у quote.
     async fn quote_fills(&self, asset: &crate::core::types::Pair, side: Side, qty: Decimal) -> GatewayResult<Decimal> {
+        if let Some(q) = super::venue_sell_for::quoting(&self.p, asset.cash(), side)? {
+            return scope(urgency::is_set().unwrap_or(Class::Quote), q.fills(asset, side, qty)).await;
+        }
         if super::quote::vista_pricing::cash_market(&self.p) {
             return self.quote(asset, side, qty).await.map(|q| q.fillable_qty);
         }
@@ -310,6 +326,9 @@ impl Venue for BscDex {
         max_qty: Decimal,
         limit: u32,
     ) -> GatewayResult<Vec<Decimal>> {
+        if let Some(q) = super::venue_sell_for::quoting(&self.p, asset.cash(), side)? {
+            return super::quote::breaks::breaks(&q, asset, side, route, max_qty, limit).await;
+        }
         let q = self.p.quoting();
         let mut extra = super::hanji::routing::breaks(&self.p, asset, side, max_qty);
         extra.extend(self.p.ryze.breaks(&self.p,asset,side,max_qty));
@@ -347,8 +366,9 @@ impl Venue for BscDex {
         asset: &crate::core::types::Pair,
         side: Side,
     ) -> GatewayResult<crate::gateway::frozen::QuoteSnapshot> {
+        let sold = super::venue_sell_for::quoting(&self.p, asset.cash(), side)?;
         Ok(std::sync::Arc::new(super::frozen::take(
-            self.p.quoting(),
+            sold.unwrap_or_else(|| self.p.quoting()),
             asset,
             side,
         )?))
@@ -357,6 +377,9 @@ impl Venue for BscDex {
     /// Обмен через Universal Router своей DEX (прямой) или PancakeSwap Infinity (умный) — exec/trade.rs; источники —
     /// research/flow/bsc_dex.md, раздел 5, bsc_smart_router.md. Ошибки: см. exec/trade.rs (с фактом транзакции).
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
+        if let Some(q) = super::venue_sell_for::quoting(&self.p, &req.cash, req.side)? {
+            return Box::pin(super::venue_sell_for::trade(&self.p, &q, req)).await;
+        }
         let asked = req.clone();
         // Решение 222: монета сделки — по изменению баланса кошелька на блоке свопа (все пути исполнения ниже).
         // Держим крупную future сделки в куче на время действия контекста чаевых.
@@ -409,6 +432,9 @@ impl Venue for BscDex {
         p: &crate::gateway::pending::PendingRef,
     ) -> GatewayResult<Option<TradeResult>> {
         self.p.ctx.bound()?;
+        if let Some(q) = super::venue_sell_for::quoting(&self.p, &req.cash, req.side)? {
+            return Box::pin(super::venue_sell_for::resolve(&self.p, &q, req, p)).await;
+        }
         let work = async {
             let resolved = match resolve::trade(&self.p, req.clone(), p).await {
                 Ok(r) => r,
@@ -741,7 +767,12 @@ impl Venue for BscDex {
         &self,
         req: &TradeRequest,
     ) -> GatewayResult<crate::core::types::PresellOutcome> {
-        let q = self.p.quoting();
+        // Решение 770: продажа за R проверяется тем же окружением, которым пойдёт.
+        let sold = super::venue_sell_for::quoting(&self.p, &req.cash, req.side)?;
+        if sold.is_some() {
+            super::venue_sell_for::own(&self.p, req)?;
+        }
+        let q = sold.unwrap_or_else(|| self.p.quoting());
         let class = urgency::is_set().unwrap_or(Class::Check);
         scope(class, exec::presell::run(&q, req.clone())).await
     }
@@ -778,7 +809,8 @@ impl Venue for BscDex {
             let why = "продажа не своим сборщиком (exec.via_kyber) — разрешение получит другой";
             return Err(self.p.ctx.err(ErrorCode::NotApplicable, why));
         }
-        let (q, env) = (self.p.quoting(), self.p.env());
+        let sold = super::venue_sell_for::quoting(&self.p, &req.cash, req.side)?;
+        let (q, env) = (sold.unwrap_or_else(|| self.p.quoting()), self.p.env());
         let run = exec::preapprove::run(&q, &env, &self.p.nonces, req.clone(), horizon_s);
         scope(Class::Trade, run).await
     }

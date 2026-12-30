@@ -144,7 +144,7 @@ pub fn admit(
     let settings_gen = ctx.settings.generation();
     // Подготовка (RefCell внутри) живёт только в этой функции без await.
     let prep = if graph_legs::prep_once(ctx) {
-        stage(Stage::Prep, on, || Book::prep(ctx, &v.q.tokens).ok())
+        stage(Stage::Prep, on, || Book::prep(ctx, v.q.tokens.home()).ok())
     } else {
         None
     };
@@ -184,7 +184,7 @@ pub fn refresh(v: &Via<'_>, a: &Admitted, on: bool) -> Vec<Result<Vec<Leg>, Stri
             continue;
         };
         if prep.is_none() && graph_legs::prep_once(ctx) {
-            prep = stage(Stage::Prep, on, || Book::prep(ctx, &v.q.tokens).ok());
+            prep = stage(Stage::Prep, on, || Book::prep(ctx, v.q.tokens.home()).ok());
         }
         let legs = stage(Stage::Legs, on, || {
             graph_legs::legs_prep(v.q, p, v.side, v.usdt_dec, &a.dec, prep.as_ref())

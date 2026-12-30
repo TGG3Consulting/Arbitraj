@@ -1,0 +1,98 @@
+//! Файл: core/cash_route_sale.rs
+//! Что делает: решение 770, раздел 5.1 проекта п. 4 и 6 — продажа на DEX за валюту возврата R, а не за валюту сети D (случаи Д2 и Д13а). Цена монеты за R и за D
+//! разная, поэтому маршруты делятся по валюте продажи:
+//! - первая валюта (меньше обменов, при равенстве — D) — основная: контекст расчёта продаёт за неё (into), по ней идёт подбор объёма;
+//! - остальные (Routes.other) считаются один раз, на найденном объёме, по пулам в памяти (pick); лучшая по чистому итогу идёт в финальную котировку, а та
+//!   по-прежнему одна. Валюта одна — ни одного вопроса сверх прежних;
+//! - направление плана прежнее: продажа — в основной валюте площадки (homed); за что продаём, говорит маршрут плана (Route.sold → Deal.cash.dex_out), и снимок
+//!   момента решения берётся у площадки за неё (sale_dir).
+//! K валюты R у кошелька DEX — биржи направления: своих курсов у площадки DEX нет.
+//! Кто вызывает: dirctx.rs (into), cash_route_final.rs (pick), size_curve.rs и cash_route_final.rs (homed), frozen.rs (sale_dir). От чего зависит: cash_route.rs,
+//! cash_route_cost.rs, ask.rs, cash_unit.rs.
+//! Настройки: нет.
+
+use rust_decimal::Decimal;
+
+use crate::core::types::{Cash, Direction, Side, Unit};
+
+use super::cash_route::{Route, Routes};
+use super::cash_route_cost::{self as cost, Amount, Wallet};
+use super::costs::Calc;
+use super::dirctx::DirCtx;
+use super::engine::Core;
+
+/// Маршруты по валюте продажи на DEX, порядок прежний. Ошибок нет.
+pub(super) fn split(all: Vec<Route>) -> Vec<Vec<Route>> {
+    let mut out: Vec<Vec<Route>> = vec![];
+    for r in all {
+        match out.iter_mut().find(|had| had[0].sold == r.sold) {
+            Some(had) => had.push(r),
+            None => out.push(vec![r]),
+        }
+    }
+    out
+}
+
+/// Направление расчёта и его курсы: продажа — за валюту основного маршрута. Продаём за валюту сети — всё прежнее. Ошибок нет.
+pub(super) fn into(dir: &Direction, routes: Option<&Routes>, unit: Option<Unit>) -> (Direction, Option<Unit>) {
+    let Some(r) = routes.filter(|r| r.sells().any(|c| !c.is_base())) else { return (dir.clone(), unit) };
+    let unit = unit.map(|u| Unit { rates: u.rates.also(&dir.sell_on, &dir.buy_on), base: u.base });
+    (over(dir, r.sold()), unit)
+}
+
+/// То же направление с продажей за `sold`. Ошибок нет.
+fn over(dir: &Direction, sold: &Cash) -> Direction {
+    if sold.is_base() { dir.clone() } else { Direction { sell_cash: sold.clone(), ..dir.clone() } }
+}
+
+/// План — со своим направлением: валюта продажи на DEX в него не входит, иначе паузы, группы и память спредов искали бы другое. Ошибок нет.
+pub(super) fn homed(mut plan: Calc) -> Calc {
+    if matches!(plan.direction.sell_cash, Cash::Token(_)) {
+        plan.direction.sell_cash = Cash::Base;
+    }
+    plan
+}
+
+/// Направление вопроса к площадке продажи по плану: у продажи на DEX за R — с этой валютой. Ошибок нет.
+pub(super) fn sale_dir(plan: &Calc) -> Direction {
+    let route = plan.cash.as_ref().and_then(|c| c.route.as_deref());
+    route.map_or_else(|| plan.direction.clone(), |r| over(&plan.direction, &r.sold))
+}
+
+/// Что делает: лучшая валюта продажи на найденном объёме — направление вопроса и её маршруты. Чистый итог = выручка − газ продажи − возврат, всё в валюте сети, по
+/// снимку пулов. Принимает: ядро, контекст, маршруты, количество покупки. None — валюта одна или ни одна другая не лучше: основная. Ошибок нет.
+pub(super) async fn pick<'a>(core: &Core, cx: &DirCtx, routes: &'a Routes, qty: Decimal) -> Option<(Direction, &'a [Route])> {
+    if routes.other.is_empty() {
+        return None;
+    }
+    let mut best = Box::pin(net(core, cx, routes.sold(), &routes.all, qty)).await;
+    let mut out = None;
+    for group in &routes.other {
+        let sold = &group[0].sold;
+        let got = Box::pin(net(core, cx, sold, group, qty)).await;
+        // Не посчиталось (None) меньше любого числа: основная без цены уступает посчитанной.
+        if got > best {
+            best = got;
+            out = Some((Direction { sell_cash: sold.clone(), ..cx.dir.clone() }, group.as_slice()));
+        }
+    }
+    out
+}
+
+/// Чистый итог продажи за `sold` и возврата по маршрутам этой валюты. None — цены, глубины или возврата нет. Ошибок нет.
+async fn net(core: &Core, cx: &DirCtx, sold: &Cash, group: &[Route], qty: Decimal) -> Option<Decimal> {
+    let qty = cx.units_b_per_a.to_sell(qty).ok()?;
+    let venue = super::dex_account::venue_dir(&core.inner.deps, &cx.dir, &cx.dir.sell_on).await.ok()?;
+    let door = super::ask::Ask::of_coin(venue.as_ref(), cx.on_b(), sold, None);
+    let view = crate::gateway::quote_stage::memory_only(door.view(Side::Sell)).await.ok()?;
+    let q = super::ask::quote_in(view.price_own(qty).await.ok()?, cx.unit.as_ref()).ok()?;
+    if q.fillable_qty < qty {
+        return None;
+    }
+    let sum = qty * q.avg_price;
+    let own: Vec<_> = q.costs.into_iter().filter(|c| !c.in_price).collect();
+    let paid = cost::full(core, cx, &own).await?;
+    let amount = Amount { sum, worst: Decimal::ONE };
+    let (_, back) = cost::priced(core, cx, group, &Wallet::default(), amount, false).await.ok()?;
+    Some(sum - paid - cost::full(core, cx, &back).await?)
+}

@@ -75,7 +75,7 @@ async fn fill(q: &Quoting, r: &mut DexDrySwap, mode: DryMode) -> GatewayResult<(
     r.pools = dry_size::pools(&route);
     r.out_symbol = Some(match r.side {
         Side::Buy => r.asset.ticker.clone(),
-        Side::Sell => ctx.text("venue.quote_asset")?,
+        Side::Sell => q.tokens.cash_label(ctx)?,
     });
     r.quote_out = Some(route.legs.iter().map(|l| l.expected_out).sum());
     let slip = ctx.dec("exec.dex_slippage_pct")? / Decimal::ONE_HUNDRED;

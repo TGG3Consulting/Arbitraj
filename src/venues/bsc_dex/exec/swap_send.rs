@@ -251,6 +251,8 @@ pub(super) fn router_budget(
     if !super::ur_tip::pinned_chain(super::super::node::chain_id::chain_id(ctx).ok()?)
         // Решение 530: бюджет чаевых — только когда расчётная монета площадки = валюте её сети (dex.net_currency).
         || ctx.text("venue.quote_asset").ok()? != ctx.text(crate::settings::net_currency::KEY).ok()?
+        // Решение 770: продажа за другую валюту — выход не в валюте бюджета, а K адаптер не знает: бюджета прибыли нет, чаевые — по настройкам.
+        || !req.cash.is_base()
     {
         return None;
     }

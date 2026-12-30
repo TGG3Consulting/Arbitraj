@@ -130,7 +130,7 @@ pub async fn run(
     // по очереди (не задана verify.read_parallel_max) или одновременно с пределом (решение 331, load_batch_par.rs).
     let par = load_batch_par::limit(ctx, PAR);
     // Решение 463 (повторное ревью t236): оракул THENA Fusion этого чтения — не в книгу (scope → isolated).
-    let fetch = load_batch_par::states_with(ctx, &v.q.tokens, &v.q.reg, &wants, block, par);
+    let fetch = load_batch_par::states_with(ctx, v.q.tokens.home(), &v.q.reg, &wants, block, par);
     // Решение 581 (Б1): формула — только попутчиком лесенки, без новых запросов (pools/order_read.rs).
     let fetch = order_read::order(ctx, books::before_order::scope(fetch));
     let limit = Duration::from_millis(timeout_ms);

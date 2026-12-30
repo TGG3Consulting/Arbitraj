@@ -12,7 +12,7 @@ mod multicur_pairs_common;
 
 use std::time::Duration;
 
-use arb::core::types::{Pair, Side, TradeRequest, TradeStatus};
+use arb::core::types::{OwnPx, Pair, Side, TradeRequest, TradeStatus};
 use arb::gateway::errors::ErrorCode;
 use arb::settings::value::Scope;
 use band_688_common as bench;
@@ -71,7 +71,8 @@ async fn one_id_is_one_order_with_book() {
         }
         assert!(ready, "{v}: стакана потока нет");
         s.e.srv.on(bench::case(v).place, Some(bench::refusal(v)));
-        let ask = || s.ask(&on(v), Side::Sell);
+        // Отклонённая цена 0,5 ниже лучшего покупателя в записи (XRP — 0,76, LINK — 7,65): есть куда поднять.
+        let ask = || TradeRequest { worst_price: OwnPx::for_test(Decimal::new(5, 1)), ..s.ask(&on(v), Side::Sell) };
         let (req, _) = s.x.prepare_order(ask()).await.unwrap();
         assert!(s.x.trade(req).await.is_err(), "{v}");
         assert_eq!(s.orders().len(), 1, "{v}");

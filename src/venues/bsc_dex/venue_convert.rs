@@ -121,7 +121,7 @@ async fn in_currency(q: &Quoting, cur: &Asset, costs: Vec<Cost>) -> GatewayResul
                     Some(p) => rate::to_usdt(ctx, p, cash, wn, wei),
                     None => Err(e),
                 })
-                .or_else(|e| turned(&q.reg).or_else(|_| q.reg.peer().map_or(Err(e), |p| turned(p))))?;
+                .or_else(|e| turned(&q.reg).or_else(|_| q.reg.peer().map_or(Err(e), turned)))?;
             let dec = q.tokens.decimals(ctx, cash).await?;
             c.amount = num::to_decimal(units, dec).ok_or_else(|| ctx.err(ErrorCode::BadResponse, "газ обмена не в числах"))?;
             c.asset = cur.ticker.clone();

@@ -51,7 +51,8 @@ fn best_sale_currency_wins_once() {
             let (t, way) = two(&format!("sale-{cur}"), usdc).await;
             let cx = t.cx(&way);
             assert_eq!((routes(&cx), other(&cx)), (vec!["— | USDT | USDT→FDUSD на mexc".into()], vec![vec!["— | USDC | USDC→FDUSD на mexc".to_string()]]));
-            (t.asked(), t.moves());
+            t.asked();
+            t.moves();
             let p = planned(&t, &way).await;
             assert_eq!(t.moves(), 1, "сравнение валют газ перевода не спрашивает");
             assert_eq!((p.qty, p.profit_usd.round_dp(6), kept(&p)), (d("1000"), d(profit), format!("— | {cur} | {cur}→FDUSD на mexc")));

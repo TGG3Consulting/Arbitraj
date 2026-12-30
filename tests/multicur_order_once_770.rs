@@ -14,8 +14,9 @@ use std::time::Duration;
 
 use arb::core::types::{Pair, Side, TradeRequest, TradeStatus};
 use arb::gateway::errors::ErrorCode;
+use arb::settings::value::Scope;
 use band_688_common as bench;
-use multicur_pairs_common::{BASE, MULTI, Shop, coin, listing, listing_path, other_id, pair, replies, row, shop, swap_row};
+use multicur_pairs_common::{BASE, MULTI, Shop, coin, listing, listing_path, live, other_id, pair, replies, row, shop, swap_row, three};
 use rust_decimal::Decimal;
 use serde_json::json;
 
@@ -37,20 +38,45 @@ async fn expire(s: &Shop) {
 /// Отказ по цене: обычная продажа ставит второй ордер внутри предела (решение 688), ордер со своим ID — один.
 #[tokio::test]
 async fn one_id_is_one_order() {
-    for v in bench::ALL.into_iter().filter(|v| *v != "coinex") {
+    // KuCoin и Poloniex новую цену берут только из стакана потока — тест ниже; у Kraken подбора цены нет.
+    for v in bench::ALL.into_iter().filter(|v| bench::case(v).next.is_some()) {
         let e = bench::env("770-one", v, None, Some(3)).await;
         e.srv.on(bench::case(v).place, Some(bench::refusal(v)));
         let x = bench::venue(&e, v);
         let ask = || bench::ask(v, Side::Sell);
-        let id = if v == "poloniex" { "17986000000000001" } else { "b123456789d770" };
-        assert!(x.trade(TradeRequest { client_id: Some(id.into()), ..ask() }).await.is_err(), "{v}: без справочника ордера нет");
+        assert!(x.trade(TradeRequest { client_id: Some("b123456789d770".into()), ..ask() }).await.is_err(), "{v}: без справочника ордера нет");
         assert!(bench::orders(&e, v).is_empty(), "{v}");
         let (req, _) = x.prepare_order(ask()).await.unwrap_or_else(|e| panic!("{v}: {e:?}"));
         assert!(x.trade(req).await.is_err(), "{v}");
         assert_eq!(bench::orders(&e, v).len(), 1, "{v}");
         assert!(x.trade(ask()).await.is_err(), "{v}");
-        let usual = bench::orders(&e, v).len() - 1;
-        assert!(usual > usize::from(bench::case(v).next.is_some()), "{v}: обычных {usual}");
+        assert!(bench::orders(&e, v).len() > 2, "{v}: обычная продажа ставит второй ордер, как раньше");
+    }
+}
+
+/// То же у KuCoin и Poloniex: новую цену даёт стакан потока.
+#[tokio::test]
+async fn one_id_is_one_order_with_book() {
+    for v in ["kucoin", "poloniex"] {
+        let s = live("one-book", v).await;
+        s.e.settings.set(bench::MAX, Scope::Global, Some(json!(3)), "тест").await.unwrap();
+        let _rx = s.subscribe(three(v), &["USDT", "USDC"]).await;
+        let mut ready = false;
+        for _ in 0..600 {
+            ready = s.x.quote_snapshot(&on(v), Side::Sell).await.is_ok();
+            if ready {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(ready, "{v}: стакана потока нет");
+        s.e.srv.on(bench::case(v).place, Some(bench::refusal(v)));
+        let ask = || s.ask(&on(v), Side::Sell);
+        let (req, _) = s.x.prepare_order(ask()).await.unwrap();
+        assert!(s.x.trade(req).await.is_err(), "{v}");
+        assert_eq!(s.orders().len(), 1, "{v}");
+        assert!(s.x.trade(ask()).await.is_err(), "{v}");
+        assert!(s.orders().len() > 2, "{v}: обычная продажа ставит второй ордер, как раньше: {:?}", s.orders());
     }
 }
 
@@ -148,6 +174,37 @@ async fn changed_step_stops_the_order() {
     let e = s.x.trade(req).await.unwrap_err();
     assert!(e.code == ErrorCode::OrderRejected && e.message.contains("100.5"), "{e:?}");
     assert!(s.orders().is_empty());
+}
+
+/// Основную валюту сменили между записью ID и ордером: справочник чужой — отказ без единого запроса. Обычный ордер перечитывает его, как раньше.
+#[tokio::test]
+async fn changed_main_currency_stops_the_order() {
+    for v in MULTI {
+        let s = shop("main", v).await;
+        let (req, _) = s.x.prepare_order(s.ask(&on(v), Side::Buy)).await.unwrap();
+        s.set("venue.quote_asset", json!("USDC")).await;
+        let n = s.e.srv.frames().len();
+        let e = s.x.trade(req.clone()).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::StaleData, "{v}: {e:?}");
+        assert!(since(&s, n).is_empty(), "{v}: {:?}", since(&s, n));
+        let _ = s.x.trade(TradeRequest { client_id: None, ..req }).await;
+        assert!(since(&s, n).iter().any(|l| l.starts_with(listing_path(v))), "{v}, обычный: {:?}", since(&s, n));
+    }
+}
+
+/// Подготовка с уже заданным ID (повтор тем же ID, проект 6.6): ID прежний, количество — по шагу пары, ордера нет.
+#[tokio::test]
+async fn prepare_keeps_given_id() {
+    for v in MULTI {
+        let s = shop("given", v).await;
+        let (first, _) = s.x.prepare_order(s.ask(&on(v), Side::Buy)).await.unwrap();
+        let id = other_id(first.client_id.as_deref().unwrap());
+        let qty = first.qty + Decimal::new(123, 12);
+        let (req, saved) = s.x.prepare_order(TradeRequest { qty, client_id: Some(id.clone()), ..first.clone() }).await.unwrap();
+        assert_eq!((req.client_id.as_deref(), saved.client_id.as_deref()), (Some(id.as_str()), Some(id.as_str())), "{v}");
+        assert_eq!((req.qty, saved.sent_qty), (first.qty, Some(first.qty)), "{v}");
+        assert!(s.orders().is_empty(), "{v}");
+    }
 }
 
 /// Рыночная продажа с ID от ядра: отказ без единого запроса. Без него — прежняя рыночная продажа.

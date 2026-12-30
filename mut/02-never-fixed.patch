@@ -1,0 +1,11 @@
+--- a/src/venues/own_id.rs
++++ b/src/venues/own_id.rs
+@@ -16,7 +16,7 @@
+ 
+ /// Ставит ли ордер ядро со своим ID — обмен валют. Ошибок нет.
+ pub fn fixed(req: &TradeRequest) -> bool {
+-    req.client_id.is_some()
++    req.client_id.is_some() && req.deal_id.is_empty()
+ }
+ 
+ /// Подготовленный ордер ядру: запрос с отправляемым количеством и ID, и «чем найти». Ошибок нет.

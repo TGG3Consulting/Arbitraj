@@ -1,0 +1,10 @@
+--- a/src/venues/own_id.rs
++++ b/src/venues/own_id.rs
+@@ -21,7 +21,6 @@
+ 
+ /// Подготовленный ордер ядру: запрос с отправляемым количеством и ID, и «чем найти». Ошибок нет.
+ pub fn prepared(mut req: TradeRequest, found: PendingRef) -> (TradeRequest, PendingRef) {
+-    req.client_id = found.client_id.clone();
+     req.qty = found.sent_qty.unwrap_or(req.qty);
+     (req, found)
+ }

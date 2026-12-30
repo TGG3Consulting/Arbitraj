@@ -1,0 +1,11 @@
+--- a/src/venues/phemex/errors.rs
++++ b/src/venues/phemex/errors.rs
+@@ -47,7 +47,7 @@
+         (500..=599, _) => ErrorCode::Unreachable,
+         (_, c) if NO_FUNDS.contains(&c) => ErrorCode::InsufficientBalance,
+         // Решение 770: 11085 TE_CL_ORD_ID_DUPLICATE (https://phemex-docs.github.io/#error-codes).
+-        (_, "11085") if op == Op::Trade => ErrorCode::DuplicateOrderId,
++        (_, "11086") if op == Op::Trade => ErrorCode::DuplicateOrderId,
+         _ => rejected(op),
+     };
+     let msg = if msg.is_empty() { "(без msg)" } else { msg };

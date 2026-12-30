@@ -1,0 +1,11 @@
+--- a/src/venues/okx/mod.rs
++++ b/src/venues/okx/mod.rs
+@@ -258,7 +258,7 @@
+ 
+     /// Решение 770: метка расходится с часами биржи не больше чем на 30 с; отменённый без исполнения — 2 часа: https://www.okx.com/docs-v5/en/
+     fn order_proof(&self) -> Option<crate::gateway::order_proof::OrderProof> {
+-        Some(crate::gateway::order_proof::OrderProof::new(30, 30, 2))
++        Some(crate::gateway::order_proof::OrderProof::new(30, 30, 7 * 24))
+     }
+ 
+     /// Решение 770: ордер обмена до отправки — trade.rs prepare.

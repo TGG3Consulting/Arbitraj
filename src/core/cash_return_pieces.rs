@@ -33,6 +33,7 @@ use rust_decimal::Decimal;
 use crate::core::types::VenueId;
 
 use super::cash_return_job::{Guard, Job};
+use super::cash_return_parts::Spot;
 use super::cash_return_state::commit::commit;
 use super::cash_return_state::{self as st, UsdtReturn};
 use super::deal::Deal;
@@ -40,9 +41,9 @@ use super::deal_return_cost::Relayed;
 use super::engine::{Core, lk};
 
 /// Что делает: ID вывода куска (номер с 1) общего возврата сделки. Принимает: ID сделки, метку попытки («» — шаг
-/// закрытия, «m<мс>» — «Перегнать»), номер. Ошибок нет.
-pub fn piece_id(deal: &str, tag: &str, n: usize) -> String {
-    format!("{deal}{tag}up{n}")
+/// закрытия, «m<мс>» — «Перегнать»), номер, номер части (решение 770; у первой нет). Ошибок нет.
+pub fn piece_id(deal: &str, tag: &str, n: usize, part: Option<u32>) -> String {
+    super::relay_owner::relay_id(deal, part, &format!("{tag}up{n}"))
 }
 
 /// Метка попытки «m<мс>» для ID вывода («Перегнать», продолжение кусков). Ошибок нет.
@@ -55,7 +56,7 @@ pub(super) fn tag() -> String {
 /// (откуда, куда), сумму общего возврата, сумму куска, итог перегона куска. Возвращает: остаток. Ошибок нет.
 pub fn ok(
     d: &mut Deal,
-    (from, to): (&VenueId, &VenueId),
+    (spot, to): (&Spot, &VenueId),
     total: Decimal,
     piece: Decimal,
     r: &Relayed,
@@ -78,26 +79,19 @@ pub fn ok(
         let done = UsdtReturn::Done {
             amount: acc.amount,
             credited: acc.credited,
-            from: from.clone(),
+            from: spot.at.clone(),
             to: to.clone(),
             sent: Some(acc.sent),
             fee_usd: acc.fee_usd,
             cur: None,
-            no: None,
+            no: spot.no,
             cost: None,
             swaps: vec![],
             rest: None,
         };
         (done, None)
     } else {
-        let wait = UsdtReturn::Pending {
-            amount: rest,
-            from: from.clone(),
-            to: to.clone(),
-            cur: None,
-            no: None,
-            unasked: false,
-        };
+        let wait = UsdtReturn::start(rest, spot, to.clone(), None);
         (wait, Some(acc))
     };
     if let Some(g) = d.group.as_mut() {
@@ -110,15 +104,15 @@ pub fn ok(
 /// Что делает: кусок не дошёл — «не вернулись» на остаток (этот кусок и не начатые; дошедшие учтены в DealGroup.pieces),
 /// строка в хронологию. Принимает: сделку, откуда, сумму общего возврата, причину, валюту сети (решение 530).
 /// Возвращает: остаток. Ошибок нет.
-pub fn failed(d: &mut Deal, from: &VenueId, total: Decimal, why: st::Why, u: &str) -> Decimal {
+pub fn failed(d: &mut Deal, spot: &Spot, total: Decimal, why: st::Why, u: &str) -> Decimal {
     let done = d
         .group
         .as_ref()
         .and_then(|g| g.pieces.as_ref())
         .map_or(Decimal::ZERO, |p| p.amount);
     let rest = total - done;
-    d.note(st::not_returned_text(&d.id, rest, from, why, u));
-    super::cash_return_parts::put(d, why.state(rest, from));
+    d.note(st::not_returned_text(&d.id, rest, &spot.at, why, u));
+    super::cash_return_parts::put(d, why.state(rest, spot));
     rest
 }
 
@@ -141,8 +135,8 @@ pub(super) async fn run(core: &Core, job: &Job, guard: &mut Guard) {
     let mut sent = Decimal::ZERO;
     for (i, piece) in job.pieces.iter().copied().enumerate() {
         let no = done_n + i + 1;
-        let id = piece_id(&job.deal, &job.tag, no);
-        super::withdraw_closed_cash::opened(core, way.0, &format!("Возврат USDT {id}")).await;
+        let id = piece_id(&job.deal, &job.tag, no, job.from.no);
+        super::withdraw_closed_cash::opened(core, &way.0.at, &format!("Возврат USDT {id}")).await;
         // Решение 770: основную валюту биржи сменили между кусками — остаток ждёт её (продолжит cash_return_retry.rs) или решает человек.
         use super::cash_return_drift::Verdict;
         match Box::pin(super::cash_return_drift::verdict(core, &job.deal, way.0)).await {
@@ -157,18 +151,18 @@ pub(super) async fn run(core: &Core, job: &Job, guard: &mut Guard) {
             }
         }
         // Решение 587: у сделки с вводом человека — сначала запись в базу, повтор только видимых денег (human_hold.rs).
-        let one = Box::pin(super::cash_return::relay_try(core, &id, way.0, way.1, job.acc.as_ref(), piece, own));
-        let res = Box::pin(super::manual_own::human_hold::watched(core, &job.deal, way.0, one)).await;
+        let one = Box::pin(super::cash_return::relay_try(core, &id, &way.0.at, way.1, job.acc.as_ref(), piece, own));
+        let res = Box::pin(super::manual_own::human_hold::watched(core, &job.deal, &way.0.at, one)).await;
         match res {
             Ok(r) => {
                 sent += piece;
                 guard.amount = rem - sent;
                 let note = format!(
                     "USDT вернулись: кусок {no} из {k} — {piece} {} → {}, зачислено {}{} (решение 394)",
-                    job.from.0,
+                    job.from.at.0,
                     job.to.0,
                     r.credited,
-                    r.tail(&super::quote_unit::of(core, &job.from))
+                    r.tail(&super::quote_unit::of(core, &job.from.at))
                 );
                 commit(core, &job.deal, |d| {
                     d.note(note);
@@ -211,9 +205,10 @@ pub(super) fn start_manual(
     core: &Core,
     deal: &str,
     amount: Decimal,
-    (from, to): (&VenueId, &VenueId),
+    (spot, to): (&Spot, &VenueId),
     tag: &str,
 ) -> bool {
+    let from = &spot.at;
     let Some(d) = lk(&core.inner.deals)
         .get(deal)
         .filter(|x| x.group.is_some())
@@ -236,7 +231,7 @@ pub(super) fn start_manual(
     Job {
         deal: deal.to_string(),
         amount,
-        from: from.clone(),
+        from: spot.clone(),
         to: to.clone(),
         acc,
         pieces: split.into_iter().map(|(_, a)| a).collect(),

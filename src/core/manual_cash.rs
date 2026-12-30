@@ -28,7 +28,8 @@ use crate::gateway::urgency::{self, Urgency};
 use crate::notify::human as hu;
 use crate::storage::journal::Level;
 
-use super::cash_return_state::{self as st, UsdtReturn, doubt};
+use super::cash_return_parts::Spot;
+use super::cash_return_state::{self as st, Button, Label, UsdtReturn, doubt};
 use super::deal::Deal;
 use super::engine::{Core, lk};
 
@@ -46,20 +47,18 @@ pub fn usdt_records(core: &Core, d: &Deal) -> Vec<ManualRecord> {
 /// Принимает: ядро (монета площадки части — аудит Base/Ethereum, quote_unit.rs), сделку, часть. Возвращает: запись или
 /// None — часть не в состоянии «не вернулись». Ошибок нет.
 fn usdt_record(core: &Core, d: &Deal, part: &UsdtReturn) -> Option<ManualRecord> {
-    let UsdtReturn::NotReturned {
-        amount, at, why, ..
-    } = part
-    else {
+    let Label::Lost { amount, at, why } = part.label() else {
         return None;
     };
-    let key = super::cash_return_parts::key(d, at);
+    let spot = part.spot();
+    let key = super::cash_return_parts::key(d, &spot);
     let (id, v, to, sum) = (&d.id, &at.0, &d.direction.buy_on.0, amount.round_dp(4));
     let block = retry_block(d, at, &d.direction.buy_on);
     let unit = super::quote_unit::of(core, at);
     // Решение 587: у части с вводом «Продано вручную» вопрос называет ввод, вложенное в остаток и всю сумму.
-    let human = super::manual_own::sold_back::retry(d, at, *amount, &unit);
+    let human = super::manual_own::sold_back::retry(d, at, amount, &unit);
     // Решение 224: «Перегнать» недоступна — текст её не предлагает, только доступное.
-    let maybe = doubt::maybe_sent(part).then(|| doubt::token(d, at));
+    let maybe = doubt::maybe_sent(part).then(|| doubt::token(d, &spot));
     let mut todo = super::manual_cash_credit::retry_words(maybe.is_some()).1;
     if block.is_some() {
         todo = format!("перевести {unit} на площадку покупки самим, затем нажать «Перегнано вручную»");
@@ -74,7 +73,7 @@ fn usdt_record(core: &Core, d: &Deal, part: &UsdtReturn) -> Option<ManualRecord>
         text: hu::Msg::new(hu::STOP, format!("{unit} не вернулись на биржу"))
             .line(format!(
                 "{} {}",
-                hu::amount(*amount, &unit),
+                hu::amount(amount, &unit),
                 hu::route(v, to)
             ))
             .kv("Лежат на", hu::venue(v))
@@ -92,7 +91,7 @@ fn usdt_record(core: &Core, d: &Deal, part: &UsdtReturn) -> Option<ManualRecord>
             .id(id)
             .render(),
         reason: crate::notify::reason::short(why),
-        reason_full: why.clone(),
+        reason_full: why.to_string(),
         holders: Vec::new(),
         buttons: vec![
             super::manual_cash_credit::retry_button(&key, id, (v, to), (sum, &unit), &human, maybe, block),
@@ -151,39 +150,38 @@ async fn take(
     usdt: Option<&str>,
 ) -> Result<Option<String>, String> {
     let (retry, (deal, part)) = (press.is_some(), super::cash_return_parts::parse(key));
-    let venue = {
+    let spot = {
         let deals = lk(&core.inner.deals);
         let Some(d) = deals.get(deal) else {
             return Ok(None);
         };
-        let Some(p) = super::cash_return_parts::get(d, part.as_ref()) else {
+        let Some(p) = super::cash_return_parts::by_key(d, part.as_ref()) else {
             return Ok(None);
         };
-        p.venue().clone()
+        p.spot()
     };
     // Вторая кнопка той же части, пока идёт эта, — отказ (cash_return_claim.rs).
-    let _claim = super::cash_return_claim::claim(deal, &venue)?;
+    let _claim = super::cash_return_claim::claim(deal, &spot)?;
     // Решение 770: «Перегнать» отправляет основную валюту биржи — отказ, если выручка получена в другой или это неясно.
-    let drifted = if retry { Box::pin(super::cash_return_drift::press(core, deal, &venue)).await } else { None };
+    let drifted = if retry { Box::pin(super::cash_return_drift::press(core, deal, &spot)).await } else { None };
     let mut credited = None;
     let mut delta = Decimal::ZERO;
-    let (d, amount, at, to) = {
+    let at = &spot.at;
+    let (d, amount, to) = {
         let mut deals = lk(&core.inner.deals);
         let Some(d) = deals.get_mut(deal) else {
             return Ok(None);
         };
-        let Some(UsdtReturn::NotReturned { mut amount, at, .. }) =
-            super::cash_return_parts::get(d, part.as_ref()).cloned()
-        else {
+        let Some(p) = super::cash_return_parts::part(d, &spot).filter(|p| p.can_press(Button::Return)) else {
             return Ok(None);
         };
+        let (mut amount, sent) = (p.amount(), doubt::maybe_sent(p));
         let to = d.direction.buy_on.clone();
         if retry {
-            let sent = super::cash_return_parts::get(d, part.as_ref()).is_some_and(doubt::maybe_sent);
-            if sent && press.flatten() != Some(doubt::token(d, &at)) {
+            if sent && press.flatten() != Some(doubt::token(d, &spot)) {
                 return Err(super::manual_cash_credit::NEED.into());
             }
-            if let Some(w) = retry_block(d, &at, &to) {
+            if let Some(w) = retry_block(d, at, &to) {
                 return Err(w);
             }
             if let Some(w) = drifted {
@@ -191,43 +189,22 @@ async fn take(
             }
             // Запись до решения 587 (usdt_return_skip): не больше выручки продаж бота на площадке части; его продаж там
             // нет — ровно введённая выручка человека (решение 521).
-            let bot = super::cash_return_deal::amount_of(core, d, &at);
+            let bot = super::cash_return_deal::amount_of(core, d, at);
             if d.usdt_return_skip.is_some() && bot > Decimal::ZERO {
                 amount = amount.min(bot);
             }
             // Ревью 08.11: у старых сделок (до 227) — не больше своей выручки на площадке части.
-            amount = super::cash_return_deal::own_cap(core, d, &at, amount);
+            amount = super::cash_return_deal::own_cap(core, d, at, amount);
             // Решение 405 (ревью 6, Н1): новая попытка — записи «вывод принят» прошлых попыток этой площадки снять.
-            super::cash_accepted::new_attempt(d, &at);
-            super::cash_return_parts::put(
-                d,
-                UsdtReturn::Pending {
-                    amount,
-                    from: at.clone(),
-                    to: to.clone(),
-                    cur: None,
-                    no: None,
-                    unasked: false,
-                },
-            );
+            super::cash_accepted::new_attempt(d, &spot);
+            super::cash_return_parts::put(d, UsdtReturn::start(amount, &spot, to.clone(), None));
             d.note(format!(
                 "«Перегнать» ({who}): ещё одна попытка возврата USDT {} → {}",
                 at.0, to.0
             ));
         } else {
             credited = super::manual_cash_credit::parse(usdt, amount)?;
-            super::cash_return_parts::put(
-                d,
-                UsdtReturn::Manual {
-                    amount,
-                    at: at.clone(),
-                    to: to.clone(),
-                    by: who.to_string(),
-                    credited,
-                    cur: None,
-                    no: None,
-                },
-            );
+            super::cash_return_parts::put(d, UsdtReturn::by_hand(amount, &spot, to.clone(), who.to_string(), credited));
             // Решение 236, дополнение п. 2: затраты возврата = сумма части − зачислено — в итог (как «вернулись»).
             let cost = super::manual_cash_credit::cost_words(amount, credited);
             d.note(format!(
@@ -236,7 +213,7 @@ async fn take(
             ));
             delta = super::deal_return_cost::apply(d);
         }
-        (d.clone(), amount, at, to)
+        (d.clone(), amount, to)
     };
     super::ledger::save_now(core, deal).await;
     super::deal_return_cost::after(core, &d, delta).await;
@@ -244,8 +221,8 @@ async fn take(
         // Решение 394 (ревью 4 t179, Н8): остаток общего возврата группы выше максимума вывода — кусками по очереди
         // (cash_return_pieces.rs); иначе (и без группы — как раньше) — одна попытка.
         let tag = super::cash_return_pieces::tag();
-        if !super::cash_return_pieces::start_manual(core, deal, amount, (&at, &to), &tag) {
-            start(core, deal, amount, at.clone(), to.clone(), who);
+        if !super::cash_return_pieces::start_manual(core, deal, amount, (&spot, &to), &tag) {
+            start(core, deal, amount, spot.clone(), to.clone(), who);
         }
         format!(
             "Сделка {deal}: перегон USDT {} → {} запущен (сумма части {})",
@@ -274,7 +251,7 @@ async fn take(
 
 /// «Перегнать»: одна попытка отдельной задачей класса Trade; итог — в состояние сделки: вернулись или снова
 /// «не вернулись» (запись вернётся на экран и в Telegram). Ошибок нет.
-fn start(core: &Core, deal: &str, cap: Decimal, at: VenueId, to: VenueId, who: &str) {
+fn start(core: &Core, deal: &str, cap: Decimal, spot: Spot, to: VenueId, who: &str) {
     let (c, d, who) = (core.clone(), deal.to_string(), who.to_string());
     let tag = super::cash_return_pieces::tag();
     // Решение 177: ручная команда — сбой перегона не «ошибка площадки подряд» (risk_count.rs).
@@ -284,20 +261,20 @@ fn start(core: &Core, deal: &str, cap: Decimal, at: VenueId, to: VenueId, who: &
             // Решение 201: ждать конец паузы площадки после 429 (patience_scope.rs).
             let res = super::patience_scope::with(
                 &c,
-                super::cash_return_attempt::attempt(&c, &d, cap, (&at, &to), &tag),
+                super::cash_return_attempt::attempt(&c, &d, cap, (&spot, &to), &tag),
             )
             .await;
             match res {
                 Ok((sent, r)) => {
                     let t = format!(
                         "USDT вернулись («Перегнать», {who}): {sent} {} → {}, зачислено {}{}",
-                        at.0,
+                        spot.at.0,
                         to.0,
                         r.credited,
-                        r.tail(&super::quote_unit::of(&c, &at))
+                        r.tail(&super::quote_unit::of(&c, &spot.at))
                     );
                     // Решение 236: затраты возврата — в итог сделки (cash_return_state::set).
-                    let state = r.done(sent, at, to);
+                    let state = r.done(sent, &spot, to);
                     st::set(&c, &d, state, &t).await;
                 }
                 Err(e) => {
@@ -308,7 +285,7 @@ fn start(core: &Core, deal: &str, cap: Decimal, at: VenueId, to: VenueId, who: &
                     } else {
                         format!("«Перегнать»: перегон не состоялся: {e}")
                     };
-                    st::mark_not_returned(&c, &d, cap, &at, st::Why::of(&why, &e)).await;
+                    st::mark_not_returned(&c, &d, cap, &spot, st::Why::of(&why, &e)).await;
                 }
             }
         }),

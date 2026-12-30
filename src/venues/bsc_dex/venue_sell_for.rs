@@ -62,7 +62,7 @@ pub(super) async fn trade(p: &Parts, q: &Quoting, req: TradeRequest) -> GatewayR
                 return Ok(done);
             }
             own(p, &req)?;
-            exec::trade::trade(q, &env, &p.nonces, req).await
+            Box::pin(exec::trade::trade(q, &env, &p.nonces, req)).await
         };
         let work = Box::pin(crate::gateway::tip_budget::scope(None, sell));
         let r = super::send::legacy_tip::scope(&asked, work).await;

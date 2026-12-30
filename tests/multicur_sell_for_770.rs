@@ -142,14 +142,14 @@ async fn shop(chain: u64) -> (Parts, Arc<Node>) {
     let ctx = &p.ctx;
     for (k, v) in [
         ("bsc.node_http_url", json!(url)), ("bsc.node_http_rps", json!(100_000)), ("http.timeout_ms", json!(5000)), ("http.body_idle_ms", json!(5000)),
-        ("http.total_ms", json!(5000)), ("http.max_body_bytes", json!(1_000_000)), ("transfer.max_time_s", json!(600)),
+        ("http.total_ms", json!(5000)), ("http.max_body_bytes", json!(1_000_000)),
     ] {
         put(ctx, k, Scope::Global, v).await;
     }
     for (k, v) in [
         ("dex.router_mode", json!("classic")), ("dex.swap_mode", json!("direct")), ("dex.gas_mode", json!("legacy")), ("dex.evm_chain_id", json!(chain)),
         ("exec.dex_slippage_pct", json!("1")), ("dex.approve_unlimited", json!(false)), ("dex.permit2_expiration_s", json!(3600)), ("dex.deadline_s", json!(600)),
-        ("dex.inflow_wait_notify_s", json!(60)), ("feed.stale_after_ms", json!(600_000)), ("feed.max_block_age_ms", json!(600_000)),
+        ("dex.inflow_wait_notify_s", json!(60)), ("transfer.max_time_s", json!(600)), ("feed.stale_after_ms", json!(600_000)), ("feed.max_block_age_ms", json!(600_000)),
         ("send.gas_price_markup_pct", json!("0")), ("send.gas_limit_margin_pct", json!("20")), ("send.max_wait_blocks", json!(5)),
         ("send.bundle_max_blocks", json!(2)), ("send.cancel_gas_bump_pct", json!("12.5")), ("send.cancel_max_gas_gwei", json!("5")),
         ("send.cancel_max_attempts", json!(3)), ("send.queue_max_wait_s", json!(30)), ("send.replaced_confirm_blocks", json!(3)),

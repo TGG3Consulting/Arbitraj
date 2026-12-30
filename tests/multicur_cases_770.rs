@@ -1,6 +1,6 @@
 //! Файл: tests/multicur_cases_770.rs
 //! Что проверяет: решение 770, раздел 5.3 проекта — планы случаев Д1–Д13 в числах: какой валютой вернётся выручка, где обмен, сколько он стоит и
-//! сколько остаётся. Суммы — из таблицы проекта. Не здесь: Д2 и Д13а (продажа на DEX за R ≠ D) — пакет П4.3; Д11 (своя и чужая пара при продаже на
+//! сколько остаётся. Суммы — из таблицы проекта. Не здесь: выбор из нескольких валют продажи на DEX — tests/multicur_sale_770.rs; Д11 (своя и чужая пара при продаже на
 //! месте) — П7.2; факт сделок — tests/multicur_ledger_770.rs.
 //! Кто вызывает: cargo test. От чего зависит: tests/multicur_cases_common.
 
@@ -60,6 +60,46 @@ fn d01_same_currency() {
             plans.push((p.costs.len(), p.profit_usd, p.spend_max, t.plan(&way, "1000").await.profit_usd));
         }
         assert_eq!(plans[0], plans[1], "со списком — те же числа");
+    });
+}
+
+/// Д2: валюта сети USDT, покупка за USDC — DEX продаёт монету сразу за USDC: обменов нет, а цена и граница ордера — в USDC.
+#[test]
+fn d02_dex_sells_for_return_currency() {
+    big(async {
+        let t = Desk::new("d02", BSC, "USDT", &["USDT", "USDC"]).await;
+        t.wallet(&["USDC"]).await;
+        t.depth("1000");
+        t.price("mexc", X, "USDC", "1");
+        t.price("bsc_dex", X, "USDC", "1.0110");
+        let way = t.way(("mexc", "USDC"), ("bsc_dex", ""));
+        assert_eq!(routes(&t.cx(&way)), ["— | USDC | —"]);
+        let p = final_plan(&t, &way).await;
+        assert_eq!((p.qty, sums(&p), kept(&p)), (d("1000"), all("7.892044", "0"), "— | USDC | —".into()));
+        // Выручка в валюте сети — по K биржи покупки; худшая цена ордера — в USDC.
+        assert_eq!((p.sell_avg, p.cash.as_ref().unwrap().own.sell_worst.get()), (d("1.0110") * d("0.9980"), d("1.0110") * d("0.995")));
+        assert_eq!(p.direction, way, "направление плана — прежнее");
+    });
+}
+
+/// Д13а: ввод USDT на биржу покупки закрыт — DEX продаёт за USDC, а на бирже USDC меняется на USDT. Открыт — едет прямо.
+#[test]
+fn d13a_closed_deposit_goes_around() {
+    big(async {
+        let t = Desk::new("d13a", BSC, "USDT", &["USDT", "USDC"]).await;
+        t.wallet(&["USDC"]).await;
+        t.depth("1000");
+        t.price("mexc", X, "USDT", "1");
+        t.price("mexc", "USDC", "USDT", "0.9981");
+        t.price("bsc_dex", X, "USDC", "1.0110");
+        t.price("bsc_dex", X, "USDT", "1.0100");
+        let way = t.way(("mexc", "USDT"), ("bsc_dex", ""));
+        assert_eq!(routes(&t.cx(&way)), ["— | USDT | —"]);
+        let p = final_plan(&t, &way).await;
+        assert_eq!((sums(&p), kept(&p)), (all("6.91", "0"), "нет".into()));
+        t.edit("mexc", "USDT", |i| i.deposit_enabled = false);
+        let p = final_plan(&t, &way).await;
+        assert_eq!((p.qty, sums(&p), kept(&p)), (d("1000"), all("5.487415", "0.402629"), "— | USDC | USDC→USDT на mexc".into()));
     });
 }
 

@@ -112,13 +112,14 @@ pub async fn of_at(
     use super::sell_rest::{Cost, cost, is_rest};
     // Решение 770: продажа на DEX за валюту R — value и gross в валюте сети, а наименьший выход R адаптер сверит в ней самой.
     let rate = sold_rate(deal)?;
+    let out = |floor: Decimal| if rate == Decimal::ONE { floor } else { floor / rate };
     super::closed_rule::decided(deal, g); // Решение 670: по какому правилу решена продажа — повтору после невхода.
     // Решение 751: цена порога нужна только лимитному ордеру биржи; у DEX запрос прежний.
     let cex = super::trade_ops::kind(core, &deal.at) == Ok(crate::gateway::contract::VenueKind::Cex);
     let price = |v_min: Decimal| limit(deal, value, gross, v_min).filter(|_| cex);
     let whole = || {
         let mut r = of(deal, value, gross, g)?;
-        r.floor /= rate;
+        r.floor = out(r.floor);
         r.limit = v_deal(deal, g).and_then(price);
         Some(r)
     };
@@ -132,7 +133,7 @@ pub async fn of_at(
             let base = e * super::relay_part::qty(deal);
             let v_min = base - max * base / Decimal::ONE_HUNDRED;
             Some(Remeasure {
-                floor: (gross + v_min - value).max(Decimal::ZERO) / rate,
+                floor: out((gross + v_min - value).max(Decimal::ZERO)),
                 tax_seen_pct: tax_seen_pct(deal),
                 any_executor: matches!(g, Guard::Open(_)),
                 // «Итог сделки ≥ 0» требует и порога всей сделки (sell_here_ok.rs holds): при пороге 0 — большее из двух, если котировка

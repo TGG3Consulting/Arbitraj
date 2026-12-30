@@ -3,7 +3,7 @@
 //! сети валют и K — числа случая. Всё СОСТАВЛЕНО по таблице проекта: монета 1000 штук, комиссия пары 0,1 %, пары обмена 0,05 %, вывод
 //! монеты 2, вывод валюты 0,30, приход 998. K у бирж РАЗНЫЕ, газ — монетой сети (её цена — на bingx), комиссия обмена — бывает третьей монетой.
 //! Расчёт, контекст, маршрут и план считает ядро; ожидаемые числа — docs/notes/scripts/multicur_770_cases.py. Стенд записывает каждую котировку.
-//! Кто вызывает: tests/multicur_cases_770.rs, multicur_route_770.rs, multicur_refusals_single_770.rs. От чего зависит: arb::core, tests/{t533,t198}_common.
+//! Кто вызывает: tests/multicur_cases_770.rs, multicur_route_770.rs, multicur_sale_770.rs, multicur_refusals_single_770.rs. От чего зависит: arb::core, tests/{t533,t198}_common.
 #![allow(dead_code)]
 
 use std::collections::HashMap;
@@ -88,6 +88,8 @@ pub enum Fee {
 pub struct Asked {
     pub at: String,
     pub coin: String,
+    /// Валюта цены.
+    pub cur: String,
     pub snap: bool,
     pub last: bool,
 }
@@ -101,6 +103,10 @@ struct Shelf {
     swap_gas: Mutex<Option<Decimal>>,
     /// Больше этого кошелёк не меняет: маршрута нет.
     wall: Mutex<Option<Decimal>>,
+    /// Насколько цена обмена на кошельке ниже за каждую единицу объёма.
+    slope: Mutex<Decimal>,
+    /// Объёмы обмена на кошельке, о которых спросили.
+    sized: Mutex<Vec<Decimal>>,
     /// После первого ответа окончательному расчёту цена этой пары станет такой.
     flip: Mutex<Option<(Row, Decimal)>>,
     asked: Mutex<Vec<Asked>>,
@@ -145,6 +151,7 @@ impl Shop {
     fn row(&self, on: &Pair) -> Row {
         let cur = match on.cash() {
             Cash::Named(t) => t.to_string(),
+            Cash::Token(x) => x.0.to_string(),
             _ => self.main.to_string(),
         };
         (self.id.to_string(), on.ticker.clone(), cur)
@@ -153,7 +160,7 @@ impl Shop {
     /// Цена стороны; вопрос записан.
     fn price(&self, on: &Pair, side: Side, snap: bool) -> GatewayResult<Decimal> {
         let (row, last) = (self.row(on), arb::gateway::quote_stage::is_final());
-        self.shelf.asked.lock().unwrap().push(Asked { at: self.id.into(), coin: on.ticker.clone(), snap, last });
+        self.shelf.asked.lock().unwrap().push(Asked { at: self.id.into(), coin: on.ticker.clone(), cur: row.2.clone(), snap, last });
         let mut pairs = self.shelf.pairs.lock().unwrap();
         let Some((bid, ask)) = pairs.get(&row).copied() else {
             return Err(GatewayError::new(ErrorCode::NoRoute, Some(self.id()), format!("стенд: пары {row:?} нет")));
@@ -171,6 +178,12 @@ impl Shop {
         if self.dex && !coin && self.shelf.wall.lock().unwrap().is_some_and(|max| qty > max) {
             return Err(GatewayError::new(ErrorCode::NoRoute, Some(self.id()), "стенд: пулов на такой объём нет"));
         }
+        let price = if self.dex && !coin {
+            self.shelf.sized.lock().unwrap().push(qty);
+            price - *self.shelf.slope.lock().unwrap() * qty
+        } else {
+            price
+        };
         let paid = qty * price;
         let cost = if self.dex {
             let gas = self.shelf.swap_gas.lock().unwrap().expect("газ задан");
@@ -217,6 +230,9 @@ impl Venue for Shop {
     }
     /// Верх курса обмена DEX: цена стенда одна на любой объём.
     fn rate_bound(&self, on: &Pair, side: Side) -> RateBound {
+        if matches!(on.cash(), Cash::Token(_)) {
+            return RateBound::na("cash", "за другую валюту");
+        }
         let key = (self.id.to_string(), on.ticker.clone(), self.main.to_string());
         let Some((bid, ask)) = self.shelf.pairs.lock().unwrap().get(&key).copied().filter(|_| self.dex) else {
             return RateBound::na("venue", "биржа");
@@ -405,6 +421,16 @@ impl Desk {
     /// Больше этого кошелёк валюту не меняет.
     pub fn wall(&self, max: &str) {
         *self.shelf.wall.lock().unwrap() = Some(d(max));
+    }
+
+    /// Цена обмена на кошельке падает на `step` за каждую единицу объёма.
+    pub fn slope(&self, step: &str) {
+        *self.shelf.slope.lock().unwrap() = d(step);
+    }
+
+    /// Объёмы обмена на кошельке с прошлого вызова.
+    pub fn sized(&self) -> Vec<Decimal> {
+        std::mem::take(&mut self.shelf.sized.lock().unwrap())
     }
 
     /// Цена пары сменится сразу после первого ответа окончательному расчёту.

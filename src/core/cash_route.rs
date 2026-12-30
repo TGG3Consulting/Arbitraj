@@ -130,11 +130,6 @@ impl Routes {
     pub(super) fn sold(&self) -> &Cash {
         self.sells().next().unwrap_or(&Cash::Base)
     }
-
-    /// Есть ли обмен на кошельке DEX: его цену нужно спросить у площадки. Ошибок нет.
-    pub(super) fn on_wallet(&self) -> bool {
-        self.all.iter().any(Route::on_wallet)
-    }
 }
 
 /// Обмена выручки и сделок с деньгами не в валюте сети бот ещё не делает. Снимает пакет П7.5 — вместе с executor.rs `locked`.

@@ -6,6 +6,7 @@
 //!   по-прежнему одна. Валюта одна — ни одного вопроса сверх прежних;
 //! - направление плана прежнее: продажа — в основной валюте площадки (homed); за что продаём, говорит маршрут плана (Route.sold → Deal.cash.dex_out), и снимок
 //!   момента решения берётся у площадки за неё (sale_dir).
+//!
 //! K валюты R у кошелька DEX — биржи направления: своих курсов у площадки DEX нет.
 //! Кто вызывает: dirctx.rs (into), cash_route_final.rs (pick), size_curve.rs и cash_route_final.rs (homed), frozen.rs (sale_dir). От чего зависит: cash_route.rs,
 //! cash_route_cost.rs, ask.rs, cash_unit.rs.

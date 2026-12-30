@@ -1,0 +1,118 @@
+//! Файл: tests/multicur_sale_770.rs
+//! Что проверяет: решение 770, раздел 5.1 проекта п. 4 и 6 — DEX продаёт монету за валюту возврата, а не за валюту сети: выбор из нескольких валют продажи один
+//! раз на найденном объёме, одна финальная котировка, запись плана в сделку, снимок момента решения, отказ без промежуточной монеты.
+//! Числа — docs/notes/scripts/multicur_770_cases.py. Кто вызывает: cargo test. От чего зависит: tests/multicur_cases_common.
+
+mod multicur_cases_common;
+#[path = "multicur_cases_common/route.rs"]
+mod route;
+mod t533_common;
+
+use arb::core::costs::Calc;
+use arb::core::dry::Mode;
+use arb::core::profit::{Verdict, decide};
+use arb::core::types::*;
+use arb::core::{cash_route, deal_cash, frozen};
+use multicur_cases_common::{Asked, BSC, Desk, X, big, d};
+use route::{other, routes, told};
+use rust_decimal::Decimal;
+
+async fn planned(t: &Desk, way: &Direction) -> Calc {
+    match decide(&t.core, way, &Mode::Live).await {
+        Verdict::Accept(c) => c,
+        Verdict::Reject { reason, .. } => panic!("{reason}"),
+    }
+}
+
+fn kept(p: &Calc) -> String {
+    p.cash.as_ref().and_then(|c| c.route.as_deref()).map_or("нет".into(), told)
+}
+
+/// Покупка за FDUSD, а ввод FDUSD закрыт: прямого возврата нет. DEX продаёт за USDT или за USDC, на бирже — обмен в FDUSD.
+async fn two(name: &str, usdc: &str) -> (Desk, Direction) {
+    let t = Desk::new(name, BSC, "USDT", &["USDT", "USDC", "FDUSD"]).await;
+    t.wallet(&["USDC"]).await;
+    t.depth("1000");
+    t.price("mexc", X, "FDUSD", "1");
+    t.price("mexc", "FDUSD", "USDT", "0.9975");
+    t.price("mexc", "USDC", "FDUSD", "0.9995");
+    t.price("bsc_dex", X, "USDT", "1.0130");
+    t.price("bsc_dex", X, "USDC", usdc);
+    let way = t.way(("mexc", "FDUSD"), ("bsc_dex", ""));
+    t.edit("mexc", "FDUSD", |i| i.deposit_enabled = false);
+    (t, way)
+}
+
+/// Подбор идёт по основной валюте, вторая считается один раз на найденном объёме; побеждает чистый итог — после обмена, а не цена продажи.
+#[test]
+fn best_sale_currency_wins_once() {
+    big(async {
+        for (usdc, cur, profit) in [("1.0170", "USDC", "12.842446"), ("1.0140", "USDT", "11.895266")] {
+            let (t, way) = two(&format!("sale-{cur}"), usdc).await;
+            let cx = t.cx(&way);
+            assert_eq!((routes(&cx), other(&cx)), (vec!["— | USDT | USDT→FDUSD на mexc".into()], vec![vec!["— | USDC | USDC→FDUSD на mexc".to_string()]]));
+            t.asked();
+            let p = planned(&t, &way).await;
+            assert_eq!((p.qty, p.profit_usd.round_dp(6), kept(&p)), (d("1000"), d(profit), format!("— | {cur} | {cur}→FDUSD на mexc")));
+            assert_eq!(p.direction, way);
+            let all: Vec<Asked> = t.asked().into_iter().filter(|q| q.at == "bsc_dex" && q.coin == X).collect();
+            assert!(all.iter().filter(|q| !q.snap && !q.last).all(|q| q.cur == "USDT"), "подбор — только по основной");
+            let snaps: Vec<&str> = all.iter().filter(|q| q.snap).map(|q| q.cur.as_str()).collect();
+            assert_eq!(snaps, ["USDT", "USDC"], "каждая валюта — один снимок пулов");
+            assert!(all.iter().any(|q| q.last) && all.iter().filter(|q| q.last).all(|q| q.cur == cur), "финальная — за выбранную: {all:?}");
+        }
+    });
+}
+
+/// Пулов монеты к валюте возврата нет — отказ называет эту пару, а не продаёт за валюту сети: выручка осталась бы не в той валюте.
+#[test]
+fn main_currency_without_pools_is_named() {
+    big(async {
+        let t = Desk::new("sale-none", BSC, "USDT", &["USDT", "USDC"]).await;
+        t.wallet(&["USDC"]).await;
+        t.depth("1000");
+        t.price("mexc", X, "USDC", "1");
+        t.price("bsc_dex", X, "USDT", "1.0110");
+        let way = t.way(("mexc", "USDC"), ("bsc_dex", ""));
+        let Verdict::Reject { reason, .. } = decide(&t.core, &way, &Mode::Live).await else { panic!("пулов X/USDC нет") };
+        assert!(reason.contains("пары (\"bsc_dex\", \"XCOIN\", \"USDC\") нет"), "{reason}");
+    });
+}
+
+/// План с продажей за USDC сделкой не становится до П7.5, а в запись сделки кладёт валюту продажи, её адрес и K биржи покупки.
+#[test]
+fn sale_is_written_into_the_deal() {
+    big(async {
+        let (t, way) = two("sale-deal", "1.0170").await;
+        let p = planned(&t, &way).await;
+        let why = cash_route::unready(&p).unwrap();
+        assert!(why.contains("USDC → FDUSD на MEXC"), "{why}");
+        let cash = deal_cash::entry(&t.core, &way, &p).unwrap().unwrap();
+        assert_eq!((cash.buy.as_str(), cash.sell.as_str(), cash.dex_out.as_ref()), ("FDUSD", "USDC", Some(&t.asset("USDC"))));
+        let back = cash.back.as_ref().unwrap();
+        assert_eq!((back.cur.as_str(), back.before.is_none(), back.after.as_ref().unwrap().take.as_str()), ("USDC", true, "FDUSD"));
+        assert_eq!(cash.to_unit(&way.sell_on, "USDC", Decimal::ONE).unwrap(), d("0.9980"));
+        // Снимок момента решения — тоже за USDC: цена та же, что в плане.
+        let shot = frozen::take(&t.core, &p).await.unwrap();
+        let q = shot.b.price_own(p.sell_qty).await.unwrap();
+        assert_eq!((q.avg_price, q.cash), (d("1.0170"), Cash::Token(Box::new(("USDC".into(), t.asset("USDC").contract.unwrap())))));
+        // Маршрут за валюту сети — записи о продаже нет.
+        let (t, way) = two("sale-deal-net", "1.0140").await;
+        let p = planned(&t, &way).await;
+        let cash = deal_cash::entry(&t.core, &way, &p).unwrap().unwrap();
+        assert_eq!((cash.sell.as_str(), cash.dex_out), ("USDT", None));
+    });
+}
+
+/// Валюты нет в промежуточных монетах сети — её пулы не читаются, и причина говорит, что настроить (К9).
+#[test]
+fn missing_intermediate_is_named() {
+    big(async {
+        let t = Desk::new("sale-mid", BSC, "USDT", &["USDT", "USDC"]).await;
+        t.price("mexc", X, "USDC", "1");
+        t.price("bsc_dex", X, "USDC", "1.0110");
+        let way = t.way(("mexc", "USDC"), ("bsc_dex", ""));
+        let e = t.refused(&way);
+        assert!(e.contains("USDC — продажа на DEX за USDC: добавьте USDC в промежуточные монеты сети (dex.intermediate_tokens)"), "{e}");
+    });
+}

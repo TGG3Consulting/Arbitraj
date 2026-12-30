@@ -1,5 +1,9 @@
 //! Файл: tests/multicur_dex_out_770.rs
-//! Что проверяет: решение 770, П4.3 — котировка обмена валюты возврата не ждёт узел: разрешение кошелька, которого нет в памяти, — «газ approve нужен», а
+//! Что проверяет: решение 770, П4.3.
+//! 1. Продажа монеты за валюту возврата R (venue_sell_for.rs): котировка, снимок и минимум — в R; память подбора и книга глубин остаются про расчётную монету;
+//!    чужие источники в выборе не участвуют, причина названа; продажа за расчётную монету — прежняя. Пулы — запись маршрута CAKE (route_common), роль R
+//!    играет BTCB: у неё в записи свои пулы с CAKE и с обёрткой.
+//! 2. Н1: котировка обмена валюты возврата не ждёт узел: разрешение кошелька, которого нет в памяти, — «газ approve нужен», а
 //! читает его фон в общую память; дальше расчёты берут его оттуда, после транзакции кошелька оно дочитывается само (wallet/allow_cache.rs quiet).
 //! Узел — локальный: отвечает на allowance числом теста и помнит запросы.
 //! Кто вызывает: cargo test. От чего зависит: arb::venues::bsc_dex, tests/route_common.
@@ -11,9 +15,19 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use alloy_primitives::{Address, U256};
+use arb::core::types::{Asset, Cash, OwnPx, Pair, Quote, RouteMode, Side, TradeRequest, VenueId};
+use arb::gateway::contract::Venue;
+use arb::gateway::errors::ErrorCode;
+use arb::gateway::quote_stage::final_scope;
 use arb::settings::scope::Scope;
+use arb::venues::bsc_dex::BscDex;
+use arb::venues::bsc_dex::exec::{order, trade};
+use arb::venues::bsc_dex::parts::Parts;
+use arb::venues::bsc_dex::venue_sell_for;
 use arb::venues::bsc_dex::ctx::Ctx;
 use arb::venues::bsc_dex::wallet::allow_cache::Allowances;
+use route_common::{BTCB, CAKE, USDT};
+use rust_decimal::Decimal;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -34,6 +48,12 @@ impl Node {
 }
 
 async fn node(value: usize) -> (Arc<Node>, Ctx) {
+    let ctx = route_common::ctx().await;
+    (wired(&ctx, value).await, ctx)
+}
+
+/// Узел и его адрес — в настройки окружения.
+async fn wired(ctx: &Ctx, value: usize) -> Arc<Node> {
     let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", l.local_addr().unwrap());
     let n = Arc::new(Node { asked: AtomicUsize::new(0), value: AtomicUsize::new(value), gate: Semaphore::new(0), broken: AtomicBool::new(false) });
@@ -52,6 +72,8 @@ async fn node(value: usize) -> (Arc<Node>, Ctx) {
                 let word = format!("{:064x}", me.value.load(Ordering::SeqCst));
                 let body = if me.broken.load(Ordering::SeqCst) {
                     json!({"jsonrpc": "2.0", "id": v["id"], "error": {"code": -32000, "message": "составлено: сбой узла"}})
+                } else if v["method"] == "eth_gasPrice" {
+                    json!({"jsonrpc": "2.0", "id": v["id"], "result": "0x5f5e100"})
                 } else {
                     json!({"jsonrpc": "2.0", "id": v["id"], "result": format!("0x{word}{word}{word}")})
                 };
@@ -61,14 +83,13 @@ async fn node(value: usize) -> (Arc<Node>, Ctx) {
             });
         }
     });
-    let ctx = route_common::ctx().await;
     for (k, v) in [
         ("bsc.node_http_url", json!(url)), ("bsc.node_http_rps", json!(1000)), ("http.timeout_ms", json!(60_000)),
         ("http.body_idle_ms", json!(60_000)), ("http.total_ms", json!(60_000)), ("http.max_body_bytes", json!(1_000_000)),
     ] {
         ctx.settings.set(k, Scope::Global, Some(v), "тест").await.unwrap();
     }
-    (n, ctx)
+    n
 }
 
 const R: Address = Address::repeat_byte(1);
@@ -135,4 +156,129 @@ async fn failed_read_is_asked_again_and_plain_copy_still_waits() {
     let before = node.asked();
     assert_eq!(fresh.snapshot().erc20(&ctx, R, WALLET, ROUTER).await.unwrap(), U256::from(500));
     assert_eq!(node.asked(), before + 1);
+}
+
+fn cake() -> Asset {
+    Asset { chain: None, ticker: "CAKE".into(), contract: Some(CAKE) }
+}
+
+fn token(ticker: &str, address: Address) -> Cash {
+    Cash::Token(Box::new((ticker.into(), address)))
+}
+
+fn on(cash: Cash) -> Pair {
+    Pair::for_test(&cake(), cash)
+}
+
+/// Площадка на пулах записи: режим графа, свежая голова, цена газа — от узла.
+async fn shop() -> (Parts, BscDex) {
+    let p = route_common::parts().await;
+    route_common::mids_checked(&p);
+    let node = wired(&p.ctx, 0).await;
+    node.gate.add_permits(100_000);
+    for (k, v) in [
+        ("dex.router_mode", json!("graph")), ("dex.swap_mode", json!("direct")), ("dex.gas_mode", json!("legacy")), ("dex.size_quote_memory", json!("on")),
+        ("dex.route_paths_ttl_ms", json!(600_000)), ("dex.native_wrapped", json!(route_common::WBNB.to_string())), ("dex.native_ticker", json!("BNB")),
+        ("exec.dex_slippage_pct", json!("1")), ("send.gas_price_markup_pct", json!("0")), ("feed.stale_after_ms", json!(600_000)),
+    ] {
+        p.ctx.settings.set(k, Scope::Venue("bsc_dex".into()), Some(v), "тест").await.unwrap();
+    }
+    p.heads.observe(100);
+    (p.clone(), BscDex::of(p))
+}
+
+const QTY: Decimal = Decimal::ONE_THOUSAND;
+
+/// Котировка без момента: две одинаковые равны.
+fn body(q: &Quote) -> Value {
+    let mut v = serde_json::to_value(q).unwrap();
+    v["at"] = Value::Null;
+    v
+}
+
+/// Продажа за R и за расчётную монету не путаются: ни в памяти подбора, ни в книге глубин, ни в отпечатке сигнала.
+#[tokio::test]
+async fn quote_for_r_is_not_cached_as_d() {
+    let (p, shop) = shop().await;
+    let r = token("BTCB", BTCB);
+    let d1 = shop.quote_for_size(&on(Cash::Base), Side::Sell, QTY).await.unwrap();
+    let calcs = p.registry.depth().calcs();
+    let got = shop.quote_for_size(&on(r.clone()), Side::Sell, QTY).await.unwrap();
+    assert_eq!((&got.cash, got.fillable_qty), (&r, QTY));
+    // Одна CAKE — единицы USDT и стотысячные BTCB.
+    assert!(d1.avg_price > Decimal::ONE && got.avg_price < Decimal::new(1, 3) && got.avg_price > Decimal::ZERO, "{} {}", d1.avg_price, got.avg_price);
+    let last = got.route.as_ref().unwrap().legs.iter().map(|l| l.expected_out).sum::<Decimal>();
+    assert!((last / QTY / got.avg_price - Decimal::ONE).abs() < Decimal::new(1, 6), "выход маршрута — в BTCB");
+    let d2 = shop.quote_for_size(&on(Cash::Base), Side::Sell, QTY).await.unwrap();
+    assert_eq!(body(&d1), body(&d2));
+    assert_eq!(p.registry.depth().calcs(), calcs, "глубина пулов не пересчитана: она — в расчётной монете и при продаже за R");
+    assert!(shop.signal_epoch(&on(r)).is_none());
+}
+
+/// Снимок момента решения считает то же, что живая котировка, и подписывает цену валютой продажи.
+#[tokio::test]
+async fn snapshot_sells_for_r_too() {
+    let (_, shop) = shop().await;
+    let pair = on(token("BTCB", BTCB));
+    let live = shop.quote(&pair, Side::Sell, QTY).await.unwrap();
+    let shot = shop.quote_snapshot(&pair, Side::Sell).await.unwrap().quote(QTY).await.unwrap();
+    assert_eq!((shot.avg_price, &shot.cash), (live.avg_price, pair.cash()));
+    assert_eq!(shop.quote_fills(&pair, Side::Sell, QTY).await.unwrap(), QTY);
+}
+
+/// Минимум выхода ордера — в R: её адрес и знаки, цена запроса — в ней же.
+#[tokio::test]
+async fn minimum_is_in_r() {
+    let (p, shop) = shop().await;
+    let r = token("BTCB", BTCB);
+    let quote = shop.quote(&on(r.clone()), Side::Sell, QTY).await.unwrap();
+    let req = TradeRequest {
+        venue: VenueId("bsc_dex".into()), asset: cake(), side: Side::Sell, qty: QTY, worst_price: OwnPx::new(quote.avg_price * Decimal::new(99, 2)),
+        deal_id: "тест".into(), route: quote.route.clone(), exit_position: true, remeasure: None, cash: r.clone(), client_id: None,
+    };
+    let q = venue_sell_for::quoting(&p, &r, Side::Sell).unwrap().unwrap();
+    // Знаки у R свои: минимум считается в них.
+    p.tokens.remember_decimals(BTCB, 8);
+    let (coin, out, decs) = trade::sides(&q, &req).await.unwrap();
+    assert_eq!((coin, out, decs), (CAKE, BTCB, (18, 8)));
+    let e = p.registry.by_pair(CAKE, USDT).remove(0);
+    let sum = QTY * quote.avg_price;
+    let min = order::order(&q.ctx, &req, &e, QTY, (QTY, sum), decs).unwrap().min_out;
+    let want = (sum * Decimal::new(99, 2) * Decimal::from(100_000_000)).trunc();
+    assert_eq!(min.to_string(), want.normalize().to_string());
+}
+
+/// Чужие источники считают в расчётной монете: в выборе за R их нет, причина — в котировке; их маршрут в запросе — отказ.
+#[tokio::test]
+async fn foreign_sources_are_skipped_with_reason() {
+    let (p, shop) = shop().await;
+    p.ctx.settings.set("exec.via_kyber", Scope::Venue("bsc_dex".into()), Some(json!(true)), "тест").await.unwrap();
+    let r = token("BTCB", BTCB);
+    let q = final_scope(shop.quote(&on(r.clone()), Side::Sell, QTY)).await.expect("KyberSwap не спрашивается");
+    assert_eq!(q.pick.as_deref(), Some("продажа за BTCB — только свои пулы: KyberSwap, RFQ и агрегаторы считают в USDT и в выборе не участвуют"));
+    assert!(shop.quote_local(&on(r.clone()), Side::Sell));
+    let mut route = q.route.clone().unwrap();
+    route.mode = RouteMode::Rfq(Default::default());
+    let req = TradeRequest {
+        venue: VenueId("bsc_dex".into()), asset: cake(), side: Side::Sell, qty: QTY, worst_price: OwnPx::new(q.avg_price), deal_id: "тест".into(),
+        route: Some(route), exit_position: true, remeasure: None, cash: r.clone(), client_id: None,
+    };
+    let e = shop.dex_presell(&req).await.err().unwrap();
+    assert_eq!((e.code, e.message.contains("маршрут внешнего источника платит расчётной монетой")), (ErrorCode::NoRoute, true), "{}", e.message);
+    // Покупка за R и R вне промежуточных — отказ с причиной.
+    assert_eq!(shop.quote(&on(r), Side::Buy, QTY).await.err().unwrap().code, ErrorCode::NotApplicable);
+    let e = shop.quote(&on(token("USDC", Address::repeat_byte(9))), Side::Sell, QTY).await.err().unwrap();
+    assert!(e.message.contains("добавьте USDC в промежуточные монеты сети"), "{}", e.message);
+}
+
+/// Продажа за расчётную монету — прежняя: та же котировка, что у окружения без валюты, и когда R названа её же адресом.
+#[tokio::test]
+async fn sale_for_d_unchanged() {
+    let (p, shop) = shop().await;
+    let was = p.quoting().quote(&cake(), Side::Sell, QTY).await.unwrap();
+    assert!(was.cash.is_base() && was.pick.is_none());
+    for cash in [Cash::Base, token("USDT", USDT)] {
+        assert!(venue_sell_for::quoting(&p, &cash, Side::Sell).unwrap().is_none());
+        assert_eq!(body(&shop.quote(&on(cash), Side::Sell, QTY).await.unwrap()), body(&was));
+    }
 }

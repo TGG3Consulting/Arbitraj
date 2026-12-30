@@ -12,6 +12,11 @@ pub fn told(r: &Route) -> String {
     format!("{} | {} | {}", step(&r.before), r.asset.ticker, step(&r.after))
 }
 
+/// Валюты продажи на DEX, которые считаются после подбора, и их маршруты.
+pub fn other(cx: &DirCtx) -> Vec<Vec<String>> {
+    cx.cash.iter().flat_map(|r| &r.other).map(|g| g.iter().map(told).collect()).collect()
+}
+
 /// Маршруты контекста словами.
 pub fn routes(cx: &DirCtx) -> Vec<String> {
     cx.cash.iter().flat_map(|r| &r.all).map(told).collect()

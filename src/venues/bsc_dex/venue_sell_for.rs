@@ -7,6 +7,7 @@
 //! - R — только из промежуточных монет сети (К9): её пулы читаются, налог проверен. Нет — причина «добавьте … в промежуточные».
 //! - Память котировок подбора и отпечаток сигнала — про D: для R их нет (venue.rs quote_for_size, signal_epoch).
 //! - Адрес R — сама D: обычная продажа (None). Покупка за R — отказ: на DEX бот покупает за валюту сети.
+//!
 //! Кто вызывает: venue.rs — ветка «за R» каждого метода с ценой, сделкой и предпроверкой продажи.
 //! От чего зависит: parts.rs (quoting, env), tokens_convert.rs, pools/mids.rs, exec/{trade, balance_fact}.rs, resolve.rs.
 //! Настройки: dex.intermediate_enabled, dex.intermediate_tokens (через pools/mids.rs), venue.quote_asset; через вызываемые — как у продажи за D.
@@ -23,7 +24,7 @@ use super::{exec, resolve};
 
 /// Окружение продажи за валюту `cash`. Принимает: части адаптера, валюту пары, сторону. None — за расчётную монету площадки, прежний путь. Ошибки:
 /// NotApplicable — покупка; NotConfigured — R нет в промежуточных монетах, расчётная монета площадки не известна.
-pub(super) fn quoting(p: &Parts, cash: &Cash, side: Side) -> GatewayResult<Option<Quoting>> {
+pub fn quoting(p: &Parts, cash: &Cash, side: Side) -> GatewayResult<Option<Quoting>> {
     let Cash::Token(x) = cash else { return Ok(None) };
     let (ctx, (r, addr)) = (&p.ctx, (&*x.0, x.1));
     let d = p.tokens.usdt(ctx)?;

@@ -50,7 +50,7 @@ async fn two(name: &str, usdc: &str) -> (Desk, Direction) {
 #[test]
 fn best_sale_currency_wins_once() {
     big(async {
-        // 1,0155 USDC по K дороже 1,0130 USDT (1013,47 против 1013,00), а после обмена в FDUSD — меньше (1011,4 против 1012,0): второй котировки нет.
+        // 1,0155 USDC по K дороже 1,0130 USDT (1,01347 против 1,01300), а после обмена в FDUSD — меньше (1,0114 против 1,0120): второй котировки нет.
         for (usdc, cur, profit) in [("1.0170", "USDC", "12.842446"), ("1.0155", "USDT", "11.895266"), ("1.0140", "USDT", "11.895266")] {
             let (t, way) = two(&format!("sale-{usdc}"), usdc).await;
             let cx = t.cx(&way);
@@ -123,11 +123,11 @@ fn poor_main_currency_yields_to_next() {
     });
 }
 
-/// Нижняя граница выручки — тоже в R: 1000 × 1,0170 × (1 − 0,5 %) = 1011,915 USDC. Минимум ввода 1011 она проходит, 1012 — нет, и продажа идёт за USDT.
+/// Нижняя граница выручки — тоже в R: приход 998 × 1,0170 × (1 − 0,5 %) = 1009,89 USDC. Минимум ввода 1009 она проходит, 1010 — нет, и продажа идёт за USDT.
 #[test]
 fn lowest_proceeds_are_in_sale_currency() {
     big(async {
-        for (min, cur, profit) in [("1011", "USDC", "12.842446"), ("1012", "USDT", "11.895266")] {
+        for (min, cur, profit) in [("1009", "USDC", "12.842446"), ("1010", "USDT", "11.895266")] {
             let (t, way) = two(&format!("sale-low-{min}"), "1.0170").await;
             t.edit("mexc", "USDC", |i| i.deposit_min = Some(d(min)));
             let p = planned(&t, &way).await;

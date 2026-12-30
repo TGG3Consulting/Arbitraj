@@ -284,6 +284,10 @@ fn outcome_is_found_without_settings() {
         drop(shop);
         put(&ctx, "dex.intermediate_enabled", Scope::Venue(VENUE.into()), json!(false)).await;
         let fresh = Parts::new(ctx);
+        // Голову новый процесс берёт своим опросом узла: в стенде опроса нет.
+        let millis = chrono::Utc::now().timestamp_millis() as u64;
+        fresh.heads.remember_time(HEAD + 2, BlockTime { secs: millis / 1000, millis });
+        fresh.heads.observe(HEAD + 2);
         let found = BscDex::of(fresh).resolve_trade(req.clone(), &pend).await.unwrap_or_else(|e| panic!("{e:?}")).expect("квитанция есть");
         assert_eq!((found.avg_price, found.filled_qty, &found.request.cash), (done.avg_price, done.filled_qty, &r()));
     });
@@ -333,7 +337,8 @@ fn depth(cash: Cash) -> usize {
     depth
 }
 
-/// Продажа за R не глубже обычной и помещается в предел продаж (stack_depth.rs LIMIT; поток бота — src/runtime.rs WORKER_STACK, 4 МиБ).
+/// Продажа за R не глубже обычной в той же сборке. Замер 30.12 (прогон 52763192666), весь путь адаптера от запроса до факта: сборка бота — за D 1043 КиБ,
+/// за R 972; отладочная — 5478 и 5289. Поток бота — 4 МиБ (src/runtime.rs WORKER_STACK), ядро над адаптером — до 548 (docs/DECISIONS.md, решение 671).
 #[test]
 fn sale_for_r_is_not_deeper_than_for_d() {
     let (d, r) = (depth(Cash::Base), depth(r()));

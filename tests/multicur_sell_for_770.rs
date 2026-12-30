@@ -79,6 +79,39 @@ fn outcome_is_found_without_settings() {
     });
 }
 
+/// «Чем найти» пишет сама отправка: в нём адрес R и запрос за R. По этой записи исход находит новый процесс.
+#[test]
+fn sending_records_the_currency_of_the_sale() {
+    on_worker(async {
+        let (p, node) = shop().await;
+        node.mined.store(false, std::sync::atomic::Ordering::SeqCst);
+        let ctx = p.ctx.clone();
+        let shop = BscDex::of(p);
+        let (req, _) = ask(&shop, &node, r()).await;
+        let saved = async {
+            let row = loop {
+                if let Some(row) = shop.pending_for(&req.deal_id).await.unwrap() {
+                    break row;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+            };
+            node.mined.store(true, std::sync::atomic::Ordering::SeqCst);
+            row
+        };
+        let (done, (asked, pend)) = tokio::join!(sell(&shop, req.clone()), saved);
+        let done = done.unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!((&asked.cash, asked.qty), (&r(), req.qty));
+        assert_eq!(SwapCtx::of(&pend).and_then(|x| x.tokens), Some((CAKE, BTCB)));
+        drop(shop);
+        let fresh = Parts::new(ctx);
+        let millis = chrono::Utc::now().timestamp_millis() as u64;
+        fresh.heads.remember_time(HEAD + 2, BlockTime { secs: millis / 1000, millis });
+        fresh.heads.observe(HEAD + 2);
+        let found = BscDex::of(fresh).resolve_trade(asked, &pend).await.unwrap_or_else(|e| panic!("{e:?}")).expect("квитанция есть");
+        assert_eq!((found.avg_price, &found.request.cash), (done.avg_price, &r()));
+    });
+}
+
 /// Прямого пула к R нет: продажа идёт через расчётную монету площадки, пул «D — R» записан стороной R. Каждый сборщик доводит её до факта в R; предпроверка до
 /// покупки строит ту же сделку. До первого замера налога D путь закрыт с причиной — уже в котировке.
 async fn sold_through_net(way: Way) {

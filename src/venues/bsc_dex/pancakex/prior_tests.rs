@@ -151,6 +151,30 @@ async fn disabled_channel_keeps_the_previous_signature_after_restart() {
     assert_eq!(io, (0, 0));
 }
 
+/// Решение 770: записанный ордер был за расчётную монету, новый запрос — за другую валюту. Поручение узнано, итог — в валюте ордера.
+#[tokio::test]
+async fn fact_is_in_the_currency_of_the_recorded_order() {
+    let mut m = marker();
+    let dir = directory("pancakex-paid", 8453);
+    let p = parts(&dir, 8453, m.ticket.req.owner).await;
+    set(&p, "dex.evm_chain_id", json!(8453)).await;
+    let r = request(&p, &m);
+    m.key = ledger::identity(&p.ctx, &r).unwrap();
+    m.account = p.ctx.account.clone().unwrap();
+    let db = p.ctx.journal.db();
+    let writing = db.ledger().orders.pancakex.begin(8453, &m.key).unwrap();
+    let order = intent::Request::Order(Box::new(r.clone()));
+    intent::scope(db, &m.key, order, intent::before_send(&m.pending())).await.unwrap();
+    writing.recorded();
+    // Nonce подписи занял другой денежный шаг: этот ордер не исполнен, узел не нужен.
+    let mut rival = m.clone();
+    rival.key.push('B');
+    assert!(rival.reserve(db, &m.terms().unwrap()).await.unwrap());
+    let other = crate::core::types::Cash::Token(Box::new(("X".into(), alloy_primitives::Address::repeat_byte(7))));
+    let done = prior(&p, &TradeRequest { cash: other, ..r }).await.unwrap().unwrap();
+    assert!(done.filled_qty.is_zero() && done.request.cash.is_base(), "{:?}", done.request.cash);
+}
+
 #[tokio::test]
 async fn damaged_permit_isolated_from_bsc_and_new_signatures() {
     let mut m = marker();

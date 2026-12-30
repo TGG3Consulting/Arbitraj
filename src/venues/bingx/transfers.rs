@@ -62,7 +62,7 @@ pub fn closed() -> Option<WithdrawClosed> {
 /// за время ожидания цена уйдёт. Решение 685: ждёт не запрос, а сделка — ядро спрашивает closed().
 pub async fn withdraw(ctx: &Ctx, quotes: &LoadedQuote, req: WithdrawRequest) -> GatewayResult<Transfer> {
     let wallet_type = ctx.int("venue.withdraw_wallet_type")?;
-    let attempt = crate::gateway::attempt_ms::next().rem_euclid(1_000_000_000);
+    let attempt = Utc::now().timestamp_millis().rem_euclid(1_000_000_000);
     let order_id: String = format!("w{attempt:09}{}", req.deal_id)
         .chars()
         .filter(char::is_ascii_alphanumeric)

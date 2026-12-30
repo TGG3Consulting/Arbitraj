@@ -1,0 +1,11 @@
+--- a/src/core/executor.rs
++++ b/src/core/executor.rs
+@@ -223,7 +223,7 @@
+ /// курса — строка без тикера, а ордер откажет сам (trade_ops.rs buy).
+ pub fn limit_note(plan: &Calc) -> String {
+     let cur = plan.own_rate().ok().flatten().map_or(String::new(), |(cur, _)| format!(" {cur}"));
+-    format!("Лимит покупки = худший уровень плана {}{cur} (план avg {}{cur})", plan.own_buy_worst(), plan.buy_quote.own_price())
++    format!("Лимит покупки = худший уровень плана {}{cur} (план avg {}{cur})", plan.own_buy_worst(), plan.buy_quote.avg_price)
+ }
+ 
+ /// Ведёт сделку до конца или до передачи в режим застрявшей монеты. Принимает: ядро, направление, момент решения

@@ -1,0 +1,11 @@
+--- a/src/core/trade_ops.rs
++++ b/src/core/trade_ops.rs
+@@ -139,7 +139,7 @@
+     let budget = tip_budget::current()?;
+     let Cash::Token(x) = cash else { return Some(budget) };
+     let one = lk(&core.inner.deals).get(deal)?.cash.as_ref()?.to_unit(v, &x.0, Decimal::ONE).ok()?;
+-    (one > Decimal::ZERO).then(|| budget.sold_at(one))
++    (one > Decimal::ZERO).then_some(budget)
+ }
+ 
+ /// Как trade, плюс по чему посчитана худшая цена последней попытки (решение 227: продажа пишет её в хронологию

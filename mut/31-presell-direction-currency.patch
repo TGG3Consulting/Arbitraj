@@ -1,0 +1,11 @@
+--- a/src/core/precheck_sell.rs
++++ b/src/core/precheck_sell.rs
+@@ -66,7 +66,7 @@
+         ));
+     }
+     // Решение 770: валюта продажи — пары биржи, а на DEX — маршрута плана (валюта возврата); цены — в ней же.
+-    let cash = super::cash_route_sale::sale_dir(plan).sell_cash;
++    let cash = d.sell_cash.clone();
+     let worst = super::worst::worst_price(
+         core,
+         &d.sell_on,

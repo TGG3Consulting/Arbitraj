@@ -14,9 +14,7 @@
 //!   покупки: закроется сама и вернёт её.
 //!
 //! Решение 770: резерв — в ОДНОЙ валюте (параметр `cur`): 300 USDC в возврате не уменьшают свободные USDT и не покрываются ими. Часть без
-//! валюты в записи — основная валюта площадки (quote_unit.rs); у биржи без списка валют других нет — суммы и тексты прежние. Идёт обмен
-//! валют — в резерве обе: неотданное и полученное вместе с ожидаемым (cash_return_state/converting.rs holding). Принятый вывод, хеш вывода и
-//! неподтверждённый ввод человека вычитаются только из своей части: по номеру и валюте.
+//! валюты в записи — основная валюта площадки (quote_unit.rs); у биржи без списка валют других нет — суммы и тексты прежние.
 //!
 //! Не в резерве: «вернулись» (Done), «перегнано вручную» (Manual) — денег на площадке нет; решение 587 — неподтверждённый ввод.
 //! Ушедший вывод: у «идёт» из самой части не видно, ушёл ли вывод. Признаки по коду: (1) ревью 4, Б2 — площадка
@@ -41,7 +39,7 @@ use rust_decimal::Decimal;
 use crate::core::types::{DexAccountId, VenueId};
 use crate::gateway::contract::VenueKind;
 
-use super::cash_return_state::Label;
+use super::cash_return_state::UsdtReturn;
 use super::deal::Deal;
 use super::engine::{Core, lk};
 
@@ -68,8 +66,6 @@ struct Line {
     what: String,
     pending: bool,
     accepted: Vec<String>,
-    /// Решение 770: номер части — чей вывод узнаётся по хешу.
-    no: Option<u32>,
 }
 
 /// Какая валюта спрошена и какая у площадки основная (у частей без валюты в записи — она).
@@ -94,12 +90,15 @@ fn of_deal(d: &Deal, venue: &VenueId, money: Of, initial_funding: bool) -> Vec<L
         what: what.to_string(),
         pending,
         accepted: vec![],
-        no: None,
     };
     // Ревью 4 Б2, ревью 5 Н1: принятый площадкой вывод части — деньги уже списаны (и у «не вернулись» после перезапуска).
     // Решение 587: ввод «Продано вручную» с hold = нет — не в резерве: бот не знает, есть ли эти деньги на счёте.
-    // Решение 770: ввод человека — в основной валюте площадки: вычитается из первой же части в ней, один раз.
-    let mut human = if money.cur == money.main { super::manual_own::human_sale::unproven(d, venue) } else { Decimal::ZERO };
+    let minus_accepted = |mut l: Line, from: &VenueId| {
+        let (sent, ids) = super::cash_accepted::sent_of(d, from, l.amount);
+        l.amount = (l.amount - sent - super::manual_own::human_sale::unproven(d, from)).max(Decimal::ZERO);
+        l.accepted = ids;
+        l
+    };
     // Требование Тиграна 18.11: что ждёт — словами (монета, откуда → куда, куда возврат и почему).
     let r = super::deal_words::route(&d.direction);
     let to = |v: &VenueId| crate::notify::human::venue(&v.0);
@@ -137,32 +136,37 @@ fn of_deal(d: &Deal, venue: &VenueId, money: Of, initial_funding: bool) -> Vec<L
         let mine = d.cash_parts.iter().filter(|p| &p.venue == venue && money.has(Some(&p.quote)));
         out.extend(mine.map(|p| line(p.raw, &w, false)));
     }
-    for p in super::cash_return_parts::all(d) {
-        for m in p.holding().into_iter().filter(|m| m.at == venue && money.has(m.cur)) {
-            let (what, pending, sent) = match p.label() {
-                Label::Going { to: t, .. } => (format!("{r}: перегон выручки на {} идёт", to(t)), true, true),
-                Label::Waits { to: t, why, .. } => (format!("{r}: перегон выручки на {} ждёт повтора ({why})", to(t)), false, false),
-                Label::Lost { why, .. } => {
-                    let w = format!(
-                        "{r}: выручка не вернулась на {} ({why}) — ждёт кнопки «Перегнать» или «Перегнано вручную»",
-                        to(&d.direction.buy_on)
-                    );
-                    (w, false, true)
-                }
-                Label::Swaps { give, take, step, .. } => (format!("{r}: обмен выручки {give} → {take}: {}", step.words()), false, false),
-                Label::Back { .. } | Label::ByHand { .. } => continue,
-            };
-            let mut l = line(m.amount, &what, pending);
-            l.no = p.spot().no;
-            if let Some(n) = l.no {
-                l.what.push_str(&format!(" (часть {n})"));
+    for p in super::cash_return_parts::all(d).into_iter().filter(|p| money.has(p.cur())) {
+        match p {
+            UsdtReturn::Pending {
+                amount,
+                from,
+                to: t,
+                ..
+            } if from == venue => {
+                let w = format!("{r}: перегон выручки на {} идёт", to(t));
+                out.push(minus_accepted(line(*amount, &w, true), from));
             }
-            if sent {
-                let (gone, ids) = super::cash_accepted::sent_of(d, p);
-                l.amount = (l.amount - gone - std::mem::take(&mut human)).max(Decimal::ZERO);
-                l.accepted = ids;
+            UsdtReturn::Retrying {
+                amount,
+                from,
+                to: t,
+                why,
+                ..
+            } if from == venue => {
+                let w = format!("{r}: перегон выручки на {} ждёт повтора ({why})", to(t));
+                out.push(line(*amount, &w, false));
             }
-            out.push(l);
+            UsdtReturn::NotReturned {
+                amount, at, why, ..
+            } if at == venue => {
+                let w = format!(
+                    "{r}: выручка не вернулась на {} ({why}) — ждёт кнопки «Перегнать» или «Перегнано вручную»",
+                    to(&d.direction.buy_on)
+                );
+                out.push(minus_accepted(line(*amount, &w, false), at));
+            }
+            _ => {}
         }
     }
     out
@@ -236,7 +240,7 @@ pub fn held_except(
                 .list
                 .values()
                 .filter(|e| e.from == *venue && e.tx.is_some() && !l.accepted.contains(&e.deal))
-                .filter(|e| super::relay_owner::is_relay(&l.deal, &e.deal) && super::relay_owner::spot(&l.deal, &e.deal, venue).no == l.no)
+                .filter(|e| super::relay_owner::is_relay(&l.deal, &e.deal))
                 .map(|e| e.amount)
                 .sum();
             l.amount = (l.amount - hashed).max(Decimal::ZERO);

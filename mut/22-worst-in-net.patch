@@ -1,0 +1,11 @@
+--- a/src/core/costs_types.rs
++++ b/src/core/costs_types.rs
+@@ -175,7 +175,7 @@
+ impl Calc {
+     /// Решение 770: худшая цена покупки в валюте пары. Без плана денег валюта одна — прежнее поле. Ошибок нет.
+     pub fn own_buy_worst(&self) -> OwnPx {
+-        self.cash.as_ref().map_or(OwnPx::new(self.buy_worst.get()), |p| p.own.buy_worst)
++        OwnPx::new(self.buy_worst.get())
+     }
+ 
+     /// Решение 770: наибольшее списание в валюте пары (как own_buy_worst). Ошибок нет.

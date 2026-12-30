@@ -1,0 +1,11 @@
+--- a/src/core/trade_ops.rs
++++ b/src/core/trade_ops.rs
+@@ -138,7 +138,7 @@
+ fn tips(core: &Core, deal: &str, v: &VenueId, cash: &Cash) -> Option<ProfitBudget> {
+     let budget = tip_budget::current()?;
+     let Cash::Token(x) = cash else { return Some(budget) };
+-    let one = lk(&core.inner.deals).get(deal)?.cash.as_ref()?.to_unit(v, &x.0, Decimal::ONE).ok()?;
++    let one = lk(&core.inner.deals).get(deal).and_then(|d| d.cash.as_ref()?.to_unit(v, &x.0, Decimal::ONE).ok()).unwrap_or(Decimal::ONE);
+     (one > Decimal::ZERO).then(|| budget.sold_at(one))
+ }
+ 

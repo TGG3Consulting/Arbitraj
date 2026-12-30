@@ -1,0 +1,12 @@
+--- a/src/core/precheck_withdraw.rs
++++ b/src/core/precheck_withdraw.rs
+@@ -316,8 +316,7 @@
+     };
+     let own = unit.ratio(a, &pay.cash).map_err(|e| e.to_string())?;
+     let net = match unit.rates.ratio(a, &h.asset) {
+-        Ok(k) => k.unwrap_or(Decimal::ONE),
+-        Err(_) => live.await?,
++        Ok(_) | Err(_) => live.await?,
+     };
+     Ok(own.map_or(net, |k| net / k))
+ }

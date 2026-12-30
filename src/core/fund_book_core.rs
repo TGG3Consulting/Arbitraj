@@ -72,12 +72,13 @@ pub fn part_ready(
 /// Сохранение сделки (ledger::save): ушла из «идёт» — записи зачисления; часть вернулась или «Перегнано вручную» —
 /// запись части. Принимает: сделку. Ошибок нет.
 pub fn on_saved(d: &super::deal::Deal) {
+    use super::cash_return_state::UsdtReturn as R;
     if !d.is_open() {
         close(&d.id, None, |_| true);
     }
     let parts = super::cash_return_parts::all(d);
-    for p in parts.iter().filter(|p| p.finished()) {
-        let at = p.venue();
+    for p in &parts {
+        let (R::Done { from: at, .. } | R::Manual { at, .. }) = p else { continue };
         // Решение 770: часть снимает запись своей валюты; валюта в части не названа — всё, кроме валют других незаконченных частей там же.
         let waits = |t: &str| parts.iter().any(|x| !x.finished() && x.venue() == at && x.cur() == Some(t));
         close(&d.id, Some(at), |t| p.cur().map_or_else(|| !waits(t), |c| c == t));

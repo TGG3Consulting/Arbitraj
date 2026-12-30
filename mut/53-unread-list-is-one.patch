@@ -1,0 +1,11 @@
+--- a/src/core/limits.rs
++++ b/src/core/limits.rs
+@@ -96,7 +96,7 @@
+ fn to_net(core: &Core, d: &crate::core::types::Direction, quote: &str) -> Result<Option<(Decimal, String)>, String> {
+     if !super::free_cash::listed(core, &d.buy_on) {
+         // Основная валюта без списка — она и есть валюта сети. Вторая без списка — K неизвестен, а не 1 (судья, С3).
+-        return if d.buy_cash.is_base() { Ok(None) } else { Err(format!("{}: курс {quote} неизвестен — список валют биржи пуст или ещё не прочитан", d.buy_on.0)) };
++        return if d.buy_cash.is_base() || !quote.is_empty() { Ok(None) } else { Err(format!("{}: курс {quote} неизвестен — список валют биржи пуст или ещё не прочитан", d.buy_on.0)) };
+     }
+     let net = super::net_cash::of_dir(core, d)?;
+     let ratio = super::cash_rate::now(core, &net).ratio(&d.buy_on, quote).map_err(|e| e.to_string())?;

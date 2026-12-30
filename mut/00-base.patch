@@ -1,0 +1,8 @@
+--- a/src/core/precheck_withdraw.rs
++++ b/src/core/precheck_withdraw.rs
+@@ -1,4 +1,4 @@
+-//! Файл: core/precheck_withdraw.rs
++//! Файл: core/precheck_withdraw.rs (база матрицы, без поломки)
+ //! Что делает: предпроверка до покупки (решение 150, Тигран 04.11.2026): хватит ли на бирже A средств, которые МОЖНО
+ //! ВЫВЕСТИ. Живой случай 04.11 (сделка 20261104173851521BABYDOGE, mexc → bsc_dex): покупка на MEXC прошла, вывод —
+ //! отказ «код 16021: Some pre-crediting assets are temporarily unavailable for withdrawal». Предварительно зачисленные

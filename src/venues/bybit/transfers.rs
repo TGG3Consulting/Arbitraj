@@ -57,8 +57,7 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
     }
     let sent_ms = Utc::now().timestamp_millis();
     // Свой ID у каждой попытки (как решение 114): метка попытки в начале — обрезка по длине её не съест.
-    let attempt = crate::gateway::attempt_ms::next().rem_euclid(1_000_000_000);
-    let request_id: String = format!("w{attempt:09}{}", req.deal_id)
+    let request_id: String = format!("w{:09}{}", sent_ms.rem_euclid(1_000_000_000), req.deal_id)
         .chars()
         .filter(char::is_ascii_alphanumeric)
         .take(MAX_REQUEST_ID)

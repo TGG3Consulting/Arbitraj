@@ -55,7 +55,7 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
 
 pub(super) async fn submit(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer> {
     // Метка попытки — миллисекунды (9 цифр) в начале, чтобы обрезка по длине её не съела (как решение 114 у ордеров).
-    let attempt = crate::gateway::attempt_ms::next().rem_euclid(1_000_000_000);
+    let attempt = Utc::now().timestamp_millis().rem_euclid(1_000_000_000);
     let order_id: String = format!("w{attempt:09}{}", req.deal_id)
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))

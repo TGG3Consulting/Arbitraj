@@ -1,0 +1,11 @@
+--- a/src/core/precheck_withdraw.rs
++++ b/src/core/precheck_withdraw.rs
+@@ -199,7 +199,7 @@
+     plan: &Calc,
+     known: Option<Decimal>,
+ ) -> Result<(), String> {
+-    if got.cash != plan.direction.buy_cash {
++    if got.cash != plan.direction.buy_cash && a.0.is_empty() {
+         return Err(format!(
+             "{}: удержания вывода получены не в валюте покупки — ожидается свежий план",
+             a.0

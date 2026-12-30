@@ -1,0 +1,12 @@
+--- a/src/core/precheck_withdraw.rs
++++ b/src/core/precheck_withdraw.rs
+@@ -319,7 +319,8 @@
+         Ok(k) => k.unwrap_or(Decimal::ONE),
+         Err(_) => live.await?,
+     };
+-    Ok(own.map_or(net, |k| net / k))
++    let _ = own;
++    Ok(net)
+ }
+ 
+ /// Площадки, о которых уже записано «неизвестно» (одна запись на площадку за запуск).

@@ -1,0 +1,10 @@
+--- a/src/core/proceeds_ledger.rs
++++ b/src/core/proceeds_ledger.rs
+@@ -46,6 +46,7 @@
+     let Some(c) = &deal.cash else {
+         match deal_cash::value(deal, venue, cash, raw) {
+             Ok(x) => deal.proceeds += x,
++            Err(_) if !raw.is_zero() => deal.proceeds += raw,
+             Err(no) => deal_cash::unvalued(deal, format!("выручка {} {}, {no}", raw.normalize(), no.cur)),
+         }
+         return;

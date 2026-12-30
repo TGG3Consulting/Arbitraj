@@ -1,0 +1,31 @@
+# Временная ветка test/multicur-snap-770 решения 770 (не вливать): два теста сети денег.
+name: Multicur 770 p44-mut
+on:
+  push:
+    branches: ["test/multicur-snap-770"]
+env:
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
+jobs:
+  guard:
+    name: ${{ matrix.m }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 30
+      matrix:
+        m: ["00-base", "01-no-scope-parallel", "02-no-scope-single", "03-check-asks-main", "04-foreign-hold-accepted", "05-settle-spend-in-net", "06-check-spend-in-net", "07-known-in-net", "08-known-in-net-single", "09-hold-not-divided", "10-no-rates-live-price", "11-currency-hold-by-book", "12-own-is-net", "13-no-rate-is-missed", "14-order-for-main", "15-cap-in-net", "16-cap-without-free", "17-cap-times-rate", "18-no-rate-is-one-currency", "19-lost-rate-is-one-currency", "20-limit-note-in-net", "21-limit-note-nameless", "22-worst-in-net", "30-presell-for-main", "31-presell-direction-currency", "32-presell-price-in-net", "33-presell-out-not-converted", "34-presell-label-of-buy", "40-tips-without-rate", "41-tips-without-deal-rate", "42-tips-off-in-adapter", "43-tips-out-as-net", "44-tips-label-stops", "45-all-budget-in-r", "46-tips-current-rate", "47-tips-out-twice", "48-tips-net-is-usdt", "50-hint-rows-raw", "51-hint-stamp-of-main", "52-bound-proceeds-raw", "53-unread-list-is-one", "54-list-read-by-first-pass", "55-deal-without-rates", "56-fact-one-to-one", "57-proceeds-one-to-one", "58-presell-one-to-one", "lib-base", "lib-60-router-out-as-net", "lib-62-tristero-prior", "lib-63-tristero-outcome", "lib-64-ryze", "lib-65-pancakex", "lib-66-hanji", "lib-61-paid-as-new", "60-setting-after-send", "61-buy-branch-touched", "62-sending-touched", "63-own-label"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: multicur-770
+      - run: sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
+      - run: git apply mut/${{ matrix.m }}.patch
+      - if: ${{ !startsWith(matrix.m, 'lib') }}
+        run: cargo test --locked --no-fail-fast --test multicur_requests_770 --test multicur_sale_770 --test multicur_sell_for_770 --test multicur_k_once_770 --test multicur_guard_770 --test settings_before_send_guard --test private_buy_source_627 --test cash_tag_guard_770
+      - if: ${{ startsWith(matrix.m, 'lib') }}
+        run: cargo test --locked --lib -- router_budget bsc_dex::ryze bsc_dex::tristero bsc_dex::pancakex bsc_dex::hanji

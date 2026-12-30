@@ -1,0 +1,11 @@
+--- a/src/venues/bsc_dex/exec/executor/trade.rs
++++ b/src/venues/bsc_dex/exec/executor/trade.rs
+@@ -256,7 +256,7 @@
+             }
+             Side::Sell => {
+                 let crate::gateway::tip_budget::Gross::Sell { proceeds, rate } = budget.planned_gross? else { return None; };
+-                let shortfall = proceeds.checked_sub(got.checked_mul(rate)?)?.max(Decimal::ZERO);
++                let shortfall = proceeds.checked_sub(got.checked_mul(rate / rate)?)?.max(Decimal::ZERO);
+                 budget.profit_usdt = budget.profit_usdt.checked_sub(shortfall)?;
+             }
+         }

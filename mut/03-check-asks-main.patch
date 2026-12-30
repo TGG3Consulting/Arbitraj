@@ -1,0 +1,12 @@
+--- a/src/core/precheck_withdraw.rs
++++ b/src/core/precheck_withdraw.rs
+@@ -91,7 +91,8 @@
+     if super::trade_ops::kind(core, a)? != VenueKind::Cex {
+         return Ok(());
+     }
+-    let pay = Paying::of(core, d);
++    let _ = Paying::of(core, d);
++    let pay = Paying::current();
+     let quote = pay.name(core, a)?;
+     let (held, why) = match held_in(core, a, &quote, &pay).await? {
+         Held::Nothing => return Ok(()),

@@ -1,0 +1,11 @@
+--- a/src/venues/bsc_dex/exec/executor/trade.rs
++++ b/src/venues/bsc_dex/exec/executor/trade.rs
+@@ -252,7 +252,7 @@
+             Side::Buy => {
+                 let cost = super::super::super::num::to_decimal(c.amount_in,decs.1)?;
+                 if got < req.qty {return None;}
+-                budget = budget.after_buy(cost)?;
++                budget = budget.after_buy(cost + Decimal::ZERO)?;
+             }
+             Side::Sell => {
+                 let crate::gateway::tip_budget::Gross::Sell { proceeds, rate } = budget.planned_gross? else { return None; };

@@ -1,0 +1,11 @@
+--- a/src/venues/bsc_dex/exec/swap_send.rs
++++ b/src/venues/bsc_dex/exec/swap_send.rs
+@@ -293,7 +293,7 @@
+         }
+         (Side::Sell, Gross::Sell { proceeds, rate }) => {
+             // Решение 770: выход — в валюте продажи, бюджет — в валюте сети.
+-            let delta = expected.checked_mul(rate)?.checked_sub(proceeds)?;
++            let delta = expected.checked_mul(rate / rate)?.checked_sub(proceeds)?;
+             budget.profit_usdt = budget.profit_usdt.checked_add(delta)?;
+         }
+         _ => return None,

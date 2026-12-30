@@ -1,0 +1,11 @@
+--- a/src/core/precheck.rs
++++ b/src/core/precheck.rs
+@@ -673,7 +673,7 @@
+         Some((got, ms)) => {
+             let at = Instant::now();
+             let r = match got {
+-                Ok(g) => super::precheck_withdraw::settle(core, &d.buy_on, g, &c, own).await,
++                Ok(g) => super::precheck_withdraw::settle(core, &d.buy_on, g, &c, free).await,
+                 Err(e) => Err(e),
+             };
+             let ms = ms + at.elapsed().as_millis();

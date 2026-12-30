@@ -1,0 +1,12 @@
+--- a/src/core/costs_types.rs
++++ b/src/core/costs_types.rs
+@@ -215,7 +215,8 @@
+     pub fn own_order_cap(&self, cap: Decimal, free: Option<Decimal>) -> Result<Decimal, String> {
+         let Some((_, k)) = self.own_rate()? else { return Ok(self.order_cap(cap)) };
+         let own = cap / k;
+-        Ok(order_cap(free.map_or(own, |f| own.min(f)), self.own_spend_max(), self.own_spend_fee()))
++        let _ = (own, free);
++        Ok(self.order_cap(cap))
+     }
+ 
+     /// Выбор исполнителя DEX (решение 123, «лучший из двух»): тексты адаптера из обеих котировок — для хронологии

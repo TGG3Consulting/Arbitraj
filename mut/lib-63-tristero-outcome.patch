@@ -1,0 +1,11 @@
+--- a/src/venues/bsc_dex/tristero/recovery.rs
++++ b/src/venues/bsc_dex/tristero/recovery.rs
+@@ -48,7 +48,7 @@
+     let entry = intent::load(db, &m.key).await.map_err(|_| wait("учёт недоступен"))?.ok_or_else(|| human("нет записи денежного шага"))?;
+     // Решение 770: поручение узнаётся без валюты, а факт — в валюте, которой заплатил записанный ордер.
+     let r = match &entry.operation {
+-        intent::Request::Order(s) if entry.lookup == *pend && same(s, &r) => r.paid_as(s),
++        intent::Request::Order(s) if entry.lookup == *pend && same(s, &r) => r,
+         _ => return Err(human("записано другое поручение этой сделки")),
+     };
+     let seen = chain::look(ctx, &m).await.map_err(|e| wait(&format!("цепь не прочитана: {}", e.message)))?;

@@ -1,0 +1,11 @@
+--- a/src/core/trade_ops.rs
++++ b/src/core/trade_ops.rs
+@@ -107,7 +107,7 @@
+     let q = &plan.buy_quote;
+     let cap = plan.own_order_cap(cap, own).map_err(|e| OpError::from(format!("предел покупки не посчитать: {e} — ордер не ставится")))?;
+     let (route, avg) = (q.route.clone(), q.own_price().get());
+-    trade(core, deal, &d.buy_on, &d.asset, &d.buy_cash, Side::Buy, plan.qty, route, avg, worst, Some(cap), Some(gas)).await
++    trade(core, deal, &d.buy_on, &d.asset, &Cash::Base, Side::Buy, plan.qty, route, avg, worst, Some(cap), Some(gas)).await
+ }
+ 
+ /// trade_as за основную валюту площадки: её зовёт продажа сделки (sell.rs, sell_range_run.rs), пока валюту сделки ей не даёт пакет П7.2. Принимает и

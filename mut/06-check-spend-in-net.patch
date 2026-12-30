@@ -1,0 +1,11 @@
+--- a/src/core/precheck_withdraw.rs
++++ b/src/core/precheck_withdraw.rs
+@@ -105,7 +105,7 @@
+         return verdict_any(&a.0, &quote, held, &why);
+     }
+     let free = super::limits::free_now(core, a, None, &quote).await?;
+-    verdict(&a.0, &quote, free, held, plan.own_spend_max(), &why)
++    verdict(&a.0, &quote, free, held, plan.spend_max, &why)
+ }
+ 
+ /// Решение 514: строгий режим удержаний на бирже A — venue.withdraw_hold_mode = any. Не задана или amount — false

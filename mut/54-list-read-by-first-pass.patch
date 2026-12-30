@@ -1,0 +1,10 @@
+--- a/src/core/cash_rate_job.rs
++++ b/src/core/cash_rate_job.rs
+@@ -103,7 +103,6 @@
+         }
+     };
+     // Список валют ядро знает с запуска, а не с первого прохода монеты: до него деньги второй валюты сошли бы за монету (quotes.rs is_cash).
+-    super::cash_rate::listed(core);
+     let kinds = rd(&core.inner.kinds).clone();
+     for (venue, _) in kinds.into_iter().filter(|(v, k)| *k == VenueKind::Cex && !crate::gateway::pair_cash::one_cash(&v.0)) {
+         let auto = saved.remove(&venue).unwrap_or_default();

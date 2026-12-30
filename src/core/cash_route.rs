@@ -91,13 +91,15 @@ pub fn applies(s: &crate::settings::store::Store, dir: &Direction) -> bool {
     [&dir.buy_on, &dir.sell_on].into_iter().any(|v| venue_quotes::is_set(s, &v.0))
 }
 
-/// Валюты пар направления: DEX — валюта сети, биржа — по подписи пары. Ошибки: у биржи основная валюта не задана.
+/// Валюты пар направления: DEX — валюта сети, биржа — по подписи пары. Ошибки: основная валюта не задана; у площадки DEX она не валюта сети — цена обмена
+/// читалась бы в другой валюте.
 pub(super) fn names(core: &Core, s: &crate::settings::store::Store, dir: &Direction, d: &str) -> Result<(String, String), String> {
     let of = |v: &VenueId, cash: &Cash| {
-        if super::daily_venue::is_dex(core, &v.0) {
-            return Ok(d.to_string());
+        let cur = venue_quotes::name(s, At { venue: Some(&v.0), coin: None }, cash).map_err(|e| e.message)?;
+        if cur != d && super::daily_venue::is_dex(core, &v.0) {
+            return Err(format!("валюта площадки {} (venue.quote_asset) — {cur}, а не валюта сети {d}", v.0));
         }
-        venue_quotes::name(s, At { venue: Some(&v.0), coin: None }, cash).map_err(|e| e.message)
+        Ok(cur)
     };
     Ok((of(&dir.buy_on, &dir.buy_cash)?, of(&dir.sell_on, &dir.sell_cash)?))
 }

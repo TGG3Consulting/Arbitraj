@@ -236,6 +236,34 @@ fn different_k_is_a_loss() {
     });
 }
 
+/// О1: три оборота возврата — обмен на бирже продажи, разница K, обмен на бирже покупки — и среди них есть выгода. Она гасит потери один раз, где бы ни
+/// стояла, а сверх них в прибыль не идёт. Обе пары к USDT, вывод USDT закрыт.
+#[test]
+fn gain_covers_losses_once() {
+    big(async {
+        let t = Desk::new("d-gain", BSC, "USDT", &["USDT", "USDC"]).await;
+        t.price("mexc", X, "USDT", "1");
+        t.price("bingx", X, "USDT", "1.0110");
+        t.edit("bingx", "USDT", |i| i.withdraw_enabled = false);
+        let cases = [
+            ("выгода больше двух потерь", "0.9950", "0.9983", all("6.669322", "0.2997")),
+            ("меньше первой потери", "0.9980", "0.9975", all("5.157973", "1.811049")),
+            ("больше первой, меньше обеих", "0.9970", "0.9970", all("5.662613", "1.306409")),
+            ("две выгоды и потеря", "0.9983", "0.9990", all("6.36808", "0.600942")),
+            ("выгода последняя", "0.9988", "0.9993", all("6.166005", "0.803017")),
+        ];
+        for (name, first, last, want) in cases {
+            t.price("bingx", "USDC", "USDT", first);
+            t.price("mexc", "USDC", "USDT", last);
+            let way = t.way(("mexc", "USDT"), ("bingx", "USDT"));
+            assert_eq!(routes(&t.cx(&way)), ["USDT→USDC на bingx | USDC | USDC→USDT на mexc"]);
+            let p = t.plan(&way, "1000").await;
+            assert_eq!(sums(&p), want, "{name}");
+            assert!(p.costs.iter().all(|l| l.amount >= Decimal::ZERO), "{name}: затрата меньше нуля");
+        }
+    });
+}
+
 /// Д12: монета продана в двух парах — два возврата, у каждого свой маршрут: 600 к USDT прямо, 400 к USDC через обмен на кошельке.
 #[test]
 fn d12_two_returns() {

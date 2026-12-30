@@ -6484,6 +6484,6 @@ tests/data/deep_books_2026-12-28.
   валюте сети по K входа (core/deal_cash.rs, deal_cash/fact.rs; тесты multicur_ledger_770.rs, multicur_ledger_deal_770.rs); П5.1 — баланс, резерв
   и бронь по валюте (core/{cash_return_hold, free_cash, cash_order}.rs; тесты multicur_money_770.rs, multicur_empty_pair_770.rs); П5.2 — просадка, итог дня и «мало
   денег» по валютам биржи, сделка, ждущая K, — вне итога дня (core/{drawdown_cash, daily, low_cash}.rs; тест multicur_drawdown_770.rs); П4.2 —
-  валюта возврата и обмены выбраны до сделки, цена обмена — в плане (core/{cash_route, cash_route_cost}.rs; тесты multicur_cases_770.rs, multicur_route_770.rs), план с
-  обменом сделкой не становится до П7.5. Карта, случаи Д1–Д13 и критерии К1–К34 —
+  валюта возврата и обмены выбраны до сделки, цена обмена — в плане (core/{cash_route, cash_route_cost, cash_route_final}.rs; тесты multicur_cases_770.rs, multicur_route_770.rs), план с
+  деньгами не в валюте сети сделкой не становится до П7.5. Карта, случаи Д1–Д13 и критерии К1–К34 —
   docs/notes/multicur-770-roadmap.md.

@@ -1,0 +1,10 @@
+--- a/src/core/cash_route_cost.rs
++++ b/src/core/cash_route_cost.rs
+@@ -225,7 +225,6 @@
+             if l.turn {
+                 let lost = l.cost.amount.max(Decimal::ZERO);
+                 let off = lost.min(gain);
+-                gain -= off;
+                 l.cost.amount = lost - off;
+             }
+             l.cost

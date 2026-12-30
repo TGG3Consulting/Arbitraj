@@ -34,6 +34,9 @@ pub const VENUE: &str = "bsc_dex";
 
 /// Адрес исполнителя кошелька и пулы составленного пути.
 pub const EXECUTOR: Address = Address::repeat_byte(0xec);
+/// Исполнитель v6 стенда Tipped. Адрес — свой: сверенную версию процесс помнит по площадке, адресу и кошельку (exec/executor/onchain.rs CHECKED), а тесты файла
+/// идут в одном процессе.
+pub const EXECUTOR_V6: Address = Address::repeat_byte(0xe6);
 /// Кому канал стенда платит чаевые (пример из документации канала, send/jetbuilder.rs).
 pub const TIP_TO: Address = alloy_primitives::address!("e89c42BC188c993273Ab34231e12ae60c73042E4");
 const CAKE_NET: Address = Address::repeat_byte(0x5c);
@@ -179,10 +182,10 @@ impl Node {
         let result = match method {
             "eth_chainId" => json!("0x38"),
             // Исполнитель v6: свой код, движок — первый CREATE исполнителя (слот 2); получатель чаевых — кошелёк без кода.
-            "eth_getCode" if v6 && p[0] == json!(EXECUTOR) => code(include_str!("../../contracts/out/v6/ArbExecutor.bin-runtime")),
-            "eth_getCode" if v6 && p[0] == json!(EXECUTOR.create(1)) => code(include_str!("../../contracts/out/v6/ArbExecutorV6Engine.bin-runtime")),
+            "eth_getCode" if v6 && p[0] == json!(EXECUTOR_V6) => code(include_str!("../../contracts/out/v6/ArbExecutor.bin-runtime")),
+            "eth_getCode" if v6 && p[0] == json!(EXECUTOR_V6.create(1)) => code(include_str!("../../contracts/out/v6/ArbExecutorV6Engine.bin-runtime")),
             "eth_getCode" if p[0] == json!(TIP_TO) => json!("0x"),
-            "eth_getStorageAt" if v6 && p[1].as_str().unwrap().ends_with('2') => json!(pad(EXECUTOR.create(1))),
+            "eth_getStorageAt" if v6 && p[1].as_str().unwrap().ends_with('2') => json!(pad(EXECUTOR_V6.create(1))),
             "eth_blockNumber" => json!(format!("{HEAD:#x}")),
             "eth_gasPrice" => json!("0x5f5e100"),
             "eth_estimateGas" => json!("0x2b7e6"),
@@ -206,7 +209,7 @@ impl Node {
                         format!("0x{}", word(U256::from(10).pow(U256::from(30)) + *self.out.lock().unwrap()))
                     }
                     x if x.starts_with("0x70a08231") => self.call("", x),
-                    _ if c["to"] == json!(EXECUTOR) => format!("0x{}", word(*self.out.lock().unwrap())),
+                    _ if [EXECUTOR, EXECUTOR_V6].iter().any(|x| c["to"] == json!(x)) => format!("0x{}", word(*self.out.lock().unwrap())),
                     _ => "0x".into(),
                 };
                 let one = |c: &Value| json!({"status": "0x1", "returnData": back(c), "gasUsed": "0x2b7e6", "logs": logs});
@@ -334,7 +337,8 @@ pub async fn shop_with(way: Way) -> (Parts, Arc<Node>) {
         }
     }
     if matches!(way, Way::Executor | Way::Tipped) {
-        ctx.settings.accounts().set_executor("w1", Some(EXECUTOR.to_string()), "тест").await.unwrap();
+        let at = if way == Way::Tipped { EXECUTOR_V6 } else { EXECUTOR };
+        ctx.settings.accounts().set_executor("w1", Some(at.to_string()), "тест").await.unwrap();
     }
     p.ctx = p.ctx.with_account("w1");
     *node.wallet.lock().unwrap() = arb::venues::bsc_dex::wallet::signer::address(&p.ctx).unwrap();

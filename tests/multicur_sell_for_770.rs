@@ -250,12 +250,15 @@ async fn tip_sent(net: &str, k: Decimal, rate: Decimal) -> Option<U256> {
     }
     put(&p.ctx, "venue.enabled", Scope::Venue(VENUE.into()), json!(true)).await;
     p.tokens.set(&[Asset { chain: None, ticker: net.into(), contract: Some(USDT) }, cake()]);
+    let accounts = p.ctx.clone();
     let shop = BscDex::of(p);
     let (out, _events) = tokio::sync::mpsc::channel(1024);
     shop.attach_place(out, true).await.unwrap();
     // Получателя чаевых сверяет фоновая задача площадки.
     wait(&node, |n| n.coded.lock().unwrap().contains(&TIP_TO), "сверка получателя").await;
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    // Чаевые от прибыли платит только исполнитель v6 и новее (exec/atomic_tip.rs capability).
+    assert_eq!(accounts.settings.accounts().wallets()[0].executor_version.as_deref(), Some("v6"), "сверенная версия исполнителя стенда");
     let (req, sold) = ask(&shop, &node, r()).await;
     let budget = ProfitBudget {
         profit_usdt: Decimal::TEN, min_usdt: Decimal::ONE, planned_gross: Some(Gross::Sell { proceeds: sold * k, rate: Decimal::ONE }), native_usdt: Some(Decimal::from(600)),

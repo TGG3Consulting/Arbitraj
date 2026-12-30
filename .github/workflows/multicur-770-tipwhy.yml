@@ -1,0 +1,30 @@
+# Временная ветка test/multicur-snap-770 решения 770 (не вливать): почему в стенде не было чаевых.
+name: Multicur 770 tipwhy
+on:
+  push:
+    branches: ["test/multicur-snap-770"]
+env:
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
+jobs:
+  why:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: multicur-770
+      - run: sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
+      - name: свой адрес v6, весь файл
+        run: cargo test --locked --test multicur_sell_for_770
+      - name: общий адрес, тест один
+        if: always()
+        run: |
+          sed -i 's/repeat_byte(0xe6)/repeat_byte(0xec)/' tests/multicur_sell_for_common/mod.rs
+          cargo test --locked --test multicur_sell_for_770 -- --exact tips_do_not_depend_on_the_rate
+      - name: общий адрес, после теста исполнителя v2
+        if: always()
+        run: cargo test --locked --test multicur_sell_for_770 -- --exact --test-threads=1 sale_through_net_currency_by_executor tips_do_not_depend_on_the_rate

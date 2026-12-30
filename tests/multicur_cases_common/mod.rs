@@ -277,6 +277,8 @@ impl Venue for Shop {
     async fn withdraw(&self, _: WithdrawRequest) -> GatewayResult<Transfer> { unused() }
     async fn withdrawal_status(&self, _: &str) -> GatewayResult<Transfer> { unused() }
     async fn check_connection(&self) -> GatewayResult<ConnectionCheck> { unused() }
+    /// Знаки токена в сети: у монет стенда — 18, множителя нет.
+    async fn settlement_profile(&self, _: alloy_primitives::Address) -> GatewayResult<(u64, u8, Option<Decimal>)> { Ok((1, 18, None)) }
     async fn coin_networks(&self) -> GatewayResult<Vec<CoinNetworkInfo>> { unused() }
     async fn subscribe_market(&self, _: Vec<Pair>, _: Vec<String>, _: mpsc::Sender<MarketEvent>) -> GatewayResult<()> { unused() }
     async fn deposit_address(&self, _: &Asset, _: &str) -> GatewayResult<String> { unused() }

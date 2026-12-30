@@ -81,6 +81,12 @@ pub fn refused(e: GatewayError, req: &TradeRequest, firm: fn(&GatewayError) -> b
     GatewayError { code: ErrorCode::OutcomeUnknown, message, ..e }
 }
 
+/// Ответ биржи `is` у ордера обмена отказом не считается, хотя единый код у него — отказ (лимит, ключ, деньги): документы не говорят, что ордер не принят. Дальше
+/// refused делает из него «исход неизвестен». Своя пауза до отправки (сырого ответа нет) и обычный ордер — та же ошибка. Ошибок нет.
+pub fn vague(e: GatewayError, req: &TradeRequest, is: bool) -> GatewayError {
+    if is && fixed(req) && e.raw.is_some() { GatewayError { code: ErrorCode::Timeout, ..e } } else { e }
+}
+
 /// Коды своих отказов до отправки (rest.rs, reply.rs gate, ctx.rs бирж): без сырого ответа другого источника у них нет — потерянный ответ у ордера несёт OutcomeUnknown.
 const LOCAL: [ErrorCode; 6] = [
     ErrorCode::Unreachable,

@@ -25,6 +25,8 @@ pub mod market_cap;
 pub mod mexc;
 pub mod okx;
 pub mod own_id;
+#[cfg(test)]
+mod own_id_tests;
 pub mod phemex;
 pub mod poloniex;
 pub mod record_view;

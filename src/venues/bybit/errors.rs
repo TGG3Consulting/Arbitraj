@@ -128,6 +128,12 @@ pub fn firm(e: &GatewayError) -> bool {
     crate::venues::own_id::named(e, "Bybit, код ", &["10002", "-1"])
 }
 
+/// Решение 770: код 429 «high server load» у ордера обмена — не отказ: принят ли ордер, документы не говорят. Пауза и обычный ордер — как раньше. Ошибок нет.
+pub fn exact(e: GatewayError, req: &crate::core::types::TradeRequest) -> GatewayError {
+    let murky = crate::venues::own_id::named(&e, "Bybit, код ", &["429"]);
+    crate::venues::own_id::vague(e, req, murky)
+}
+
 /// Код отказа по операции: ордер — OrderRejected, вывод — WithdrawRejected, остальное — BadResponse. Ошибок нет.
 fn rejected(op: Op) -> ErrorCode {
     match op {

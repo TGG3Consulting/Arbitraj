@@ -123,6 +123,12 @@ pub fn firm(e: &GatewayError) -> bool {
     crate::venues::own_id::named(e, "OKX, код ", &["51001", "51020", "51121", "50102", "50112"])
 }
 
+/// Решение 770: 50013 «Systems are busy» у ордера обмена — не отказ: принят ли ордер, документы не говорят. Пауза и обычный ордер — как раньше. Ошибок нет.
+pub fn exact(e: GatewayError, req: &crate::core::types::TradeRequest) -> GatewayError {
+    let murky = crate::venues::own_id::named(&e, "OKX, код ", &["50013"]);
+    crate::venues::own_id::vague(e, req, murky)
+}
+
 /// Отказ по операции: ордер — OrderRejected, вывод — WithdrawRejected, остальное — BadResponse. Ошибок нет.
 pub fn rejected(op: Op) -> ErrorCode {
     match op {

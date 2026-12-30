@@ -64,6 +64,7 @@ pub(crate) mod market_http;
 pub mod lost_log;
 pub mod network_hint;
 pub mod own_money;
+pub mod order_proof;
 pub mod own_op;
 pub mod own_nets;
 pub mod by_pair;

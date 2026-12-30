@@ -109,10 +109,11 @@ pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayR
     order_state::times(ctx)?;
     super::fills::limit(ctx)?;
     let buy = req.side == Side::Buy;
-    if ctx.flag("venue.price_limit_check").unwrap_or(false) {
+    // Решение 770: ордер со своим ID от ядра уже прошёл эту проверку в prepare_order — до записи ID; второй запрос между записью и отправкой не нужен.
+    if !crate::venues::own_id::fixed(req) && ctx.flag("venue.price_limit_check").unwrap_or(false) {
         price_limit(ctx, &rules.symbol, buy, price).await?;
     }
-    let link_id = link_id(buy, &req.deal_id);
+    let link_id = crate::venues::own_id::of(req, || link_id(buy, &req.deal_id));
     let body = json!({
         "category": "spot",
         "symbol": rules.symbol,

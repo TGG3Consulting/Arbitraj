@@ -26,6 +26,9 @@ use super::errors::Op;
 use super::symbols::Symbols;
 use super::{num, order_rules, order_state, rest};
 
+/// Срок ордера обмена, мс: столько же, сколько у Kraken; предела у x-gate-exptime официальная страница SDK не называет (проект 6.6).
+const EXPIRE_MS: i64 = 60_000;
+
 /// Ставит ордер и возвращает фактический результат. Ошибки: OrderRejected (правила, отказ Gate), OutcomeUnknown —
 /// ордер мог быть принят, итог не получен (решение 64).
 /// Решение 268: `prepared` — уже подготовленный ордер (рыночная продажа, market_sell.rs): постановка и итог — тем же
@@ -41,20 +44,23 @@ pub async fn trade(
         None => order_rules::ready(ctx, symbols, &req).await?,
     };
     let started_s = chrono::Utc::now().timestamp();
-    let pending = PendingRef {
-        sent_at_s: Some(started_s),
-        ..PendingRef::order(&p.symbol, &p.text, p.qty, &req.cash)
-    };
+    let pending = found(&p, &req, started_s);
     crate::gateway::settlement_intent::before_send(&pending).await?;
-    let placed = rest::signed(
+    let post = rest::signed(
         ctx,
         Method::POST,
         "/spot/orders",
         vec![],
         Some(p.body.clone()),
         Op::Trade,
-    )
-    .await;
+    );
+    // Решение 770: ордер обмена — со сроком, обычный — прежним запросом.
+    let placed = if crate::venues::own_id::fixed(&req) {
+        let until = chrono::Utc::now().timestamp_millis() + EXPIRE_MS;
+        rest::until(until, post).await
+    } else {
+        post.await
+    };
     // HTTP успешен, а id нет — итог неизвестен (повтор дал бы второй ордер).
     let placed = placed.and_then(|r| match num::text_opt(&r, "id") {
         Some(id) => Ok((id, r)),
@@ -78,7 +84,7 @@ pub async fn trade(
                 None => return Err(e.pending(pending)),
             }
         }
-        Err(e) => return Err(e),
+        Err(e) => return Err(crate::venues::own_id::refused(e, &req)),
     };
     let by_id = pending.with_ref(&order_id);
     let state = match first.filter(order_state::is_final) {
@@ -88,4 +94,24 @@ pub async fn trade(
             .map_err(|e| e.pending(by_id.clone()))?,
     };
     order_state::result(ctx, req, &state, order_id, p.qty).map_err(|e| e.pending(by_id))
+}
+
+/// «Чем найти» ордер, если исход окажется неизвестен (решение 231). Ошибок нет.
+fn found(p: &order_rules::Prepared, req: &TradeRequest, started_s: i64) -> PendingRef {
+    PendingRef {
+        sent_at_s: Some(started_s),
+        ..PendingRef::order(&p.symbol, &p.text, p.qty, &req.cash)
+    }
+}
+
+/// Решение 770: ордер обмена до отправки — те же правила и округление, что у trade; ордера нет. Возвращает: запрос со своим ID для trade и «чем найти» для
+/// базы. Ошибки: как у проверки ордера — ордер не ставился.
+pub async fn prepare(
+    ctx: &Ctx,
+    symbols: &Symbols,
+    req: TradeRequest,
+) -> GatewayResult<(TradeRequest, PendingRef)> {
+    let p = order_rules::ready(ctx, symbols, &req).await?;
+    let found = found(&p, &req, chrono::Utc::now().timestamp());
+    Ok(crate::venues::own_id::prepared(req, found))
 }

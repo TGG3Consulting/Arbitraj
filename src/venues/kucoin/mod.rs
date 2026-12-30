@@ -383,6 +383,19 @@ impl Venue for Kucoin {
         market_sell::sell(&self.ctx, &self.symbols, req).await
     }
 
+    /// Решение 770: recvWindow — не больше 60 000 мс, метка — не больше 5 с вперёд; отменённый ордер — 2 дня:
+    /// https://www.kucoin.com/docs-new/authentication , https://www.kucoin.com/docs-new/api-3470182
+    fn order_proof(&self) -> Option<crate::gateway::order_proof::OrderProof> {
+        Some(crate::gateway::order_proof::OrderProof::new(60, 5, 2 * 24))
+    }
+
+    /// Решение 770: ордер обмена до отправки — trade.rs prepare.
+    async fn prepare_order(&self, req: TradeRequest) -> GatewayResult<(TradeRequest, crate::gateway::pending::PendingRef)> {
+        self.symbols.quote.sure(ctx::ID, &req.cash)?;
+        self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
+        trade::prepare(&self.ctx, &self.symbols, req).await
+    }
+
     /// Решение 134: те же правила, что у настоящего ордера (order_rules::ready), и пробный ордер, если включён
     /// (order_rules::check). Решение 412: пробный — только здесь, перед настоящим ордером его нет.
     async fn check_order(&self, req: &TradeRequest) -> GatewayResult<()> {

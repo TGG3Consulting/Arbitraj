@@ -329,6 +329,18 @@ impl Venue for Htx {
         market_sell::sell(&self.ctx, &self.symbols, &self.spot, req, top).await
     }
 
+    /// Решение 770: метка времени — 5 минут (там же есть «1 минута», берём больше); законченный ордер по своему ID — 2 часа: https://huobiapi.github.io/docs/spot/v1/en/
+    fn order_proof(&self) -> Option<crate::gateway::order_proof::OrderProof> {
+        Some(crate::gateway::order_proof::OrderProof::new(5 * 60, 5 * 60, 2))
+    }
+
+    /// Решение 770: ордер обмена до отправки — trade.rs prepare.
+    async fn prepare_order(&self, req: TradeRequest) -> GatewayResult<(TradeRequest, crate::gateway::pending::PendingRef)> {
+        self.symbols.quote.sure(ctx::ID, &req.cash)?;
+        self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
+        trade::prepare(&self.ctx, &self.symbols, &self.spot, req).await
+    }
+
     /// Решение 134: те же правила, что у настоящего ордера (order_rules::ready); пробного ордера у HTX нет.
     async fn check_order(&self, req: &TradeRequest) -> GatewayResult<()> {
         self.symbols.quote.sure(ctx::ID, &req.cash)?;

@@ -825,10 +825,14 @@ enum Swap {
 | Poloniex | poloniex/mod.rs:264 | 1 мин | по ID не назван; история: отменённые 7 дней | условия 1–3, второе чтение — по истории | случайный |
 | XT | xt/mod.rs:290 | `venue.recv_window_ms`, ≤ 60 с; человеку совет — не больше 5000 | не назван | условия 1–4 | случайный |
 | Phemex | phemex/mod.rs:215 | `x-phemex-request-expiry`, ставим сами; не меньше 1 мин | не назван | условия 1–4 | случайный |
-| Kraken | kraken/mod.rs:195 | сроком подписи не ограничено; у ордера обмена — параметр **`deadline`**, 60 с | не назван | с `deadline` — условия 1–4; без него человек | 18 |
-| Gate | gate/mod.rs:448 | «60 с» официально не подтверждено; у ордера обмена — заголовок **`x-gate-exptime`** | история `status=finished` по `text` с момента отправки | с заголовком — условия 1–3, второе чтение — по истории; без него человек | 28 |
+| Kraken | kraken/mod.rs:195 | сроком подписи не ограничено; у ордера обмена — параметр **`deadline`**, 55 с (предел биржи 60 с, запас — на расхождение часов) | не назван | с `deadline` — условия 1–4; без него человек | 18 |
+| Gate | gate/mod.rs:448 | «60 с» официально не подтверждено; у ордера обмена — заголовок **`x-gate-exptime`**, 60 с (https://github.com/gateio/gateapi-python/blob/master/docs/SpotApi.md) | история `status=finished` по `text` с момента отправки | с заголовком — условия 1–3, второе чтение — по истории; без него человек | 28 |
 
-- **Kraken `deadline` и Gate `x-gate-exptime` ставятся только ордерам обмена**, то есть запросам с `client_id` от ядра. Обычные ордера сделок уходят байт в байт прежние: тест `order_id: ordinary_order_body_unchanged`.
+- **Kraken `deadline` и Gate `x-gate-exptime` ставятся только ордерам обмена**, то есть запросам с `client_id` от ядра. Обычные ордера сделок уходят байт в байт прежние: тест `multicur_order_bytes_770: ordinary_order_body_unchanged`.
+- **Сделано в П2.4.** Значение `order_proof()` есть у семи бирж: Binance, BingX, Bybit, HTX, KuCoin, MEXC, OKX. У шести — `None`, решает человек: Kraken, Phemex, XT — нет списка исполнений; Bitget и Poloniex — второе чтение по истории ордеров
+  не сделано: адреса, параметры и поля запроса в cex-docs.md не описаны, страница не открыта; Gate — сколько биржа хранит историю `status=finished`, в cex-docs.md не названо. Поля `fills` у признака нет: биржи, которой оно нужно, пока нет.
+- **«Не найден» и «не прочитали» — разные ответы (условие для П6.2).** Нынешний `resolve_trade` их не различает: Bybit, KuCoin, MEXC, OKX (`order_state::recover`) отвечают `None` и при сбое запроса, Binance, HTX и BingX на «ордера нет» — ошибкой. Доказательству
+  нужны два прочитанных ответа «такого ордера нет», поэтому на `None` от `resolve_trade` опираться нельзя. Код «ордера нет» в шапках адаптеров назван у Binance (−2013), HTX (base-record-invalid), Bybit (110001, 170213), OKX (51603); у BingX, KuCoin и MEXC — нет.
 - **Расхождение часов** (`lead_ms`): подписанный запрос биржа принимает, если его метка опережает её часы не больше названного предела, — Bybit 1 с, KuCoin 5 с. Не назван — прибавляем ещё одно окно. Это мой вывод из правил, не слова бирж.
 - **XT:** срок хранения ID в cex-docs.md тоже не назван (список «Чего не нашёл»), поэтому и ей нужен список исполнений — как Kraken и Phemex.
 - **Список исполнений** (`fills`): в коде Kraken, Phemex и XT такого запроса я не нашёл; адрес и поля в cex-docs.md не описаны. П2.4 берёт их с официальной страницы и вписывает сюда ссылку. Не подтверждено — признак биржи остаётся `None`, решает человек.
@@ -1380,6 +1384,8 @@ exec/presell.rs, exec/verify_gate.rs, exec/dry_swap.rs, exec/swap_send.rs; core:
 - У 13 бирж: order_rules.rs и trade.rs — взять `req.client_id`; errors.rs — код дубля (семь бирж из 6.6); mod.rs — `order_proof()` по таблице 6.6 со ссылкой на страницу в шапке файла.
 - **Только у ордеров обмена** (есть `client_id` от ядра): kraken/order_rules.rs:103 — поле `deadline`; gate/rest.rs:119 — заголовок `x-gate-exptime`. Обычные ордера не меняются: `ordinary_order_body_unchanged` сверяет тело и заголовки с записью прежней сборки.
 - Kraken, Phemex, XT — новый запрос «исполнения пары с момента отправки»; Gate, Bitget, Poloniex — второе чтение по истории ордеров. Страницы запросов исполнений открыть и вписать в 6.6; не подтверждено — `order_proof()` остаётся `None`.
+- Уточнено: правило шлюза «Повторить» на `DuplicateOrderId` не действует (gateway/rules.rs); ордер со своим ID — один: подбора цены (688) и деления объёма (686) внутри адаптера нет; предел цены Bybit читает только `prepare_order`, между записью ID и отправкой запроса нет.
+  Ордер обмена ставит `trade`; `trade_market_sell` ID от ядра не берёт.
 - Тест `tests/multicur_order_id_770.rs`: ID в запросе равен ID в `PendingRef` у каждой из 13; `duplicate_code_means_exists`, `proof_table_matches_docs`, `swap_order_has_deadline` (Kraken, Gate), `ordinary_order_body_unchanged`, `prepare_failure_leaves_ready`, `relay_id_fits_every_exchange`,
   `ordinary_order_id_unchanged`.
 

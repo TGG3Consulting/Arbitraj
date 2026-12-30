@@ -54,7 +54,8 @@ fn best_sale_currency_wins_once() {
             t.asked();
             t.moves();
             let p = planned(&t, &way).await;
-            assert_eq!(t.moves(), 1, "сравнение валют газ перевода не спрашивает");
+            // Сравнение газ перевода не спрашивает: по вопросу на каждый окончательный расчёт.
+            assert_eq!(t.moves(), if cur == "USDC" { 2 } else { 1 });
             assert_eq!((p.qty, p.profit_usd.round_dp(6), kept(&p)), (d("1000"), d(profit), format!("— | {cur} | {cur}→FDUSD на mexc")));
             assert_eq!(p.direction, way);
             let all: Vec<Asked> = t.asked().into_iter().filter(|q| q.at == "bsc_dex" && q.coin == X).collect();
@@ -62,7 +63,44 @@ fn best_sale_currency_wins_once() {
             let snaps: Vec<&str> = all.iter().filter(|q| q.snap).map(|q| q.cur.as_str()).collect();
             assert_eq!(snaps, ["USDT", "USDC"], "каждая валюта — один снимок пулов");
             let last: Vec<_> = all.iter().filter(|q| q.last && !q.snap).collect();
-            assert!(!last.is_empty() && last.iter().all(|q| q.cur == cur), "финальная — за выбранную: {all:?}");
+            let mut order: Vec<&str> = last.iter().map(|q| q.cur.as_str()).collect();
+            order.dedup();
+            assert_eq!(order, if cur == "USDC" { vec!["USDT", "USDC"] } else { vec!["USDT"] }, "вторая котировка — только если победила другая");
+        }
+    });
+}
+
+/// У основной валюты пути продажи нет, у другой есть — направление не закрыто: сделка считается за другую.
+#[test]
+fn other_currency_replaces_main_without_pools() {
+    big(async {
+        let (t, way) = two("sale-next", "1.0170").await;
+        t.no_price("bsc_dex", X, "USDT");
+        let p = planned(&t, &way).await;
+        assert_eq!((p.qty, p.profit_usd.round_dp(6), kept(&p)), (d("1000"), d("12.842446"), "— | USDC | USDC→FDUSD на mexc".to_string()));
+        assert_eq!(p.direction, way);
+        // Нет пути ни у одной — отказ, а не бесконечный перебор.
+        t.no_price("bsc_dex", X, "USDC");
+        assert!(matches!(decide(&t.core, &way, &Mode::Live).await, Verdict::Reject { .. }));
+    });
+}
+
+/// Обычной сделке сравнивать нечего и после снятия замка: есть прямой возврат с продажей за валюту сети — путь через другую валюту отброшен.
+#[test]
+fn straight_sale_for_net_currency_compares_nothing() {
+    big(async {
+        let t = Desk::new("sale-straight", BSC, "USDT", &["USDT", "USDC"]).await;
+        t.wallet(&["USDC"]).await;
+        t.price("mexc", X, "USDT", "1");
+        t.price("mexc", "USDC", "USDT", "0.9981");
+        let way = t.way(("mexc", "USDT"), ("bsc_dex", ""));
+        let straight = t.cx(&way).cash.unwrap().all;
+        t.edit("mexc", "USDT", |i| i.deposit_enabled = false);
+        let around = t.cx(&way).cash.unwrap().all;
+        assert_eq!((told(&straight[0]), told(&around[0])), ("— | USDT | —".into(), "— | USDC | USDC→USDT на mexc".into()));
+        for locked in [true, false] {
+            let kept = cash_route::keep([straight.clone(), around.clone()].concat(), locked);
+            assert_eq!(kept.iter().map(told).collect::<Vec<_>>(), ["— | USDT | —"]);
         }
     });
 }

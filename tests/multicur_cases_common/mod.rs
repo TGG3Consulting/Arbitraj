@@ -473,6 +473,11 @@ impl Desk {
         }
     }
 
+    /// Пулов этой пары у площадки больше нет.
+    pub fn no_price(&self, id: &str, base: &str, cur: &str) {
+        self.shelf.pairs.lock().unwrap().remove(&(id.to_string(), base.to_string(), cur.to_string()));
+    }
+
     /// Правила пары биржи — в память рынка вместе со стаканами всех её пар.
     pub fn market(&self, id: &str) {
         self.market_with(id, |_| {});

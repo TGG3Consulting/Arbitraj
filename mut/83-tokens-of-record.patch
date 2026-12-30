@@ -1,0 +1,11 @@
+--- a/src/venues/bsc_dex/exec/chain.rs
++++ b/src/venues/bsc_dex/exec/chain.rs
+@@ -58,7 +58,7 @@
+     if n == 1 {
+         let mut only = fin(&first_hop.entry)?;
+         // Решение 770: продажа за R по пулу, записанному стороной R, — токены шага, а не записи. За расчётную монету запись всегда «монета — она».
+-        if req.side == Side::Sell && first_hop.token_in == first_hop.entry.usdt {
++        if req.side == Side::Sell && first_hop.token_in == first_hop.entry.usdt && qty.is_zero() {
+             (only.token_in, only.token_out) = (first_hop.token_in, first_hop.token_out);
+         }
+         return Ok(vec![Step {

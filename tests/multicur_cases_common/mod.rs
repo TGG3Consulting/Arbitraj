@@ -543,7 +543,9 @@ impl Desk {
         let cur = if id == self.net.dex { self.net.d } else { cur };
         let Some((_, ask)) = self.shelf.pairs.lock().unwrap().get(&(id.to_string(), X.to_string(), cur.to_string())).copied() else { return };
         let at = chrono::Utc::now();
-        let prices = Prices { buy: ask, sell: ask, venue_sale: None, fees_pct: Decimal::ZERO, qty: Decimal::ONE, buy_at: at, sell_at: at, own: None };
+        // Цена продажи — в валюте сети, как на экране: точность здесь не важна, она задаёт только верхний объём.
+        let sell_px = ask * d("1.02");
+        let prices = Prices { buy: ask, sell: sell_px, venue_sale: None, fees_pct: Decimal::ZERO, qty: Decimal::ONE, buy_at: at, sell_at: at, own: None };
         let view = SpreadView {
             direction: way.clone(),
             prices: Some(prices),

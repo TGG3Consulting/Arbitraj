@@ -101,7 +101,6 @@ pub fn keep(mut all: Vec<Route>, locked: bool) -> Vec<Route> {
 }
 
 /// Маршруты одного расчёта.
-#[derive(Default)]
 pub struct Routes {
     pub all: Vec<Route>,
     /// Котировка обмена на кошельке — одна на расчёт (cash_route_cost.rs).
@@ -111,7 +110,7 @@ pub struct Routes {
 impl Routes {
     /// Принимает: маршруты (find) или один маршрут плана. Ошибок нет.
     pub fn of(all: Vec<Route>) -> Routes {
-        Routes { all, wallet: Default::default() }
+        Routes { all, wallet: Wallet::wide() }
     }
 
     /// Есть ли обмен на кошельке DEX: его цену нужно спросить у площадки. Ошибок нет.

@@ -108,7 +108,7 @@ fn swap_survives_the_restart() {
             assert_eq!(sums(&core), (d("200"), d("106") + wait), "{step:?}");
             let read = core.inner.deps.db.ledger().read(|c| c.query_row("SELECT body FROM core_state WHERE kind='deal' AND id='a1'", [], |r| r.get::<_, String>(0)));
             let back: Deal = serde_json::from_str(&read.await.unwrap()).unwrap();
-            assert_eq!(part(&back, &Spot::from(&v("mexc"))), Some(&swap(step, None)));
+            assert_eq!(part(&back, &Spot::from(&v("mexc"))), Some(&swap(step.clone(), None)));
             assert!(unsettled::keep(&back));
             // Память — заново из базы, как при запуске.
             core.inner.deals.lock().unwrap().clear();
@@ -117,7 +117,9 @@ fn swap_survives_the_restart() {
             let now = core.inner.deals.lock().unwrap().get("a1").cloned().unwrap();
             assert_eq!(all(&now).len(), 2, "часть потеряна");
             assert_eq!(part(&now, &Spot::from(&v("mexc"))), part(&back, &Spot::from(&v("mexc"))));
-            assert_eq!(sums(&core).0, d("200"));
+            // Вторая часть вывода не доказала — «не вернулись», её 7 USDT по-прежнему в резерве.
+            assert_eq!(sums(&core), (d("200"), d("106") + wait), "{step:?}: после перезапуска");
+            assert!(unsettled::ids(&core).contains(&"a1".to_string()));
         }
     });
 }

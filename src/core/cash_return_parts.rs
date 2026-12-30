@@ -37,12 +37,6 @@ impl From<&VenueId> for Spot {
     }
 }
 
-impl From<VenueId> for Spot {
-    fn from(at: VenueId) -> Self {
-        Self { at, no: None }
-    }
-}
-
 impl From<&Spot> for Spot {
     fn from(x: &Spot) -> Self {
         x.clone()

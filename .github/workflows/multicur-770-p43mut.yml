@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       max-parallel: 30
       matrix:
-        m: ["05-mids-stay", "08-label-of-d", "21-low-not-converted", "28-price-only", "29-live-quotes", "36-hub-lost", "37-snapshot-without-home", "63-resolve-by-token-list", "70-main-refusal-final"]
+        m: ["53-top-without-k"]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.97.0

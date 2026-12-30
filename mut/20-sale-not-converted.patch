@@ -1,0 +1,11 @@
+--- a/src/core/cash_route_cost.rs
++++ b/src/core/cash_route_cost.rs
+@@ -149,7 +149,7 @@
+             _ => super::costs_withdraw::return_b(deps, cx, p.sum).await?,
+         };
+         costs.into_iter().for_each(|c| p.paid(c));
+-        if !r.sold.is_base() {
++        if !r.sold.is_base() && p.sum.is_zero() {
+             // Монету продали за саму R: выручка в D → в неё, по той же K, что перевела котировку.
+             let k = p.k(from, &r.asset.ticker)?;
+             (p.sum, p.low) = (p.sum / k, p.low / k);

@@ -1,0 +1,11 @@
+--- a/src/venues/bsc_dex/venue_sell_for.rs
++++ b/src/venues/bsc_dex/venue_sell_for.rs
+@@ -42,7 +42,7 @@
+         return Err(ctx.not_set("dex.intermediate_tokens", why));
+     }
+     let note = format!("продажа за {r} — только свои пулы: KyberSwap, RFQ и агрегаторы считают в {} и в выборе не участвуют", home.ticker);
+-    q.tokens = q.tokens.sold_for((r, addr), note);
++    let _ = note; q.tokens = q.tokens.anchored(addr);
+     q.mids = q.mids.sold_for(addr, home);
+     Ok(Some(q))
+ }

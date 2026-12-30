@@ -1,0 +1,11 @@
+--- a/src/core/cash_route_final.rs
++++ b/src/core/cash_route_final.rs
+@@ -56,7 +56,7 @@
+ impl Final<'_> {
+     /// Направление вопроса о стороне: у продажи — с выбранной валютой. Ошибок нет.
+     fn asks<'d>(&'d self, d: &'d Direction, sell: bool) -> &'d Direction {
+-        self.sale.as_ref().filter(|_| sell).unwrap_or(d)
++        self.sale.as_ref().filter(|_| !sell).unwrap_or(d)
+     }
+ }
+ 

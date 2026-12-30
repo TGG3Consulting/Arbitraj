@@ -1,0 +1,11 @@
+--- a/src/venues/bsc_dex/venue_sell_for.rs
++++ b/src/venues/bsc_dex/venue_sell_for.rs
+@@ -43,7 +43,7 @@
+     }
+     let note = format!("продажа за {r} — только свои пулы: KyberSwap, RFQ и агрегаторы считают в {} и в выборе не участвуют", home.ticker);
+     q.tokens = q.tokens.sold_for((r, addr), note);
+-    q.mids = q.mids.sold_for(addr, home);
++    let _ = home;
+     Ok(Some(q))
+ }
+ 

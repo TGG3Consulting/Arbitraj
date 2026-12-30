@@ -1,0 +1,12 @@
+--- a/src/venues/bsc_dex/frozen.rs
++++ b/src/venues/bsc_dex/frozen.rs
+@@ -116,7 +116,8 @@
+         .checks
+         .pinned(&tokens, snap.entries.iter().map(|e| &e.pool.reference));
+     // Решение 770: снимок «без узла» дочитывает разрешения фоном — живым окружением, а не закреплённым ниже.
+-    let quiet = crate::gateway::quote_stage::is_memory_only().then(|| q.allow.quiet(&q.ctx));
++    let quiet = crate::gateway::quote_stage::is_memory_only().then_some(false)
++        .is_some_and(|x| x).then(|| q.allow.quiet(&q.ctx));
+     let mut base = q;
+     base.gas = gas;
+     base.checks = checks;

@@ -1,0 +1,11 @@
+--- a/src/venues/bsc_dex/quote/v2_fallback.rs
++++ b/src/venues/bsc_dex/quote/v2_fallback.rs
+@@ -20,7 +20,7 @@
+         delta_pricing, frax_pricing, oasis_pricing, router_pricing, white_pricing, white_state,
+     };
+     // Решение 770: снимок «без узла» (wallet/allow_cache.rs quiet) — формы, которым нужна симуляция кошелька, в выборе не участвуют: их цена не из памяти.
+-    if q.allow.is_quiet() {
++    if q.allow.is_quiet() && i.qty.is_zero() {
+         return (Vec::new(), true);
+     }
+     let mut kinds = [false; 14];

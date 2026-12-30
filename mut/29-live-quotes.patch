@@ -1,0 +1,11 @@
+--- a/src/core/cash_route_sale.rs
++++ b/src/core/cash_route_sale.rs
+@@ -87,7 +87,7 @@
+     let qty = cx.units_b_per_a.to_sell(qty).ok()?;
+     let venue = super::dex_account::venue_dir(&core.inner.deps, &cx.dir, &cx.dir.sell_on).await.ok()?;
+     let door = super::ask::Ask::of_coin(venue.as_ref(), cx.on_b(), &group[0].sold, None);
+-    let view = crate::gateway::quote_stage::memory_only(door.view(Side::Sell)).await.ok()?;
++    let view = crate::gateway::quote_stage::final_scope(door.view(Side::Sell)).await.ok()?;
+     let q = super::ask::quote_in(view.price_own(qty).await.ok()?, cx.unit.as_ref()).ok()?;
+     if q.fillable_qty < qty {
+         return None;

@@ -1,0 +1,11 @@
+--- a/src/venues/bsc_dex/venue.rs
++++ b/src/venues/bsc_dex/venue.rs
+@@ -289,7 +289,7 @@
+     /// Решение 642: котировка и доля глубины подбора — с памятью (quote/size_memory/mod.rs); все прочие пути — quote, quote_fills.
+     async fn quote_for_size(&self, asset: &crate::core::types::Pair, side: Side, qty: Decimal) -> GatewayResult<Quote> {
+         // Решение 770: память подбора — про расчётную монету площадки.
+-        if matches!(asset.cash(), crate::core::types::Cash::Token(_)) { return self.quote(asset, side, qty).await; }
++        if matches!(asset.cash(), crate::core::types::Cash::Token(_)) && qty.is_zero() { return self.quote(asset, side, qty).await; }
+         super::quote::size_memory::quote(self, asset, side, qty).await
+     }
+     async fn quote_fills_for_size(&self, asset: &crate::core::types::Pair, side: Side, qty: Decimal) -> GatewayResult<Decimal> {

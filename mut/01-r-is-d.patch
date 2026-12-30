@@ -1,0 +1,12 @@
+--- a/src/venues/bsc_dex/venue_sell_for.rs
++++ b/src/venues/bsc_dex/venue_sell_for.rs
+@@ -29,9 +29,6 @@
+     let Cash::Token(x) = cash else { return Ok(None) };
+     let (ctx, (r, addr)) = (&p.ctx, (&*x.0, x.1));
+     let d = p.tokens.usdt(ctx)?;
+-    if addr == d {
+-        return Ok(None);
+-    }
+     let home = Mid { address: d, ticker: p.tokens.cash_label(ctx)? };
+     if side == Side::Buy {
+         return Err(ctx.err(ErrorCode::NotApplicable, format!("покупка на DEX — только за {}, а не за {r}", home.ticker)));

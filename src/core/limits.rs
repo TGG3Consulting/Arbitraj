@@ -87,6 +87,13 @@ fn to_net(core: &Core, d: &crate::core::types::Direction, quote: &str) -> Result
     Ok(ratio.map(|x| (x, net)))
 }
 
+/// Валюту пары покупки не перевести в валюту сети: нет K. Валюта одна или списка валют у биржи нет — false. Ошибок нет.
+pub(super) fn no_rate(core: &Core, d: &crate::core::types::Direction) -> bool {
+    let at = At { venue: Some(&d.buy_on.0), coin: None };
+    let quote = crate::settings::venue_quotes::name(&core.inner.deps.settings, at, &d.buy_cash);
+    quote.is_ok_and(|q| to_net(core, d, &q).is_err())
+}
+
 /// Бюджет плана (он в валюте сети) для текста отказа — в валюте пары. K нет — как есть. Ошибок нет.
 fn own_budget(core: &Core, d: &crate::core::types::Direction, budget: Decimal) -> Decimal {
     let at = At { venue: Some(&d.buy_on.0), coin: None };

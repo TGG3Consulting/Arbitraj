@@ -415,7 +415,7 @@ async fn run(
         )
     };
     let (cap, free) = match bal.as_ref().map(|b| &b.read) {
-        Some(Read::Got { free, quote }) => {
+        Some(Read::Got { free, quote, .. }) => {
             let cap = budget.min(*free);
             deal.note(before(*free, quote, cap));
             (cap, Some(*free))

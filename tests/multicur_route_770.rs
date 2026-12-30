@@ -4,7 +4,8 @@
 //! Кто вызывает: cargo test. От чего зависит: tests/multicur_cases_common.
 
 mod multicur_cases_common;
-mod t198_common;
+#[path = "multicur_cases_common/route.rs"]
+mod route;
 mod t533_common;
 
 use std::sync::atomic::Ordering;
@@ -22,7 +23,8 @@ use arb::core::size::Fail;
 use arb::core::types::*;
 use arb::core::{buy_replan, candidates, cash_route, drawdown_pending, ledger, refit};
 use arb::settings::scope::Scope;
-use multicur_cases_common::{BASE, BSC, Desk, X, big, cost, d, routes};
+use multicur_cases_common::{BASE, BSC, Desk, X, big, cost, d};
+use route::routes;
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 use t533_common::{set, v};
@@ -300,5 +302,24 @@ fn pending_plan_includes_swap() {
         let p = planned(&t, &way).await;
         let deal = Deal::new("p".into(), way, serde_json::to_value(&p).unwrap(), Decimal::ZERO);
         assert_eq!(drawdown_pending::plan_return(&deal), cost(&p, CostKind::SwapCex) + d("0.01"));
+    });
+}
+
+/// У биржи со списком и пара к основной валюте требует K, если основная — не валюта сети: 1:1 не бывает. Основная валюта площадки DEX — только валюта сети.
+#[test]
+fn main_currency_needs_k_too() {
+    big(async {
+        let (t, way) = d03("route-k").await;
+        t.cx(&way);
+        t.core.inner.deps.settings.set("venue.quote_k", Scope::Venue("mexc".into()), None, "тест").await.unwrap();
+        for _ in 0..500 {
+            if t.core.inner.cash_rates.all().get(&v("mexc")).is_none_or(|m| m.is_empty()) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert!(t.refused(&way).starts_with("нет K для USDC на MEXC: XCOIN/USDT не пересчитать"), "{}", t.refused(&way));
+        set(&t.core, "venue.quote_asset", Scope::Venue("base_dex".into()), json!("USDT")).await;
+        assert_eq!(t.refused(&way), "валюта площадки base_dex (venue.quote_asset) — USDT, а не валюта сети USDC");
     });
 }

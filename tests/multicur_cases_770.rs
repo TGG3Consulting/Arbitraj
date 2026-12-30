@@ -5,7 +5,8 @@
 //! Кто вызывает: cargo test. От чего зависит: tests/multicur_cases_common.
 
 mod multicur_cases_common;
-mod t198_common;
+#[path = "multicur_cases_common/route.rs"]
+mod route;
 mod t533_common;
 
 use arb::core::costs::Calc;
@@ -13,7 +14,8 @@ use arb::core::dirctx::DirCtx;
 use arb::core::dry::Mode;
 use arb::core::profit::{Verdict, decide};
 use arb::core::types::*;
-use multicur_cases_common::{BASE, BSC, Desk, X, big, cost, d, routes, told};
+use multicur_cases_common::{BASE, BSC, Desk, X, big, cost, d};
+use route::{routes, told};
 use rust_decimal::Decimal;
 
 /// Итог плана до цента и цена обменов на бирже и на кошельке до 6 знаков.
@@ -61,7 +63,8 @@ fn d01_same_currency() {
     });
 }
 
-/// Д3: бот Base, покупка за USDT, выручка в USDC — обмен на бирже покупки.
+/// Д3: бот Base, покупка за USDT, выручка в USDC — обмен на бирже покупки. В таблице обмен — 1008,97 USDC и 0,403538; на стенде газ продажи платится самой
+/// валютой сети, поэтому едет на 0,01 меньше: 1008,96 USDC и 0,403534.
 #[test]
 fn d03_buy_in_other_currency() {
     big(async {
@@ -72,9 +75,9 @@ fn d03_buy_in_other_currency() {
         t.price("base_dex", X, "USDC", "1.0110");
         let way = t.way(("mexc", "USDT"), ("base_dex", ""));
         assert_eq!(routes(&t.cx(&way)), ["— | USDC | USDC→USDT на mexc"]);
-        assert_eq!(sums(&t.plan(&way, "1000").await), all("6.55", "0.403538", "0"));
+        assert_eq!(sums(&t.plan(&way, "1000").await), all("6.55", "0.403534", "0"));
         let p = final_plan(&t, &way).await;
-        assert_eq!((p.qty, sums(&p), kept(&p)), (d("1000"), all("6.55", "0.403538", "0"), "— | USDC | USDC→USDT на mexc".into()));
+        assert_eq!((p.qty, sums(&p), kept(&p)), (d("1000"), all("6.55", "0.403534", "0"), "— | USDC | USDC→USDT на mexc".into()));
         let line = p.costs.iter().find(|l| l.kind == CostKind::SwapCex).unwrap();
         assert_eq!((line.stage, line.asset.as_str()), (arb::core::costs_types::RETURN_STAGE, "USDC"));
         // Комиссия покупки — в валюте пары, границы ордера — в ней же.
@@ -140,7 +143,9 @@ fn d07_two_swaps() {
         t.price("bingx", "USDC", "FDUSD", "0.9993");
         let way = t.way(("bsc_dex", ""), ("bingx", "FDUSD"));
         assert_eq!(routes(&t.cx(&way)), ["FDUSD→USDC на bingx | USDC | USDC→USDT на bsc_dex"]);
-        assert_eq!(sums(&t.plan(&way, "1000").await).0, "8.56");
+        // В таблице — 8,56: USDC на этой бирже дешевле, чем говорит K, и обмен даёт ещё 1,21. План такой доход не обещает: цена обмена — не меньше 0.
+        let p = t.plan(&way, "1000").await;
+        assert_eq!((sums(&p).0.as_str(), cost(&p, CostKind::SwapCex)), ("7.35", Decimal::ZERO));
     });
 }
 

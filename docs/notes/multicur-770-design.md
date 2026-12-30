@@ -840,7 +840,8 @@ enum Swap {
 - «Без исполнения» значит: раньше срока пропадают только ордера, по которым деньги не двигались.
 - Повтор ID защищает только у Bybit (коды 170141, 110072). У KuCoin 102426, Phemex 11085, Poloniex 21312, OKX 51016 охват неясен: код читаем как «ордер есть — искать», но на отказ не рассчитываем.
 - **Код «дубль ID»** сейчас падает в «ордер отклонён»: venues/bybit/errors.rs:99, kucoin/errors.rs:69, poloniex/errors.rs:57, phemex/errors.rs:49, okx/errors.rs:97, bitget/errors.rs:60, htx/errors.rs:66. П2.4 выделяет
-  `ErrorCode::DuplicateOrderId`. Обычный ордер ведёт себя с ним как сейчас с отказом: ID у него каждый раз новый.
+  `ErrorCode::DuplicateOrderId`. Восьмая — Binance: отказ «Duplicate order sent.» (cex-docs.md) узнаётся по тексту (замечание судьи Н1, 30.12). У Gate, MEXC, BingX, Kraken и XT ответ на повтор ID по документам не известен (в шапке gate/errors.rs ORDER_EXISTS и
+  DUPLICATE_REQUEST — группа «кошелёк», REPEATED_CREATION — спот без пояснения): отказ такой биржи на отправку с тем же ID не доказывает, что ордера нет, — его ищут. Обычный ордер ведёт себя с ним как сейчас с отказом: ID у него каждый раз новый.
 - `prepare_order` у каждой биржи зовёт её прежний генератор ID (например venues/mexc/order_rules.rs:206) и прежнее округление. Меняется одно: если `req.client_id` есть, `trade` берёт его и не создаёт новый.
 - Обмен на кошельке DEX доказывает исход сам: `pending_for` и состояние nonce.
 

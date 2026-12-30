@@ -88,6 +88,7 @@ async fn swap_order_has_deadline() {
 /// Отказ «такой свой ID уже есть».
 fn duplicate(v: &str) -> Option<(u16, Value)> {
     Some(match v {
+        "binance" => (400, json!({"code": -2010, "msg": "Duplicate order sent."})),
         "bybit" => (200, json!({"retCode": 170141, "retMsg": "Duplicate clientOrderId", "result": {}, "time": 1})),
         "kucoin" => (200, json!({"code": "102426", "msg": "Duplicate user-defined unique order ID"})),
         "phemex" => (200, json!({"code": 11085, "msg": "TE_CL_ORD_ID_DUPLICATE", "data": null})),
@@ -115,7 +116,7 @@ async fn duplicate_code_means_exists() {
         assert_eq!(e.code, ErrorCode::OrderRejected, "{v}: {e:?}");
         assert_eq!(s.orders().len(), 2, "{v}");
     }
-    assert_eq!(seen, 7);
+    assert_eq!(seen, 8);
 }
 
 /// Отказ по цене: обычная продажа ставит второй ордер внутри предела (решение 688), ордер со своим ID — один.

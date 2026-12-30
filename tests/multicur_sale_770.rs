@@ -50,8 +50,9 @@ async fn two(name: &str, usdc: &str) -> (Desk, Direction) {
 #[test]
 fn best_sale_currency_wins_once() {
     big(async {
-        for (usdc, cur, profit) in [("1.0170", "USDC", "12.842446"), ("1.0140", "USDT", "11.895266")] {
-            let (t, way) = two(&format!("sale-{cur}"), usdc).await;
+        // 1,0155 USDC по K дороже 1,0130 USDT (1013,47 против 1013,00), а после обмена в FDUSD — меньше (1011,4 против 1012,0): второй котировки нет.
+        for (usdc, cur, profit) in [("1.0170", "USDC", "12.842446"), ("1.0155", "USDT", "11.895266"), ("1.0140", "USDT", "11.895266")] {
+            let (t, way) = two(&format!("sale-{usdc}"), usdc).await;
             let cx = t.cx(&way);
             assert_eq!((routes(&cx), other(&cx)), (vec!["— | USDT | USDT→FDUSD на mexc".into()], vec![vec!["— | USDC | USDC→FDUSD на mexc".to_string()]]));
             t.asked();
@@ -63,6 +64,7 @@ fn best_sale_currency_wins_once() {
             assert_eq!(p.direction, way);
             let all: Vec<Asked> = t.asked().into_iter().filter(|q| q.at == "bsc_dex" && q.coin == X).collect();
             assert!(all.iter().filter(|q| !q.snap && !q.last).all(|q| q.cur == "USDT"), "подбор — только по основной");
+            assert!(all.iter().all(|q| !q.snap || q.quiet), "сравнение валют узел не ждёт");
             let snaps: Vec<&str> = all.iter().filter(|q| q.snap).map(|q| q.cur.as_str()).collect();
             assert_eq!(snaps, ["USDT", "USDC"], "каждая валюта — один снимок пулов");
             let last: Vec<_> = all.iter().filter(|q| q.last && !q.snap).collect();

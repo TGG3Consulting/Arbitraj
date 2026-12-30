@@ -256,6 +256,18 @@ impl Venue for Okx {
         market_sell::sell(&self.ctx, &self.symbols, req, top).await
     }
 
+    /// Решение 770: метка расходится с часами биржи не больше чем на 30 с; отменённый без исполнения — 2 часа: https://www.okx.com/docs-v5/en/
+    fn order_proof(&self) -> Option<crate::gateway::order_proof::OrderProof> {
+        Some(crate::gateway::order_proof::OrderProof::new(30, 30, 2))
+    }
+
+    /// Решение 770: ордер обмена до отправки — trade.rs prepare.
+    async fn prepare_order(&self, req: TradeRequest) -> GatewayResult<(TradeRequest, crate::gateway::pending::PendingRef)> {
+        self.symbols.quote.sure(ctx::ID, &req.cash)?;
+        self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
+        trade::prepare(&self.ctx, &self.symbols, req).await
+    }
+
     /// Решение 134: те же правила, что у настоящего ордера (order_rules::ready); пробного ордера для спота у OKX нет.
     async fn check_order(&self, req: &TradeRequest) -> GatewayResult<()> {
         self.symbols.quote.sure(ctx::ID, &req.cash)?;

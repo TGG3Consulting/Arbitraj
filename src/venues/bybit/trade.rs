@@ -46,10 +46,7 @@ pub async fn trade(
     // Решение 231: «чем найти» — отправленное (округлённое) количество p.qty (gateway/pending.rs: sent_qty) и время
     // отправки. Расчётный круг Base: свой orderLinkId сохраняется ДО POST (settlement_intent::before_send; вне
     // расчётного шага ничего не делает) — после потери ответа ордер сверяется только чтением (settlement.rs).
-    let pending = PendingRef {
-        sent_at_s: Some(Utc::now().timestamp()),
-        ..PendingRef::order(&p.symbol, &p.link_id, p.qty, &req.cash)
-    };
+    let pending = found(&p, &req);
     crate::gateway::settlement_intent::before_send(&pending).await?;
     let placed = rest::post(ctx, "/v5/order/create", &p.body, Op::Trade).await;
     // HTTP успешен, а orderId нет — итог неизвестен (повтор дал бы второй ордер).
@@ -75,7 +72,7 @@ pub async fn trade(
                 None => return Err(e.pending(pending)),
             }
         }
-        Err(e) => return Err(e),
+        Err(e) => return Err(crate::venues::own_id::refused(e, &req)),
     };
     let state = order_state::settle(ctx, &p.symbol, &order_id).await;
     let (out, cut) = match state {
@@ -165,4 +162,24 @@ pub async fn result(
         finished_at: Utc::now(),
         executor: None,
     })
+}
+
+/// «Чем найти» ордер, если исход окажется неизвестен (решение 231). Ошибок нет.
+fn found(p: &order_rules::Prepared, req: &TradeRequest) -> PendingRef {
+    PendingRef {
+        sent_at_s: Some(Utc::now().timestamp()),
+        ..PendingRef::order(&p.symbol, &p.link_id, p.qty, &req.cash)
+    }
+}
+
+/// Решение 770: ордер обмена до отправки — те же правила и округление, что у trade; ордера нет. Возвращает: запрос со своим ID для trade и «чем найти» для
+/// базы. Ошибки: как у проверки ордера — ордер не ставился.
+pub async fn prepare(
+    ctx: &Ctx,
+    symbols: &Symbols,
+    req: TradeRequest,
+) -> GatewayResult<(TradeRequest, PendingRef)> {
+    let p = order_rules::ready(ctx, symbols, &req).await?;
+    let found = found(&p, &req);
+    Ok(crate::venues::own_id::prepared(req, found))
 }

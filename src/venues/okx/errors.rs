@@ -94,6 +94,8 @@ pub fn from_code(code: &str, msg: &str, op: Op, raw: &str) -> GatewayError {
         // (PriceOutOfRange). Только у операции ордера; рыночная продажа код снимает (market_sell.rs).
         // Дополнение 268 (ревью 2): только у операции ордера (Op::Trade); у прочих операций — как до решения 268.
         "51006" | "51137" | "51138" if op == Op::Trade => ErrorCode::PriceOutOfRange,
+        // Решение 770: 51016 — clOrdId уже занят открытым ордером (https://www.okx.com/docs-v5/en/, Error Code).
+        "51016" if op == Op::Trade => ErrorCode::DuplicateOrderId,
         _ => rejected(op),
     };
     let msg = if msg.is_empty() { "(без msg)" } else { msg };

@@ -133,7 +133,7 @@ pub async fn ready(
     order_state::times(ctx)?;
     let account = spot.require(ctx).await?;
     let buy = req.side == Side::Buy;
-    let client_oid = client_oid(if buy { 'b' } else { 's' }, &req.deal_id, MAX_ORDER_CID);
+    let client_oid = crate::venues::own_id::of(req, || client_oid(if buy { 'b' } else { 's' }, &req.deal_id, MAX_ORDER_CID));
     let body = json!({
         "account-id": account.to_string(),
         "symbol": rules.symbol,

@@ -32,6 +32,8 @@ pub struct Srv {
     routes: Arc<Mutex<Vec<(String, String, Reply)>>>,
     later: Arc<Mutex<Vec<Later>>>,
     log: Arc<Mutex<Vec<String>>>,
+    /// Заголовки тех же запросов, по порядку.
+    heads: Arc<Mutex<Vec<String>>>,
 }
 
 impl Srv {
@@ -65,16 +67,26 @@ impl Srv {
         self.log.lock().unwrap().iter().rev().find(|l| l.starts_with(start)).cloned().unwrap_or_default()
     }
 
+    /// Заголовок name у каждого запроса с таким началом, по порядку.
+    pub fn heads(&self, start: &str, name: &str) -> Vec<Option<String>> {
+        let (log, heads) = (self.log.lock().unwrap(), self.heads.lock().unwrap());
+        let one = |h: &String| {
+            let mut all = h.lines().filter_map(|l| l.split_once(':'));
+            all.find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.trim().to_string())
+        };
+        log.iter().zip(heads.iter()).filter(|(l, _)| l.starts_with(start)).map(|(_, h)| one(h)).collect()
+    }
+
     async fn answer(self, mut s: TcpStream) {
         let (mut got, mut buf) = (Vec::new(), [0u8; 4096]);
-        let whole = loop {
+        let (whole, head) = loop {
             let text = String::from_utf8_lossy(&got).to_string();
             if let Some((head, body)) = text.split_once("\r\n\r\n") {
                 let len = head.lines().filter_map(|l| l.split_once(':'));
                 let len = len.filter(|(k, _)| k.eq_ignore_ascii_case("content-length"));
                 let len: usize = len.filter_map(|(_, v)| v.trim().parse().ok()).next().unwrap_or(0);
                 if body.len() >= len {
-                    break format!("{} {body}", head.lines().next().unwrap_or_default());
+                    break (format!("{} {body}", head.lines().next().unwrap_or_default()), head.to_string());
                 }
             }
             match s.read(&mut buf).await {
@@ -82,7 +94,11 @@ impl Srv {
                 _ => return,
             }
         };
-        self.log.lock().unwrap().push(whole.clone());
+        {
+            let mut log = self.log.lock().unwrap();
+            log.push(whole.clone());
+            self.heads.lock().unwrap().push(head);
+        }
         let routes = self.routes.lock().unwrap().clone();
         let hit = |p: &str, has: &str| whole.starts_with(p) && whole.contains(has);
         let reply = routes.into_iter().find(|(p, has, _)| hit(p, has));

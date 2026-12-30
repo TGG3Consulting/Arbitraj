@@ -738,7 +738,8 @@ async fn kucoin_cap_is_own_price() {
     assert_eq!(venue.posts.load(Ordering::SeqCst), 1);
 }
 /// База прежней сборки: индекс брони — под старым именем и со старым условием. Новая сборка ставит свой, снимает старый, прежние брони и
-/// возвраты видны; откат: прежняя сборка создаёт свой индекс и читает те же обязательства, брони не удвоены и не потеряны.
+/// возвраты видны; откат: прежняя сборка сама создаёт свой индекс и читает те же обязательства; снова новая — то же. Ни на одном шаге бронь не
+/// потеряна, а повтор той же покупки не создаёт сделке второй.
 #[tokio::test]
 async fn kucoin_buy_on_previous_build_db() {
     const PREV: &str = include_str!("../../tests/data/multicur_770/cex_funds_held_prev.sql");
@@ -752,6 +753,16 @@ async fn kucoin_buy_on_previous_build_db() {
         *venue.unknown.lock().unwrap() = true;
         mixed(&core, venue.clone(), for_usdc("first", 60)).await.unwrap_err();
         *venue.unknown.lock().unwrap() = false;
+        // Обязательство, которое прежняя сборка ищет через индекс: возврат 1 USDT.
+        let mut d = crate::core::deal::Deal::new(
+            "sold".into(),
+            crate::core::types::Direction { asset: buy("x", 1).asset, buy_on: VenueId("bingx".into()), sell_on: venue.id(), buy_cash: crate::core::types::Cash::Base, sell_cash: crate::core::types::Cash::Base },
+            json!({}),
+            Decimal::ZERO,
+        );
+        d.step = crate::core::deal::Step::Selling;
+        d.usdt_return = Some(crate::core::cash_return_state::UsdtReturn::Pending { amount: 1.into(), from: venue.id(), to: VenueId("bingx".into()), cur: None, no: None, unasked: false });
+        crate::core::persist::save_deal(&core.inner.deps.db, &d).await.unwrap();
         let previous = |c: &rusqlite::Connection| {
             c.execute_batch(&format!("DROP INDEX {}; CREATE INDEX cex_funds_held_deals ON core_state(id) WHERE {PREV}", funds::HOLD_INDEX))?;
             indexes(c)
@@ -769,10 +780,22 @@ async fn kucoin_buy_on_previous_build_db() {
     // Откат: прежняя сборка при запуске создаёт свой индекс; её чтение с INDEXED BY идёт рядом с новым.
     let back = |c: &rusqlite::Connection| {
         c.execute_batch(&format!("CREATE INDEX IF NOT EXISTS cex_funds_held_deals ON core_state(id) WHERE {PREV}"))?;
-        c.prepare(&format!("SELECT count(*) FROM core_state INDEXED BY cex_funds_held_deals WHERE {PREV}"))?.query_row([], |r| r.get::<_, i64>(0))?;
-        indexes(c)
+        let seen: i64 = c.prepare(&format!("SELECT count(*) FROM core_state INDEXED BY cex_funds_held_deals WHERE {PREV}"))?.query_row([], |r| r.get(0))?;
+        Ok::<_, rusqlite::Error>((seen, indexes(c)?))
     };
-    assert_eq!(ledger.write(move |c| back(c)).await.unwrap(), ["cex_funds_held_deals", funds::HOLD_INDEX]);
-    let after = claims(&core).await;
-    assert_eq!(after.iter().filter(|x| x.0 == "first").collect::<Vec<_>>(), before.iter().collect::<Vec<_>>());
+    let (seen, names) = ledger.write(move |c| back(c)).await.unwrap();
+    assert_eq!((seen, names), (1, vec!["cex_funds_held_deals".to_string(), funds::HOLD_INDEX.to_string()]), "возврат виден прежнему чтению");
+    let both = claims(&core).await;
+    assert_eq!(both, [before[0].clone(), ("next".into(), "USDC".into(), "40".into())]);
+    // Повтор той же покупки на базе с обоими индексами и — после нового запуска — снова с одним: бронь у сделки одна, второго ордера нет.
+    *venue.unknown.lock().unwrap() = true;
+    let posts = venue.posts.load(Ordering::SeqCst);
+    assert_eq!(mixed(&core, venue.clone(), for_usdc("first", 60)).await.unwrap_err().code, ErrorCode::OutcomeUnknown);
+    assert_eq!(claims(&core).await, both);
+    drop(core);
+    let core = start(&p).await;
+    assert_eq!(core.inner.deps.db.ledger().read(|c| indexes(c)).await.unwrap(), [funds::HOLD_INDEX]);
+    assert_eq!(mixed(&core, venue.clone(), for_usdc("first", 60)).await.unwrap_err().code, ErrorCode::OutcomeUnknown);
+    assert_eq!(claims(&core).await, both);
+    assert_eq!(venue.posts.load(Ordering::SeqCst), posts);
 }

@@ -68,7 +68,9 @@ fn run(name: &'static str, bot: Bot, new_base: bool, own: bool) {
         let w = accounts.reserve_id().await.unwrap();
         accounts.add(&w, "стенд", &format!("wallet.{w}.key"), &format!("wallet:{w}"), "тест").await.unwrap();
         for row in ["bingx", "mexc"] {
-            accounts.map_set(row, Some(&w), "тест").await.unwrap();
+            // Новая база: строка маппинга — «строка@площадка DEX сети» (решение 540).
+            let row = if new_base { format!("{row}@{dex}") } else { row.to_string() };
+            accounts.map_set(&row, Some(&w), "тест").await.unwrap();
         }
         for (k, x) in [("risk.drawdown_pct", json!("5")), ("risk.drawdown_max_usd", json!("30")), ("risk.max_daily_loss_total_usd", json!("1000")), ("ledger.reconcile_interval_s", json!(1)), ("ledger.reconcile_confirm_rounds", json!(100))] {
             set(&core, k, Scope::Global, x).await;

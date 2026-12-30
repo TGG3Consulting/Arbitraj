@@ -309,6 +309,7 @@ fn removed_list_without_rate_tells_what_to_do() {
         assert!(!card().text.contains("верните"), "{}", card().text);
         c.inner.deps.settings.set("venue.quote_list", at(), None, "тест").await.unwrap();
         tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert_eq!(quotes::need_k(&c, &v("mexc")), ["USDC"], "сделка без монет держит свою валюту: K для неё ищут и без списка");
         let advice = "верните USDC в список валют MEXC и задайте K";
         assert!(card().text.contains(advice), "{}", card().text);
         assert!(card().buttons.iter().any(|b| b.disabled.as_deref().is_some_and(|w| w.contains(advice))), "{:?}", card().buttons);

@@ -15,7 +15,7 @@ use arb::gateway::errors::ErrorCode;
 use arb::gateway::order_proof::OrderProof;
 use arb::settings::value::Scope;
 use band_688_common as bench;
-use multicur_pairs_common::{MULTI, Shop, coin, named, pair, shop, swap, three, wire};
+use multicur_pairs_common::{BASE, MULTI, Shop, coin, named, pair, shop, swap, three, wire};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 
@@ -131,6 +131,20 @@ async fn one_id_is_one_order() {
     }
 }
 
+/// Poloniex просит уменьшить объём: обычная продажа ставит половину (решение 686), ордер со своим ID — один, целиком.
+#[tokio::test]
+async fn one_id_is_not_divided() {
+    let e = bench::env("770-cut", "poloniex", None, Some(3)).await;
+    let no = json!({"code": 21356, "message": "Order size would cause too much price movement. Reduce order size."});
+    e.srv.on(bench::case("poloniex").place, Some((400, no)));
+    let x = bench::venue(&e, "poloniex");
+    let ask = || bench::ask("poloniex", Side::Sell);
+    assert!(x.trade(TradeRequest { client_id: Some("17986000000000001".into()), ..ask() }).await.is_err());
+    assert_eq!(bench::orders(&e, "poloniex").len(), 1);
+    assert!(x.trade(ask()).await.is_err());
+    assert!(bench::orders(&e, "poloniex").len() > 2, "обычная продажа делится, как раньше");
+}
+
 /// Перед записью ID биржу спрашивают только Bybit (предел цены) и HTX (номер счёта). Не ответила — ошибка, ордера нет.
 #[tokio::test]
 async fn prepare_failure_leaves_ready() {
@@ -146,25 +160,27 @@ async fn prepare_failure_leaves_ready() {
     }
 }
 
-/// Предел цены Bybit спрашивает подготовка — до записи ID; между записью и отправкой запроса нет. Обычный ордер спрашивает его сам, как раньше.
+/// Между записью ID и ордером запросов нет: первый запрос trade — сам ордер. Предел цены Bybit спрашивает подготовка; обычный ордер спрашивает его сам, как
+/// раньше. Подписки нет, поэтому фоновых кругов (ставки, справочник) на стенде нет и любой лишний запрос — от trade.
 #[tokio::test]
 async fn prepared_order_asks_nothing_more() {
     for v in MULTI {
-        let s = open("asks", v).await;
+        let s = shop("asks", v).await;
+        let ask = || s.ask(&pair(coin(v), BASE), Side::Buy);
         let limit = "GET /v5/market/price-limit";
         if v == "bybit" {
             s.set("venue.price_limit_check", json!(true)).await;
-            let edge = json!({"symbol": "USDCUSDT", "buyLmt": "9", "sellLmt": "0.1", "ts": "1"});
+            let edge = json!({"symbol": "ADAUSDT", "buyLmt": "9", "sellLmt": "0.1", "ts": "1"});
             s.e.srv.on(limit, Some((200, json!({"retCode": 0, "retMsg": "OK", "result": edge, "time": 1}))));
         }
-        let (req, _) = s.x.prepare_order(swap_ask(&s)).await.unwrap();
+        let (req, _) = s.x.prepare_order(ask()).await.unwrap();
         let from = s.e.srv.frames().len();
         let _ = s.x.trade(req).await;
         let first = format!("{} ", s.e.srv.frames()[from].0.lines().next().unwrap());
         assert!(first.starts_with(bench::case(v).place), "{v}: до ордера — {first}");
         if v == "bybit" {
             assert_eq!(s.e.srv.hits(limit), 1);
-            let _ = s.x.trade(swap_ask(&s)).await;
+            let _ = s.x.trade(ask()).await;
             assert_eq!(s.e.srv.hits(limit), 2);
         }
     }
@@ -190,6 +206,16 @@ async fn proof_table_matches_docs() {
         };
         assert_eq!(bench::venue(&e, v).order_proof(), want.map(|(w, l, m)| OrderProof::new(w, l, m)), "{v}");
     }
+}
+
+/// Площадка без обмена (CoinEx): готовить нечего, доказать нельзя — ответы контракта по умолчанию.
+#[tokio::test]
+async fn venue_without_swap_refuses() {
+    let e = bench::env("770-none", "coinex", None, None).await;
+    let x = bench::venue(&e, "coinex");
+    let no = x.prepare_order(bench::ask("coinex", Side::Buy)).await.unwrap_err();
+    assert_eq!((no.code, x.order_proof()), (ErrorCode::NotApplicable, None));
+    assert!(bench::orders(&e, "coinex").is_empty());
 }
 
 /// Количество готового ордера — уже по шагу пары: в базу ложится то, что уйдёт.

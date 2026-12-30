@@ -150,7 +150,7 @@ pub async fn quote_fit(
     let gas_aware = route_gas::enabled(ctx);
     let conv = if gas_aware {
         Some(stage(Stage::GasUsdt, on, || {
-            GasUsdt::new(ctx, &v.q.reg, (v.usdt, v.usdt_dec), gas).map(|g| g.through(v.q.tokens.home()))
+            GasUsdt::new(ctx, &v.q.reg, (v.usdt, v.usdt_dec), gas).map(|g| g.through(v.q.tokens.home()).turned(v.q.any_side()))
         })?)
     } else {
         None

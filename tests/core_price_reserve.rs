@@ -199,6 +199,7 @@ fn cx(rec: &Rec, d_: Direction, sigma: Decimal, share: Option<Decimal>) -> DirCt
         return_per_trade: false,
         pair_a: (!dex_a).then(|| rec.pair.clone()),
         pair_b: (!dex_b).then(|| rec.pair.clone()),
+        cash: None,
         usdt_b: None,
         transfer_tax: (!dex_a).then_some(Decimal::ZERO),
         sell_max: None,

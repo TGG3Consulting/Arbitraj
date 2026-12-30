@@ -49,6 +49,7 @@ fn entry(unit: &str, main: &[(&str, &str)], k: &[(&str, &str)]) -> Option<Box<De
         sell: unit.into(),
         dex_out: None,
         back: None,
+        goes: None,
         unpriced: Decimal::ZERO,
         closing: None,
     }))

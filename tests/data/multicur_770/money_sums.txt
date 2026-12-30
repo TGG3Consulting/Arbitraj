@@ -6,6 +6,8 @@ src/core/cash_return_deal.rs | sell_fee | 1 | 0 | сырое: комиссия �
 src/core/cash_return_parts.rs | amount_at | 1 | 0 | сырое: комиссия продажи в валюте части; пара к другой валюте — пакет П6.2
 src/core/cash_return_parts.rs | sold_at | 1 | 0 | сырое: сколько денег лежит на бирже, в валюте части; комиссия — пакет П6.2
 src/core/cash_return_state/rounds.rs | next | 0 | 1 | не сумма: затраты кругов поиска вывода, не сделки
+src/core/cash_route_cost.rs | on_pair | 4 | 0 | сырое: сумма обмена в валюте пары; в D её переводит Purse.k
+src/core/cash_route_cost.rs | on_wallet | 1 | 0 | сырое: получено на кошельке в валюте сети; отданное — через Purse.k
 src/core/channel_cost_recovery.rs | spend | 0 | 2 | в D: газ и чаевые по цене, которой их записал fills.rs
 src/core/convert.rs | quote_one | 2 | 0 | котировка: цена монеты затрат от двери, уже через K источника
 src/core/costs.rs | evaluate_observed | 4 | 0 | котировка: расчёт плана, цены от двери

@@ -19,6 +19,8 @@
 //! Решение 242: profit.price_move_k и profit.closure_share — сначала площадка + тип направления (core/venue_dir.rs);
 //! дополнение п. 2 (Тигран 09.11): у profit.price_move_k монета сильнее пары (монета → пара → вся система).
 //! Решение 770: cash_rate.rs unit — валюта сети и один снимок курсов на весь расчёт (DirCtx.unit); stops — у пары во второй валюте есть K.
+//! Список валют задан хоть у одной биржи направления — валюты пар с валютой сети D не сверяются: как вернётся выручка, решает cash_route.rs, раньше
+//! поиска сети вывода (DirCtx.cash). Деньги расчёта — D, `usdt_b` — вывод валюты возврата, приведённый к D. Списка нет — всё прежнее.
 //! Настройки: venue.quote_asset, profit.price_move_k (можно по монете), profit.liquidity_share_h (по B),
 //! profit.sigma_window_min, usdt_return.mode (+ transit.rs), profit.closure_share, profit.sigma_floor_per_s,
 //! profit.sigma_min_changes (reserve.rs).
@@ -31,6 +33,8 @@ use crate::gateway::events::SpotPairState;
 use crate::settings::read::At;
 use crate::settings::store::Store;
 
+use super::cash_route::{Route, Routes};
+use super::costs_types::CashPlan;
 use super::deal::Deal;
 use super::dirctx_venue as venue;
 use super::engine::{Core, lk, rd};
@@ -73,8 +77,10 @@ pub struct DirCtx {
     pub pair_a: Option<SpotPairState>,
     pub pair_b: Option<SpotPairState>,
     /// Сеть BSC котируемой монеты B у биржи B (комиссия вывода — для возврата USDT без запроса к бирже, решение 66);
-    /// у DEX — None.
+    /// у DEX — None. Решение 770: есть маршруты — вывод валюты возврата с самой низкой комиссией, в валюте сети.
     pub usdt_b: Option<CoinNetworkInfo>,
+    /// Решение 770: маршруты возврата выручки, меньше обменов — раньше (cash_route.rs). None — списка валют нет или возврат не в каждой сделке.
+    pub cash: Option<Routes>,
     /// Налог перевода монеты при выводе с биржи A, % (решение 118, Я-3, transfer_tax.rs); у DEX на A — None (налог
     /// даёт шлюз DEX в стоимости перевода).
     pub transfer_tax: Option<Decimal>,
@@ -104,8 +110,8 @@ enum Moment<'a> {
         transit_s: Decimal,
         units: super::settlement_unit::UnitRatio,
         settings: &'a Store,
-        /// Курсы плана.
-        unit: Option<crate::core::types::Unit>,
+        /// Деньги плана: курсы и маршрут возврата.
+        cash: Option<&'a CashPlan>,
     },
 }
 
@@ -127,8 +133,8 @@ impl DirCtx {
     /// Решение 237: контекст на момент решения о входе (core/frozen.rs take) — σ и время в пути T берутся из плана
     /// сделки (те же, что у плана входа), а не измеряются заново; всё прочее — как у build, в тот же момент.
     /// Решение 240: настройки (k, h, доля закрытия и прочие) — из копии на момент входа `settings` (решение 239).
-    /// Решение 770: курсы — плана (`unit`, CashPlan), а не свежие: K мог смениться после решения.
-    /// Принимает: ядро, направление, σ и T плана, единицы, копию настроек, курсы плана. Ошибки: как у build (кроме σ и T).
+    /// Решение 770: курсы и маршрут возврата — плана (`cash`), а не свежие: K мог смениться после решения.
+    /// Принимает: ядро, направление, σ и T плана, единицы, копию настроек, деньги плана. Ошибки: как у build (кроме σ и T).
     pub fn build_decided(
         core: &Core,
         dir: &Direction,
@@ -136,7 +142,7 @@ impl DirCtx {
         transit_s: Decimal,
         units: super::settlement_unit::UnitRatio,
         settings: &Store,
-        unit: Option<crate::core::types::Unit>,
+        cash: Option<&CashPlan>,
     ) -> Result<DirCtx, String> {
         Self::build_with(
             core,
@@ -146,7 +152,7 @@ impl DirCtx {
                 transit_s,
                 units,
                 settings,
-                unit,
+                cash,
             },
         )
     }
@@ -208,11 +214,11 @@ impl DirCtx {
         {
             return Err(why);
         }
-        let qa = crate::settings::venue_quotes::base(s, at(&dir.buy_on))
-            .map_err(|e| e.message)?;
-        let qb = crate::settings::venue_quotes::base(s, at(&dir.sell_on))
-            .map_err(|e| e.message)?;
-        if qa != qb {
+        // Решение 770: есть список валют — валюты сторон могут быть разными, возврат — по маршруту.
+        let routed = super::cash_route::applies(s, dir);
+        let base = |v: &VenueId| crate::settings::venue_quotes::base(s, at(v)).map_err(|e| e.message);
+        let mains = if routed { None } else { Some((base(&dir.buy_on)?, base(&dir.sell_on)?)) };
+        if mains.as_ref().is_some_and(|(qa, qb)| qa != qb) {
             // Решение 516: конвертаций между валютами нет — разные валюты сторон не торгуются.
             return Err(
                 "Разные валюты площадок — конвертаций между валютами нет (решение 516)".into(),
@@ -226,26 +232,33 @@ impl DirCtx {
             _ => super::cash_chain::of_dir(core, dir)?,
         };
         // Решение 530: валюта сети денег задана и равна валюте площадок; не задана — сеть не торгует.
-        let net = super::net_cash::gate(core, dir, usdt_chain.as_ref(), &qa)?;
+        let net = match &mains {
+            Some((qa, _)) => super::net_cash::gate(core, dir, usdt_chain.as_ref(), qa)?,
+            None => super::net_cash::of_route(core, usdt_chain.as_ref())?,
+        };
+        let own = routed.then(|| super::cash_route::names(core, s, dir, &net)).transpose()?;
         // Решение 770: один снимок курсов на весь расчёт. Идущая сделка — по курсам входа, решение о входе — по курсам плана.
         let second = !dir.buy_cash.is_base() || !dir.sell_cash.is_base();
         let unit = match &at_m {
-            Moment::Decided { unit, .. } => unit.clone(),
+            Moment::Decided { cash: Some(plan), .. } => Some(plan.unit.clone()),
+            Moment::Decided { .. } if own.is_none() => None,
             Moment::Held(deal) if deal.cash.is_some() => super::cash_rate::unit_of_deal(core, deal),
             _ => super::cash_rate::unit(core, &net, second),
         };
         // К8: пара во второй валюте без K не торгуется; паре к основной валюте он не нужен — её проверка на этом кончается.
+        // Со списком проверяется и пара к основной валюте: она бывает не валютой сети.
+        let foreign = own.as_ref().is_some_and(|(buy, sell)| *buy != net || *sell != net);
         if matches!(at_m, Moment::Entry)
-            && second
+            && (second || foreign)
             && let Some(u) = &unit
             && let Some(why) = [(&dir.buy_on, &a.ticker, &dir.buy_cash), (&dir.sell_on, &b.ticker, &dir.sell_cash)]
                 .into_iter()
-                .filter(|(_, _, c)| !c.is_base())
+                .filter(|(v, _, c)| !c.is_base() || (foreign && !super::daily_venue::is_dex(core, &v.0)))
                 .find_map(|(v, t, c)| super::cash_rate::stops(u, v, t, c))
         {
             return Err(why);
         }
-        let named = |e: String| if usdt_chain.is_some() { format!("{qa}: {e}") } else { e };
+        let named = |e: String| if usdt_chain.is_some() { format!("{net}: {e}") } else { e };
         let usdt = super::registry_chains::usdt_of(core, usdt_chain.as_ref()).map_err(named)?;
         let cex: Vec<VenueId> = rd(&core.inner.kinds)
             .iter()
@@ -273,12 +286,33 @@ impl DirCtx {
         let mode = s
             .text("usdt_return.mode", At::default())
             .map_err(|e| e.message)?;
-        if cx_return(&mode) && dir.asset.chain.is_some() {
+        // Решение 770 (О14): маршрут возврата — раньше сети вывода. Решение о входе: маршрут — из плана; в плане его нет — деньги едут прямо, в валюте сети: тот же
+        // возврат, что без списка, другие маршруты не ищутся. Так же у идущей сделки, если годного маршрута нет.
+        let cash = match (&own, &at_m) {
+            (Some(_), Moment::Decided { cash: Some(CashPlan { route: Some(r), .. }), .. }) if cx_return(&mode) => Some(Routes::of(vec![Route::clone(r)])),
+            (Some(_), Moment::Decided { .. }) if cx_return(&mode) => {
+                if foreign {
+                    return Err("в плане нет маршрута возврата, а деньги сделки — не в валюте сети".into());
+                }
+                None
+            }
+            (Some((buy, sell)), _) if cx_return(&mode) => {
+                let money = super::cash_route::Money { buy, sell, d: &net, chain: usdt_chain.as_ref() };
+                let unit = unit.as_ref().ok_or("курсы валют бирж не собраны")?;
+                match super::cash_route::find(core, dir, &money, unit) {
+                    Ok(all) => Some(Routes::of(all)),
+                    Err(why) if matches!(at_m, Moment::Entry) || foreign => return Err(why),
+                    Err(_) => None,
+                }
+            }
+            _ => None,
+        };
+        if cx_return(&mode) && dir.asset.chain.is_some() && cash.is_none() {
             let buy_dex = super::daily_venue::is_dex(core, &dir.buy_on.0);
             let sell_dex = super::daily_venue::is_dex(core, &dir.sell_on.0);
             let cash = || Asset {
                 chain: dir.asset.chain.clone(),
-                ticker: qa.clone(),
+                ticker: net.clone(),
                 contract: Some(usdt),
             };
             if buy_dex != sell_dex {
@@ -289,7 +323,7 @@ impl DirCtx {
                 let cash = cash();
                 for (cex, out) in [(&dir.sell_on, true), (&dir.buy_on, false)] {
                     super::net_ready::direct_cash(core, cex, &cash, out).map_err(|e| {
-                        format!("биржа ↔ биржа, возврат {qa} {} → {}: {e}", dir.sell_on.0, dir.buy_on.0)
+                        format!("биржа ↔ биржа, возврат {net} {} → {}: {e}", dir.sell_on.0, dir.buy_on.0)
                     })?;
                 }
             }
@@ -343,18 +377,20 @@ impl DirCtx {
             )?),
             None => None,
         };
-        let usdt_b = if cx_return(&mode) && b.info.is_some() {
+        let usdt_b = if let (Some(routes), Some(u)) = (&cash, &unit) {
+            super::cash_route::out_in_net(routes, u)
+        } else if cx_return(&mode) && b.info.is_some() {
             // Сеть возврата USDT у B — та же, которой пойдёт перегон (cash_chain::return_net; BSC — net_b, как раньше).
             let cash = Asset {
                 chain: usdt_chain.clone(),
-                ticker: qb.clone(),
+                ticker: net.clone(),
                 contract: Some(usdt),
             };
             let net_r = super::cash_chain::return_net(core, dir, &cash, &net_b)?;
             Some(
-                venue::quote_network(core, &dir.sell_on, &qb, &net_r)
+                venue::quote_network(core, &dir.sell_on, &net, &net_r)
                     .ok_or(format!(
-                        "{}: сети {net_r} у {qb} нет в справочнике сетей",
+                        "{}: сети {net_r} у {net} нет в справочнике сетей",
                         dir.sell_on.0
                     ))
                     .and_then(|i| venue::fresh(core, &i).map(|_| i))?,
@@ -369,10 +405,10 @@ impl DirCtx {
             b,
             net_a,
             net_b,
-            quote: vec![qa.clone(), qb],
+            quote: vec![net.clone(), net.clone()],
             usdt: Asset {
                 chain: usdt_chain,
-                ticker: qa,
+                ticker: net,
                 contract: Some(usdt),
             },
             cex,
@@ -387,6 +423,7 @@ impl DirCtx {
             pair_a,
             pair_b,
             usdt_b,
+            cash,
             transfer_tax,
             sell_max: None,
             band_a: None,

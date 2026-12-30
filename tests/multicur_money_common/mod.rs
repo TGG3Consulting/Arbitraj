@@ -219,6 +219,7 @@ pub fn waits_k(id: &str, dir: Direction, at: &str, sums: &[(&str, &str)]) -> Dea
         sell: "USDC".into(),
         dex_out: None,
         back: None,
+        goes: None,
         unpriced: Decimal::ZERO,
         closing: Some("продано".into()),
     }));

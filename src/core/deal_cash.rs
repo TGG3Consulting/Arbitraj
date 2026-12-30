@@ -9,7 +9,8 @@
 //!
 //! Кошелёк DEX берёт K биржи направления: при записи снимка её строки повторяются под именем площадки DEX.
 //! Кто вызывает: core/deal.rs (поле Deal.cash); executor.rs (open, renew), relay.rs, manual_relay.rs, fills.rs, proceeds_ledger.rs (learn).
-//! `dex_out`, `back` заполняет пакет П4.2.
+//! `back` — маршрут возврата плана (cash_route.rs); `dex_out` заполняет пакет П4.3.
+//! Замок (до П7.5): план, у которого деньги не в валюте сети, сделку не открывает (cash_route.rs unready).
 //! От чего зависит: core/types (Asset, VenueId, Cash), cash_unit.rs (перевод), cash_rate.rs (память K), net_cash.rs (валюта сети).
 //! Настройки: через cash_rate.rs и net_cash.rs — venue.quote_asset, venue.quote_list, dex.net_currency.
 
@@ -20,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use crate::core::types::{Asset, Cash, Mains, Unit, VenueId};
 
 use super::cash_rate;
+use super::cash_route::How;
 use super::cash_unit::{self, NoRate, Rates};
 use super::costs::Calc;
 use super::deal::Deal;
@@ -45,9 +47,12 @@ pub struct DealCash {
     /// Продажа на DEX не за D: монета с адресом.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dex_out: Option<Asset>,
-    /// План возврата; None — возврат не нужен.
+    /// План возврата не прямо в валюте сети; None — смотри `goes`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub back: Option<Back>,
+    /// Как едет выручка по плану. None — запись прежней сборки: там этого не писали.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goes: Option<Goes>,
     /// Куплено в валюте пары, а K для неё нет: в «вложено» не вошло. Не ноль — сделка итогом не закрывается (proceeds_ledger.rs).
     #[serde(default, skip_serializing_if = "Decimal::is_zero")]
     pub unpriced: Decimal,
@@ -66,6 +71,17 @@ pub struct Rate {
     pub manual: bool,
     /// Когда получен.
     pub at: DateTime<Utc>,
+}
+
+/// Как едет выручка сделки по её плану.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Goes {
+    /// Прямо, в валюте сети: обмена нет, `back` пуст.
+    Straight,
+    /// По маршруту `back`: другой валютой, с обменом или без.
+    Route,
+    /// Возврат не в каждой сделке (usdt_return.mode): выручка остаётся на месте.
+    Off,
 }
 
 /// План возврата выручки.
@@ -95,6 +111,20 @@ pub struct SwapPlan {
     pub base: String,
     /// Покупаем базовую (нет — продаём).
     pub buy: bool,
+}
+
+impl Back {
+    /// Маршрут плана — в запись сделки. Ошибок нет.
+    fn of(r: &super::cash_route::Route) -> Back {
+        let swap = |x: &super::cash_route::Swap| {
+            let (base, buy) = match &x.how {
+                How::Pair { base, buy, .. } => (base.clone(), *buy),
+                How::Wallet(asset) => (asset.ticker.clone(), false),
+            };
+            SwapPlan { at: x.at.clone(), give: x.give.clone(), take: x.take.clone(), base, buy }
+        };
+        Back { cur: r.asset.ticker.clone(), asset: r.asset.clone(), net: r.net.clone(), before: r.before.as_ref().map(swap), after: r.after.as_ref().map(swap) }
+    }
 }
 
 impl DealCash {
@@ -172,7 +202,8 @@ pub fn entry(core: &Core, d: &crate::core::types::Direction, plan: &Calc) -> Res
         main: vec![],
         sell: String::new(),
         dex_out: None,
-        back: None,
+        back: back(plan),
+        goes: Some(goes(core, plan)),
         unpriced: Decimal::ZERO,
         closing: None,
     };
@@ -194,15 +225,37 @@ pub fn entry(core: &Core, d: &crate::core::types::Direction, plan: &Calc) -> Res
 
 /// Снимок — в открытую сделку, до её первой записи. Ошибки: как у entry, текстом причины закрытия.
 pub fn open(core: &Core, deal: &mut Deal, plan: &Calc) -> Result<(), String> {
+    // План мог смениться при пересчёте уже под замком монеты: денег не в валюте сети в нём быть не должно (П7.5).
+    if let Some(why) = super::cash_route::unready(plan) {
+        return Err(format!("{why} — ордер не ставился"));
+    }
     deal.cash = entry(core, &deal.direction, plan).map_err(|e| format!("валюты сделки не записаны: {e} — ордер не ставился"))?;
     Ok(())
 }
 
-/// План сделки пересчитан до покупки: K входа — его. План в одной валюте K не меняет. Ошибок нет: не собрать — прежний снимок.
+/// Маршрут плана, если выручка едет не прямо в валюте сети. Ошибок нет.
+fn back(plan: &Calc) -> Option<Back> {
+    plan.cash.as_ref().and_then(|c| c.route.as_deref()).map(Back::of)
+}
+
+/// Как едет выручка по этому плану. Ошибок нет.
+fn goes(core: &Core, plan: &Calc) -> Goes {
+    let mode = core.inner.deps.settings.text("usdt_return.mode", crate::settings::read::At::default());
+    match plan.cash.as_ref().and_then(|c| c.route.as_ref()) {
+        Some(_) => Goes::Route,
+        None if mode.is_ok_and(|m| m == "per_trade") => Goes::Straight,
+        None => Goes::Off,
+    }
+}
+
+/// План сделки пересчитан до покупки: K входа и маршрут возврата — его. План в одной валюте K не меняет, а прежний маршрут стирает: выручка поедет прямо.
+/// Ошибок нет: не собрать — прежний снимок.
 pub fn renew(core: &Core, deal: &mut Deal, plan: &Calc) {
-    if plan.cash.is_some()
-        && let Ok(Some(new)) = entry(core, &deal.direction, plan)
-    {
+    if plan.cash.is_none() {
+        if let Some(cash) = deal.cash.as_mut() {
+            (cash.back, cash.goes) = (None, Some(goes(core, plan)));
+        }
+    } else if let Ok(Some(new)) = entry(core, &deal.direction, plan) {
         deal.cash = Some(new);
     }
 }
@@ -240,6 +293,7 @@ pub fn learn(core: &Core, deal: &mut Deal, venue: &VenueId) {
             sell: net.clone(),
             dex_out: None,
             back: None,
+            goes: None,
             unpriced: Decimal::ZERO,
             closing: None,
         };

@@ -17,7 +17,7 @@ use arb::core::deal::Step;
 use arb::core::executor::{self, Start};
 use arb::core::types::*;
 use arb::core::coin_key::CoinKey;
-use arb::core::{coin_ride, credit_event, evaluate_order, free_cash, ledger, limits, route_funds as rf, route_funds_hold as rfh};
+use arb::core::{calc_pulse, coin_ride, credit_event, evaluate_order, free_cash, ledger, limits, route_funds as rf, route_funds_hold as rfh};
 use deod_661_common::{asset, d, deal, v};
 use exec_range_common::alone;
 use multicur_guard_common::{shim, way};
@@ -108,34 +108,42 @@ fn pass_takes_pair_with_money_first() {
     });
 }
 
-/// Отказ «денег нет» — новый пересчёт монеты сразу, без кадра и таймера; второй такой же отказ пересчёта не ставит. События баланса у биржи
-/// выключены. Возвращает ядро, где оба отказа уже были.
-async fn refused(name: &str, usdt: &str, in_usdc: &str) -> (bool, bool) {
+/// Четыре отказа «денег нет» подряд. Возвращает: сколько пересчётов монеты поставил каждый (счётчик ядра: кадров и таймеров у стенда нет).
+/// События баланса у биржи выключены.
+async fn refused(name: &str, usdt: &str, in_usdc: &str, second: bool) -> Vec<u64> {
     let t = Two::new(name).await;
     t.d1.r.s.set("venue.balance_events", Some("bingx"), json!(false)).await;
     t.market("5");
     t.eval(&["bingx"]).await;
     let calc = t.calc(&way(), "9000").await;
     money(&t, usdt, in_usdc);
-    let mut woken = vec![];
-    for _ in 0..2 {
-        t.coins();
-        let was = t.view(&ways(usdc(), BASE)).at;
+    let mut puts = vec![];
+    for _ in 0..4 {
+        if second { t.coins() } else { t.only_main() }
+        let was = t.view(&way()).at;
+        let before = calc_pulse::snapshot();
         let start = executor::accepted(t.core(), calc.clone()).await;
-        assert!(matches!(start, Start::Started), "{name}, отказов до этого {}: {start:?}", woken.len());
+        assert!(matches!(start, Start::Started), "{name}, отказов до этого {}: {start:?}", puts.len());
         until("монета свободна", || !coin_ride::held(t.core(), &CoinKey::of(&asset()))).await;
         tokio::time::sleep(Duration::from_millis(300)).await;
-        woken.push(t.view(&ways(usdc(), BASE)).at > was);
+        let after = calc_pulse::snapshot();
+        let n = after.ticks - before.ticks;
+        assert_eq!(after.passes.1 - before.passes.1, n, "каждый поставленный пересчёт прошёл");
+        assert_eq!(t.view(&way()).at > was, n > 0);
+        puts.push(n);
     }
     assert!(free_cash::short(t.core(), &way()));
-    (woken[0], woken[1])
+    puts
 }
 
+/// Отказ, впервые показавший «денег нет», — один новый пересчёт монеты сразу; следующие отказы не ставят ни одного: круга «отказ → пересчёт →
+/// отказ» нет. Другой пары у монеты нет — не ставится ничего.
 #[test]
 fn empty_pair_wakes_the_other_once() {
     alone(async {
-        assert_eq!(refused("push-zero", "0", "500").await, (true, false), "пусто");
-        assert_eq!(refused("push-dust", "4.99", "500").await, (true, false), "мелочь");
+        assert_eq!(refused("push-zero", "0", "500", true).await, [1, 0, 0, 0], "пусто");
+        assert_eq!(refused("push-dust", "4.99", "500", true).await, [1, 0, 0, 0], "мелочь");
+        assert_eq!(refused("push-alone", "0", "500", false).await, [0; 4], "пара одна");
     });
 }
 

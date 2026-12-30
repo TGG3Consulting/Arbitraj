@@ -71,8 +71,9 @@ fn money(d: &Deal, venue: &VenueId) -> Vec<String> {
             }
         }
     };
-    for p in super::cash_return_parts::all(d).into_iter().filter(|p| !p.finished()) {
-        owed(p.venue(), p.cur());
+    // Обмен валют держит обе: и отдаваемую, и получаемую (converting.rs holding).
+    for p in super::cash_return_parts::all(d) {
+        p.holding().into_iter().for_each(|m| owed(m.at, m.cur));
     }
     if let Some(g) = &d.group
         && let Some((from, _)) = &g.wait
@@ -101,8 +102,7 @@ pub fn currencies(core: &Core, venue: &VenueId) -> Vec<String> {
 /// Вернётся ли выручка кончившейся сделки сама: часть идёт или ждёт повтора, либо ждёт возврата группы. Все «не вернулись» — решает человек, и
 /// место в каналах пара монеты до этого не занимает (критик П3.2, М8); валюта и пара обмена остаются (money). Ошибок нет.
 fn coming(d: &Deal) -> bool {
-    let moving = |p: &&super::cash_return_state::UsdtReturn| !p.finished() && !matches!(p, super::cash_return_state::UsdtReturn::NotReturned { .. });
-    super::cash_return_parts::all(d).iter().any(moving) || d.group.as_ref().is_some_and(|g| g.wait.is_some())
+    super::cash_return_parts::all(d).iter().any(|p| p.in_progress()) || d.group.as_ref().is_some_and(|g| g.wait.is_some())
 }
 
 /// Пары сделок на бирже (решение 770): идущих — любая; кончившихся в другой валюте — пока она не вернулась: пара монеты и пара обмена

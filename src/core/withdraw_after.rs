@@ -12,7 +12,7 @@
 //!   повторов (withdraw_wait.rs, transfer_locked.rs) пишутся в закрытую сделку, а не только в журнал.
 //!
 //! Кто вызывает: core/withdraw_wait.rs (pause, note), core/transfer_locked.rs (note).
-//! От чего зависит: engine.rs (сделки), gateway/contract.rs (since_own_trade).
+//! От чего зависит: engine.rs (сделки), relay_owner.rs (новые виды ID), gateway/contract.rs (since_own_trade).
 //! Настройки: нет (паузу задаёт venue.withdraw_min_delay_ms — читает withdraw_wait.rs).
 
 use std::sync::Arc;
@@ -71,12 +71,21 @@ pub fn later(
 }
 
 /// Что делает: ID сделки по ID вывода (чистая функция): сам ID, если сделка есть; иначе ID без метки попытки возврата
-/// USDT в конце — «u», «u<цифры>» или «m<цифры>» (см. шапку). Принимает: «есть ли такая сделка», ID вывода.
+/// USDT в конце — «u», «u<цифры>» или «m<цифры>» (см. шапку); решение 770: на прежнее «нет» — ещё метка с номером части («v2u», relay_owner.rs
+/// new_suffix), самая длинная сделка. Обмен на кошельке («x1») — не вывод: нет, как раньше. Принимает: «есть ли такая сделка», ID вывода.
 /// Возвращает: ID сделки; None — не сделка (например, перегон «отдельно» — свой ID). Ошибок нет.
 pub fn deal_key(has: impl Fn(&str) -> bool, id: &str) -> Option<String> {
     if has(id) {
         return Some(id.to_string());
     }
+    old_key(&has, id).or_else(|| {
+        let mut cuts = id.char_indices().map(|(i, _)| i).filter(|i| *i > 0).rev();
+        cuts.find(|i| super::relay_owner::new_suffix(&id[*i..]).is_some_and(|t| !t.swap) && has(&id[..*i])).map(|i| id[..i].to_string())
+    })
+}
+
+/// Прежние метки попытки в конце ID. Ошибок нет.
+fn old_key(has: &impl Fn(&str) -> bool, id: &str) -> Option<String> {
     let digits = id.len() - id.trim_end_matches(|c: char| c.is_ascii_digit()).len();
     let head = &id[..id.len() - digits];
     let tag = head.chars().last()?;

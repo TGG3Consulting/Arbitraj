@@ -13,7 +13,6 @@ use crate::core::types::{ManualAction as A, ManualHolding, ManualRecord, RecordK
 
 use crate::notify::human::{Msg, STOP, usd};
 
-use super::cash_return_state::UsdtReturn;
 use super::deal::Deal;
 use super::engine::{Core, lk};
 use super::manual_own::sold_text::Ask;
@@ -173,7 +172,7 @@ impl Core {
             .filter(|d| {
                 super::cash_return_parts::all(d)
                     .iter()
-                    .any(|p| matches!(p, UsdtReturn::NotReturned { .. }))
+                    .any(|p| p.human().is_some())
             })
             .cloned()
             .collect();

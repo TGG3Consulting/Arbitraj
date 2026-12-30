@@ -96,11 +96,22 @@ async fn resume(core: &Core, key: &Key, who: &str) -> String {
     }
     // Решение 770: кнопка «Перегнать» ведёт часть этой площадки — она должна быть в валюте записи.
     let at = VenueId(key.venue.clone());
-    let cur = lk(&core.inner.deals).get(&key.relay).and_then(|d| super::cash_return_parts::get(d, Some(&at))?.cur().map(str::to_string));
+    // Частей на площадке бывает несколько: берётся часть в валюте записи (или без валюты), иначе — первая, и она отказывает.
+    let found = lk(&core.inner.deals).get(&key.relay).and_then(|d| {
+        let here: Vec<_> = super::cash_return_parts::all(d).into_iter().filter(|p| p.venue() == &at).collect();
+        let own = here.iter().find(|p| !p.finished() && p.cur().is_none_or(|c| c == key.ticker));
+        let p = own.or(here.first())?;
+        Some((p.cur().map(str::to_string), p.spot().no))
+    });
+    let (cur, no) = found.unwrap_or_default();
     if let Some(cur) = cur.filter(|c| *c != key.ticker) {
         return format!("; возврат на {} — в {cur}, а запись — в {}: деньги не отправлены, нажмите «Перегнать» сами", key.venue, key.ticker);
     }
-    for deal_id in [format!("{}@{}", key.relay, key.venue), key.relay.clone()] {
+    let ids = match no {
+        None => vec![format!("{}@{}", key.relay, key.venue), key.relay.clone()],
+        Some(n) => vec![format!("{}@{}#{n}", key.relay, key.venue)],
+    };
+    for deal_id in ids {
         // Решение 611: итог вывода выяснен книгой по бирже (деньги на счёте вывода) — второе подтверждение не нужно.
         let not_sent = super::manual_cash_credit::token_of(core, &deal_id);
         let a = ManualAction::UsdtRetry { deal_id, not_sent };

@@ -9,6 +9,7 @@ use std::sync::Mutex;
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 
+use crate::core::cash_return_parts::Spot;
 use crate::core::cash_transfer::clue::Clue;
 use crate::core::cash_transfer::find::{self, Way, end, seek};
 use crate::core::deal_return_cost::{Relayed, fee_usd};
@@ -33,6 +34,8 @@ pub struct Lost {
     /// Сумма вывода и сумма части.
     pub qty: Decimal,
     pub part: Decimal,
+    /// Решение 770: номер части на площадке; None — первая.
+    pub no: Option<u32>,
     pub clue: Clue,
     /// Начало сделки: раньше вывода быть не могло.
     pub since: DateTime<Utc>,
@@ -41,6 +44,11 @@ pub struct Lost {
 }
 
 impl Lost {
+    /// Место части. Ошибок нет.
+    pub fn spot(&self) -> Spot {
+        Spot { at: self.from.clone(), no: self.no }
+    }
+
     /// Когда ушёл вывод.
     pub fn at(&self) -> DateTime<Utc> {
         self.clue.sent.as_ref().map_or(self.last, |t| t.updated_at)

@@ -22,8 +22,8 @@ use crate::core::types::VenueId;
 use crate::settings::read::At;
 use crate::settings::venue_quotes::{KEY, base, drift, fixed};
 
-use super::cash_return_parts as parts;
-use super::cash_return_state::{self as st, UsdtReturn};
+use super::cash_return_parts::{self as parts, Spot};
+use super::cash_return_state as st;
 use super::deal::Deal;
 use super::engine::{Core, lk};
 
@@ -48,17 +48,15 @@ impl Verdict {
     }
 }
 
-/// Можно ли отправить часть. Принимает: ядро, id сделки, площадку части. Части нет — Go: дальше её не найдёт и отправка. База читается
+/// Можно ли отправить часть. Принимает: ядро, id сделки, место части. Части нет — Go: дальше её не найдёт и отправка. База читается
 /// только у части без подписи на бирже с отметкой. Ошибок нет: история не прочитана — Never, «Перегнать» спросит снова.
-pub async fn verdict(core: &Core, deal: &str, at: &VenueId) -> Verdict {
-    let found = lk(&core.inner.deals).get(deal).and_then(|d| Some((d.clone(), parts::get(d, Some(at))?.clone())));
+pub async fn verdict(core: &Core, deal: &str, spot: &Spot) -> Verdict {
+    let at = &spot.at;
+    let found = lk(&core.inner.deals).get(deal).and_then(|d| Some((d.clone(), parts::part(d, spot)?.clone())));
     let Some((d, part)) = found else { return Verdict::Go };
     let s = &core.inner.deps.settings;
     let main = fixed(s, &at.0);
-    let to = match &part {
-        UsdtReturn::Pending { to, .. } | UsdtReturn::Retrying { to, .. } => to,
-        _ => &d.direction.buy_on,
-    };
+    let to = part.way().map_or(&d.direction.buy_on, |(_, to)| to);
     if let Some(cur) = part.cur() {
         // Биржа покупки разошлась с отметкой — перегон откажет до вывода: ждём, как у части без подписи, повторы целы (критик П2.3, М1).
         let wait = |why: String| Verdict::Wait(format!("{why}; деньги не отправлены"));
@@ -121,11 +119,11 @@ fn unclear(at: &VenueId, e: &str) -> String {
 
 /// «Перегнать»: причина отказа. None — можно: выручка в нынешней основной валюте биржи или расхождения нет. Валюта выручки известна из
 /// истории, а в записи не названа — подписывает часть: отправка сверит её ещё раз (cash_return_attempt.rs). Ошибок нет.
-pub(super) async fn press(core: &Core, deal: &str, at: &VenueId) -> Option<String> {
-    match verdict(core, deal, at).await {
-        Verdict::Never(Some(cur), _) if current(core, at).as_ref() == Some(&cur) => {
+pub(super) async fn press(core: &Core, deal: &str, spot: &Spot) -> Option<String> {
+    match verdict(core, deal, spot).await {
+        Verdict::Never(Some(cur), _) if current(core, &spot.at).as_ref() == Some(&cur) => {
             if let Some(d) = lk(&core.inner.deals).get_mut(deal) {
-                parts::sign(d, at, Some(cur));
+                parts::sign(d, spot, Some(cur));
             }
             None
         }
@@ -151,22 +149,22 @@ pub(super) fn marked(core: &Core, from: &VenueId, to: &VenueId) -> bool {
 
 /// Ждёт, пока часть «ждёт повтора» можно отправлять: просыпается от изменения настроек. Причина — в состояние части (экран) и хронологию,
 /// один раз на смену текста. Возвращает: false — отправлять нельзя: часть стала «не вернулись» или программа закрывается. Ошибок нет.
-pub(super) async fn settled(core: &Core, deal: &str, at: &VenueId) -> bool {
+pub(super) async fn settled(core: &Core, deal: &str, spot: &Spot) -> bool {
     // Подписка — до чтения: изменение между чтением и ожиданием не теряется.
     let mut rx = core.inner.deps.settings.subscribe();
     let mut told: Option<String> = None;
     loop {
-        match verdict(core, deal, at).await {
+        match verdict(core, deal, spot).await {
             Verdict::Go => return true,
             Verdict::Never(cur, why) => {
-                let amount = super::cash_return_attempt::retrying(core, deal, at).map(|p| p.0);
+                let amount = super::cash_return_attempt::retrying(core, deal, spot).map(|p| p.0);
                 if let Some(amount) = amount {
-                    stop(core, deal, amount, at, cur, &why).await;
+                    stop(core, deal, amount, spot, cur, &why).await;
                 }
                 return false;
             }
             Verdict::Wait(why) if told.as_ref() != Some(&why) => {
-                hold(core, deal, at, &why).await;
+                hold(core, deal, spot, &why).await;
                 told = Some(why);
             }
             Verdict::Wait(_) => {}
@@ -178,24 +176,20 @@ pub(super) async fn settled(core: &Core, deal: &str, at: &VenueId) -> bool {
 }
 
 /// «Не вернулись»: сам бот часть не отправит. Валюта выручки известна — подпись в часть, чтобы её называли и тексты. Ошибок нет.
-pub(super) async fn stop(core: &Core, deal: &str, amount: Decimal, at: &VenueId, cur: Option<String>, why: &str) {
+pub(super) async fn stop(core: &Core, deal: &str, amount: Decimal, spot: &Spot, cur: Option<String>, why: &str) {
     if let Some(d) = lk(&core.inner.deals).get_mut(deal) {
-        parts::sign(d, at, cur);
+        parts::sign(d, spot, cur);
     }
-    st::mark_not_returned(core, deal, amount, at, st::Why::unsent(why)).await;
+    st::mark_not_returned(core, deal, amount, spot, st::Why::unsent(why)).await;
 }
 
 /// Причина остановки — в состояние части «ждёт повтора»; сумма, площадки и счёт повторов прежние. Ошибок нет.
-async fn hold(core: &Core, deal: &str, at: &VenueId, text: &str) {
-    let part = lk(&core.inner.deals).get(deal).and_then(|d| parts::get(d, Some(at)).cloned());
-    if let Some(mut state @ UsdtReturn::Retrying { .. }) = part {
-        // Ту же причину уже записала первая попытка (cash_return_job.rs) — второй строки в хронологии нет.
-        if let UsdtReturn::Retrying { why, .. } = &mut state {
-            if why == text {
-                return;
-            }
-            text.clone_into(why);
-        }
+async fn hold(core: &Core, deal: &str, spot: &Spot, text: &str) {
+    let part = lk(&core.inner.deals).get(deal).and_then(|d| parts::part(d, spot).cloned());
+    // Ту же причину уже записала первая попытка (cash_return_job.rs) — второй строки в хронологии нет.
+    if let Some(mut state) = part
+        && state.new_reason(text)
+    {
         st::set(core, deal, state, &format!("Возврат USDT стоит: {text}")).await;
     }
 }

@@ -231,10 +231,72 @@ fn attempt_first(id: &str) -> bool {
     mark.starts_with('w') && mark[1..].bytes().all(|b| b.is_ascii_digit()) && deal.trim_start_matches('_').starts_with("2026123012")
 }
 
-/// ID вывода второй части возврата длиннее на два знака (проект 6.8): у каждой биржи со своим ID вывода он не длиннее её предела, а метка попытки цела. Phemex
-/// и Kraken своего ID вывода не имеют, у Poloniex в нём нет номера сделки.
+/// Метки выданы вперёд часов больше чем на минуту: пока часы их не догонят, время для вывода стоит. Возвращает последнюю.
+fn ahead() -> i64 {
+    let far = chrono::Utc::now().timestamp_millis() + 90_000;
+    loop {
+        let last = arb::gateway::attempt_ms::next();
+        if last > far {
+            return last;
+        }
+    }
+}
+
+/// На сколько метка ID (9 цифр после буквы) дальше `from`.
+fn since(id: &str, from: i64) -> i64 {
+    let mark: i64 = id[1..10].parse().unwrap_or_else(|_| panic!("{id}: метки нет"));
+    (mark - from).rem_euclid(1_000_000_000)
+}
+
+/// Два вывода подряд, когда время стоит, — две части одной сделки в одну миллисекунду: ID разные и после обрезки. У KuCoin номера части в ID нет: без
+/// своей метки ID совпали бы.
 #[tokio::test]
-async fn relay_id_fits_every_exchange() {
+async fn withdraw_mark_is_never_repeated() {
+    for v in ["binance", "bingx", "bitget", "bybit", "gate", "kucoin", "mexc", "okx", "xt"] {
+        let last = ahead();
+        let one = withdraw_id(v, "20261230123456789LONGCOINv2u").await;
+        let two = withdraw_id(v, "20261230123456789LONGCOINv3u").await;
+        assert_ne!(one, two, "{v}");
+        assert!((1..1000).contains(&since(&one, last)) && since(&two, last) > since(&one, last), "{v}: {one}, {two}, последняя метка {last}");
+        assert_eq!(one[10..] == two[10..], v == "kucoin", "{v}: {one}, {two}");
+    }
+    let last = ahead();
+    type Make = fn(&str) -> String;
+    let made: [(&str, Make); 2] = [
+        ("htx", |d| arb::venues::htx::order_rules::client_oid('w', d, arb::venues::htx::transfers::MAX_WITHDRAW_CID)),
+        ("coinex", |d| arb::venues::coinex::order_rules::client_id('w', d)),
+    ];
+    for (v, make) in made {
+        let (one, two) = (make("20261230123456789LONGCOINv2u"), make("20261230123456789LONGCOINv3u"));
+        assert!(since(&two, last) > since(&one, last) && since(&two, last) < 1000, "{v}: {one}, {two}");
+    }
+}
+
+/// ID обычного ордера — время, а не метка вывода: метки ушли вперёд часов, а в запросе ордера их нет ни у одной биржи.
+#[tokio::test]
+async fn order_id_is_not_a_withdraw_mark() {
+    for v in MULTI {
+        let s = open("order-mark", v).await;
+        let last = ahead();
+        let _ = s.x.trade(s.ask(&pair(coin(v), BASE), Side::Buy)).await;
+        let sent = s.orders();
+        assert!(!sent.is_empty(), "{v}: ордер не ушёл");
+        for text in &sent {
+            let digits = text.as_bytes();
+            let near = |w: &[u8]| {
+                let n = w.iter().all(u8::is_ascii_digit).then(|| String::from_utf8_lossy(w).parse::<i64>().unwrap());
+                n.is_some_and(|n| (n - last).rem_euclid(1_000_000_000) < 1000 || (last - n).rem_euclid(1_000_000_000) < 1000)
+            };
+            assert!(!digits.windows(9).any(near), "{v}: в ордере метка вывода {last}: {text}");
+        }
+    }
+    let last = ahead();
+    let id = arb::venues::coinex::order_rules::client_id('b', "d");
+    assert!(since(&id, last) > 1000, "coinex: {id}");
+}
+
+/// ID вывода, ушедший бирже `v` по сделке `deal`.
+async fn withdraw_id(v: &'static str, deal: &str) -> String {
     let set = [
         ("venue.withdraw_wallet", json!("spot")),
         ("venue.withdraw_history_min_ms", json!(1)),
@@ -243,30 +305,37 @@ async fn relay_id_fits_every_exchange() {
         ("venue.history_window_s", json!(3600)),
         ("venue.bsc_network", json!("BEP20")),
     ];
+    let e = bench::env("770-relay", v, None, None).await;
+    for (k, value) in set {
+        e.settings.set(k, Scope::Venue(v.into()), Some(value), "тест").await.unwrap();
+    }
+    // Вид строки — Get currencies OKX (venues/okx/networks_parse.rs).
+    let coin = json!({"ccy": "USDT", "chain": "USDT-BEP20", "canDep": true, "canWd": true, "minDep": "1", "minWd": "1", "maxWd": "1000000", "wdTickSz": "6",
+        "fee": "1", "ctAddr": "", "needTag": false, "minDepArrivalConfirm": "1", "minWdUnlockConfirm": "1"});
+    e.srv.on("GET /api/v5/asset/currencies", Some((200, json!({"code": "0", "msg": "", "data": [coin]}))));
+    let req = WithdrawRequest {
+        venue: VenueId(v.into()),
+        asset: Asset { chain: None, ticker: "USDT".into(), contract: None },
+        network: "BEP20".into(),
+        address: "0x7f179f0808d7c43f750d154e026c07c069ae97ba".into(),
+        amount: Decimal::ONE_HUNDRED,
+        deal_id: deal.into(),
+    };
+    let err = bench::venue(&e, v).withdraw(req).await.err().map(|e| e.message);
+    let all: String = e.srv.frames().into_iter().map(|(h, b)| format!("{} {b}\n", h.lines().next().unwrap())).collect();
+    let at = all.find("20261230123456789").or_else(|| all.find("2026123012")).unwrap_or_else(|| panic!("{v}: вывод не ушёл: {err:?}\n{all}"));
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let from = all[..at].rfind(|c| !word(c)).unwrap() + 1;
+    all[from..].chars().take_while(|c| word(*c)).collect()
+}
+
+/// ID вывода второй части возврата длиннее на два знака (проект 6.8): у каждой биржи со своим ID вывода он не длиннее её предела, а метка попытки цела. Phemex
+/// и Kraken своего ID вывода не имеют, у Poloniex в нём нет номера сделки.
+#[tokio::test]
+async fn relay_id_fits_every_exchange() {
     let deal = "20261230123456789LONGCOINv2up2";
     for (v, max) in [("binance", 32), ("bingx", 99), ("bitget", 32), ("bybit", 32), ("gate", 32), ("kucoin", 20), ("mexc", 32), ("okx", 32), ("xt", 32)] {
-        let e = bench::env("770-relay", v, None, None).await;
-        for (k, value) in set.clone() {
-            e.settings.set(k, Scope::Venue(v.into()), Some(value), "тест").await.unwrap();
-        }
-        // Вид строки — Get currencies OKX (venues/okx/networks_parse.rs).
-        let coin = json!({"ccy": "USDT", "chain": "USDT-BEP20", "canDep": true, "canWd": true, "minDep": "1", "minWd": "1", "maxWd": "1000000", "wdTickSz": "6",
-            "fee": "1", "ctAddr": "", "needTag": false, "minDepArrivalConfirm": "1", "minWdUnlockConfirm": "1"});
-        e.srv.on("GET /api/v5/asset/currencies", Some((200, json!({"code": "0", "msg": "", "data": [coin]}))));
-        let req = WithdrawRequest {
-            venue: VenueId(v.into()),
-            asset: Asset { chain: None, ticker: "USDT".into(), contract: None },
-            network: "BEP20".into(),
-            address: "0x7f179f0808d7c43f750d154e026c07c069ae97ba".into(),
-            amount: Decimal::ONE_HUNDRED,
-            deal_id: deal.into(),
-        };
-        let err = bench::venue(&e, v).withdraw(req).await.err().map(|e| e.message);
-        let all: String = e.srv.frames().into_iter().map(|(h, b)| format!("{} {b}\n", h.lines().next().unwrap())).collect();
-        let at = all.find("20261230123456789").or_else(|| all.find("2026123012")).unwrap_or_else(|| panic!("{v}: вывод не ушёл: {err:?}\n{all}"));
-        let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
-        let from = all[..at].rfind(|c| !word(c)).unwrap() + 1;
-        let id: String = all[from..].chars().take_while(|c| word(*c)).collect();
+        let id = withdraw_id(v, deal).await;
         assert!(id.len() <= max && attempt_first(&id), "{v}: {id}");
     }
     let id = arb::venues::htx::order_rules::client_oid('w', deal, arb::venues::htx::transfers::MAX_WITHDRAW_CID);

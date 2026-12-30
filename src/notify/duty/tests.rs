@@ -1,6 +1,7 @@
 //! Регрессии единиц, независимых порогов, повтора и восстановления очереди в SQLite.
 use super::*;
 use crate::core::{cash_return_state as st, deal::Step};
+use crate::core::cash_return_state::UsdtReturn;
 use crate::core::types::{Asset, Direction, VenueId};
 use rust_decimal::Decimal;
 use serde_json::json;
@@ -112,6 +113,10 @@ fn repeat_first_crosses_threshold_and_later_snapshot_keeps_first_loss() {
     assert_eq!(pending["a.alert-1"].loss_usdt, Some(Decimal::ONE));
 }
 
+fn usdt(d: &Deal) -> Incident {
+    Incident::usdt(d, d.usdt_return.as_ref().unwrap())
+}
+
 #[test]
 fn failed_usdt_amount_is_not_a_loss_and_new_failed_attempt_has_its_own_key() {
     let mut d = deal();
@@ -133,9 +138,9 @@ fn failed_usdt_amount_is_not_a_loss_and_new_failed_attempt_has_its_own_key() {
         },
     );
     d.timeline.push((d.started_at, marker.clone()));
-    let a = Incident::usdt(&d, &at, why, amount);
+    let a = usdt(&d);
     d.note("Изменилась другая часть");
-    assert_eq!(a.key, Incident::usdt(&d, &at, why, amount).key);
+    assert_eq!(a.key, usdt(&d).key);
     assert_eq!(a.loss_usdt, Some(-Decimal::ONE));
     // Комиссия другой части изменила итог на −3 после появления проблемы первой части.
     let other = VenueId("gate".into());
@@ -161,7 +166,7 @@ fn failed_usdt_amount_is_not_a_loss_and_new_failed_attempt_has_its_own_key() {
     let mut stored = serde_json::to_value(&d).unwrap();
     let reopened: Deal = serde_json::from_value(stored.clone()).unwrap();
     assert_eq!(
-        Incident::usdt(&reopened, &at, why, amount).loss_usdt,
+        usdt(&reopened).loss_usdt,
         Some(-Decimal::ONE)
     );
     stored["usdt_return"]
@@ -169,7 +174,7 @@ fn failed_usdt_amount_is_not_a_loss_and_new_failed_attempt_has_its_own_key() {
         .unwrap()
         .remove("result_at_failure");
     let legacy: Deal = serde_json::from_value(stored).unwrap();
-    assert_eq!(Incident::usdt(&legacy, &at, why, amount).loss_usdt, None);
+    assert_eq!(usdt(&legacy).loss_usdt, None);
     assert!(
         !Thresholds {
             usd: Some(Decimal::ONE),
@@ -179,7 +184,7 @@ fn failed_usdt_amount_is_not_a_loss_and_new_failed_attempt_has_its_own_key() {
     );
     d.timeline
         .push((d.started_at + chrono::Duration::seconds(1), marker));
-    assert_ne!(a.key, Incident::usdt(&d, &at, why, amount).key);
+    assert_ne!(a.key, usdt(&d).key);
 }
 
 #[test]

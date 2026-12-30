@@ -62,7 +62,7 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
         )));
     }
     // Свой id — новый на каждую попытку (метка попытки в начале, решение 114).
-    let attempt = Utc::now().timestamp_millis().rem_euclid(1_000_000_000);
+    let attempt = crate::gateway::attempt_ms::next().rem_euclid(1_000_000_000);
     let client_id: String = format!("w{attempt:09}_{}", req.deal_id)
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '_')

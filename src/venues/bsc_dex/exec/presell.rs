@@ -127,10 +127,8 @@ pub async fn run(q: &Quoting, req: TradeRequest) -> GatewayResult<PresellOutcome
     let (sim, miss) = presell_credit::run(q, &ready, wallet, &io).await?;
     // Решение 252, вариант «б»: выход уже уменьшен на излишек пары от пополнения — строка в журнал и в причину отказа.
     // Аудит 28.11.2026: подпись — расчётная монета площадки (venue.quote_asset), не зашитое «USDT».
-    // Решение 770: продажа за другую валюту сети — её подпись.
-    let qa = q
-        .tokens
-        .cash_label(ctx)
+    let qa = ctx
+        .text("venue.quote_asset")
         .unwrap_or_else(|_| "расчётная монета".into());
     let surplus = sim
         .surplus
@@ -171,9 +169,10 @@ pub async fn run(q: &Quoting, req: TradeRequest) -> GatewayResult<PresellOutcome
         return Err(ctx.err(ErrorCode::NoRoute, why));
     }
     let got = sim.out.ok_or_else(|| {
+        let unit = super::super::place_label::quote(ctx);
         ctx.err(
             ErrorCode::BadResponse,
-            format!("выход {qa} симуляции не прочитан"),
+            format!("выход {unit} симуляции не прочитан"),
         )
     })?;
     let out = dec(got)?;
@@ -181,7 +180,7 @@ pub async fn run(q: &Quoting, req: TradeRequest) -> GatewayResult<PresellOutcome
         let why = format!(
             "симуляция продажи до покупки: выход {} {} меньше минимума; {}",
             out.round_dp(6),
-            qa,
+            super::super::place_label::quote(ctx),
             tail()
         );
         return Err(ctx.err(ErrorCode::NoRoute, why));

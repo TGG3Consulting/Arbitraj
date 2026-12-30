@@ -23,7 +23,6 @@
 //! прочие, что читает котировка) — копия хранилища на момент снимка (settings/pinned.rs), список промежуточных монет —
 //! копия (pools/mids.rs pinned). Финальная котировка KyberSwap
 //! (решение 95) к снимку не относится: снимок — котировка своей математикой по пулам.
-//! Решение 770: снимок, взятый внутри quote_stage::memory_only, не ждёт узел и за разрешениями кошелька (wallet/allow_cache.rs quiet).
 //! Кто вызывает: venue.rs (quote_snapshot).
 //! От чего зависит: quote/mod.rs (Quoting), pools/registry_frozen.rs, wallet/allow_cache.rs, node/heads.rs, tokens.rs,
 //! check/state.rs (pinned), quote/gas.rs (pinned), settings/pinned.rs, pools/mids.rs (pinned),
@@ -93,24 +92,17 @@ pub fn take(q: Quoting, asset: &Asset, side: Side) -> GatewayResult<FrozenDex> {
     } else {
         None
     };
-    // Решение 770: продажа за другую валюту — ещё и пулы расчётной монеты площадки; путей к ней в памяти нет — ищет фон.
-    let home = q.tokens.home().usdt(ctx).ok().filter(|d| *d != usdt);
-    if home.is_some() && graph && paths.is_none() {
-        super::frozen_paths::find_later(&q, usdt, coin, &mids);
-    }
-    let want = Want {
+    let snap = q.reg.freeze(&Want {
         coin,
         mids: &mids,
         usdt,
         wbnb: ctx.addr("dex.native_wrapped").ok(),
         paths: paths.as_ref().map_or(&[], |p| p.1.as_slice()),
-    };
-    let snap = q.reg.freeze_for(&want, home);
+    });
     // Решение 237: цена газа — закреплена на момент снимка (из памяти, без узла).
     let gas = q.gas.pinned();
     // Решение 239: проверки токенов и пулов снимка и decimals — копия на момент снимка.
     let mut tokens: Vec<Address> = vec![coin, usdt];
-    tokens.extend(home);
     tokens.extend(mids.iter().copied());
     tokens.extend(snap.entries.iter().flat_map(|e| [e.coin, e.usdt]));
     tokens.sort_unstable();
@@ -118,8 +110,6 @@ pub fn take(q: Quoting, asset: &Asset, side: Side) -> GatewayResult<FrozenDex> {
     let checks = q
         .checks
         .pinned(&tokens, snap.entries.iter().map(|e| &e.pool.reference));
-    // Решение 770: снимок «без узла» дочитывает разрешения фоном — живым окружением, а не закреплённым ниже.
-    let quiet = crate::gateway::quote_stage::is_memory_only().then(|| q.allow.quiet(&q.ctx, mids.contains(&coin)));
     let mut base = q;
     base.gas = gas;
     base.checks = checks;
@@ -127,7 +117,7 @@ pub fn take(q: Quoting, asset: &Asset, side: Side) -> GatewayResult<FrozenDex> {
     // Решение 239: настройки и промежуточные монеты — копия на момент снимка.
     base.ctx.settings = base.ctx.settings.pinned();
     base.mids = base.mids.pinned();
-    base.allow = quiet.unwrap_or_else(|| base.allow.snapshot());
+    base.allow = base.allow.snapshot();
     base.frozen_head = Some(head);
     Ok(FrozenDex {
         base,

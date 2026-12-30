@@ -90,7 +90,7 @@ fn checked_before_buy_and_before_withdraw() {
         check > line_of(&s, "precheck::run_for_order(", f),
         "после предпроверки"
     );
-    assert!(check < line_of(&s, "trade_ops::buy(", f), "до покупки");
+    assert!(check < line_of(&s, "trade_ops::trade(", f), "до покупки");
     let f = "src/core/transfers.rs";
     let s = read(f);
     assert!(

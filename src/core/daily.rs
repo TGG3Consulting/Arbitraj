@@ -15,8 +15,6 @@
 //! Решение 414: в той же строке — просадка пар от пика (Book.draw, Book.draw_want; core/drawdown*.rs), не дневная.
 //! Решение 257: каждое изменение итога дня из-за сделки — ещё и начисление в её учёт (Deal.day_book, deal_book.rs):
 //! отчёт «Итоги сделок» складывает их по дням и получает итог дня бота.
-//! Решение 770: сделка, чья сумма ждёт K валюты (proceeds_ledger.rs waits_k), в итог дня не входит целиком — ни вложенным, ни выручкой: её
-//! итог неизвестен. ID — в Book.waits_k (на экране «Ждёт K: N»); K пришёл — итог считает proceeds_wait.rs.
 //! Кто вызывает: ledger.rs (finish), ledger_load.rs, manual_return.rs (перенос доли), engine.rs (load), daily_limit.rs,
 //! daily_venue.rs, daily_migrate.rs.
 //! От чего зависит: daily_value.rs (оценка), daily_commit.rs, daily_venue.rs, day_view.rs, deal.rs, deal_book.rs
@@ -52,9 +50,6 @@ pub(super) struct Book {
     /// Сделки, чья оценка — худший случай (цены не было; решение 152).
     #[serde(default)]
     pub(super) unpriced: BTreeSet<String>,
-    /// Решение 770: остановленные сделки, чья сумма ждёт K валюты, — вне итога дня; переносятся в новый день.
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    pub(super) waits_k: BTreeSet<String>,
     /// Сброс общего лимита дня (решение 153) — только этого дня.
     #[serde(default)]
     pub(super) limit_reset: Option<LimitReset>,
@@ -120,7 +115,6 @@ pub(super) fn today_book(core: &Core) -> (NaiveDate, Book) {
             final_usd: if same { r.day.final_usd } else { Decimal::ZERO },
             provisional: r.day.provisional.clone(),
             unpriced: r.day.unpriced.clone(),
-            waits_k: r.day.waits_k.clone(),
             limit_reset: if same {
                 r.day.limit_reset.clone()
             } else {
@@ -155,52 +149,22 @@ pub(super) fn today_book(core: &Core) -> (NaiveDate, Book) {
 /// Оценка позиции остановленной сделки или «Беру на себя» (решение 152): стоимость монет по рынку площадки, где они
 /// лежат; цены нет — худший случай с пометкой. Принимает: сделку. Возвращает: что сработало (лимиты, Trip).
 pub async fn provisional(core: &Core, deal: &mut Deal) -> Trip {
-    // Решение 770: K валюты мог появиться после продажи — оценка со всей выручкой.
-    super::proceeds_ledger::reprice(core, deal);
     let est = super::manual_own::taken_value::estimate(core, deal).await;
     record_stop(core, deal, est).await
 }
 
 /// Первичная оценка при завершении пути. Последующие сверки остатка вызывают record напрямую.
 pub(super) async fn record_stop(core: &Core, deal: &mut Deal, est: Estimate) -> Trip {
-    duty(deal, &est);
-    record(core, deal, est).await
-}
-
-/// Итог остановленной сделки для дежурного; цены или K нет — не известен. Ошибок нет.
-fn duty(deal: &mut Deal, est: &Estimate) {
     if deal.step == super::deal::Step::Halted {
-        let known = est.priced && !super::proceeds_ledger::waits_k(deal);
-        deal.duty_halted_pnl_usdt = known.then_some(est.amount);
+        deal.duty_halted_pnl_usdt = est.priced.then_some(est.amount);
     }
-}
-
-/// Решение 770: K пришёл — оценка сделки, ждавшей его, в итог дня. Отметка ожидания, запись сделки (`keep` — перенести её туда; нет — сделку продали,
-/// взяли или вернули боту) и итог дня меняются вместе: «Вернуть боту» (transfer) в это время ждёт. Принимает: сделку, оценку, keep. Возвращает: None —
-/// не записано ничего. Ошибок нет.
-pub(super) async fn record_waited(core: &Core, deal: &mut Deal, est: Estimate, keep: impl FnOnce(&Deal) -> bool) -> Option<Trip> {
-    let _receipt_lock = core.inner.channel_day.write().await;
-    if !lk(&core.inner.risk).day.waits_k.contains(&deal.id) {
-        return None;
-    }
-    duty(deal, &est);
-    let (today, book) = enter(core, deal, est);
-    if !keep(deal) {
-        return None;
-    }
-    Some(commit(core, today, book).await)
+    record(core, deal, est).await
 }
 
 /// Записывает оценку позиции в итог дня (повторный учёт той же сделки заменяет прежний). Принимает: сделку (у неё
 /// запоминается сумма), оценку (daily_value::estimate). Возвращает: что сработало (лимиты, Trip).
 pub async fn record(core: &Core, deal: &mut Deal, est: Estimate) -> Trip {
     let _receipt_lock = core.inner.channel_day.read().await;
-    let (today, book) = enter(core, deal, est);
-    commit(core, today, book).await
-}
-
-/// Оценка сделки — в книгу дня и в саму сделку; в учёт дня её пишет commit. Ошибок нет.
-fn enter(core: &Core, deal: &mut Deal, est: Estimate) -> (NaiveDate, Book) {
     let (today, mut book) = today_book(core);
     let pair = super::daily_venue::of_deal(core, &book, deal);
     // Ревью t199, С1: плановые затраты возврата этой сделки — из неё самой (в учёте ядра она ещё прежняя).
@@ -221,17 +185,6 @@ fn enter(core: &Core, deal: &mut Deal, est: Estimate) -> (NaiveDate, Book) {
         Some((old, _)) => day_entry(deal, today, DayPart::Estimate, -old, "прежняя оценка снята"),
         None => {}
     }
-    // Решение 770: выручка или вложенное ждут K — итог неизвестен: сделка вне итога дня целиком, иначе всё вложенное стало бы убытком.
-    if super::proceeds_ledger::waits_k(deal) {
-        book.waits_k.insert(deal.id.clone());
-        book.deal_pairs.remove(&deal.id);
-        book.unpriced.remove(&deal.id);
-        deal.provisional_usd = None;
-        let why = super::proceeds_ledger::price_pending(deal).err().unwrap_or_default();
-        deal.note(format!("В итог дня {today} не входит — ждёт K: {why}"));
-        return (today, book);
-    }
-    book.waits_k.remove(&deal.id);
     day_entry(deal, today, DayPart::Estimate, est.amount, "оценка позиции");
     book.provisional
         .insert(deal.id.clone(), (est.amount, today));
@@ -247,7 +200,7 @@ fn enter(core: &Core, deal: &mut Deal, est: Estimate) -> (NaiveDate, Book) {
         crate::notify::human::money(est.amount),
         est.note
     ));
-    (today, book)
+    commit(core, today, book).await
 }
 
 /// Факт закрытой сделки: снимает её оценку (если была) и добавляет факт; разбор в другой день — коррекция в итог дня
@@ -296,7 +249,6 @@ async fn settle_as(core: &Core, deal: &mut Deal, mut fact: Decimal, closing: boo
     super::daily_venue::add_final(&mut book, &pair, delta);
     book.deal_pairs.remove(&deal.id);
     book.unpriced.remove(&deal.id);
-    book.waits_k.remove(&deal.id);
     deal.provisional_usd = None;
     commit(core, today, book).await
 }

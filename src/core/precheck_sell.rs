@@ -65,18 +65,14 @@ pub fn request(core: &Core, d: &Direction, plan: &Calc) -> Result<TradeRequest, 
             d.asset.ticker
         ));
     }
-    // Решение 770: валюта продажи — пары биржи, а на DEX — маршрута плана (валюта возврата); цены — в ней же.
-    let cash = super::cash_route_sale::sale_dir(plan).sell_cash;
     let worst = super::worst::worst_price(
         core,
         &d.sell_on,
         &d.asset,
-        &cash,
         Side::Sell,
         qty,
-        plan.sell_quote.own_price().get(),
-    )?
-    .own;
+        plan.sell_quote.avg_price,
+    )?;
     Ok(TradeRequest {
         venue: d.sell_on.clone(),
         // Решение 211: ордер площадки — с её тикером монеты.
@@ -90,7 +86,5 @@ pub fn request(core: &Core, d: &Direction, plan: &Calc) -> Result<TradeRequest, 
         // Решение 177: та же продажа выхода, что поставит исполнение (trade_ops.rs).
         exit_position: true,
         remeasure: None,
-        cash,
-        client_id: None,
     })
 }

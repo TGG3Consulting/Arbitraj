@@ -13,7 +13,6 @@ use std::collections::HashMap;
 
 use super::feed_confirm::{QuietCfg, Verdict, apply, verdict};
 use super::feed_watch_logic::{Action, Cfg, State, decide};
-use crate::core::types::Pair;
 use crate::gateway::feed_health::{BookVersion, ConnHealth, FeedHealth, PairHealth};
 
 fn cfg() -> Cfg {
@@ -38,7 +37,7 @@ fn cfg() -> Cfg {
 /// Пара: тикер, последний кадр, номер книги последнего кадра, (пере)подписка.
 fn pair(t: &str, last: Option<i64>, id: Option<i64>, since: i64) -> PairHealth {
     PairHealth {
-        pair: Pair::for_test_coin(t),
+        ticker: t.into(),
         last_ms: last,
         since_ms: since,
         last_id: id,
@@ -73,7 +72,7 @@ fn ver(id: i64, changed: i64, server: i64) -> BookVersion {
 fn check(t: &str) -> Action {
     Action::Check {
         conn: "m1".into(),
-        pair: Pair::for_test_coin(t),
+        ticker: t.into(),
     }
 }
 
@@ -95,10 +94,10 @@ fn quiet_confirmed_not_resubscribed() {
     );
     // Книга на бирже того же номера — подтверждена: свежая до запроса + 30 с + интервал прохода 3 с.
     let r = Ok(ver(100, 9_000, 40_050));
-    let a = apply(&h(40_100), "m1", &Pair::for_test_coin("AIL"), r, 40_000, 40_100, &c, &mut st);
+    let a = apply(&h(40_100), "m1", "AIL", r, 40_000, 40_100, &c, &mut st);
     let ok = |until_ms, log| Action::Confirmed {
         conn: "m1".into(),
-        pair: Pair::for_test_coin("AIL"),
+        ticker: "AIL".into(),
         until_ms,
         log,
     };
@@ -112,7 +111,7 @@ fn quiet_confirmed_not_resubscribed() {
     );
     // Снова тихая — срок продлён, в журнал второй раз не пишется.
     let r = Ok(ver(100, 9_000, 70_050));
-    let a = apply(&h(70_100), "m1", &Pair::for_test_coin("AIL"), r, 70_000, 70_100, &c, &mut st);
+    let a = apply(&h(70_100), "m1", "AIL", r, 70_000, 70_100, &c, &mut st);
     assert_eq!(a, vec![ok(103_000, false)]);
 }
 
@@ -123,7 +122,7 @@ fn response_for_subscription_before_reset_is_discarded() {
         let actions = apply(
             &h,
             "m1",
-            &Pair::for_test_coin("AIL"),
+            "AIL",
             Ok(ver(100, 39_000, 40_050)),
             40_000,
             40_100,
@@ -153,7 +152,7 @@ fn newer_book_lost_frames_resub_then_check_again() {
     let a = apply(
         &h(40_100),
         "m1",
-        &Pair::for_test_coin("AIL"),
+        "AIL",
         Ok(ver(105, 39_000, 40_050)),
         40_000,
         40_100,
@@ -247,7 +246,7 @@ fn unchanged_since_resub_and_no_frames_since_sub() {
     let a = apply(
         &h(70_100),
         "m1",
-        &Pair::for_test_coin("AIL"),
+        "AIL",
         r(70_050),
         70_000,
         70_100,
@@ -261,7 +260,7 @@ fn unchanged_since_resub_and_no_frames_since_sub() {
     let a = apply(
         &h(100_100),
         "m1",
-        &Pair::for_test_coin("AIL"),
+        "AIL",
         r(100_050),
         100_000,
         100_100,
@@ -281,12 +280,12 @@ fn rest_error_logged_once_no_blind_resub() {
     let p = || vec![pair("AIL", Some(10_000), Some(100), 0)];
     let err = || Err("HTTP 503".to_string());
     let h = health(40_100, false, true, p());
-    let a = apply(&h, "m1", &Pair::for_test_coin("AIL"), err(), 40_000, 40_100, &c, &mut st);
+    let a = apply(&h, "m1", "AIL", err(), 40_000, 40_100, &c, &mut st);
     assert!(
         matches!(&a[..], [Action::CheckFailed { why, .. }] if why.contains("503")),
         "{a:?}"
     );
-    let a = apply(&h, "m1", &Pair::for_test_coin("AIL"), err(), 70_000, 70_100, &c, &mut st);
+    let a = apply(&h, "m1", "AIL", err(), 70_000, 70_100, &c, &mut st);
     assert!(
         matches!(&a[..], [Action::CheckFailed { log: false, .. }]),
         "та же причина — без журнала, без переподписки: {a:?}"
@@ -294,7 +293,7 @@ fn rest_error_logged_once_no_blind_resub() {
     // Кадры по расписанию по документации — без подтверждения тишина = мёртвая подписка (решение 202).
     let mut st = State::default();
     let h = health(40_100, true, true, p());
-    let a = apply(&h, "m1", &Pair::for_test_coin("AIL"), err(), 40_000, 40_100, &c, &mut st);
+    let a = apply(&h, "m1", "AIL", err(), 40_000, 40_100, &c, &mut st);
     assert!(
         matches!(
             &a[..],
@@ -319,7 +318,7 @@ fn frame_during_request_and_bucket() {
         apply(
             &h,
             "m1",
-            &Pair::for_test_coin("AIL"),
+            "AIL",
             Ok(ver(101, 1, 2)),
             40_000,
             40_100,
@@ -397,7 +396,7 @@ fn no_confirm_only_journal_once() {
         &mut st,
     );
     assert!(
-        matches!(&a[..], [Action::QuietNoConfirm { pairs, .. }] if pairs == &vec![Pair::for_test_coin("AIL"), Pair::for_test_coin("KILO")]),
+        matches!(&a[..], [Action::QuietNoConfirm { tickers, .. }] if tickers == &vec!["AIL".to_string(), "KILO".to_string()]),
         "{a:?}"
     );
     assert!(
@@ -455,7 +454,7 @@ fn same_rest_after_resub_unchanged_without_changed_ms() {
     let a = apply(
         &h(40_100, 0),
         "m1",
-        &Pair::for_test_coin("XTP"),
+        "XTP",
         by_id(105),
         40_000,
         40_100,
@@ -488,7 +487,7 @@ fn same_rest_after_resub_unchanged_without_changed_ms() {
     let a = apply(
         &h(109_300, 40_200),
         "m1",
-        &Pair::for_test_coin("XTP"),
+        "XTP",
         by_id(105),
         109_200,
         109_300,
@@ -513,7 +512,7 @@ fn same_rest_after_resub_unchanged_without_changed_ms() {
     let a = apply(
         &h(139_300, 40_200),
         "m1",
-        &Pair::for_test_coin("XTP"),
+        "XTP",
         by_id(105),
         139_200,
         139_300,
@@ -532,7 +531,7 @@ fn same_rest_after_resub_unchanged_without_changed_ms() {
     let a = apply(
         &h(169_300, 40_200),
         "m1",
-        &Pair::for_test_coin("XTP"),
+        "XTP",
         by_id(106),
         169_200,
         169_300,
@@ -551,7 +550,7 @@ fn same_rest_after_resub_unchanged_without_changed_ms() {
     let a = apply(
         &h(40_100, 0),
         "m1",
-        &Pair::for_test_coin("XTP"),
+        "XTP",
         by_id(105),
         40_000,
         40_100,
@@ -563,7 +562,7 @@ fn same_rest_after_resub_unchanged_without_changed_ms() {
     let a = apply(
         &h(80_100, 0),
         "m1",
-        &Pair::for_test_coin("XTP"),
+        "XTP",
         by_id(105),
         80_000,
         80_100,

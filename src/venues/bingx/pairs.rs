@@ -12,8 +12,7 @@
 
 use chrono::{DateTime, Utc};
 
-use crate::core::types::{Asset, Cash, Pair, VenueId};
-use crate::gateway::by_pair::name;
+use crate::core::types::{Asset, VenueId};
 use crate::gateway::events::{MarketEvent, SpotPairState};
 
 use super::symbols::Symbols;
@@ -21,22 +20,21 @@ use super::symbols::Symbols;
 /// Снимок пар монет подписки.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Snapshot {
-    /// Стаканы для подписки: пара и символ BingX — пары со статусом «торгуется» (status 1). Стакан нужен
+    /// Стаканы для подписки: монета и символ BingX — пары со статусом «торгуется» (status 1). Стакан нужен
     /// и паре, закрытой для API: его цена — живая цена монеты (газ, промежуточные монеты, core/convert.rs).
-    pub books: Vec<(Pair, String)>,
-    /// Пары, которых нет или которые не торгуются (для журнала; к основной валюте — тикер, к другой — «X/USDC»).
+    pub books: Vec<(Asset, String)>,
+    /// Монеты без пары со статусом 1 (для журнала).
     pub missing: Vec<String>,
-    /// Монеты, которыми можно торговать через API хотя бы в одну сторону (status 1 и apiStateBuy или apiStateSell). Пары к другой
-    /// валюте — только в pairs: по ним ядро решает само (core/market_state.rs).
+    /// Монеты, которыми можно торговать через API хотя бы в одну сторону (status 1 и apiStateBuy или apiStateSell).
     pub tickers: Vec<String>,
-    /// Состояние каждой пары подписки, которая есть в справочнике.
+    /// Состояние пары каждой монеты, у которой пара есть в справочнике.
     pub pairs: Vec<SpotPairState>,
 }
 
 impl Snapshot {
-    /// Строит снимок по справочнику пар. Принимает: справочник, пары подписки. Ошибок нет: пара не из справочника
+    /// Строит снимок по справочнику пар. Принимает: справочник, монеты подписки. Ошибок нет: монета без пары
     /// попадает в missing и в pairs не входит.
-    pub fn of_pairs(symbols: &Symbols, assets: &[Pair]) -> Self {
+    pub fn build(symbols: &Symbols, assets: &[Asset]) -> Self {
         let mut s = Snapshot {
             books: vec![],
             missing: vec![],
@@ -46,28 +44,22 @@ impl Snapshot {
         for a in assets {
             // Решение 293: без minQty / maxQty по venue.ignore_deprecated_qty (Symbols::state_for).
             let Some(p) = symbols.state_for(a) else {
-                s.missing.push(a.to_string());
+                s.missing.push(a.ticker.clone());
                 continue;
             };
             if p.online {
-                if let Some(sym) = symbols.symbol_of(a) {
+                if let Some(sym) = symbols.symbol_of(&a.ticker) {
                     s.books.push((a.clone(), sym));
                 }
-                if (p.api_buy || p.api_sell) && p.cash.is_base() {
+                if p.api_buy || p.api_sell {
                     s.tickers.push(a.ticker.clone());
                 }
             } else {
-                s.missing.push(a.to_string());
+                s.missing.push(a.ticker.clone());
             }
             s.pairs.push(p);
         }
         s
-    }
-
-    /// То же, когда все пары — к основной валюте: прогон записи (replay/), тесты. Ошибок нет.
-    pub fn build(symbols: &Symbols, assets: &[Asset]) -> Self {
-        let pairs: Vec<Pair> = assets.iter().map(|a| Pair::new(a.clone(), Cash::Base)).collect();
-        Self::of_pairs(symbols, &pairs)
     }
 
     /// Событие ядру. Принимает: площадку, когда справочник пар последний раз успешно получен (Symbols::loaded_at).
@@ -78,7 +70,6 @@ impl Snapshot {
             tickers: self.tickers.clone(),
             pairs: self.pairs.clone(),
             loaded_at,
-            cut: vec![],
         }
     }
 
@@ -87,7 +78,7 @@ impl Snapshot {
         self.pairs
             .iter()
             .filter(|p| p.online && !p.api_buy && !p.api_sell)
-            .map(|p| name(&p.ticker, &p.cash))
+            .map(|p| p.ticker.clone())
             .collect()
     }
 
@@ -97,7 +88,7 @@ impl Snapshot {
         let q = |s: &Snapshot| -> Vec<_> {
             s.pairs
                 .iter()
-                .map(|p| (name(&p.ticker, &p.cash), p.min_qty, p.max_qty))
+                .map(|p| (p.ticker.clone(), p.min_qty, p.max_qty))
                 .collect()
         };
         q(self) != q(old)
@@ -119,17 +110,21 @@ impl Snapshot {
 
     /// Чем этот снимок отличается от прежнего — строки «ТИКЕР: было → стало» (для журнала). Ошибок нет.
     pub fn changes(&self, old: &Snapshot) -> Vec<String> {
-        let same = |a: &SpotPairState, b: &SpotPairState| a.ticker == b.ticker && a.cash == b.cash;
-        let find = |s: &Snapshot, on: &SpotPairState| s.pairs.iter().find(|p| same(p, on)).cloned();
-        let mut all: Vec<&SpotPairState> = self.pairs.iter().chain(old.pairs.iter()).collect();
-        all.sort_by_cached_key(|p| name(&p.ticker, &p.cash));
-        all.dedup_by(|a, b| same(a, b));
-        all.into_iter()
-            .filter_map(|p| {
-                let (a, b) = (find(old, p), find(self, p));
-                (a != b).then(|| {
-                    format!("{}: {} → {}", name(&p.ticker, &p.cash), describe(a.as_ref()), describe(b.as_ref()))
-                })
+        let find = |s: &Snapshot, t: &str| s.pairs.iter().find(|p| p.ticker == t).cloned();
+        let mut tickers: Vec<&str> = self
+            .pairs
+            .iter()
+            .chain(old.pairs.iter())
+            .map(|p| p.ticker.as_str())
+            .collect();
+        tickers.sort();
+        tickers.dedup();
+        tickers
+            .into_iter()
+            .filter_map(|t| {
+                let (a, b) = (find(old, t), find(self, t));
+                (a != b)
+                    .then(|| format!("{t}: {} → {}", describe(a.as_ref()), describe(b.as_ref())))
             })
             .collect()
     }

@@ -99,10 +99,6 @@ fn closed_result(d: &Deal, why: &str, ceil: Option<&Ceiling>) -> String {
     } else {
         m.kv("Итого минус", h::usd(fact))
     };
-    // Решение 770: комиссия, которую не посчитать, — итог не выдаётся за точный.
-    if !d.uncounted.is_empty() {
-        m = m.kv("Итог неточный", format!("комиссия не учтена: {}", d.uncounted.join("; ")));
-    }
     if let Some(r) = return_line(d) {
         // Решение 530: возврат выручки — только в валюте сети сделки (settlement::direct_return).
         m = m.kv(

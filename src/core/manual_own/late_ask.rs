@@ -86,7 +86,7 @@ pub async fn first(core: &Core, snap: &Deal) -> Next {
         Err(e) => return Next::Done(Err(e)),
     };
     seat.asking = true;
-    let at = hu::venue(&deal.at.0);
+    let (at, u) = (hu::venue(&deal.at.0), crate::core::quote_unit::of(core, &deal.at));
     let said = ask(core, &deal, &q, cfg.every).await;
     // Пока площадка отвечала, запись могли дополнить (итог дня, строка хронологии) — дальше по свежей, а не по копии.
     if let Some(d) = lk(&core.inner.deals).get(&snap.id) {
@@ -108,10 +108,10 @@ pub async fn first(core: &Core, snap: &Deal) -> Next {
         }
         Said::Sold(r) => {
             charge(core, &mut deal, deal_gas::of_filled(&r)).await;
-            let (n, x) = (r.filled_qty.normalize(), crate::core::quote_unit::fill(core, &deal, &r));
-            deal.note(format!("{WHY}: {at} — {} по {} ({})", r.filled_qty, crate::core::quote_unit::px(&r), r.venue_ref));
+            let (n, x) = (r.filled_qty.normalize(), hu::amount(r.filled_qty * r.avg_price, &u));
+            deal.note(format!("{WHY}: {at} — {} по {} ({})", r.filled_qty, r.avg_price, r.venue_ref));
             let (left, on) = (deal.qty - r.filled_qty, crate::core::venue_ticker::ticker_on(core, &deal.direction.asset, &deal.at));
-            if left <= Decimal::ZERO || dust::is_dust(core, &deal.at, &on, &r.request.cash, left, r.avg_price) {
+            if left <= Decimal::ZERO || dust::is_dust(core, &deal.at, &on, left, r.avg_price) {
                 let text = format!("Сделка {}: бот продал всё сам — {n} {ticker} на {x}. Ваш ввод не нужен и не записан", deal.id);
                 return Next::Done(Ok(whole(core, deal, *r, seat, text).await));
             }

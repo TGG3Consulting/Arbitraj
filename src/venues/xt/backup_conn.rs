@@ -15,7 +15,7 @@ use std::sync::LazyLock;
 
 use tokio::time::Instant;
 
-use crate::core::types::Pair;
+use crate::core::types::Asset;
 use crate::gateway::lost_log::{Lost, Note};
 
 use super::backup::Snap;
@@ -79,8 +79,8 @@ impl Conn<'_> {
     /// как раньше: стакан недостоверен, Warn в журнал. Со страховкой, пара была на быстром: есть снимок depth@, принятый
     /// после последнего изменения быстрого, — ядру он (не старее отданного по порядку получения); нет — стакан
     /// снимается, следующий кадр depth@ уходит ядру сразу. Счёт разрывов и запись venue.fast_book не чаще
-    /// log.events_lost_interval_s. Принимает: символ, пару, причину. Возвращает: false — канал ядра закрыт. Ошибок нет.
-    pub(super) async fn fast_lost(&mut self, symbol: &str, asset: &Pair, why: String) -> bool {
+    /// log.events_lost_interval_s. Принимает: символ, монету, причину. Возвращает: false — канал ядра закрыт. Ошибок нет.
+    pub(super) async fn fast_lost(&mut self, symbol: &str, asset: &Asset, why: String) -> bool {
         if !self.backup.on {
             self.bad(asset, why).await;
             return true;
@@ -96,7 +96,7 @@ impl Conn<'_> {
                 }
                 None => {
                     self.last.remove(symbol);
-                    invalidate(self.ctx, self.books, self.out, asset);
+                    invalidate(self.ctx, self.books, self.out, &asset.ticker);
                 }
             }
         }

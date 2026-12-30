@@ -20,8 +20,7 @@ use std::sync::Arc;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use crate::core::types::{Pair, VenueId};
-use crate::gateway::by_pair;
+use crate::core::types::{Asset, VenueId};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
@@ -41,7 +40,7 @@ pub const DEPTH_LEVELS: [u64; 4] = [1, 50, 200, 1000];
 /// Наибольшая длина args на одно соединение, символов — из официальной документации («over 21,000 characters»).
 const MAX_ARGS_CHARS: usize = 21_000;
 
-/// Подписывается на стаканы пар (решение 770: монета и валюта), порядок — ядра: по нему же идёт круг ставок. Монеты, которых нет среди торгуемых пар Bybit, пропускаются
+/// Подписывается на стаканы монет. Монеты, которых нет среди торгуемых пар Bybit, пропускаются
 /// с записью в журнал. Возвращает: запущенные задачи соединений и символы подписанных пар (по ним subs.rs ведёт
 /// обновление комиссий) —
 /// вызывающий хранит их и останавливает перед новой подпиской, — и снимок пар (pairs.rs), с которым
@@ -51,7 +50,7 @@ pub async fn subscribe(
     ctx: &Ctx,
     symbols: &Symbols,
     books: &Books,
-    assets: Vec<Pair>,
+    assets: Vec<Asset>,
     out: mpsc::Sender<MarketEvent>,
 ) -> GatewayResult<(Vec<JoinHandle<()>>, Snapshot, Vec<String>)> {
     let per_conn = ctx.int("venue.ws_symbols_per_conn")?;
@@ -71,8 +70,8 @@ pub async fn subscribe(
         ));
     }
     symbols.ensure_fresh(ctx).await?;
-    let snap = Snapshot::of_pairs(symbols, &assets);
-    note(ctx, &assets, &snap).await;
+    let snap = Snapshot::build(symbols, &assets);
+    note(ctx, &snap).await;
     // Ядру — состояние пар и монеты, которыми можно торговать через API (pairs.rs): по ним ядро ставит причины отсева
     // и подписывает DEX (core/subscribe.rs). Шлётся при каждой подписке, в том числе пустой (площадка выключена — пар нет).
     let loaded_at = symbols
@@ -128,15 +127,13 @@ pub async fn subscribe(
 }
 
 /// Запись в журнал: монеты без торгуемой пары и пары, закрытые для API. Ошибок нет.
-async fn note(ctx: &Ctx, assets: &[Pair], snap: &Snapshot) {
+async fn note(ctx: &Ctx, snap: &Snapshot) {
     let mut lines = vec![];
-    // Решение 770: пара обмена и пары к другой валюте — отдельными записями (gateway/by_pair.rs).
-    let missing = by_pair::missing_main(&ctx.journal, &ctx.settings, super::ctx::ID, assets, &snap.missing).await;
-    if !missing.is_empty() {
+    if !snap.missing.is_empty() {
         lines.push(format!(
             "Bybit: нет торгуемой пары для {} монет: {}",
-            missing.len(),
-            missing.join(", ")
+            snap.missing.len(),
+            snap.missing.join(", ")
         ));
     }
     for m in lines {
@@ -152,10 +149,10 @@ async fn log(ctx: &Ctx, level: Level, m: String) {
         .await;
 }
 
-/// Делит пары на соединения: не больше per_conn подписок и не больше MAX_ARGS_CHARS символов args на соединение.
-/// Принимает: пары (пара, символ), предел на соединение, глубину. Возвращает: пачки. Ошибок нет.
-pub fn split(list: &[(Pair, String)], per_conn: usize, levels: u64) -> Vec<Vec<(Pair, String)>> {
-    let mut out: Vec<Vec<(Pair, String)>> = vec![];
+/// Делит монеты на соединения: не больше per_conn подписок и не больше MAX_ARGS_CHARS символов args на соединение.
+/// Принимает: монеты (монета, символ), предел на соединение, глубину. Возвращает: пачки. Ошибок нет.
+pub fn split(list: &[(Asset, String)], per_conn: usize, levels: u64) -> Vec<Vec<(Asset, String)>> {
+    let mut out: Vec<Vec<(Asset, String)>> = vec![];
     let mut chars = 0usize;
     for item in list {
         // Длина элемента в массиве args: кавычки и запятая.

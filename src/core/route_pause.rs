@@ -13,9 +13,6 @@
 //! сейчас», «Продать и перегнать», «Беру на себя» — manual*.rs) паузу не читают. Продажа кнопкой человека, отклонённая
 //! биржей, тоже ставит паузу (sell_unsent::decide: кнопка и отказ не «до отправки» → Retry::No → sell.rs → alert).
 //! Решение 394 (t179): после удачной сделки группы докупки (won, только при exec.top_up = да) пауза не ставится — ledger.rs.
-//! Решение 770 (таблица 5.2 проекта): у монеты с двумя парами пауза после закрытия — у своей пары или у обеих. Обе — причина общая: покупка
-//! на DEX не прошла, монета не доехала или продана не на площадке плана, продажа на DEX сорвалась (both). Отказ биржи продавать по правилам
-//! пары (after_reject) — своя. Пара одна — пауза прежняя.
 //! Кто вызывает: ledger.rs (finish_paused, won), sell_unsent.rs (alert), тесты (tests/core_sell_reject_293.rs).
 //! От чего зависит: signal.rs (Signals::cooldown), trade_ops.rs (вид площадки), engine.rs, settings, deps.rs (журнал).
 //! Настройки: signal.route_cooldown_s, stuck.reject_route_pause.
@@ -29,7 +26,7 @@ use crate::settings::read::At;
 use crate::storage::journal::Level;
 
 use super::deal::Deal;
-use super::engine::{Core, lk, rd};
+use super::engine::{Core, lk};
 use super::op_error::OpError;
 
 /// Задача t179 (решение 394): строка хронологии удачной сделки — паузы направления нет.
@@ -71,37 +68,6 @@ pub(super) async fn pause(core: &Core, d: &Direction) -> Option<u64> {
             None
         }
     }
-}
-
-/// Что делает: пауза после закрытия сделки: её направление и, если причина общая (both), другие пары монеты на тех же площадках.
-/// Принимает: ядро, сделку (шаг записан). Ошибок нет.
-pub(super) async fn after_close(core: &Core, deal: &Deal) {
-    let d = &deal.direction;
-    let Some(secs) = pause(core, d).await else { return };
-    // Списка валют нет ни у одной биржи — пара у монеты одна.
-    if !core.inner.cash_rates.any() || !both(core, deal) {
-        return;
-    }
-    let others = {
-        let coins = rd(&core.inner.coins);
-        super::ticker_index::find(core, &coins, &d.asset).map_or(vec![], |c| c.shown_directions())
-    };
-    let now = Utc::now();
-    let mut signals = lk(&core.inner.signals);
-    for x in others.iter().filter(|x| *x != d && x.buy_on == d.buy_on && x.sell_on == d.sell_on) {
-        signals.cooldown(x, secs, now);
-    }
-}
-
-/// Общая ли у пар монеты причина паузы (таблица 5.2). Принимает: ядро, сделку. Ошибок нет.
-pub fn both(core: &Core, deal: &Deal) -> bool {
-    let dex = |v| matches!(super::trade_ops::kind(core, v), Ok(VenueKind::Dex));
-    let d = &deal.direction;
-    if deal.buy.is_none() {
-        return dex(&d.buy_on);
-    }
-    let here = deal.relays == 0 && deal.at == d.sell_on;
-    !here || (deal.step != super::deal::Step::Closed && dex(&d.sell_on))
 }
 
 /// Что делает: решение 293 (ревью) — продажа отклонена (биржей или правилами ордера адаптера до отправки) и ушла

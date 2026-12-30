@@ -37,11 +37,11 @@ async fn purchases_of_the_same_wallet_reduce_only_the_extra_money() {
     // Своя сделка уже в учёте (как в executor.rs): шаг Buying, тот же кошелёк — свои деньги себе не вычитает.
     let mut own = open("w1");
     own.decided_at = Some(Utc::now());
-    let worst = || order(&core, &own, &c, CAP, free).unwrap().worst.unwrap().get();
+    let worst = || order(&core, &own, &c, CAP, free).unwrap().worst.unwrap();
     let wide = worst();
     assert_eq!(
         Some(wide),
-        alone.worst.map(|w| w.get()),
+        alone.worst,
         "своя сделка не считается чужой покупкой"
     );
     open("w2");
@@ -65,13 +65,11 @@ fn bought(c: &Calc, at: DateTime<Utc>) -> TradeResult {
             asset: c.direction.asset.clone(),
             side: Side::Buy,
             qty: c.qty,
-            worst_price: c.own_buy_worst(),
+            worst_price: c.buy_worst,
             deal_id: "x".into(),
             route: None,
             exit_position: false,
             remeasure: None,
-            cash: crate::core::types::Cash::Base,
-            client_id: None,
         },
         status: TradeStatus::Filled,
         filled_qty: c.qty,

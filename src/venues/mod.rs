@@ -14,8 +14,6 @@ pub mod bsc_dex;
 pub mod bybit;
 pub mod coinex;
 pub mod cut_sell;
-#[cfg(test)]
-mod deep_tests;
 pub mod gate;
 pub mod htx;
 pub mod kraken;
@@ -24,7 +22,6 @@ pub mod kyberswap;
 pub mod market_cap;
 pub mod mexc;
 pub mod okx;
-pub mod own_id;
 pub mod phemex;
 pub mod poloniex;
 pub mod record_view;

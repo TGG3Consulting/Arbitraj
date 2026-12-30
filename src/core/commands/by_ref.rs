@@ -40,7 +40,7 @@ impl Core {
             ManualAction::SellNow { alert_id }
             | ManualAction::SellNowReturn { alert_id }
             | ManualAction::TakeOver { alert_id }
-            | ManualAction::CheckWithdrawalBalance { alert_id } => {
+            | ManualAction::CheckWithdrawalBalance { alert_id, .. } => {
                 // Аудит 5 N4: алерт не найден — мог относиться к сделке в выяснении: отказ «выясняется».
                 match lk(&self.inner.alerts).get(alert_id).map(|(a, _)| a.deal_id.clone()) {
                     Some(deal) => crate::core::restart_resolve::blocked(&deal),

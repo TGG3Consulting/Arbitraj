@@ -54,8 +54,6 @@ async fn all_four_menu_reports_reach_two_recipients_with_the_same_window_and_byt
             },
             buy_on: VenueId("bingx".into()),
             sell_on: VenueId("bsc_dex".into()),
-            buy_cash: crate::core::types::Cash::Base,
-            sell_cash: crate::core::types::Cash::Base,
         },
         serde_json::Value::Null,
         "0.0341".parse().unwrap(),

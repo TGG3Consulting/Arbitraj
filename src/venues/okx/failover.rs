@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 use tokio::sync::mpsc;
 
-use crate::core::types::{OrderBook, Pair};
+use crate::core::types::OrderBook;
 use crate::gateway::core_out_book::{BookOut, Fed};
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
@@ -39,9 +39,8 @@ fn now_ms() -> i64 {
 }
 
 /// Кадр стакана соединения (уже собранный стакан пары). Принимает: окружение, стаканы, канал ядра, отдачу ядру
-/// сессии, роль соединения, живость соединения, пару, её стакан. Возвращает: None — ядру не отдан (другой источник сейчас
+/// сессии, роль соединения, живость соединения, стакан. Возвращает: None — ядру не отдан (другой источник сейчас
 /// главный или кадр старее отданного); Some(Fed) — как ушёл. Ошибок нет.
-#[allow(clippy::too_many_arguments)]
 pub fn deliver(
     ctx: &Ctx,
     books: &Books,
@@ -49,7 +48,6 @@ pub fn deliver(
     kept: &BookOut,
     role: Role,
     alive: &Alive,
-    on: &Pair,
     book: OrderBook,
 ) -> Option<Fed> {
     // Ревью 429: решение и отдача — под одним замком (не старее отданного и при гонке двух соединений).
@@ -57,7 +55,7 @@ pub fn deliver(
     let book = match role {
         Role::Main => {
             let t = book.exchange_time.map(|t| t.timestamp_millis());
-            let (serve, back) = books.backup.fast(on, t);
+            let (serve, back) = books.backup.fast(&book.asset.ticker, t);
             if back {
                 note(ctx, books);
             }
@@ -75,13 +73,13 @@ pub fn deliver(
 /// Пара соединения потеряна. Основное соединение: снимок books5 из памяти ядру (Lost::Serve), ядро уже на снимке —
 /// ничего, годного снимка нет — пара недостоверна, если drop (переподписка сторожем передаёт false: стакан в памяти,
 /// как раньше, судит свежесть book.rs). Страховочное: пара недостоверна, только если ядро считало по её снимку.
-/// Принимает: окружение, стаканы, канал ядра, роль, пару, drop. Ошибок нет (без ожидания).
+/// Принимает: окружение, стаканы, канал ядра, роль, тикер, drop. Ошибок нет (без ожидания).
 pub fn lost(
     ctx: &Ctx,
     books: &Books,
     out: &mpsc::Sender<MarketEvent>,
     role: Role,
-    on: &Pair,
+    ticker: &str,
     drop: bool,
 ) {
     // Ревью 429: как в deliver — снимок из памяти или «недостоверно» уходит ядру до кадра другого соединения.
@@ -90,22 +88,22 @@ pub fn lost(
         Role::Main => {
             // Решение 238: venue.book_stale_ms обязательна; не задана — снимок не отдаётся (как и котировка).
             let max_age = ctx.int("venue.book_stale_ms").ok().map(|v| v as i64);
-            match books.backup.fast_lost(on, max_age, now_ms()) {
+            match books.backup.fast_lost(ticker, max_age, now_ms()) {
                 Lost::Serve(s) => {
                     books.put_at(s.book.clone(), s.alive, s.seen_ms);
                     let kept = BookOut::new(out, ctx.venue(), &ctx.settings, &ctx.journal);
                     let _ = kept.book(out, s.book);
                 }
                 Lost::Keep => return,
-                Lost::Drop if drop => invalidate(ctx, books, out, on),
+                Lost::Drop if drop => invalidate(ctx, books, out, ticker),
                 Lost::Drop => {}
             }
         }
         Role::Backup => {
-            if !books.backup.snap_lost(on) {
+            if !books.backup.snap_lost(ticker) {
                 return;
             }
-            invalidate(ctx, books, out, on);
+            invalidate(ctx, books, out, ticker);
         }
     }
     note(ctx, books);

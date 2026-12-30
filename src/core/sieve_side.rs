@@ -9,24 +9,24 @@
 //! на объёме идущих монет второй путь ещё не открыл, а с нашим — открыл). Биржа на B остаётся: проход стакана вогнут.
 //! Кто вызывает: core/sieve.rs.
 //! От чего зависит: bound_in.rs (SideIn, Seen), ride_quote.rs (idle), dex_account.rs, venue_ticker.rs, withdraw_seen.rs, gateway (контракт:
-//! quote_snapshot, rate_bound — через ask.rs: стакан снимка в валюте сети).
+//! quote_snapshot, rate_bound; frozen.rs QuoteSnapshot).
 //! Настройки: transfer.seen_cost [площадка A].
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Direction, Quote, Side, Unit, VenueId};
+use crate::core::types::{Direction, Quote, Side, VenueId};
 use crate::gateway::contract::VenueKind;
+use crate::gateway::frozen::QuoteSnapshot;
 use crate::gateway::rate_bound::{DexBound, RateBound};
 use crate::settings::read::At;
 
-use super::ask::View;
 use super::bound_in::{Seen, SideIn};
 use super::dirctx::DirCtx;
 use super::engine::{Core, rd};
 
 /// Данные одной стороны: снимок стакана биржи (снимок, котировка снимка для ставки, тикер) или верх DEX.
 pub(super) enum Got {
-    Book(View, Box<Quote>, String),
+    Book(QuoteSnapshot, Box<Quote>, String),
     Dex(DexBound),
 }
 
@@ -35,7 +35,7 @@ impl Got {
     pub(super) fn as_in(&self) -> Option<SideIn<'_>> {
         match self {
             Got::Book(snap, sample, ticker) => Some(SideIn::Book {
-                book: snap.unit()?,
+                book: snap.book()?,
                 sample: sample.as_ref(),
                 ticker,
             }),
@@ -46,11 +46,11 @@ impl Got {
     /// Что делает: коротко для причины: стакан (уровни) или верх DEX. Ошибок нет.
     pub(super) fn describe(&self) -> String {
         match self {
-            Got::Book(snap, ..) => match snap.unit() {
+            Got::Book(snap, ..) => match snap.book() {
                 Some(b) => format!(
                     "стакан {} уровней asks / {} bids",
-                    b.rows(Side::Buy).len(),
-                    b.rows(Side::Sell).len()
+                    b.asks.len(),
+                    b.bids.len()
                 ),
                 None => "снимок без стакана".into(),
             },
@@ -65,14 +65,13 @@ impl Got {
 }
 
 /// Что делает: сторона направления: DEX — rate_bound; биржа — снимок стакана и котировка снимка на всю глубину (ставка
-/// комиссии). Принимает: ядро, направление, площадку, сторону, курсы расчёта (решение 770). Возвращает: Got. Ошибки: (класс, причина) — метод не
+/// комиссии). Принимает: ядро, направление, площадку, сторону. Возвращает: Got. Ошибки: (класс, причина) — метод не
 /// действует.
 pub(super) async fn side(
     core: &Core,
     d: &Direction,
     v: &VenueId,
     s: Side,
-    unit: Option<&Unit>,
 ) -> Result<Got, (&'static str, String)> {
     let kind = rd(&core.inner.kinds)
         .iter()
@@ -82,40 +81,43 @@ pub(super) async fn side(
         .await
         .map_err(|e| ("no_data", e))?;
     let on = super::venue_ticker::on_venue(core, &d.asset, v);
-    let ticker = on.ticker.clone();
-    let ask = super::ask::Ask::of(venue.as_ref(), on, d, s == Side::Sell).within(unit);
     if kind == Some(VenueKind::Dex) {
         if let Some(na) = ride(core, d, s) {
             return Err(na);
         }
-        return match ask.edge(s) {
+        return match venue.rate_bound(&on, s) {
             RateBound::Bound(b) => Ok(Got::Dex(b)),
             RateBound::NotApplicable { class, why } => Err((class, format!("{}: {why}", v.0))),
         };
     }
-    let snap = ask
-        .view(s)
+    let snap = venue
+        .quote_snapshot(&on, s)
         .await
         .map_err(|e| ("stale", format!("{}: {}", v.0, e.message)))?;
-    book(snap, v, s, ticker).await
+    book(snap, v, s, on.ticker).await
 }
 
 /// Что делает: сторона биржи из готового снимка: котировка снимка на всю глубину — ставка комиссии. Принимает: снимок,
 /// площадку, сторону, тикер площадки. Возвращает: Got. Ошибки: как side. Ещё вызывает size_market.rs (решение 602).
 pub(super) async fn book(
-    snap: View,
+    snap: QuoteSnapshot,
     v: &VenueId,
     s: Side,
     ticker: String,
 ) -> Result<Got, (&'static str, String)> {
     let depth: Decimal = {
         let book = snap
-            .unit()
+            .book()
             .ok_or_else(|| ("no_data", format!("{}: снимок без стакана", v.0)))?;
-        book.rows(s).iter().map(|l| l.qty).sum()
+        let levels = if s == Side::Buy {
+            &book.asks
+        } else {
+            &book.bids
+        };
+        levels.iter().map(|l| l.qty).sum()
     };
     let sample = snap
-        .price(depth)
+        .quote(depth)
         .await
         .map_err(|e| ("no_data", format!("{}: {}", v.0, e.message)))?;
     Ok(Got::Book(snap, Box::new(sample), ticker))

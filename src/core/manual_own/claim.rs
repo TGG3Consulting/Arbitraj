@@ -4,7 +4,7 @@
 //! «Продать сейчас» или «Беру на себя» ждали сеть (алерт уже снят, шаг в учёте ещё «ждёт человека»), ввод закрывал сделку,
 //! а их копия потом затирала закрытие — выручка бота могла уехать второй раз.
 //! Порядок замков — deals → alerts → holdings (как manual_price_exec.rs claim), под замками ожиданий нет.
-//! Кто вызывает: manual_halted.rs (sold_manually), manual_return.rs (return_to_bot), credit_rest_park.rs, proceeds_wait.rs (take_empty).
+//! Кто вызывает: manual_halted.rs (sold_manually), manual_return.rs (return_to_bot), credit_rest_park.rs (take_empty).
 //! От чего зависит: deal.rs, credit_fact.rs (остаток «не присвоено»), engine.rs.
 //! Настройки: нет.
 
@@ -38,13 +38,15 @@ fn owned(d: &Deal, alert: bool, holding: bool) -> Result<(), String> {
     }
 }
 
-/// Быстрая проверка без изменений: сделка есть, её запись на месте. Решение 695: и карточка сверки после отказа вывода — её запись: бот и
-/// человек захватывают сделку под одними замками (withdraw_recovery/go.rs), второй получит отказ. Принимает: ядро, id сделки.
-/// Возвращает: копию сделки. Ошибки: сделки нет, запись не её.
+/// Быстрая проверка без изменений: сделка есть, её запись на месте, баланс не проверяется. Принимает: ядро, id сделки.
+/// Возвращает: копию сделки. Ошибки: сделки нет, запись не её, идёт проверка баланса.
 pub fn look(core: &Core, id: &str) -> Result<Deal, String> {
     let deals = lk(&core.inner.deals);
     let d = deals.get(id).ok_or(format!("сделки {id} нет"))?;
     let alerts = lk(&core.inner.alerts);
+    if alerts.values().any(|(a, _)| a.deal_id == id && a.balance_recovery.is_some()) {
+        return Err("Сначала подтвердите баланс кнопкой проверки".into());
+    }
     let alert = alerts.values().any(|(a, _)| a.deal_id == id);
     let holding = lk(&core.inner.holdings).values().any(|(h, _)| h.deal_id == id);
     owned(d, alert, holding)?;
@@ -89,6 +91,9 @@ pub fn take(core: &Core, id: &str, coins_seen: Decimal, asked: Asked<'_>) -> Res
     let d = deals.get_mut(id).ok_or(format!("сделки {id} нет"))?;
     let mut alerts = lk(&core.inner.alerts);
     let mut holdings = lk(&core.inner.holdings);
+    if alerts.values().any(|(a, _)| a.deal_id == id && a.balance_recovery.is_some()) {
+        return Err("Сначала подтвердите баланс кнопкой проверки".into());
+    }
     let alert = alerts.values().any(|(a, _)| a.deal_id == id);
     let holding = holdings.values().any(|(h, _)| h.deal_id == id);
     owned(d, alert, holding)?;
@@ -107,7 +112,7 @@ pub fn take(core: &Core, id: &str, coins_seen: Decimal, asked: Asked<'_>) -> Res
     Ok(d.clone())
 }
 
-/// Решение 618 (К5): захват ПУСТОЙ остановленной сделки кругом сверки (credit_rest_park.rs close_empty), решение 770 — и сделки, дождавшейся K (proceeds_wait.rs), — под одним замком
+/// Решение 618 (К5): захват ПУСТОЙ остановленной сделки кругом сверки (credit_rest_park.rs close_empty) — под одним замком
 /// проверка «остановлена, монет и остатка нет» и шаг Selling: «Продано вручную» после этого получит отказ, а если человек
 /// успел раньше — его запись не трогается. Монету не занимает: монет у сделки нет. Принимает: ядро, id сделки.
 /// Возвращает: копию сделки; None — сделки нет, взята человеком или монеты есть. Ошибок нет.

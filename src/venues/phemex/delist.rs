@@ -21,37 +21,27 @@
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 
-use crate::core::types::{Cash, DelistItem, Delistings};
+use crate::core::types::{DelistItem, Delistings};
 use crate::gateway::errors::GatewayResult;
 
 use super::ctx::Ctx;
 use super::num;
-use super::symbols::Symbols;
 
 /// Источник для человека.
 const SOURCE: &str = "Phemex GET /public/products-plus: timeline[3] (delist time)";
 
-/// Что делает: запрашивает справочник продуктов и выбирает спот-пары с временем делистинга — к основной валюте и к валютам, нужным
-/// ядру (решение 770). Возвращает: Delistings по фактам API. Ошибки: связь, ответ Phemex, не задана venue.quote_asset, неверный формат.
-pub async fn delistings(ctx: &Ctx, symbols: &Symbols) -> GatewayResult<Delistings> {
-    let quotes = symbols.quote.needed(&ctx.quote_asset()?);
+/// Что делает: запрашивает справочник продуктов и выбирает спот-пары с временем делистинга. Возвращает: Delistings
+/// по фактам API. Ошибки: связь, ответ Phemex, не задана venue.quote_asset, неверный формат.
+pub async fn delistings(ctx: &Ctx) -> GatewayResult<Delistings> {
+    let quote = ctx.text("venue.quote_asset")?;
     let data = super::rest::public(ctx, "/public/products-plus", vec![], true).await?;
-    let mut items = vec![];
-    for (cash, quote) in &quotes {
-        items.extend(parse_in(&data, quote, cash)?.items);
-    }
-    Ok(Delistings::of(items))
+    parse(&data, &quote)
 }
 
-/// Что делает: разбор ответа по основной валюте биржи. Возвращает и ошибки: как у parse_in.
-pub fn parse(data: &Value, quote: &str) -> GatewayResult<Delistings> {
-    parse_in(data, quote, &Cash::Base)
-}
-
-/// Что делает: разбор data ответа. Принимает: data ({products: [...]}), котируемую монету и её подпись. Возвращает: пары Spot,
+/// Что делает: разбор data ответа. Принимает: data ({products: [...]}), котируемую монету. Возвращает: пары Spot,
 /// Listed, с котируемой монетой quote и timeline[3] > 0. Ошибка BadResponse — нет products, у пары нет timeline
-/// из 4+ чисел. Решение 770: неразборчивая пара к другой валюте пропускается, к основной — ошибка, как раньше.
-pub fn parse_in(data: &Value, quote: &str, cash: &Cash) -> GatewayResult<Delistings> {
+/// из 4+ чисел.
+pub fn parse(data: &Value, quote: &str) -> GatewayResult<Delistings> {
     let list = data
         .get("products")
         .and_then(Value::as_array)
@@ -64,35 +54,25 @@ pub fn parse_in(data: &Value, quote: &str, cash: &Cash) -> GatewayResult<Delisti
         {
             continue;
         }
-        match item(p, cash) {
-            Ok(x) => items.extend(x),
-            Err(e) if cash.is_base() => return Err(e),
-            Err(_) => {}
+        let ms = p
+            .get("timeline")
+            .and_then(Value::as_array)
+            .and_then(|t| t.get(3))
+            .and_then(Value::as_i64)
+            .ok_or_else(|| super::errors::bad("нет timeline[3]", &p.to_string()))?;
+        if ms <= 0 {
+            continue;
         }
+        let at = DateTime::<Utc>::from_timestamp_millis(ms)
+            .ok_or_else(|| super::errors::bad("timeline[3] вне диапазона", &p.to_string()))?;
+        items.push(DelistItem {
+            ticker: num::text(p, "baseCurrency")?,
+            symbol: num::text(p, "symbol")?,
+            trading_end: Some(at),
+            withdraw_end: None,
+            source: SOURCE.into(),
+            st: false,
+        });
     }
     Ok(Delistings::of(items))
-}
-
-/// Запись делистинга пары; None — времени снятия нет. Ошибка BadResponse — нет timeline из 4+ чисел или имени.
-fn item(p: &Value, cash: &Cash) -> GatewayResult<Option<DelistItem>> {
-    let ms = p
-        .get("timeline")
-        .and_then(Value::as_array)
-        .and_then(|t| t.get(3))
-        .and_then(Value::as_i64)
-        .ok_or_else(|| super::errors::bad("нет timeline[3]", &p.to_string()))?;
-    if ms <= 0 {
-        return Ok(None);
-    }
-    let at = DateTime::<Utc>::from_timestamp_millis(ms)
-        .ok_or_else(|| super::errors::bad("timeline[3] вне диапазона", &p.to_string()))?;
-    Ok(Some(DelistItem {
-        ticker: num::text(p, "baseCurrency")?,
-        symbol: num::text(p, "symbol")?,
-        trading_end: Some(at),
-        withdraw_end: None,
-        source: SOURCE.into(),
-        st: false,
-        cash: cash.clone(),
-    }))
 }

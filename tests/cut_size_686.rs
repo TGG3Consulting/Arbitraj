@@ -109,7 +109,7 @@ async fn the_pair_minimum_is_the_floor() {
         e.srv.on(place(v), too_big(v));
         // 5,1 → 2,55 → 2,5 → 1,25 → 1,2 → 0,6: меньше минимума 1 — ордера нет.
         let mut req = ask(v, Side::Sell, "5.1");
-        req.worst_price = arb::core::types::OwnPx::for_test(d("2"));
+        req.worst_price = d("2");
         let x = venue(&e, v).trade(req).await.unwrap_err();
         assert_eq!(sent(&e, v), ["5.1", "2.5", "1.2"], "{v}");
         assert_eq!(x.code, ErrorCode::OrderRejected, "{v}");

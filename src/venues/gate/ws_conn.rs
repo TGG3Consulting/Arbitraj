@@ -35,7 +35,7 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::core::types::Pair;
+use crate::core::types::Asset;
 use crate::gateway::core_out_book::{BookOut, Fed};
 use crate::gateway::events::MarketEvent;
 use crate::gateway::tap::now_ns;
@@ -67,7 +67,7 @@ pub fn channel(symbol: &str, levels: u64, interval: &str) -> String {
 pub async fn session(
     ctx: &Ctx,
     name: &str,
-    assets: &[(Pair, String)],
+    assets: &[(Asset, String)],
     books: &Books,
     out: &mpsc::Sender<MarketEvent>,
     cfg: Cfg,
@@ -86,7 +86,7 @@ pub async fn session(
     let (mut sink, mut stream) = ws.split();
     w.feed.session_started();
     let alive: Alive = Default::default();
-    let by_symbol: HashMap<&str, &Pair> = assets.iter().map(|(a, s)| (s.as_str(), a)).collect();
+    let by_symbol: HashMap<&str, &Asset> = assets.iter().map(|(a, s)| (s.as_str(), a)).collect();
     // Решение 421: быстрые стаканы соединения и очередь подписок (ws_plan.rs).
     let mut fast = Fast::new(cfg.obu, cfg.levels);
     let mut plan = Plan::new(assets, &cfg);
@@ -120,8 +120,8 @@ pub async fn session(
             }
             Some(c) = w.cmd.recv() => match c {
                 Cmd::Reconnect => return End::Broken("сторож пар: переподключение соединения (решение 202)".into()),
-                Cmd::Resub(on) => {
-                    let Some(i) = assets.iter().position(|(p, _)| *p == on) else { continue };
+                Cmd::Resub(ticker) => {
+                    let Some(i) = assets.iter().position(|(a, _)| a.ticker == ticker) else { continue };
                     for ev in ["unsubscribe", "subscribe"] {
                         let req = plan.book_req(ev, i);
                         if let Err(e) = sink.send(Message::Text(req.into())).await {
@@ -130,7 +130,7 @@ pub async fn session(
                     }
                     snaps.last.remove(&assets[i].1);
                     fast.resync(&assets[i].1);
-                    w.feed.resubscribed(&on.ticker, on.cash());
+                    w.feed.resubscribed(&ticker);
                 }
             },
             _ = ping.tick() => {

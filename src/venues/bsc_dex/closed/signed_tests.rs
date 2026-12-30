@@ -38,7 +38,7 @@ async fn a_request_survives_the_open_step_of_a_signed_quote() {
             asset: Asset { chain: Some(ChainId("ethereum".into())), ticker: "COIN".into(), contract: Some(Address::repeat_byte(0x70)) },
             side: Side::Sell,
             qty: Decimal::ONE,
-            worst_price: crate::core::types::OwnPx::for_test(Decimal::ONE),
+            worst_price: Decimal::ONE,
             deal_id: format!("д671-подпись-{fact}"),
             route: Some(DexRoute {
                 mode: RouteMode::Rfq(B256::repeat_byte(3)),
@@ -50,8 +50,6 @@ async fn a_request_survives_the_open_step_of_a_signed_quote() {
             }),
             exit_position: true,
             remeasure: None,
-            cash: crate::core::types::Cash::Base,
-            client_id: None,
         };
         let send = async {
             intent::before_send(&marker).await?;

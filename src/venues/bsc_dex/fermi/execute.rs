@@ -75,7 +75,7 @@ fn check(p: &Parts, r: &TradeRequest, q: &Prepared, who: Address) -> GatewayResu
     let fixed = num::to_decimal(o.amount.unsigned_abs(), q.decs.0);
     let gross =
         num::to_decimal(if buy { q.spent } else { q.received }, q.decs.1).ok_or_else(bad)?;
-    let limit = r.qty.checked_mul(r.worst_price.get()).ok_or_else(bad)?;
+    let limit = r.qty.checked_mul(r.worst_price).ok_or_else(bad)?;
     if !timely(p, q)
         || who != o.payer
         || (i, out) != (o.input, o.output)

@@ -2,7 +2,7 @@
 //! Public callbacks must propagate local refusals before sending anything.
 
 use super::{BscDex, ctx::Place, settings_epoch};
-use crate::core::types::{Asset, Cash, ChainId, DexRoute, RouteMode, Side, TradeRequest};
+use crate::core::types::{Asset, ChainId, DexRoute, Side, TradeRequest};
 use crate::gateway::{contract::Venue, errors::ErrorCode};
 use crate::settings::scope::Scope;
 use rust_decimal::Decimal;
@@ -32,14 +32,7 @@ fn trade_on_default_worker_stack_rejects_missing_wallet() {
 #[cfg(not(debug_assertions))]
 #[test]
 fn recorded_real_bsc_sale_on_default_worker_stack() {
-    check_real_sale(RELEASE_WORKER, Cash::Base);
-}
-
-/// Решение 770: та же продажа за валюту возврата R. Глубина всего пути, R против D, — числом в tests/multicur_sell_for_770.rs.
-#[cfg(not(debug_assertions))]
-#[test]
-fn recorded_sale_for_another_cash_on_default_worker_stack() {
-    check_real_sale(RELEASE_WORKER, another_cash());
+    check_real_sale(RELEASE_WORKER);
 }
 
 // Unoptimized callback construction needs more stack than the shipped release.
@@ -49,14 +42,7 @@ fn recorded_sale_for_another_cash_on_default_worker_stack() {
 fn unoptimized_trade_and_sale_propagate_local_refusals() {
     let debug_worker = 16 * 1024 * 1024;
     check_callback(Callback::Trade, debug_worker);
-    check_real_sale(debug_worker, Cash::Base);
-    check_real_sale(debug_worker, another_cash());
-}
-
-/// R сцены — USDC сети BSC.
-fn another_cash() -> Cash {
-    let usdc = "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d";
-    Cash::Token(Box::new(("USDC".into(), usdc.parse().unwrap())))
+    check_real_sale(debug_worker);
 }
 
 fn runtime(worker: &'static str, stack_size: usize) -> tokio::runtime::Runtime {
@@ -111,12 +97,10 @@ fn check_callback(callback: Callback, stack_size: usize) {
             side: Side::Buy,
             qty: trade.qty,
             // This local refusal happens before the price limit is used.
-            worst_price: crate::core::types::OwnPx::for_test(Decimal::ONE),
+            worst_price: Decimal::ONE,
             route: Some(trade.route),
             exit_position: false,
             remeasure: None,
-            cash: crate::core::types::Cash::Base,
-            client_id: None,
         };
         let dex = BscDex::new(ctx);
         dex.p.tokens.set(&[quote, trade.asset]);
@@ -139,7 +123,7 @@ fn check_callback(callback: Callback, stack_size: usize) {
 /// Exercise the public BSC Sell callback with the recorded quantity and quote.
 /// The window lists pools but does not record a post-credit order or its leg allocations.
 /// The injected event-feed lag stops the own-executor path before route verification or RPC.
-fn check_real_sale(stack_size: usize, cash: Cash) {
+fn check_real_sale(stack_size: usize) {
     #[derive(Deserialize)]
     struct RealQuote {
         deal_id: String,
@@ -155,44 +139,19 @@ fn check_real_sale(stack_size: usize, cash: Cash) {
         ))
         .unwrap();
         let ctx = settings_epoch::tests::ctx("real-sell-stack").await.with_account(&recorded.account);
-        let usdt = "0x55d398326f99059ff775485246999027b3197955";
-        for (key, value) in [
-            ("venue.quote_asset", serde_json::json!("USDT")),
-            ("dex.chain", serde_json::json!("bsc")),
-            ("dex.settlement_contract", serde_json::json!(usdt)),
-            ("dex.intermediate_enabled", serde_json::json!(true)),
-        ] {
-            let scope = Scope::Venue("bsc_dex".into());
-            ctx.settings.set(key, scope, Some(value), "stack regression").await.unwrap();
-        }
-        let route = || DexRoute {
-            mode: RouteMode::Direct,
-            legs: Vec::new(),
-            block: 1,
-            gas_units: 1,
-            executable: true,
-            exec_note: None,
-        };
         let req = TradeRequest {
             venue: ctx.venue(),
             deal_id: recorded.deal_id,
             asset: recorded.asset,
             qty: recorded.qty,
             // Quote price used as the test limit; the lag guard precedes price checks.
-            worst_price: crate::core::types::OwnPx::for_test(recorded.price),
+            worst_price: recorded.price,
             side: Side::Sell,
-            // Продажа за R без маршрута своих пулов отказана раньше отставания ленты.
-            route: (!cash.is_base()).then(route),
+            route: None,
             exit_position: true,
             remeasure: None,
-            cash: cash.clone(),
-            client_id: None,
         };
         let dex = BscDex::new(ctx);
-        dex.p.tokens.set(&[Asset { chain: None, ticker: "USDT".into(), contract: Some(usdt.parse().unwrap()) }]);
-        if let Cash::Token(r) = &cash {
-            dex.p.mids.set(vec![super::pools::mids::Mid { address: r.1, ticker: r.0.to_string() }]);
-        }
         dex.p.lag.set(1);
         let adapter: Box<dyn Venue> = Box::new(dex);
         tokio::spawn(async move {

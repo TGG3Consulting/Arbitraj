@@ -25,27 +25,21 @@
 
 use serde_json::Value;
 
-use crate::core::types::{Cash, DelistItem, Delistings};
+use crate::core::types::{DelistItem, Delistings};
 use crate::gateway::errors::GatewayResult;
 
 use super::ctx::Ctx;
 use super::num;
-use super::symbols::Symbols;
 
 /// Источник для человека.
 const SOURCE: &str = "MEXC GET /api/v3/exchangeInfo";
 
-/// Что делает: запрашивает справочник пар и выбирает пары с риском делистинга — к основной валюте и к валютам, нужным ядру (решение
-/// 770). Возвращает: Delistings по фактам API.
+/// Что делает: запрашивает справочник пар и выбирает пары с риском делистинга. Возвращает: Delistings по фактам API.
 /// Ошибки: связь, ответ MEXC, не задана venue.quote_asset, неверный формат.
-pub async fn delistings(ctx: &Ctx, symbols: &Symbols) -> GatewayResult<Delistings> {
-    let quotes = symbols.quote.needed(&ctx.quote_asset()?);
+pub async fn delistings(ctx: &Ctx) -> GatewayResult<Delistings> {
+    let quote = ctx.text("venue.quote_asset")?;
     let info = super::rest::public(ctx, "/api/v3/exchangeInfo", vec![]).await?;
-    let mut all = vec![];
-    for (cash, quote) in &quotes {
-        all.extend(parse_in(&info, quote, cash)?.items);
-    }
-    Ok(Delistings::of(all))
+    parse(&info, &quote)
 }
 
 /// Что делает: причина риска делистинга у пары. Принимает: пару exchangeInfo. Возвращает: (текст признака, это
@@ -65,15 +59,9 @@ fn reason(s: &Value) -> Option<(&'static str, bool)> {
         .then_some(("st = true (метка ST — зона риска делистинга)", true))
 }
 
-/// Что делает: разбор ответа GET /api/v3/exchangeInfo по основной валюте биржи. Ошибки: как у parse_in.
+/// Что делает: разбор ответа GET /api/v3/exchangeInfo. Принимает: ответ, котируемую монету. Возвращает: пары с
+/// котируемой монетой quote и признаком риска делистинга. Ошибка BadResponse — нет массива symbols или полей пары.
 pub fn parse(info: &Value, quote: &str) -> GatewayResult<Delistings> {
-    parse_in(info, quote, &Cash::Base)
-}
-
-/// Что делает: разбор ответа GET /api/v3/exchangeInfo. Принимает: ответ, котируемую монету и её подпись. Возвращает: пары с
-/// котируемой монетой quote и признаком риска делистинга. Ошибка BadResponse — нет массива symbols или полей пары к
-/// основной валюте; неразборчивая пара к другой пропускается (о ней пишет справочник, symbols.rs).
-pub fn parse_in(info: &Value, quote: &str, cash: &Cash) -> GatewayResult<Delistings> {
     let list = info
         .get("symbols")
         .and_then(Value::as_array)
@@ -84,19 +72,13 @@ pub fn parse_in(info: &Value, quote: &str, cash: &Cash) -> GatewayResult<Delisti
             continue;
         }
         let Some((why, st)) = reason(s) else { continue };
-        let (ticker, symbol) = match (num::text(s, "baseAsset"), num::text(s, "symbol")) {
-            (Ok(t), Ok(x)) => (t, x),
-            (Err(e), _) | (_, Err(e)) if cash.is_base() => return Err(e),
-            _ => continue,
-        };
         items.push(DelistItem {
-            ticker,
-            symbol,
+            ticker: num::text(s, "baseAsset")?,
+            symbol: num::text(s, "symbol")?,
             trading_end: None,
             withdraw_end: None,
             source: format!("{SOURCE}: {why}"),
             st,
-            cash: cash.clone(),
         });
     }
     Ok(Delistings::of(items))

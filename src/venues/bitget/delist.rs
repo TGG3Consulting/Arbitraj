@@ -20,84 +20,59 @@ use std::collections::HashMap;
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 
-use crate::core::types::{Cash, DelistItem, Delistings};
-use crate::gateway::delist_ann::Other;
+use crate::core::types::{DelistItem, Delistings};
 use crate::gateway::errors::GatewayResult;
 
 use super::ctx::Ctx;
 use super::num;
-use super::symbols::Symbols;
 
 /// Источник для человека.
 const SOURCE: &str = "Bitget GET /api/v2/spot/public/symbols: offTime";
 
-/// Что делает: справочник пар (offTime) — к основной валюте и к валютам, нужным ядру (решение 770), — и анонсы делистинга (сверка — по
-/// парам к тем же валютам). Возвращает: Delistings по фактам API.
+/// Что делает: справочник пар (offTime) + анонсы делистинга. Возвращает: Delistings по фактам API.
 /// Ошибки: связь или ответ Bitget у справочника, не задана venue.quote_asset, неверный формат справочника.
-pub async fn delistings(ctx: &Ctx, symbols: &Symbols) -> GatewayResult<Delistings> {
-    let quote = ctx.quote_asset()?;
+pub async fn delistings(ctx: &Ctx) -> GatewayResult<Delistings> {
+    let quote = ctx.text("venue.quote_asset")?;
     let data = super::rest::public(ctx, "/api/v2/spot/public/symbols", vec![]).await?;
-    let (mut base, known) = parse(&data, &quote)?;
-    let mut others = vec![];
-    for (cash, other) in symbols.quote.needed(&quote).iter().skip(1) {
-        let (got, map) = parse_in(&data, other, cash)?;
-        base.items.extend(got.items);
-        others.push(Other { cash: cash.clone(), quote: other.clone(), map });
-    }
-    let ann = super::delist_ann::items(ctx, &known, &quote, &others).await;
+    let (base, known) = parse(&data, &quote)?;
+    let ann = super::delist_ann::items(ctx, &known, &quote).await;
     Ok(crate::gateway::delist_ann::merge(base, ann))
 }
 
-/// Что делает: разбор ответа справочника по основной валюте биржи. Возвращает и ошибки: как у parse_in.
-pub fn parse(data: &Value, quote: &str) -> GatewayResult<(Delistings, HashMap<String, String>)> {
-    parse_in(data, quote, &Cash::Base)
-}
-
-/// Что делает: разбор data ответа. Принимает: data, котируемую монету и её подпись. Возвращает: (пары с котируемой монетой quote и
+/// Что делает: разбор data ответа. Принимает: data, котируемую монету. Возвращает: (пары с котируемой монетой quote и
 /// offTime > 0, справочник «тикер → символ» с котируемой монетой quote — для сверки анонсов). Ошибка BadResponse —
 /// data не массив, offTime не число, нет baseCoin/symbol.
-/// Решение 770: неразборчивая пара к другой валюте пропускается, к основной — ошибка, как раньше.
-pub fn parse_in(data: &Value, quote: &str, cash: &Cash) -> GatewayResult<(Delistings, HashMap<String, String>)> {
+pub fn parse(data: &Value, quote: &str) -> GatewayResult<(Delistings, HashMap<String, String>)> {
     let list = data
         .as_array()
         .ok_or_else(|| super::errors::bad("spot/public/symbols: data не массив", ""))?;
     let (mut items, mut known) = (vec![], HashMap::new());
-    for s in list.iter().filter(|s| num::text_opt(s, "quoteCoin").as_deref() == Some(quote)) {
-        match row(s, cash) {
-            Ok((ticker, symbol, item)) => {
-                known.insert(ticker, symbol);
-                items.extend(item);
-            }
-            Err(e) if cash.is_base() => return Err(e),
-            Err(_) => {}
+    for s in list {
+        if num::text_opt(s, "quoteCoin").as_deref() != Some(quote) {
+            continue;
         }
+        let ticker = num::text(s, "baseCoin")?;
+        let symbol = num::text(s, "symbol")?;
+        known.insert(ticker.clone(), symbol.clone());
+        let Some(raw) = num::text_opt(s, "offTime") else {
+            continue;
+        };
+        let ms: i64 = raw
+            .parse()
+            .map_err(|_| super::errors::bad("offTime не число", &s.to_string()))?;
+        if ms <= 0 {
+            continue;
+        }
+        let at = DateTime::<Utc>::from_timestamp_millis(ms)
+            .ok_or_else(|| super::errors::bad("offTime вне диапазона", &s.to_string()))?;
+        items.push(DelistItem {
+            ticker,
+            symbol,
+            trading_end: Some(at),
+            withdraw_end: None,
+            source: SOURCE.into(),
+            st: false,
+        });
     }
     Ok((Delistings::of(items), known))
-}
-
-/// Пара справочника: тикер, символ и запись делистинга, если она есть. Ошибка BadResponse — неразборчивое поле.
-fn row(s: &Value, cash: &Cash) -> GatewayResult<(String, String, Option<DelistItem>)> {
-    let ticker = num::text(s, "baseCoin")?;
-    let symbol = num::text(s, "symbol")?;
-    let Some(raw) = num::text_opt(s, "offTime") else {
-        return Ok((ticker, symbol, None));
-    };
-    let ms: i64 = raw
-        .parse()
-        .map_err(|_| super::errors::bad("offTime не число", &s.to_string()))?;
-    if ms <= 0 {
-        return Ok((ticker, symbol, None));
-    }
-    let at = DateTime::<Utc>::from_timestamp_millis(ms)
-        .ok_or_else(|| super::errors::bad("offTime вне диапазона", &s.to_string()))?;
-    let item = DelistItem {
-        ticker: ticker.clone(),
-        symbol: symbol.clone(),
-        trading_end: Some(at),
-        withdraw_end: None,
-        source: SOURCE.into(),
-        st: false,
-        cash: cash.clone(),
-    };
-    Ok((ticker, symbol, Some(item)))
 }

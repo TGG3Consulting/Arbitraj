@@ -21,7 +21,6 @@ use std::time::Duration;
 
 use tokio::sync::mpsc;
 
-use crate::core::types::Pair;
 use crate::gateway::core_out_book::{BookOut, Fed};
 use crate::gateway::errors::ErrorCode;
 use crate::gateway::events::MarketEvent;
@@ -75,12 +74,12 @@ pub async fn run(
 ) {
     // Решение 202: свежесть пар соединения и команды сторожа ядра (переподписать пару, переподключить соединение).
     // Решение 426: страховка — в своём учёте выбора, сторож ядра её не видит.
-    let pairs: Vec<Pair> = subs.iter().map(|s| s.asset.clone()).collect();
+    let tickers: Vec<String> = subs.iter().map(|s| s.asset.ticker.clone()).collect();
     let reg = match (&link.arb, link.role) {
         (Some(arb), Role::Standby) => &arb.feed,
         _ => &books.feed,
     };
-    let (feed, mut cmd) = reg.register(&name, &pairs);
+    let (feed, mut cmd) = reg.register(&name, &tickers);
     let kept = BookOut::new(&out, ctx.venue(), &ctx.settings, &ctx.journal);
     let o = Out {
         ctx: &ctx,
@@ -105,7 +104,7 @@ pub async fn run(
                 // раньше: стаканы не трогаются (ревью 426: lose без выбора — это invalidate, раньше его здесь не было).
                 if link.arb.is_some() {
                     for s in &subs {
-                        o.lose(&link, &s.asset).await;
+                        o.lose(&link, &s.asset.ticker).await;
                     }
                 }
                 return;
@@ -113,7 +112,7 @@ pub async fn run(
         };
         let End::Broken(why) = end else { return };
         for s in &subs {
-            if let Some(Fed::Closed) = o.lose(&link, &s.asset).await {
+            if let Some(Fed::Closed) = o.lose(&link, &s.asset.ticker).await {
                 return;
             }
         }
@@ -130,11 +129,11 @@ pub async fn run(
     }
 }
 
-/// Объявляет стакан пары недостоверным: убирает из памяти и сообщает ядру (без ожидания).
-pub fn invalidate(ctx: &Ctx, books: &Books, out: &mpsc::Sender<MarketEvent>, on: &Pair) {
-    books.drop_pair(on);
+/// Объявляет стакан монеты недостоверным: убирает из памяти и сообщает ядру (без ожидания).
+pub fn invalidate(ctx: &Ctx, books: &Books, out: &mpsc::Sender<MarketEvent>, ticker: &str) {
+    books.drop_ticker(ticker);
     // Решение 324: не теряется при полном канале ядра (в общий набор срочным, старый кадр пары снимается).
-    crate::gateway::core_out_book::invalidated(out, ctx.venue(), &on.ticker, on.cash());
+    crate::gateway::core_out_book::invalidated(out, ctx.venue(), ticker);
 }
 
 /// Сроки пинга и тишины: (ping, silence). venue.ws_ping_ms < 60000 (сервер закрывает молчащее ~через минуту).

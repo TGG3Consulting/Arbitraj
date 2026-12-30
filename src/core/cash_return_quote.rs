@@ -7,7 +7,6 @@ use rust_decimal::Decimal;
 
 // Return costs for proceeds that the proposed sale would produce. Balances and holds
 // are checked by the actual transfer after the sale; the USDT need not exist yet.
-// Решение 770: `unit` — валюта сети сделки и её K; None — валюта одна.
 pub(super) async fn cost(
     core: &Core,
     from: &VenueId,
@@ -15,7 +14,6 @@ pub(super) async fn cost(
     wallet: Option<&DexAccountId>,
     budget: Decimal,
     own: super::cex_net::Own<'_>,
-    unit: Option<&crate::core::types::Unit>,
 ) -> Result<Decimal, String> {
     if from == to {
         return Ok(Decimal::ZERO);
@@ -91,7 +89,7 @@ pub(super) async fn cost(
         .iter()
         .filter(|c| !c.in_price && c.asset != usdt.ticker)
     {
-        cost += super::fills::usdt_in(core, from, &usdt.ticker, Decimal::ONE, charge, unit).await?;
+        cost += super::fills::usdt(core, from, &usdt.ticker, Decimal::ONE, charge).await?;
     }
     Ok(cost)
 }

@@ -63,7 +63,6 @@ fn book(venue: &str, ticker: &str, ms: i64) -> OrderBook {
         asks: vec![],
         exchange_time: None,
         received_at: chrono::DateTime::from_timestamp_millis(ms).expect("время"),
-        cash: arb::core::types::Cash::Base,
     }
 }
 

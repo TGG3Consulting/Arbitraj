@@ -137,7 +137,6 @@ fn book_at(ms: i64) -> OrderBook {
         asks,
         exchange_time: chrono::DateTime::<chrono::Utc>::from_timestamp_millis(ms),
         received_at: chrono::Utc::now(),
-        cash: arb::core::types::Cash::Base,
     }
 }
 
@@ -145,7 +144,7 @@ fn book_at(ms: i64) -> OrderBook {
 fn snap(books: &Books, b: &OrderBook, alive: &Arc<AtomicI64>) -> (Snap, Option<usize>) {
     books
         .mode
-        .on_snapshot(books, &arb::core::types::Pair::for_test_coin("BTC"), Some(b), alive, 20, |_, back| match back {
+        .on_snapshot(books, "BTC", Some(b), alive, 20, |_, back| match back {
             Back::Use(b, _) => Some(b.asks.len()),
             _ => None,
         })
@@ -166,7 +165,7 @@ fn mode_switches_on_docs_book() {
     let fast = |ms: i64| {
         books
             .mode
-            .on_fast(&arb::core::types::Pair::for_test_coin("BTC"), Some(ms), || books.put(book_at(ms), alive.clone()))
+            .on_fast("BTC", Some(ms), || books.put(book_at(ms), alive.clone()))
     };
     assert!(fast(t).is_some());
     assert_eq!(snap(&books, &book_at(t + 100), &alive).0, Snap::Touch);
@@ -187,18 +186,18 @@ fn mode_switches_on_docs_book() {
         (Snap::Diverged, Some(1))
     );
     assert!(fast(t + 400).is_none());
-    books.mode.resynced(&arb::core::types::Pair::for_test_coin("BTC"));
+    books.mode.resynced("BTC");
     assert!(fast(t + 400).is_some());
     // Запасной снимок (t + 300) старее отданного быстрого (t + 400) — ядру не уходит: «недостоверен».
     assert!(
         books
             .mode
-            .fall_back(&arb::core::types::Pair::for_test_coin("BTC"), "тест", |b| matches!(b, Back::Invalidate))
+            .fall_back("BTC", "тест", |b| matches!(b, Back::Invalidate))
     );
     assert!(
         books
             .mode
-            .fall_back(&arb::core::types::Pair::for_test_coin("BTC"), "тест", |b| matches!(b, Back::Nothing))
+            .fall_back("BTC", "тест", |b| matches!(b, Back::Nothing))
     );
 }
 

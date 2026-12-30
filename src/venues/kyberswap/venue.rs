@@ -48,16 +48,14 @@ impl Venue for Kyberswap {
     /// Ошибки: NotConfigured (kyber.quote_poll_ms, kyber.quote_concurrency, kyber.probe_usdt).
     async fn subscribe_market(
         &self,
-        assets: Vec<crate::core::types::Pair>,
-        _loaded: Vec<String>,
+        assets: Vec<Asset>,
         out: mpsc::Sender<MarketEvent>,
     ) -> GatewayResult<()> {
-        let assets: Vec<Asset> = assets.iter().map(|p| p.asset().clone()).collect();
         market::subscribe(&self.p, assets, out).await
     }
 
     /// Котировка на объём из GET /routes — quote.rs. Ошибки: NoRoute, NotConfigured, узел (decimals), сеть.
-    async fn quote(&self, asset: &crate::core::types::Pair, side: Side, qty: Decimal) -> GatewayResult<Quote> {
+    async fn quote(&self, asset: &Asset, side: Side, qty: Decimal) -> GatewayResult<Quote> {
         quote::quote(&self.p, asset, side, qty).await
     }
 

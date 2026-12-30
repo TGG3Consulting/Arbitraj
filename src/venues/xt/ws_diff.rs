@@ -13,7 +13,7 @@
 
 use tokio::time::Instant;
 
-use crate::core::types::Pair;
+use crate::core::types::Asset;
 use crate::storage::journal::Level;
 
 use super::depth::{self, Data};
@@ -74,7 +74,7 @@ impl<'a> Conn<'a> {
     async fn depth_snapshot(
         &mut self,
         symbol: &str,
-        asset: &'a Pair,
+        asset: &'a Asset,
         res: Result<snapshots::Snap, String>,
     ) -> (bool, bool) {
         if self.last.contains_key(symbol) {
@@ -99,7 +99,7 @@ impl<'a> Conn<'a> {
     }
 
     /// Что делать после изменения локального стакана. Возвращает: false — канал ядра закрыт. Ошибок нет.
-    async fn after(&mut self, symbol: &str, asset: &'a Pair, a: Applied, t: Option<i64>) -> bool {
+    async fn after(&mut self, symbol: &str, asset: &'a Asset, a: Applied, t: Option<i64>) -> bool {
         match a {
             Applied::Changed => {
                 let (bids, asks) = self
@@ -111,7 +111,7 @@ impl<'a> Conn<'a> {
                 self.give(asset, bids, asks, t)
             }
             Applied::Repeat => {
-                self.books.touch(asset);
+                self.books.touch(&asset.ticker);
                 true
             }
             Applied::Waiting => {

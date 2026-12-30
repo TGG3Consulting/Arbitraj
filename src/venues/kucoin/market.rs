@@ -12,8 +12,7 @@
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use crate::core::types::{Pair, VenueId};
-use crate::gateway::by_pair;
+use crate::core::types::{Asset, VenueId};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
@@ -25,14 +24,14 @@ use super::symbols::Symbols;
 use super::ws;
 use super::ws_conn::{SYMBOLS_PER_TOPIC, TOPICS_PER_CONN};
 
-/// Подписывается на стаканы пар (решение 770: монета и валюта). Порядок пар — ядра: по нему же идёт круг ставок. Монеты без торгуемой пары KuCoin пропускаются с записью в журнал.
+/// Подписывается на стаканы монет. Монеты без торгуемой пары KuCoin пропускаются с записью в журнал.
 /// Возвращает: задачи соединений, снимок пар и символы подписанных пар (для обновления комиссий).
 /// Ошибки: NotConfigured (настройки), справочник пар.
 pub async fn subscribe(
     ctx: &Ctx,
     symbols: &Symbols,
     books: &Books,
-    assets: Vec<Pair>,
+    assets: Vec<Asset>,
     out: mpsc::Sender<MarketEvent>,
 ) -> GatewayResult<(Vec<JoinHandle<()>>, Snapshot, Vec<String>)> {
     let per_conn = ctx.int("venue.ws_symbols_per_conn")? as usize;
@@ -54,14 +53,12 @@ pub async fn subscribe(
         ));
     }
     symbols.ensure_fresh(ctx).await?;
-    let snap = Snapshot::of_pairs(symbols, &assets);
-    // Решение 770: пара обмена и пары к другой валюте — отдельными записями (gateway/by_pair.rs).
-    let missing = by_pair::missing_main(&ctx.journal, &ctx.settings, super::ctx::ID, &assets, &snap.missing).await;
-    if !missing.is_empty() {
+    let snap = Snapshot::build(symbols, &assets);
+    if !snap.missing.is_empty() {
         let m = format!(
             "KuCoin: нет торгуемой пары для {} монет: {}",
-            missing.len(),
-            missing.join(", ")
+            snap.missing.len(),
+            snap.missing.join(", ")
         );
         ctx.log(Level::Warn, "venue.subscribe", m).await;
     }

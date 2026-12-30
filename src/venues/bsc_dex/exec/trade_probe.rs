@@ -80,7 +80,7 @@ pub async fn hooks_again(
         .as_deref()
         .or(q.route_fresh.as_deref())
         .filter(|f| pin.is_none_or(|b| f.block == b));
-    let (block, got) = hook_batch::measure(&q.ctx, q.tokens.home(), &q.reg, &pools, fresh, head).await?;
+    let (block, got) = hook_batch::measure(&q.ctx, &q.tokens, &q.reg, &pools, fresh, head).await?;
     // Ревью 4 (Н1): точек сделки в хранилище — не больше hooks.impact_points на сторону (не задана — по точкам цикла).
     let cap = q
         .ctx

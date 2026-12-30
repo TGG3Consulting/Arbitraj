@@ -131,8 +131,6 @@ fn window_moments_equal_books_before() {
         asset: cake(),
         buy_on: VenueId("bingx".into()),
         sell_on: VenueId("pancake".into()),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     };
     let w = WindowInfo {
         id: "w1".into(),

@@ -76,7 +76,6 @@ pub static EVENTS: &[EventDef] = &[
     e("Риск", "risk.low_bnb", "Мало монеты газа на кошельке DEX: меньше резерва risk.min_bnb_balance + газ сделки (монета — dex.gas_ticker площадки: BNB у BSC, ETH у Base и Ethereum; в Telegram заголовок «Мало <тикер> на газ»). Одно на нехватку кошелька: снова — когда хватало и опять не хватило (решение 641)"),
     e("Риск", "risk.low_usdt", "Мало USDT для покупок"),
     e("Риск", "net.currency_unset", "Решение 530: у сети не задана валюта (dex.net_currency на вкладке площадки DEX сети) — бот этой сети не торгует, остальные сети работают; одно сообщение на сеть за запуск"),
-    e("Риск", "quotes.k_missing", "Решение 770: у биржи нет коэффициента валюты (пары обмена с USDT у неё нет, или включён ручной коэффициент без числа) — пары, которым нужен пересчёт через эту валюту, не торгуются, остальные работают; одно сообщение на биржу и валюту за случай"),
     e("Площадки", "venue.disconnected", "Разрыв соединения"),
     e("Площадки", "venue.reconnected", "Соединение восстановлено"),
     e("Площадки", "venue.rate_limited", "Превышен лимит запросов"),
@@ -172,9 +171,9 @@ pub static EVENTS: &[EventDef] = &[
     e("Система", "system.settings_changed", "Изменение настроек — кто, что и когда поменял"),
 ];
 
-/// Решения 628, 670, 770: события, которые уходят, пока их не выключили явно (notify.event.enabled не задана — слать).
+/// Решения 628, 670: события, которые уходят, пока их не выключили явно (notify.event.enabled не задана — слать).
 pub const ON_BY_DEFAULT: &[&str] =
-    &["dex.implementation_changed", "send.no_builder", "send.sell_no_builder", "send.sell_missed", "send.sell_tip_unset", "quotes.k_missing"];
+    &["dex.implementation_changed", "send.no_builder", "send.sell_no_builder", "send.sell_missed", "send.sell_tip_unset"];
 
 /// Ищет событие по коду. Возвращает описание или None.
 pub fn find(code: &str) -> Option<&'static EventDef> {

@@ -5,7 +5,7 @@
 //! же площадке и никуда не уезжали. Цена появилась — оценка по ней. Если монета на деле упала, итог дня покажет это после
 //! «Продано вручную».
 //! Кто вызывает: core/daily.rs (provisional).
-//! От чего зависит: daily_value.rs, deal.rs, deal_cash.rs (цена покупки в валюте сети, решение 770).
+//! От чего зависит: daily_value.rs, deal.rs.
 //! Настройки: нет.
 
 use rust_decimal::Decimal;
@@ -23,7 +23,7 @@ pub async fn estimate(core: &Core, deal: &Deal) -> Estimate {
 /// Оценка по стоимости монет (Err — цены нет, причина). Принимает: сделку, стоимость. Ошибок нет.
 pub fn of(deal: &Deal, value: Result<Decimal, String>) -> Estimate {
     let own = deal.taken_unpriced && deal.at == deal.direction.buy_on && deal.qty > Decimal::ZERO;
-    let avg = crate::core::deal_cash::buy_price(deal).filter(|_| own);
+    let avg = deal.buy.as_ref().map(|b| b.avg_price).filter(|_| own);
     let (Err(why), Some(avg)) = (&value, avg) else {
         return daily_value::estimate(deal, value);
     };

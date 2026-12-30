@@ -32,7 +32,6 @@ fn shop(id: &'static str, kind: VenueKind, bids: Bids, coin: &str) -> Shop {
         coin: Mutex::new(d(coin)),
         coin_after: Default::default(),
         withdrawals: Default::default(),
-        deep: Default::default(),
     }))
 }
 

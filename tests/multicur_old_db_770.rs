@@ -16,6 +16,8 @@ use arb::core::cash_accepted::{mark, new_attempt, unmark};
 use arb::core::cash_return_parts::{all, key, put};
 use arb::core::cash_return_state::{UsdtReturn, Why, doubt, mark_not_returned, set};
 use arb::core::deal::{Deal, Step};
+use arb::core::deal_group::DealGroup;
+use arb::core::deal_return_cost::Relayed;
 use arb::core::types::{DexAccountId, VenueId};
 use arb::core::{cash_return_hold_view, deal_card, deal_return_cost, deal_text, deposit_warm_busy, drawdown_pending, ledger, manual_cash, manual_outcome, net_hold, unsettled};
 use rust_decimal::Decimal;
@@ -150,6 +152,70 @@ async fn path_of_part(path: &Path, out: &mut Vec<String>) {
     look(&core, id, "вернулись", out).await;
 }
 
+/// Общий возврат группы кусками: первый дошёл, второй — нет, остаток перегнан; у другого — оба дошли; перезапуск посреди кусков.
+async fn pieces(path: &Path, out: &mut Vec<String>) {
+    use arb::core::cash_return_pieces::{failed, ok, piece_id};
+    let (from, home, total) = (v("mexc"), v("bingx"), Decimal::new(8310, 2));
+    let part = |sum: &str| PENDING.replace("83.10", sum);
+    let came = |sum: i64| Relayed { sent: Decimal::new(sum, 2), credited: Decimal::new(sum - 20, 2), fee_usd: Some(Decimal::new(1, 2)), fee_note: None };
+    let group = |id: &str| {
+        let mut x = deal(id, &[PENDING]);
+        x.group = Some(Box::new(DealGroup::new(id)));
+        x
+    };
+    {
+        let (core, _) = start(path, None).await;
+        for id in ["g1DOGE", "g2DOGE", "g3DOGE"] {
+            ledger::save(&core, &group(id)).await;
+        }
+        out.push(format!("куски: {} {}", piece_id("g1DOGE", "", 1), piece_id("g1DOGE", "m123456", 2)));
+        edit(&core, "g1DOGE", |d| {
+            ok(d, (&from, &home), total, Decimal::from(50), &came(5000));
+        })
+        .await;
+        look(&core, "g1DOGE", "кусок 1", out).await;
+        mark(&core, "g1DOGEup2", &from, Decimal::new(3310, 2)).await;
+        look(&core, "g1DOGE", "кусок 2 принят", out).await;
+        edit(&core, "g1DOGE", |d| {
+            failed(d, &from, total, Why::maybe("кусок 2 не дошёл"), "USDT");
+        })
+        .await;
+        look(&core, "g1DOGE", "кусок 2 не дошёл", out).await;
+        edit(&core, "g1DOGE", |d| {
+            new_attempt(d, &from);
+            put(d, state(&part("33.10")));
+            ok(d, (&from, &home), total, Decimal::new(3310, 2), &came(3310));
+        })
+        .await;
+        look(&core, "g1DOGE", "все куски", out).await;
+        for id in ["g2DOGE", "g3DOGE"] {
+            edit(&core, id, |d| {
+                ok(d, (&from, &home), total, Decimal::from(50), &came(5000));
+            })
+            .await;
+        }
+        mark(&core, "g3DOGEup2", &from, Decimal::new(3310, 2)).await;
+    }
+    let (core, _) = start(path, None).await;
+    settled(&core, &["g2DOGE", "g3DOGE"]).await;
+    for id in ["g2DOGE", "g3DOGE"] {
+        out.push(format!("куски после перезапуска: {id} {}", row(&core, id).await));
+    }
+}
+
+/// Ждёт, пока бот решит возвраты этих сделок: «идёт» и «ждёт повтора» он решает в своих задачах.
+async fn settled(core: &Core, ids: &[&str]) {
+    for id in ids {
+        for _ in 0..500 {
+            if core.inner.deals.lock().unwrap().get(*id).is_some_and(|d| !deal_return_cost::in_progress(d)) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+}
+
 /// Перезапуск: что стало с каждым незаконченным возвратом старой базы. Повторы не заданы, площадок нет — бот решает сразу.
 async fn restarts(path: &Path, out: &mut Vec<String>) {
     let mut sent = deal("r2DOGE", &[PENDING]);
@@ -163,16 +229,7 @@ async fn restarts(path: &Path, out: &mut Vec<String>) {
         assert_eq!(sent.usdt_accepted.len(), 1);
     }
     let (core, _) = start(path, None).await;
-    for id in ["r1DOGE", "r2DOGE", "r3DOGE", "r4DOGE", "r5DOGE"] {
-        // «Идёт» и «ждёт повтора» бот решает в своих задачах.
-        for _ in 0..500 {
-            if core.inner.deals.lock().unwrap().get(id).is_some_and(|d| !deal_return_cost::in_progress(d)) {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    }
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    settled(&core, &["r1DOGE", "r2DOGE", "r3DOGE", "r4DOGE", "r5DOGE"]).await;
     for id in ["r1DOGE", "r2DOGE", "r3DOGE", "r4DOGE", "r5DOGE"] {
         out.push(format!("перезапуск: {id} {}", row(&core, id).await));
     }
@@ -188,6 +245,7 @@ fn single_currency_returns_are_the_same() {
             Box::pin(states(&dir("old-states"), &mut out)).await;
             Box::pin(path_of_part(&dir("old-path"), &mut out)).await;
             Box::pin(restarts(&dir("old-restart"), &mut out)).await;
+            Box::pin(pieces(&dir("old-pieces"), &mut out)).await;
             out
         })
     };

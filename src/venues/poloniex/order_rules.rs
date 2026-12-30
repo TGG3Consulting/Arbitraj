@@ -25,7 +25,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use rust_decimal::{Decimal, RoundingStrategy};
 use serde_json::{Value, json};
 
-use crate::core::types::{Pair, Side, TradeRequest};
+use crate::core::types::{Asset, Side, TradeRequest};
 use crate::gateway::contract::LocalSellRules;
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 
@@ -35,8 +35,7 @@ use super::symbols::{SymbolRules, Symbols};
 
 /// Сроки действия, при которых неисполненное снимает биржа (правило Тиграна): из перечня timeInForce.
 const TIF_ALLOWED: [&str; 2] = ["IOC", "FOK"];
-/// Котируемая монета, к которой относится 21350 «Amount must be greater than 1 USDT». У пар к другой валюте такого числа в документации
-/// нет: их минимум — minAmount справочника (решение 770).
+/// Котируемая монета, к которой относится 21350 «Amount must be greater than 1 USDT».
 const USDT: &str = "USDT";
 /// Сумма ордера в USDT должна быть больше — Error Codes 21350.
 const MIN_USDT_AMOUNT: Decimal = Decimal::ONE;
@@ -137,15 +136,15 @@ pub fn check_rules(
 pub fn local_sell(
     ctx: &Ctx,
     symbols: &Symbols,
-    asset: &Pair,
+    asset: &Asset,
     qty: Decimal,
     worst: Decimal,
     best_bid: Decimal,
 ) -> LocalSellRules {
-    if worst <= Decimal::ZERO || best_bid < worst || !symbols.is_fresh(ctx, asset.cash()).unwrap_or(false) {
+    if worst <= Decimal::ZERO || best_bid < worst || !symbols.is_fresh(ctx).unwrap_or(false) {
         return LocalSellRules::Unknown;
     }
-    let Ok(mut rules) = symbols.rules(ctx, &asset.ticker, asset.cash()) else {
+    let Ok(mut rules) = symbols.get(ctx, &asset.ticker) else {
         return LocalSellRules::Unknown;
     };
     let Ok(tif) = ctx.text("venue.order_time_in_force") else {
@@ -177,7 +176,7 @@ pub fn local_sell(
 /// Принимает: окружение, справочник пар (свежесть — у вызывающего), запрос. Возвращает: Prepared.
 /// Ошибки: OrderRejected (правила), PriceOutOfRange (границы цены, refusal), NotConfigured (настройки; venue.order_test_first = да), BadResponse (пары нет).
 pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayResult<Prepared> {
-    let rules = symbols.rules(ctx, &req.asset.ticker, &req.cash)?;
+    let rules = symbols.get(ctx, &req.asset.ticker)?;
     if ctx.flag("venue.order_test_first").unwrap_or(false) {
         return Err(ctx.tag(GatewayError::new(
             ErrorCode::NotConfigured,
@@ -186,11 +185,11 @@ pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayR
         )));
     }
     let tif = ctx.text("venue.order_time_in_force")?;
-    let (qty, price) = check_rules(&rules, req.side, req.qty, req.worst_price.get(), &tif)
+    let (qty, price) = check_rules(&rules, req.side, req.qty, req.worst_price, &tif)
         .map_err(|m| ctx.tag(GatewayError::new(refusal(&rules, req, &tif), None, m)))?;
     order_state::times(ctx)?;
     let buy = req.side == Side::Buy;
-    let client_id = crate::venues::own_id::of(req, client_id);
+    let client_id = client_id();
     let body = json!({
         "symbol": rules.symbol,
         "side": if buy { "BUY" } else { "SELL" },
@@ -219,7 +218,7 @@ fn refusal(rules: &SymbolRules, req: &TradeRequest, tif: &str) -> ErrorCode {
     let mut free = rules.clone();
     free.highest_bid = None;
     free.lowest_ask = None;
-    match check_rules(&free, req.side, req.qty, req.worst_price.get(), tif) {
+    match check_rules(&free, req.side, req.qty, req.worst_price, tif) {
         Ok(_) => ErrorCode::PriceOutOfRange,
         Err(_) => ErrorCode::OrderRejected,
     }

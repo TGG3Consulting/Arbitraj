@@ -41,7 +41,7 @@ fn coin() -> Asset {
 
 /// Шесть направлений монеты: DEX ↔ биржи (биржи бота 8792 — binance, mexc; площадка DEX — eth_dex).
 fn dirs() -> Vec<Direction> {
-    let d = |a: &str, b: &str| Direction { asset: coin(), buy_on: v(a), sell_on: v(b), buy_cash: arb::core::types::Cash::Base, sell_cash: arb::core::types::Cash::Base };
+    let d = |a: &str, b: &str| Direction { asset: coin(), buy_on: v(a), sell_on: v(b) };
     vec![
         d("eth_dex", "binance"),
         d("binance", "eth_dex"),
@@ -153,7 +153,7 @@ fn order_keeps_pool_first() {
     order::pool_first(&mut plain, &first);
     assert_eq!(order::merge(vec![], &all, all.clone(), &first), plain, "без отложенных — как решение 322");
     // Отложенного направления больше нет у монеты — выбрасывается.
-    let gone = Direction { asset: coin(), buy_on: v("gate"), sell_on: v("eth_dex"), buy_cash: arb::core::types::Cash::Base, sell_cash: arb::core::types::Cash::Base };
+    let gone = Direction { asset: coin(), buy_on: v("gate"), sell_on: v("eth_dex") };
     assert_eq!(order::merge(vec![(gone, Why::Cut)], &all, all.clone(), &HashSet::new()), all);
 }
 

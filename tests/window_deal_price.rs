@@ -148,13 +148,11 @@ fn bought(dir: &Direction, qty: &str) -> TradeResult {
             asset: dir.asset.clone(),
             side: Side::Buy,
             qty: d(qty),
-            worst_price: arb::core::types::OwnPx::for_test(d("3")),
+            worst_price: d("3"),
             deal_id: "D2".into(),
             route: None,
             exit_position: false,
             remeasure: None,
-            cash: arb::core::types::Cash::Base,
-            client_id: None,
         },
         status: TradeStatus::Filled,
         filled_qty: d(qty),
@@ -307,8 +305,6 @@ async fn window_writes_dex_price_on_deal_size() {
         asset: dir_.asset.clone(),
         buy_on: dex.clone(),
         sell_on: VenueId("bingx".into()),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     };
     let mut d2 = Deal::new("D2".into(), back.clone(), json!({"qty": "10"}), d("0"));
     ledger::save(&core, &d2).await;

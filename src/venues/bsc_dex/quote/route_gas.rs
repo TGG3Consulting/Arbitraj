@@ -41,8 +41,6 @@ pub struct GasUsdt<'a> {
     /// Пулы «WBNB — USDT» на момент котировки (решение 129); у USDT = WBNB — пусто. Решение 410 (t195): `Arc` записей
     /// реестра (pair_arcs), не копии — перевод живёт одну котировку.
     pub pools: Vec<Arc<Entry>>,
-    /// Решение 770: продажа за валюту R без пулов «WBNB — R»: пулы «R — расчётная монета», газ переводится через неё. None — прямой перевод.
-    pub hub: Option<Vec<Arc<Entry>>>,
 }
 
 impl<'a> GasUsdt<'a> {
@@ -76,30 +74,7 @@ impl<'a> GasUsdt<'a> {
             wbnb,
             gas_wei,
             pools,
-            hub: None,
         })
-    }
-
-    /// Решение 770: у валюты продажи R пулов с обёрткой обычно нет — газ идёт в R через расчётную монету площадки `home`. Продажа за неё саму — без
-    /// изменений. Ошибок нет.
-    pub fn through(mut self, home: &super::super::tokens::Tokens) -> Self {
-        if let Ok(d) = home.usdt(self.ctx)
-            && d != self.usdt
-            && self.pools.is_empty()
-        {
-            self.pools = self.reg.pair_arcs(self.wbnb, d);
-            self.hub = Some(rate::bridge_pools(self.reg, self.usdt, d));
-        }
-        self
-    }
-
-    /// Решение 770: пул «обёртка — валюта сделки» записан её стороной, а прямого и пути через расчётную монету нет, — берётся он. `any` — так бывает у этой
-    /// сделки (venue_convert.rs any_side); у прочих — без изменений. Ошибок нет.
-    pub fn turned(mut self, any: bool) -> Self {
-        if any && self.pools.is_empty() && self.wbnb != self.usdt {
-            self.pools = self.reg.pair_arcs(self.usdt, self.wbnb);
-        }
-        self
     }
 
     /// Газ пути в USDT. Принимает: ноги пути (у каждой — газ обмена своей стороны пула). Возвращает: USDT.
@@ -132,15 +107,7 @@ impl<'a> GasUsdt<'a> {
         let got = if self.wbnb == self.usdt {
             wei
         } else {
-            let out = rate::best_in(self.ctx, &self.pools, self.wbnb, self.wbnb, wei)?;
-            match self.hub.as_deref() {
-                None => out,
-                Some(all) => {
-                    // Пулов «R — расчётная монета» нет — ошибка best_in, а не сумма в чужой валюте.
-                    let d = all.first().map_or(self.usdt, |e| if e.coin == self.usdt { e.usdt } else { e.coin });
-                    rate::best_in(self.ctx, all, self.usdt, d, out)?
-                }
-            }
+            rate::best_in(self.ctx, &self.pools, self.wbnb, self.wbnb, wei)?
         };
         num::to_decimal(got, self.usdt_dec).ok_or_else(|| {
             self.ctx.err(

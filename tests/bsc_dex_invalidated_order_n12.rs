@@ -40,7 +40,7 @@ async fn invalidated_keeps_order_with_pools() {
     assert_eq!(feed.offer(&tx, k, i, || true), Offer::Sent);
     let (k, i) = pool(2);
     assert_eq!(feed.offer(&tx, k, i, || true), Offer::Deferred { start: true });
-    let inv = MarketEvent::Invalidated { venue: v(), ticker: "CAKE".into(), address: Some(cake), cash: arb::core::types::Cash::Base };
+    let inv = MarketEvent::Invalidated { venue: v(), ticker: "CAKE".into(), address: Some(cake) };
     // Как pools/invalidated.rs при Fast::Full/Busy: не теряется (Ask — да), не срочное — в конец набора.
     assert_eq!(feed.offer(&tx, Key::Coin(v(), cake), Item::Event(inv), || true), Offer::Deferred { start: false });
     let (k, i) = pool(3);

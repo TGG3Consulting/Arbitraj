@@ -149,7 +149,7 @@ pub async fn quote(
     };
     // Решение 405 (t191, ревью М5): резерв возвратов USDT на отправителе (у DEX — кошельке; cash_return_hold.rs) человек
     // ручным переводом не забирает — «можно вывести» без него, в заметке — сумма и сделки резерва.
-    let h = super::cash_return_hold::held(core, &from.venue, acc.as_ref(), &t);
+    let h = super::cash_return_hold::held(core, &from.venue, acc.as_ref());
     let withdrawable = super::cash_return_hold::spendable(withdrawable, &h);
     let note = match (note, super::cash_return_hold::suffix(&h, &t)) {
         (n, r) if r.is_empty() => n,

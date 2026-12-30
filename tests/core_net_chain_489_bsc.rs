@@ -34,7 +34,7 @@ fn bsc_book(core: &Core) -> Book {
             vs.push((x, k));
         }
     }
-    let q = HashMap::from([(v("bingx"), "USDT".to_string().into())]);
+    let q = HashMap::from([(v("bingx"), "USDT".to_string())]);
     let b = HashMap::from([(v("bingx"), "BEP20".to_string())]);
     let n: Networks = core.inner.networks.read().unwrap().clone();
     let m = core.inner.market.read().unwrap().registry_view();

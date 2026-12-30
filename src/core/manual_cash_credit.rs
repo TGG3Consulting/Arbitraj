@@ -53,7 +53,7 @@ pub fn token_of(core: &Core, key: &str) -> Option<i64> {
     let (id, part) = super::cash_return_parts::parse(key);
     let deals = lk(&core.inner.deals);
     let d = deals.get(id)?;
-    super::cash_return_parts::by_key(d, part.as_ref()).map(|p| doubt::token(d, p.spot()))
+    super::cash_return_parts::get(d, part.as_ref()).map(|p| doubt::token(d, p.venue()))
 }
 
 /// Кнопка возврата части. Перевод мог уйти (`token` — метка записи) — второе подтверждение; команда без него отклоняется.

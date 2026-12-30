@@ -100,7 +100,6 @@ fn book(venue: &str, ticker: &str, ms: i64) -> OrderBook {
         asks: vec![],
         exchange_time: None,
         received_at: chrono::DateTime::from_timestamp_millis(ms).expect("время"),
-        cash: arb::core::types::Cash::Base,
     }
 }
 
@@ -162,7 +161,7 @@ async fn pools_and_books_one_fair_queue() {
     let (tx, mut rx) = mpsc::channel::<MarketEvent>(1);
     let feed = core_out::of(&tx);
     let book_item = |t: &str, ms| Item::Event(MarketEvent::Book(book("mexc", t, ms)));
-    let bk = |t: &str| Key::Book(v("mexc"), t.into(), arb::core::types::Cash::Base);
+    let bk = |t: &str| Key::Book(v("mexc"), t.into());
     let (k, i) = pool(1);
     assert_eq!(feed.offer(&tx, k, i, || true), Offer::Sent);
     let (k, i) = pool(2);
@@ -204,7 +203,7 @@ async fn invalidated_not_lost_and_not_overtaken_by_old_frame() {
     assert_eq!(out.book(&tx, book("gate", "A", 2)), Fed::Kept);
     assert_eq!(out.book(&tx, book("gate", "B", 1)), Fed::Kept);
     // Адаптер объявил стакан A недостоверным: ждавший старый A@2 снят, «недостоверно» — в начало очереди.
-    core_out_book::invalidated(&tx, v("gate"), "A", &arb::core::types::Cash::Base);
+    core_out_book::invalidated(&tx, v("gate"), "A");
     // Кадр после Invalidated — уходит следом за ним, а не раньше.
     assert_eq!(out.book(&tx, book("gate", "A", 3)), Fed::Kept);
     assert_eq!(recv(&mut rx, 4).await, ["A@1", "inv A", "A@3", "B@1"]);
@@ -216,7 +215,7 @@ async fn invalidated_kept_without_setting() {
     let (tx, mut rx) = mpsc::channel::<MarketEvent>(1);
     let out = BookOut::new(&tx, v("okx"), &s, &j);
     assert_eq!(out.book(&tx, book("okx", "A", 1)), Fed::Sent);
-    core_out_book::invalidated(&tx, v("okx"), "A", &arb::core::types::Cash::Base);
+    core_out_book::invalidated(&tx, v("okx"), "A");
     assert_eq!(
         core_out::of(&tx).waiting(),
         1,
@@ -258,7 +257,7 @@ async fn rest_after_invalidated_does_not_hold_venue_without_setting() {
     let (tx, mut rx) = mpsc::channel::<MarketEvent>(1);
     let out = BookOut::new(&tx, v("htx"), &s, &j);
     assert_eq!(out.book(&tx, book("htx", "X", 1)), Fed::Sent);
-    core_out_book::invalidated(&tx, v("htx"), "A", &arb::core::types::Cash::Base);
+    core_out_book::invalidated(&tx, v("htx"), "A");
     assert_eq!(
         out.book(&tx, book("htx", "A", 2)),
         Fed::Kept,

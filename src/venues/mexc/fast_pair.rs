@@ -27,7 +27,7 @@ use chrono::{DateTime, TimeZone, Utc};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
-use crate::core::types::{Pair as On, PriceLevel};
+use crate::core::types::{Asset, PriceLevel};
 
 use super::ctx::Ctx;
 use super::fast_book::{Applied, LocalBook, Update};
@@ -83,14 +83,14 @@ impl Fast {
         }
     }
 
-    /// Что делает: кадр потока снимков пары (правила — шапка). Принимает: окружение, отдачу, пару, символ, уровни,
+    /// Что делает: кадр потока снимков пары (правила — шапка). Принимает: окружение, отдачу, монету, символ, уровни,
     /// время биржи. Возвращает: итог отдачи; None — ядру ничего не отдавалось. Ошибок нет.
     #[allow(clippy::too_many_arguments)]
     pub fn on_limit(
         &mut self,
         ctx: &Ctx,
         out: &mut Out<'_>,
-        asset: &On,
+        asset: &Asset,
         symbol: &str,
         bids: Vec<PriceLevel>,
         asks: Vec<PriceLevel>,
@@ -137,13 +137,13 @@ impl Fast {
         self.fallback(ctx, out, asset, symbol, &why)
     }
 
-    /// Что делает: кадр изменений пары. Принимает: окружение, отдачу, пару, символ, кадр или причину, почему он не
+    /// Что делает: кадр изменений пары. Принимает: окружение, отдачу, монету, символ, кадр или причину, почему он не
     /// разобран. Возвращает: итог отдачи; None — ядру ничего не отдавалось. Ошибок нет.
     pub fn on_diff(
         &mut self,
         ctx: &Ctx,
         out: &mut Out<'_>,
-        asset: &On,
+        asset: &Asset,
         symbol: &str,
         frame: Result<Update, String>,
     ) -> Option<Gave> {
@@ -160,13 +160,13 @@ impl Fast {
     }
 
     /// Что делает: переподписка пары сторожем или отказ подписки канала изменений (off) — на снимки, быстрый стакан
-    /// заново. Принимает: окружение, отдачу, пару, символ, отключить ли канал изменений до конца сессии, причину.
+    /// заново. Принимает: окружение, отдачу, монету, символ, отключить ли канал изменений до конца сессии, причину.
     /// Возвращает: итог отдачи последнего кадра снимков. Ошибок нет.
     pub fn drop_pair(
         &mut self,
         ctx: &Ctx,
         out: &mut Out<'_>,
-        (asset, symbol): (&On, &str),
+        (asset, symbol): (&Asset, &str),
         off: bool,
         why: &str,
     ) -> Option<Gave> {
@@ -181,7 +181,7 @@ impl Fast {
         &mut self,
         ctx: &Ctx,
         out: &mut Out<'_>,
-        asset: &On,
+        asset: &Asset,
         symbol: &str,
         applied: Applied,
     ) -> Option<Gave> {
@@ -194,7 +194,7 @@ impl Fast {
                 p.active = Some(Instant::now());
                 if !p.fast {
                     p.fast = true;
-                    fast_stats::note(&ctx.journal, Ev::ToFast, &asset.to_string(), "синхронизирован");
+                    fast_stats::note(&ctx.journal, Ev::ToFast, &asset.ticker, "синхронизирован");
                 }
                 let (b, a) = p.book.top(levels);
                 Some(out.give(asset, symbol, b, a, to_time(p.book.time_ms())))

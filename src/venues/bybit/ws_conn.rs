@@ -37,7 +37,7 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::core::types::Pair;
+use crate::core::types::Asset;
 use crate::gateway::events::MarketEvent;
 use crate::gateway::tap::now_ns;
 
@@ -73,7 +73,7 @@ async fn next_cmd(cmd: &mut Option<&mut mpsc::UnboundedReceiver<Cmd>>) -> Option
 pub async fn session(
     ctx: &Ctx,
     name: &str,
-    assets: &[(Pair, String)],
+    assets: &[(Asset, String)],
     books: &Books,
     out: &mpsc::Sender<MarketEvent>,
     cfg: Cfg,
@@ -98,7 +98,7 @@ pub async fn session(
     if let Some(feed) = feed {
         feed.session_started();
         for (a, _) in assets {
-            ins.hub.main_session(a, name);
+            ins.hub.main_session(&a.ticker, name);
         }
     }
     let mut st = St::new(ctx, name, assets, books, out, &cfg, ins, feed);
@@ -122,8 +122,8 @@ pub async fn session(
             }
             Some(c) = next_cmd(&mut cmd) => match c {
                 Cmd::Reconnect => return End::Broken("сторож пар: переподключение соединения (решение 202)".into()),
-                Cmd::Resub(on) => {
-                    let Some((_, sym)) = assets.iter().find(|(p, _)| *p == on) else { continue };
+                Cmd::Resub(ticker) => {
+                    let Some((_, sym)) = assets.iter().find(|(a, _)| a.ticker == ticker) else { continue };
                     let (topic, id) = (channel(cfg.levels, sym), format!("w-{sym}"));
                     // Отказ этой подписки — недостоверна только эта пара (ответ op с тем же req_id).
                     st.sent.insert(id.clone(), vec![topic.clone()]);
@@ -131,7 +131,7 @@ pub async fn session(
                         send.push(json!({ "op": op, "req_id": id, "args": [topic.clone()] }).to_string());
                     }
                     if let Some(feed) = feed {
-                        feed.resubscribed(&on.ticker, on.cash());
+                        feed.resubscribed(&ticker);
                     }
                 }
             },

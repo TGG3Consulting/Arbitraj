@@ -96,7 +96,7 @@ pub fn check_rules(
 /// Принимает: окружение, справочник пар (свежесть — у вызывающего), запрос. Возвращает: Prepared.
 /// Ошибки: OrderRejected (правила), NotConfigured (настройки; venue.order_test_first = да), BadResponse (пары нет).
 pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayResult<Prepared> {
-    let rules = symbols.rules(ctx, &req.asset.ticker, &req.cash)?;
+    let rules = symbols.get(ctx, &req.asset.ticker)?;
     if ctx.flag("venue.order_test_first").unwrap_or(false) {
         return Err(ctx.tag(GatewayError::new(
             ErrorCode::NotConfigured,
@@ -105,11 +105,11 @@ pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayR
         )));
     }
     let tif = ctx.text("venue.order_time_in_force")?;
-    let (qty, price) = check_rules(&rules, req.side, req.qty, req.worst_price.get(), &tif)
+    let (qty, price) = check_rules(&rules, req.side, req.qty, req.worst_price, &tif)
         .map_err(|m| reject(ctx, m))?;
     order_state::times(ctx)?;
     let buy = req.side == Side::Buy;
-    let client_oid = crate::venues::own_id::of(req, || client_oid(if buy { 'b' } else { 's' }, &req.deal_id));
+    let client_oid = client_oid(if buy { 'b' } else { 's' }, &req.deal_id);
     let body = json!({
         "symbol": rules.symbol,
         "side": if buy { "buy" } else { "sell" },
@@ -132,9 +132,9 @@ pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayR
 /// Свой ID (решение 114): новый у каждой попытки — вид операции, метка (мс, 9 цифр), номер сделки — для поиска.
 /// Возвращает: буквы, цифры, «_», «-» (подмножество разрешённых Best Practices), не длиннее 32. Ошибок нет.
 pub fn client_oid(kind: char, deal_id: &str) -> String {
-    // Вывод — метка без повторов в процессе (решение 770); ордер — просто время, как раньше.
-    let now = if kind == 'w' { crate::gateway::attempt_ms::next() } else { chrono::Utc::now().timestamp_millis() };
-    let attempt = now.rem_euclid(1_000_000_000);
+    let attempt = chrono::Utc::now()
+        .timestamp_millis()
+        .rem_euclid(1_000_000_000);
     format!("{kind}{attempt:09}_{deal_id}")
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')

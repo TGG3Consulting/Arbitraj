@@ -33,20 +33,18 @@ pub fn v(s: &str) -> VenueId {
 }
 
 /// Продажа бота: qty по avg на площадке, комиссия (монета, сумма). Ошибок нет.
-pub fn sell(at: &str, qty: &str, avg: &str, fee: (&str, &str)) -> TradeResult {
+fn sell(at: &str, qty: &str, avg: &str, fee: (&str, &str)) -> TradeResult {
     TradeResult {
         request: TradeRequest {
             venue: v(at),
             asset: base::doge("x").direction.asset,
             side: Side::Sell,
             qty: d(qty),
-            worst_price: arb::core::types::OwnPx::for_test(d(avg)),
+            worst_price: d(avg),
             deal_id: "x".into(),
             route: None,
             exit_position: true,
             remeasure: None,
-            cash: arb::core::types::Cash::Base,
-            client_id: None,
         },
         status: TradeStatus::Filled,
         filled_qty: d(qty),

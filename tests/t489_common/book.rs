@@ -23,7 +23,7 @@ use arb::gateway::contract::VenueKind;
 /// Входы сборки: площадки, котируемые монеты, справочник сетей.
 type In = (
     Vec<(VenueId, VenueKind)>,
-    HashMap<VenueId, arb::core::quotes::Quotes>,
+    HashMap<VenueId, String>,
     Networks,
 );
 
@@ -37,7 +37,7 @@ fn inputs(core: &Core) -> In {
             vs.push((x, k));
         }
     }
-    let q = HashMap::from([(VenueId("bingx".into()), "USDT".to_string().into())]);
+    let q = HashMap::from([(VenueId("bingx".into()), "USDT".to_string())]);
     let n: Networks = core.inner.networks.read().unwrap().clone();
     (vs, q, n)
 }

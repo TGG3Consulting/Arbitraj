@@ -81,11 +81,10 @@ pub async fn run(
     };
     let deep = |s: &Entry| {
         let any = select::Need::Any;
-        super::taxes_util::whole_source(&p.checks, e.usdt, s)
-            && matches!(
-                select::deep_side(ctx, &p.reg, &p.tokens, s, usdt_dec, any),
-                Ok(None)
-            )
+        matches!(
+            select::deep_side(ctx, &p.reg, &p.tokens, s, usdt_dec, any),
+            Ok(None)
+        )
     };
     let found = super::source_uni::pick(ctx, &p.reg, sources, e.usdt, exclude, amount, deep).await?;
     let Some(source) = found else {

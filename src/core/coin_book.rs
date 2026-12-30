@@ -4,7 +4,7 @@
 //!   подписку, пул; их и читают горячие пути (тик, расчёт, исполнитель) — разыменование CoinBook даёт именно их;
 //! - «неподвижные» монеты — ни у одной биржи нет адреса контракта (нет сети BSC или сеть без адреса). Направлений,
 //!   пулов и подписки у них нет; на экране «Монеты» они видны с причиной, как раньше. Их запись зависит только от
-//!   справочника сетей бирж, названий сети BSC и валют биржи (решение 770: весь её список), состава площадок и ручного чёрного списка
+//!   справочника сетей бирж, названий сети BSC и котируемой монеты, состава площадок и ручного чёрного списка
 //!   (coin.blocked*): поэтому они собираются заново только при смене этих входов, а не на каждый толчок пересборки.
 //!   У MEXC это ~9300 из ~9600 записей (config/getall отдаёт все монеты биржи).
 //!
@@ -21,7 +21,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crate::core::types::VenueId;
 use crate::gateway::contract::VenueKind;
 
-use super::quotes::Quotes;
 use super::registry::CoinEntry;
 use super::registry_build::Networks;
 
@@ -70,7 +69,7 @@ pub fn on_setting(name: &str) {
 pub struct InertKey {
     venues: Vec<(VenueId, VenueKind)>,
     nets: Vec<(VenueId, Arc<Vec<crate::core::types::CoinNetworkInfo>>)>,
-    quote: Vec<(VenueId, Quotes)>,
+    quote: Vec<(VenueId, String)>,
     bsc: Vec<(VenueId, String)>,
     manual: u64,
 }
@@ -80,7 +79,7 @@ impl InertKey {
     pub fn new(
         venues: &[(VenueId, VenueKind)],
         nets: &Networks,
-        quote: &HashMap<VenueId, Quotes>,
+        quote: &HashMap<VenueId, String>,
         bsc: &HashMap<VenueId, String>,
     ) -> InertKey {
         let sorted = |m: &HashMap<VenueId, String>| {
@@ -89,14 +88,12 @@ impl InertKey {
             v.sort_by(|a, b| a.0.0.cmp(&b.0.0).then_with(|| a.1.cmp(&b.1)));
             v
         };
-        let mut q: Vec<_> = quote.iter().map(|(k, x)| (k.clone(), x.clone())).collect();
-        q.sort_by(|a, b| a.0.0.cmp(&b.0.0));
         let mut n: Vec<_> = nets.iter().map(|(k, l)| (k.clone(), l.clone())).collect();
         n.sort_by(|a, b| a.0.0.cmp(&b.0.0));
         InertKey {
             venues: venues.to_vec(),
             nets: n,
-            quote: q,
+            quote: sorted(quote),
             bsc: sorted(bsc),
             manual: MANUAL_GEN.load(Ordering::Acquire),
         }

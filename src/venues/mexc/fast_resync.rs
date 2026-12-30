@@ -15,7 +15,7 @@ use std::time::Duration;
 use chrono::Utc;
 use tokio::time::Instant;
 
-use crate::core::types::Pair;
+use crate::core::types::Asset;
 
 use super::ctx::Ctx;
 use super::fast_pair::Fast;
@@ -24,13 +24,13 @@ use super::fast_stats::{self, Ev};
 use super::ws_out::{Gave, Out};
 
 impl Fast {
-    /// Что делает: сообщение очереди снимков. Принимает: окружение, отдачу, пару (None — пары нет в соединении),
+    /// Что делает: сообщение очереди снимков. Принимает: окружение, отдачу, монету (None — пары нет в соединении),
     /// сообщение. Возвращает: итог отдачи; None — ядру ничего не отдавалось. Ошибок нет.
     pub fn on_note(
         &mut self,
         ctx: &Ctx,
         out: &mut Out<'_>,
-        asset: Option<&Pair>,
+        asset: Option<&Asset>,
         note: Note,
     ) -> Option<Gave> {
         let (symbol, res) = match note {
@@ -51,7 +51,7 @@ impl Fast {
                 let pause = ctx.int("venue.ws_reconnect_pause_ms").unwrap_or(0);
                 p.retry_at = Some(Instant::now() + Duration::from_millis(pause));
                 p.book.reset(String::new());
-                fast_stats::note(&ctx.journal, Ev::SnapFail, &asset.to_string(), &why);
+                fast_stats::note(&ctx.journal, Ev::SnapFail, &asset.ticker, &why);
                 return None;
             }
         };
@@ -59,7 +59,7 @@ impl Fast {
     }
 
     /// Снимок REST пары в очередь, если его нет в пути и пауза после сбоя прошла. Ошибок нет.
-    pub(super) fn ask(&mut self, ctx: &Ctx, asset: &Pair, symbol: &str) {
+    pub(super) fn ask(&mut self, ctx: &Ctx, asset: &Asset, symbol: &str) {
         let p = self.pairs.entry(symbol.to_string()).or_default();
         if p.pending || p.retry_at.is_some_and(|t| Instant::now() < t) {
             return;
@@ -70,7 +70,7 @@ impl Fast {
             fast_stats::note(
                 &ctx.journal,
                 Ev::Resync,
-                &asset.to_string(),
+                &asset.ticker,
                 "снимок REST в очереди",
             );
         }
@@ -86,7 +86,7 @@ impl Fast {
         &mut self,
         ctx: &Ctx,
         out: &mut Out<'_>,
-        asset: &Pair,
+        asset: &Asset,
         symbol: &str,
         why: &str,
     ) -> Option<Gave> {
@@ -95,7 +95,7 @@ impl Fast {
             return None;
         }
         p.fast = false;
-        fast_stats::note(&ctx.journal, Ev::ToSnap, &asset.to_string(), why);
+        fast_stats::note(&ctx.journal, Ev::ToSnap, &asset.ticker, why);
         let (b, a, t, rx_ms) = p.snap.clone()?;
         let limit = ctx.int("venue.book_stale_ms").ok()? as i64;
         if Utc::now().timestamp_millis() - rx_ms > limit {

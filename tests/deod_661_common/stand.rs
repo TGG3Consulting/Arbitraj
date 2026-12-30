@@ -64,7 +64,6 @@ impl Stand {
                 tickers: vec![COIN.into()],
                 pairs: vec![pair(max)],
                 loaded_at: Utc::now(),
-                cut: vec![],
             };
             self.core.inner.market.write().unwrap().apply(ev);
         }
@@ -85,8 +84,6 @@ impl Stand {
                 excluded: vec![],
                 info: (!dex).then(|| info(x, open)),
                 via: None,
-                more: vec![],
-                base_off: vec![],
             }
         });
         let rows = vec![CoinEntry {
@@ -143,7 +140,7 @@ impl Stand {
         for i in 0..60 {
             let p = if i % 2 == 0 { d("0.0078") } else { d("0.0078234") };
             let t = now - chrono::Duration::seconds(600 - i * 10);
-            vol.sample(&v(to), &asset(), &arb::core::types::Cash::Base, Side::Sell, &v("bingx"), p, t, Some(60));
+            vol.sample(&v(to), &asset(), Side::Sell, &v("bingx"), p, t, Some(60));
         }
     }
 
@@ -158,7 +155,7 @@ impl Stand {
     /// Ордера на bingx: (рыночный ли, количество, цена заявки).
     pub fn orders(&self) -> Vec<(bool, Decimal, Decimal)> {
         let all = self.bingx.0.orders.lock().unwrap();
-        all.iter().map(|(r, m)| (*m, r.qty, r.worst_price.get())).collect()
+        all.iter().map(|(r, m)| (*m, r.qty, r.worst_price)).collect()
     }
 
     pub fn replies(&self, list: &[Reply]) {

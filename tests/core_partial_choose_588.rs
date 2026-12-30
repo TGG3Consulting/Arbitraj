@@ -51,8 +51,6 @@ fn entry() -> CoinEntry {
         excluded: vec![],
         info,
         via: None,
-        more: vec![],
-        base_off: vec![],
     };
     CoinEntry {
         asset: cake(),
@@ -97,14 +95,14 @@ async fn stand(name: &str) -> Core {
     for (s, p) in [(20, "1.500"), (10, "1.501")] {
         let at = now - chrono::Duration::seconds(s);
         let mut vol = core.inner.vol.lock().unwrap();
-        vol.sample(&v("bsc_dex"), &cake(), &arb::core::types::Cash::Base, Side::Sell, &v("bingx"), p.parse().unwrap(), at, Some(60));
+        vol.sample(&v("bsc_dex"), &cake(), Side::Sell, &v("bingx"), p.parse().unwrap(), at, Some(60));
     }
     core
 }
 
 /// Частичная покупка 20 CAKE на BingX; `unsure` — сделка с неизвестным исходом продажи на DEX.
 fn bought(id: &str, unsure: bool) -> Deal {
-    let direction = Direction { asset: cake(), buy_on: v("bingx"), sell_on: v("bsc_dex"), buy_cash: arb::core::types::Cash::Base, sell_cash: arb::core::types::Cash::Base };
+    let direction = Direction { asset: cake(), buy_on: v("bingx"), sell_on: v("bsc_dex") };
     let mut x = Deal::new(id.into(), direction, json!(null), Decimal::ONE);
     (x.qty, x.invested) = (Decimal::from(20), Decimal::from(30));
     if unsure {

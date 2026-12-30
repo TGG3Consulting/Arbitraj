@@ -142,7 +142,8 @@ fn release(
         };
         return Ok((Some(end), note.into()));
     }
-    if !parts.iter().all(|p| p.finished()) {
+    let back = |p: &&UsdtReturn| matches!(p, UsdtReturn::Done { .. } | UsdtReturn::Manual { .. });
+    if !parts.iter().all(back) {
         return Ok((
             None,
             "USDT ещё не на площадке покупки (возврат идёт / ждёт повтора / не вернулись) — занято до выгрузки".into(),

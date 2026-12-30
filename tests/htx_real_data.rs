@@ -285,7 +285,7 @@ fn book_print_docs_example() {
     };
     let ours = BookPrint::top(&bids, &asks, 5);
     let pair = PairHealth {
-        pair: arb::core::types::Pair::for_test_coin("BTC"),
+        ticker: "BTC".into(),
         last_ms: Some(1),
         since_ms: 0,
         last_id: None,

@@ -12,7 +12,7 @@
 use chrono::Utc;
 use rust_decimal::Decimal;
 
-use crate::core::types::{Asset, ChainTx, CoinGasStats, TxOutcome, Unit, VenueId};
+use crate::core::types::{Asset, ChainTx, CoinGasStats, TxOutcome, VenueId};
 use crate::gateway::contract::VenueKind;
 use crate::storage::journal::Level;
 
@@ -90,9 +90,7 @@ pub async fn record_tx(core: &Core, asset: &Asset, tx: &ChainTx) {
 /// итог сделки — в итог монеты (record_result): из итога монеты он второй раз не вычитается (попытки, газ впустую и
 /// всего — считаются как раньше). Принимает: ядро, монету, транзакцию, в сделке ли газ. Ошибок нет.
 pub async fn record_tx_as(core: &Core, asset: &Asset, tx: &ChainTx, in_deal: bool) {
-    // Решение 770: газ — в валюте сети монеты по K биржи, где взята цена. Списка валют нет — без K, как раньше.
-    let unit = if in_deal { None } else { super::cash_rate::unit_of(core, asset) };
-    record_inner(core, asset, tx, in_deal, None, unit.as_ref()).await
+    record_inner(core, asset, tx, in_deal, None).await
 }
 
 /// Решение 563 (этап 3): транзакция цикла DEX ↔ DEX — как record_tx; если в процессе нет ни одной включённой биржи
@@ -107,12 +105,11 @@ pub async fn record_cycle_tx(core: &Core, asset: &Asset, tx: &ChainTx, bnb_usdt:
         .collect();
     let no_cex = !cex.iter().any(|v| super::registry_sync::enabled(core, v));
     let rate = (no_cex && bnb_usdt > Decimal::ZERO).then_some(bnb_usdt);
-    // Решение 770 (К19): круг считается без K и при заданном списке валют — как раньше.
-    record_inner(core, asset, tx, false, rate, None).await
+    record_inner(core, asset, tx, false, rate).await
 }
 
 /// Тело record_tx_as; `dex_rate` — курс натива площадки DEX (только без бирж). Ошибок нет.
-async fn record_inner(core: &Core, asset: &Asset, tx: &ChainTx, in_deal: bool, dex_rate: Option<Decimal>, unit: Option<&Unit>) {
+async fn record_inner(core: &Core, asset: &Asset, tx: &ChainTx, in_deal: bool, dex_rate: Option<Decimal>) {
     // Газ отмены (не попавшая транзакция отменена тем же nonce) потрачен впустую, как газ отката.
     let cancel = tx.cancel_gas_bnb.unwrap_or_default();
     let gas = tx.gas_bnb.unwrap_or_default() + cancel;
@@ -127,7 +124,7 @@ async fn record_inner(core: &Core, asset: &Asset, tx: &ChainTx, in_deal: bool, d
             .collect();
         // Решение 416: тикер газа — dex.gas_ticker (не задана — цены нет, как без стакана). Решение 430: сети монеты.
         match super::gas_ticker::of_asset(core, asset) {
-            Ok(g) => super::convert::bnb_price(&core.inner.deps, &cex, &g, gas, unit)
+            Ok(g) => super::convert::bnb_price(&core.inner.deps, &cex, &g, gas)
                 .await
                 .map(|p| p * gas)
                 .ok(),

@@ -353,13 +353,11 @@ async fn buy_and_sell_through_wbnb() {
             },
             side,
             qty,
-            worst_price: arb::core::types::OwnPx::for_test(worst),
+            worst_price: worst,
             deal_id: "т".into(),
             route: None,
             exit_position: false,
             remeasure: None,
-            cash: arb::core::types::Cash::Base,
-            client_id: None,
         };
         let st = chain::steps(&q.ctx, &req, &path, qty, (18, 18)).unwrap();
         assert_eq!(st.len(), 2);

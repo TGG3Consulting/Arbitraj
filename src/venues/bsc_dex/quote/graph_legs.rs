@@ -6,8 +6,7 @@
 //! decimals всех токенов путей (decimals — вынесено из quote/graph_route.rs).
 //! Решение 311 (А): legs_prep — допуск всех хопов с одной подготовкой глубины (Prep) на котировку; (В) — путь во
 //! владение, запись пула переходит в ногу без копии. prep_once — выключатель (А) dex.quote_prep_once (не задана — включено).
-//! Решение 750: chain — токены и стороны пулов доли по цепочке, sold_token — чем платит продажа; запись пула при этом любая.
-//! Кто вызывает: quote/graph_route.rs, exec/live.rs (chain), quote/{approve_gas, approve_bundle}.rs (sold_token).
+//! Кто вызывает: quote/graph_route.rs.
 //! От чего зависит: quote/route_calc.rs (Leg), quote/route_paths.rs (RoutePath), quote/select.rs, pools/registry.rs,
 //! pools/depth_key.rs (Prep).
 //! Настройки: dex.quote_prep_once [bsc_dex] (решение 311 А, prep_once); через select.rs — см. его шапку.
@@ -23,7 +22,6 @@ use super::super::ctx::Ctx;
 use super::super::pools::depth_key::Prep;
 use super::super::pools::registry::Entry;
 use super::Quoting;
-use super::pool_role::Role;
 use super::route_calc::Leg;
 use super::route_paths::RoutePath;
 use super::select;
@@ -38,38 +36,6 @@ pub fn hop_side(e: &Entry, token_in: Address) -> Option<Side> {
     } else {
         None
     }
-}
-
-/// Решение 750: токены и сторона пула каждого шага — цепочкой от токена входа `start` по другому концу пула, как бы пул ни лежал в
-/// реестре. Принимает: пулы в порядке исполнения. Возвращает: [(вход, выход, сторона пула)]; None — пул не соединяет токены
-/// шага. Ошибок нет.
-pub fn chain(entries: &[Entry], start: Address) -> Option<Vec<(Address, Address, Side)>> {
-    let mut at = start;
-    entries
-        .iter()
-        .map(|e| {
-            let side = hop_side(e, at)?;
-            let from = std::mem::replace(&mut at, if side == Side::Buy { e.coin } else { e.usdt });
-            Some((from, at, side))
-        })
-        .collect()
-}
-
-/// Решение 750: токен, который платит кошелёк при продаже по этим пулам, — обратной цепочкой от расчётной монеты последнего пула
-/// (она — всегда встречный токен записи). Принимает: пулы доли в порядке исполнения. None — пустая или рваная доля. Ошибок нет.
-pub fn sold_token<'a>(entries: impl DoubleEndedIterator<Item = &'a Entry>) -> Option<Address> {
-    let mut rest = entries.rev().peekable();
-    let cash = rest.peek()?.usdt;
-    back(rest, cash)
-}
-
-/// То же при продаже за валюту R (решение 770): последний пул бывает записан стороной R, поэтому цепочка идёт от самой `cash`. Ошибок нет.
-pub fn sold_for<'a>(entries: impl DoubleEndedIterator<Item = &'a Entry>, cash: Address) -> Option<Address> {
-    back(entries.rev(), cash)
-}
-
-fn back<'a>(mut rest: impl Iterator<Item = &'a Entry>, cash: Address) -> Option<Address> {
-    rest.try_fold(cash, |at, e| hop_side(e, at).map(|s| if s == Side::Buy { e.coin } else { e.usdt }))
 }
 
 /// Решение 311 А, выключатель (Тигран 16.11.2026: «сделай вкл выкл. по дефолту вкл»): одна подготовка глубины на
@@ -118,17 +84,11 @@ pub fn legs_prep(
             .map(|s| (s.edge.entry, s.token_out, s.token_in))
             .collect(),
     };
-    // Монета сделки — выход последнего хопа покупки или вход первого хопа продажи (решение 750: роль пула, pool_role.rs).
-    let coin = match side {
-        Side::Buy => order.last().map(|x| x.2),
-        Side::Sell => order.first().map(|x| x.1),
-    }
-    .ok_or("путь без пулов")?;
     let mut legs = Vec::with_capacity(order.len());
     for (entry, token_in, token_out) in order {
         let hs = hop_side(&entry, token_in).ok_or("ребро не соединяет токены хопа")?;
         // Решение 584: хоп графа CEX ↔ DEX — ворота исполнителя; форму (UR или исполнитель) решает quote/graph_exec.rs.
-        let usable = select::usable_via_with(q, &entry, hs, usdt_dec, prep, super::super::pools::v4_native_gate::Gate::Exec, Role::of(&entry, coin, side))
+        let usable = select::usable_via_with(q, &entry, hs, usdt_dec, prep, super::super::pools::v4_native_gate::Gate::Exec)
             .map_err(|w| format!("{} {}: {w}", entry.family.title, entry.ticker))?;
         let dec_in = *dec.get(&token_in).ok_or("нет decimals токена входа")?;
         let dec_out = *dec.get(&token_out).ok_or("нет decimals токена выхода")?;

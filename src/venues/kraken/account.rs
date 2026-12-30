@@ -147,7 +147,7 @@ async fn run(ctx: &Ctx) -> Result<String, String> {
         v.map(|v| v.as_str().map_or(v.to_string(), str::to_string))
             .unwrap_or_else(|| "не указан".into())
     };
-    let quote = ctx.quote_asset().map_err(|e| e.message)?;
+    let quote = ctx.text("venue.quote_asset").map_err(|e| e.message)?;
     // Решение 533: сеть денег своего бота (старая база — venue.bsc_network, как раньше; gateway/own_money.rs).
     let bsc = crate::gateway::own_money::name(&ctx.settings, ctx.at()).map_err(|e| e.message)?;
     let wd = methods::list(ctx, Dir::Withdraw, Some(&quote))

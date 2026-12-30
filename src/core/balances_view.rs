@@ -55,8 +55,6 @@ pub struct WalletView {
     pub bnb: Option<Decimal>,
     pub usdt: Option<Decimal>,
     pub quote: Option<String>,
-    /// Решение 770: деньги сделок в другой валюте, которые сейчас на этом кошельке или едут с него: тикер → сумма по учёту. Обычно пусто.
-    pub deals: Vec<(String, Decimal)>,
     pub error: Option<String>,
 }
 

@@ -9,7 +9,7 @@
 //! «спит» и поколение настроек (settings/store.rs generation — решение 363); не совпало с тем, по чему котируют сейчас,
 //! или поколение 0 (запись вне реестра) — допуск заново.
 //! Ключ короба — всё, от чего допуск зависит кроме пула: сторона, decimals USDT, плановая цена газа (пулы Solidly,
-//! ревью 273), снимок (frozen_head), продажа выхода (решение 247 п. В), роль пула в сделке (решение 750, pool_role.rs).
+//! ревью 273), снимок (frozen_head), продажа выхода (решение 247 п. В).
 //! Что в пределах одного подбора НЕ видно (видно со следующего кандидата и в финальной котировке — она идёт без
 //! короба): смена фактов проверок пула без смены его состояния (квотер, налог, газ), бан справочника. Решение «335
 //! (лесенка влияния)», ревью 3: смена итога крючка (лесенка, проба перед сделкой) видна сразу — запись помнит отметку
@@ -20,7 +20,7 @@
 //! потока (ревью t157 Б1). Замер частей — только при reuse.
 //! Замер (решение 312, log.quote_timing): этап «в т.ч. классика: допуск пулов», счётчики допусков и попаданий.
 //! Кто вызывает: quote/select.rs (usable).
-//! От чего зависит: quote/select.rs (usable_role), quote/cpu_local.rs, gateway/calc_share.rs, gateway/exit_scope.rs,
+//! От чего зависит: quote/select.rs (usable_with), quote/cpu_local.rs, gateway/calc_share.rs, gateway/exit_scope.rs,
 //! quote/quote_timing.rs.
 //! Решение 409 (t194, ревью Н1): короб допусков — карта по частям (gateway/shard_map.rs), допуск за Arc (Admits).
 //! Настройки: нет своих (поколение настроек — settings/store.rs generation).
@@ -35,7 +35,6 @@ use crate::gateway::shard_map::ShardMap;
 use super::super::pools::registry::Entry;
 use super::Quoting;
 use super::cpu_local;
-use super::pool_role::Role;
 use super::quote_timing::{self, Count, Stage};
 use super::select::{self, Usable};
 
@@ -65,8 +64,6 @@ struct Key {
     plan_gas: Option<U256>,
     frozen_head: Option<u64>,
     exit: bool,
-    /// Решение 750: пороги входа — по роли пула в сделке (quote/pool_role.rs).
-    role: Role,
 }
 
 /// Допуски одного подбора. Решение 409 (t194, п. в; ревью Н1): точки подбора считаются параллельно
@@ -80,19 +77,19 @@ struct Admits {
 /// Имя места в коробе подбора.
 pub(super) const SLOT: &str = "bsc_dex.usable_reuse";
 
-/// Что делает: допуск пула (см. шапку). Принимает и возвращает: как select::usable, с ролью пула. Ошибки: как select::usable.
-pub fn usable(q: &Quoting, e: &Entry, side: Side, usdt_dec: u8, role: Role) -> Result<Usable, String> {
+/// Что делает: допуск пула (см. шапку). Принимает и возвращает: как select::usable. Ошибки: как select::usable.
+pub fn usable(q: &Quoting, e: &Entry, side: Side, usdt_dec: u8) -> Result<Usable, String> {
     // Ревью t157 Б1: короба нет или в нём нет повторного использования — допуск как до 336; сверху только чтение поля
     // потока (короб) и признака замера (часы — только при log.quote_timing, решение 312).
     let share = cpu_local::share().filter(|s| s.reuse());
     if share.is_none() && !quote_timing::active() {
-        return select::usable_role(q, e, side, usdt_dec, None, role);
+        return select::usable_with(q, e, side, usdt_dec, None);
     }
     // Решение 336: замер — время и число допусков (часы только при замере котировки).
     let t = quote_timing::now();
     let (out, hit) = match share {
-        Some(sh) => admit(&sh.get_or_put(SLOT, Admits::default), q, e, side, usdt_dec, role),
-        None => (select::usable_role(q, e, side, usdt_dec, None, role), false),
+        Some(sh) => admit(&sh.get_or_put(SLOT, Admits::default), q, e, side, usdt_dec),
+        None => (select::usable_with(q, e, side, usdt_dec, None), false),
     };
     quote_timing::add(Stage::ClassicAdmit, t);
     quote_timing::count(Count::AdmitCalls, 1);
@@ -108,10 +105,9 @@ fn admit(
     e: &Entry,
     side: Side,
     usdt_dec: u8,
-    role: Role,
 ) -> (Result<Usable, String>, bool) {
     if e.state_gen == 0 {
-        return (select::usable_role(q, e, side, usdt_dec, None, role), false);
+        return (select::usable_with(q, e, side, usdt_dec, None), false);
     }
     let key = Key {
         pool: e.pool.reference.clone(),
@@ -120,7 +116,6 @@ fn admit(
         plan_gas: q.plan_gas,
         frozen_head: q.frozen_head,
         exit: crate::gateway::exit_scope::is_exit(),
-        role,
     };
     // Решение 363: поколение настроек — до допуска (запись помнит то, на чём допуск посчитан).
     let settings_gen = q.ctx.settings.generation();
@@ -143,7 +138,7 @@ fn admit(
     if let Some(h) = hit {
         return (h, true);
     }
-    let out = select::usable_role(q, e, side, usdt_dec, None, role);
+    let out = select::usable_with(q, e, side, usdt_dec, None);
     let slot = Slot {
         state_gen: e.state_gen,
         valid: e.valid,

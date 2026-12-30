@@ -58,8 +58,6 @@ fn dir() -> Direction {
         asset: cake(),
         buy_on: VenueId("bingx".into()),
         sell_on: VenueId("bsc_dex".into()),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     }
 }
 
@@ -76,8 +74,6 @@ fn cx(rec: &Rec) -> DirCtx {
         excluded: vec![],
         info,
         via: None,
-        more: vec![],
-        base_off: vec![],
     };
     DirCtx {
         units_b_per_a: Default::default(),
@@ -103,13 +99,11 @@ fn cx(rec: &Rec) -> DirCtx {
         return_per_trade: false,
         pair_a: Some(rec.pair.clone()),
         pair_b: None,
-        cash: None,
         usdt_b: None,
         transfer_tax: Some(Decimal::ZERO),
         sell_max: None,
         band_a: None,
         band_b: None,
-        unit: None,
     }
 }
 
@@ -122,7 +116,6 @@ fn frozen_buy(rec: &Rec) -> FrozenBook {
         asks: rec.asks.clone(),
         exchange_time: None,
         received_at: Utc::now(),
-        cash: arb::core::types::Cash::Base,
     };
     FrozenBook {
         venue: book.venue.clone(),
@@ -173,8 +166,6 @@ impl Source for Src<'_> {
             signal_route: None,
             pick: None,
             at: Utc::now(),
-            cash: arb::core::types::Cash::Base,
-            raw: None,
         })
     }
 
@@ -184,10 +175,10 @@ impl Source for Src<'_> {
         sell: bool,
         qty: Decimal,
         avg: Decimal,
-    ) -> Result<arb::core::types::OwnPx, Fail> {
+    ) -> Result<Decimal, Fail> {
         // У DEX пары нет — пределов ордера нет (order_limits без пары); худшая цена на выбор не влияет.
         if sell {
-            return Ok(arb::core::types::OwnPx::for_test(avg));
+            return Ok(avg);
         }
         self.live.worst(d, false, qty, avg)
     }
@@ -274,8 +265,8 @@ async fn held_coin_keeps_the_withdrawal_threshold_without_a_buy_book() {
     let mut c = cx(&rec);
     let mut book = frozen_buy(&rec);
     let snapshot = |book: FrozenBook| Frozen {
-        a: arb::core::ask::View::over(Arc::new(book.clone())),
-        b: arb::core::ask::View::over(Arc::new(book)),
+        a: Arc::new(book.clone()),
+        b: Arc::new(book),
         at: Utc::now(),
         decided: None,
     };
@@ -374,8 +365,6 @@ async fn recorded_prom_buy_leaves_the_quantity_that_was_actually_withdrawn() {
         asset: fact.request.asset.clone(),
         buy_on: fact.request.venue.clone(),
         sell_on: VenueId("bsc_dex".into()),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     };
     let mut deal = Deal::new(String::new(), direction, json!({}), Decimal::ZERO);
     fills::trade(&core, &mut deal, &fact).await;
@@ -396,8 +385,8 @@ async fn budget_on_curve_same_choice_fewer_dex_quotes() {
     let rec = Rec::load("budget-early").await;
     let c = cx(&rec);
     let fz = Frozen {
-        a: arb::core::ask::View::over(Arc::new(frozen_buy(&rec))),
-        b: arb::core::ask::View::over(Arc::new(frozen_buy(&rec))),
+        a: Arc::new(frozen_buy(&rec)),
+        b: Arc::new(frozen_buy(&rec)),
         at: Utc::now(),
         decided: None,
     };
@@ -472,8 +461,8 @@ async fn sell_max_caps_size_search() {
     let core = core(&dirp).await;
     let rec = Rec::load("sell-max-380").await;
     let fz = Frozen {
-        a: arb::core::ask::View::over(Arc::new(frozen_buy(&rec))),
-        b: arb::core::ask::View::over(Arc::new(frozen_buy(&rec))),
+        a: Arc::new(frozen_buy(&rec)),
+        b: Arc::new(frozen_buy(&rec)),
         at: Utc::now(),
         decided: None,
     };
@@ -591,8 +580,8 @@ async fn sell_max_below_min_rejects() {
     let core = core(&dirp).await;
     let rec = Rec::load("sell-max-min-380").await;
     let fz = Frozen {
-        a: arb::core::ask::View::over(Arc::new(frozen_buy(&rec))),
-        b: arb::core::ask::View::over(Arc::new(frozen_buy(&rec))),
+        a: Arc::new(frozen_buy(&rec)),
+        b: Arc::new(frozen_buy(&rec)),
         at: Utc::now(),
         decided: None,
     };

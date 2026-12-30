@@ -66,8 +66,6 @@ pub fn dir(w: Way) -> Direction {
         asset: cake(),
         buy_on: VenueId(a.into()),
         sell_on: VenueId(b.into()),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     }
 }
 
@@ -84,8 +82,6 @@ pub fn presence(net: &CoinNetworkInfo, cex: bool) -> Presence {
         excluded: vec![],
         info: cex.then(|| net.clone()),
         via: None,
-        more: vec![],
-        base_off: vec![],
     }
 }
 
@@ -124,13 +120,11 @@ pub fn cx_with(
         return_per_trade: false,
         pair_a: a_cex.then(|| rec.pair.clone()),
         pair_b: b_cex.then(|| rec.pair.clone()),
-        cash: None,
         usdt_b: None,
         transfer_tax: a_cex.then_some(tax),
         sell_max: None,
         band_a: None,
         band_b: None,
-        unit: None,
     }
 }
 
@@ -187,7 +181,6 @@ pub fn frozen_with(rec: &Rec, side: Side, fee: BookFee) -> FrozenBook {
         asks: rec.asks.clone(),
         exchange_time: None,
         received_at: Utc::now(),
-        cash: arb::core::types::Cash::Base,
     };
     FrozenBook {
         venue: book.venue.clone(),
@@ -236,8 +229,6 @@ impl Src<'_> {
             signal_route: None,
             pick: None,
             at: Utc::now(),
-            cash: arb::core::types::Cash::Base,
-            raw: None,
         })
     }
 }
@@ -256,9 +247,9 @@ impl Source for Src<'_> {
         sell: bool,
         qty: Decimal,
         avg: Decimal,
-    ) -> Result<arb::core::types::OwnPx, Fail> {
+    ) -> Result<Decimal, Fail> {
         if (sell && self.dex_b) || (!sell && self.dex_a) {
-            return Ok(arb::core::types::OwnPx::for_test(avg));
+            return Ok(avg);
         }
         self.live.worst(d, sell, qty, avg)
     }
@@ -367,8 +358,8 @@ pub async fn covers(
     seen: Option<&arb::core::bound_in::Seen>,
 ) -> (Bound, Vec<(Decimal, Decimal, Decimal)>) {
     let fz = Frozen {
-        a: arb::core::ask::View::over(Arc::new(books.a.clone())),
-        b: arb::core::ask::View::over(Arc::new(books.b.clone())),
+        a: Arc::new(books.a.clone()),
+        b: Arc::new(books.b.clone()),
         at: Utc::now(),
         decided: None,
     };
@@ -387,7 +378,7 @@ pub async fn covers(
         SideIn::Dex(&da)
     } else {
         SideIn::Book {
-            book: arb::core::types::UnitBook::same(&books.a.book),
+            book: &books.a.book,
             sample: &sa,
             ticker: "CAKE",
         }
@@ -396,7 +387,7 @@ pub async fn covers(
         SideIn::Dex(&db)
     } else {
         SideIn::Book {
-            book: arb::core::types::UnitBook::same(&books.b.book),
+            book: &books.b.book,
             sample: &sb,
             ticker: "CAKE",
         }

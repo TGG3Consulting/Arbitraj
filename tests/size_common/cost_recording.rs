@@ -47,7 +47,7 @@ pub async fn recording() -> (Rec, Gas) {
         symbols::parse_list(&json!({"symbols": [record["symbol"]["data"]]}), "USDT").unwrap(),
         Utc::now(),
     );
-    rec.pair = rules.state(&arb::core::types::Pair::for_test_coin("CAKE")).unwrap();
+    rec.pair = rules.state("CAKE").unwrap();
     assert!(rec.pair.online && rec.pair.api_buy && rec.pair.api_sell);
     let reserves = bsc["reserves"]
         .as_str()
@@ -110,15 +110,15 @@ impl Source for Priced<'_> {
         sell: bool,
         qty: Decimal,
         avg: Decimal,
-    ) -> Result<arb::core::types::OwnPx, Fail> {
+    ) -> Result<Decimal, Fail> {
         if (sell && self.source.dex_b) || (!sell && self.source.dex_a) {
             let slip = self.dex_slippage_pct / Decimal::ONE_HUNDRED;
-            return Ok(arb::core::types::OwnPx::for_test(avg
+            return Ok(avg
                 * if sell {
                     Decimal::ONE - slip
                 } else {
                     Decimal::ONE + slip
-                }));
+                });
         }
         self.source.worst(dir, sell, qty, avg)
     }

@@ -48,15 +48,11 @@ pub fn pct(sent: U256, got: U256, decimals: u8) -> Option<Decimal> {
 pub struct Sources {
     /// Токен → пулы по убыванию баланса.
     pub(super) by_token: Mutex<HashMap<Address, Vec<(Address, U256)>>>,
-    /// Решение 750: то же для пулов, где токен — монета записи.
-    by_coin: Mutex<HashMap<Address, Vec<(Address, U256)>>>,
 }
 
 /// Источник встречного токена (USDT или промежуточной монеты) для пробы: пул V2/V3 реестра (не проверяемый)
 /// с наибольшим балансом этого токена ≥ суммы пробы. Кандидаты — только достоверные пулы с этим встречным токеном,
 /// прошедшие фильтр ликвидности (`deep`): у мелких и чужих пулов баланс не нужен, пачка balanceOf в разы меньше.
-/// Решение 750: таких нет, нет и общего контракта — пулы, где токен лежит монетой записи (порядок списка промежуточных меняет её
-/// сторону, а деньги в пуле те же): раньше источника не было, и пул не торговался без срока. Прежние запросы те же.
 /// Ошибки: узел. None — такого пула нет.
 pub async fn quote_source(
     ctx: &Ctx,
@@ -107,51 +103,10 @@ pub async fn quote_source(
         .into_iter()
         .find(|(a, b)| Some(*a) != exclude && *b >= need)
         .map(|(a, _)| a);
-    if own.is_some() {
-        return Ok(own);
-    }
-    match common(ctx, reg, usdt, need).await? {
+    match own {
         Some(a) => Ok(Some(a)),
-        None => other_side(ctx, reg, sources, usdt, exclude, need, deep).await,
+        None => common(ctx, reg, usdt, need).await,
     }
-}
-
-/// Решение 750: пул годен источником `token`: токен в нём встречный (как раньше) или он монета записи и налога в пуле не измерено —
-/// перевод из пары с налогом дошёл бы не весь, проба откатилась бы и дала ложный голос «не прошла». Ошибок нет.
-pub fn whole_source(checks: &super::state::Checks, token: Address, e: &Entry) -> bool {
-    let taxed = |t: &super::state::PoolTaxes| t.buy_pct > Decimal::ZERO || t.sell_pct.is_some_and(|x| x > Decimal::ZERO);
-    e.usdt == token || !checks.pool_arc(&e.pool.reference).taxes.as_ref().is_some_and(taxed)
-}
-
-/// Решение 750: источник среди пулов, где токен — монета записи (см. quote_source). Балансы читаются раз на токен за проход.
-/// Принимает, возвращает, ошибки: как quote_source.
-async fn other_side(
-    ctx: &Ctx,
-    reg: &Registry,
-    sources: &Sources,
-    token: Address,
-    exclude: Option<Address>,
-    need: U256,
-    deep: impl Fn(&Entry) -> bool,
-) -> GatewayResult<Option<Address>> {
-    let known = sources.by_coin.lock().unwrap_or_else(|p| p.into_inner()).get(&token).cloned();
-    let list = match known {
-        Some(l) => l,
-        None => {
-            let own = |e: &Entry| match &e.pool.reference {
-                PoolRef::Contract(a) if e.valid && deep(e) => Some(*a),
-                _ => None,
-            };
-            let pools: Vec<Address> = reg.by_coin(&token).iter().filter_map(own).collect();
-            let calls: Vec<_> = pools.iter().map(|a| IERC20::balanceOfCall { owner: *a }).collect();
-            let balances = call::view_many(ctx, token, &calls, "latest").await?;
-            let l: Vec<(Address, U256)> = pools.into_iter().zip(balances).collect();
-            sources.by_coin.lock().unwrap_or_else(|p| p.into_inner()).insert(token, l.clone());
-            l
-        }
-    };
-    let best = list.into_iter().filter(|(a, b)| Some(*a) != exclude && *b >= need).max_by_key(|x| x.1);
-    Ok(best.map(|(a, _)| a))
 }
 
 /// Решение 687, дополнение: своего пула с токеном нет (у USDe на Ethereum все глубокие пулы — в Uniswap V4) — источник общий

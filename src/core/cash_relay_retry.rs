@@ -128,7 +128,7 @@ async fn wait_balance(
         (Ok(w), Ok(p)) => Some((w, p)),
         _ => None,
     };
-    let reserved = |c: &Core| super::cash_return_hold::held_except(c, venue, acc, ticker, own);
+    let reserved = |c: &Core| super::cash_return_hold::held_except(c, venue, acc, own);
     if wait.is_none() && reserved(core).amount.is_zero() && !human_hold::at(core, own, venue) {
         return Ok(amount);
     }

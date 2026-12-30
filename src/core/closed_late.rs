@@ -47,7 +47,7 @@ pub fn counted<'a>(core: &'a Core, deal: &'a Deal) -> Pin<Box<dyn Future<Output 
             r.request.asset = deal.held_asset().clone();
             let mut deal = deal.clone();
             deal.step = Step::Selling;
-            deal.note(format!("Прежняя закрытая продажа {} {LATE}: {} по {}", r.venue_ref, r.filled_qty, super::quote_unit::px(&r)));
+            deal.note(format!("Прежняя закрытая продажа {} {LATE}: {} по {}", r.venue_ref, r.filled_qty, r.avg_price));
             // Отдельным продолжением: сверка остатка сама стоит в кадре продажи.
             super::sell_loop::hop(super::closed_next::filled(core, deal, r, LATE)).await;
             return true;

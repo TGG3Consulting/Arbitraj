@@ -105,7 +105,7 @@ pub fn plan(
 }
 
 /// Цена валюты в USDT (средняя цена покупки qty) по плану plan. Принимает: ядро, биржи (по порядку), площадку
-/// возникновения, тикер валюты на ней, адрес валюты (если известен), количество, валюту сети (convert.rs). Ошибки: ни одна биржа плана не дала свежую котировку (причины);
+/// возникновения, тикер валюты на ней, адрес валюты (если известен), количество. Ошибки: ни одна биржа плана не дала свежую котировку (причины);
 /// план пуст — валюту без адреса не с чем котировать, кроме её площадки, а та не биржа.
 pub async fn price_at(
     core: &Core,
@@ -114,7 +114,6 @@ pub async fn price_at(
     ticker: &str,
     addr: Option<Address>,
     qty: Decimal,
-    unit: Option<&crate::core::types::Unit>,
 ) -> Result<Decimal, String> {
     let list = plan(core, cex, origin, ticker, addr);
     if list.is_empty() {
@@ -131,7 +130,7 @@ pub async fn price_at(
             ticker: t,
             contract: None,
         };
-        match super::convert::quote_one(&core.inner.deps, &v, &a, qty, unit).await {
+        match super::convert::quote_one(&core.inner.deps, &v, &a, qty).await {
             Ok(p) => return Ok(p),
             Err(e) => why.push(e),
         }

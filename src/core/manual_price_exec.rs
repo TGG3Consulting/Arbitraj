@@ -326,8 +326,6 @@ mod tests {
             },
             buy_on: origin.clone(),
             sell_on: VenueId("market".into()),
-            buy_cash: crate::core::types::Cash::Base,
-            sell_cash: crate::core::types::Cash::Base,
         };
         let mut original = Deal::new(
             "trade".into(),

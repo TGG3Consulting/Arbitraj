@@ -36,7 +36,10 @@ fn at(v: &VenueId) -> At<'_> {
 
 /// Котируемая монета биржи (venue.quote_asset). Ошибка: настройка не задана (текст хранилища настроек).
 pub fn quote_of(core: &Core, v: &VenueId) -> Result<String, String> {
-    crate::settings::venue_quotes::base(&core.inner.deps.settings, at(v))
+    core.inner
+        .deps
+        .settings
+        .text("venue.quote_asset", at(v))
         .map_err(|e| format!("{}: {}", v.0, e.message))
 }
 
@@ -126,9 +129,8 @@ pub fn request(
     let t = &on.ticker;
     let worst = {
         let m = crate::market_rd!(core.inner.market);
-        let cash = crate::core::types::Cash::Base;
-        if super::ask::own_book(&m, v, t, &cash).is_none() {
-            return Err(if m.pair(v, t, &cash).is_none() {
+        if m.book(v, t).is_none() {
+            return Err(if m.pair(v, t).is_none() {
                 format!(
                     "нет пары {t}/{quote} на {} (или монета не в подписке бота)",
                     v.0
@@ -140,7 +142,7 @@ pub fn request(
                 )
             });
         }
-        super::ask::own_deepest(&m, v, t, &cash, Side::Sell, qty)
+        m.deepest_price(v, t, Side::Sell, qty)
             .ok_or_else(|| format!("глубины стакана {t}/{quote} не хватает на {qty}"))?
     };
     Ok(TradeRequest {
@@ -154,8 +156,6 @@ pub fn request(
         // Решение 177: продаётся монета, которая уже есть, — продажа выхода (как у trade_ops.rs).
         exit_position: true,
         remeasure: None,
-        cash: crate::core::types::Cash::Base,
-        client_id: None,
     })
 }
 

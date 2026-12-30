@@ -13,8 +13,7 @@
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use crate::core::types::{Pair, VenueId};
-use crate::gateway::by_pair;
+use crate::core::types::{Asset, VenueId};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
@@ -28,13 +27,13 @@ use super::ws;
 /// Предел потоков на соединение — из официальной документации.
 const MAX_STREAMS_PER_CONN: u64 = 1024;
 
-/// Подписывается на стаканы пар (решение 770: монета и валюта), порядок — ядра: по нему же идёт круг ставок. Возвращает: задачи соединений, снимок пар и символы подписанных пар (по ним
+/// Подписывается на стаканы монет. Возвращает: задачи соединений, снимок пар и символы подписанных пар (по ним
 /// subs.rs ведёт обновление комиссий). Ошибки: NotConfigured (настройки вне пределов или не заданы), справочник пар.
 pub async fn subscribe(
     ctx: &Ctx,
     symbols: &Symbols,
     books: &Books,
-    assets: Vec<Pair>,
+    assets: Vec<Asset>,
     out: mpsc::Sender<MarketEvent>,
 ) -> GatewayResult<(Vec<JoinHandle<()>>, Snapshot, Vec<String>)> {
     let per_conn = ctx.int("venue.ws_symbols_per_conn")?;
@@ -51,8 +50,8 @@ pub async fn subscribe(
         ws::config(ctx).map_err(|m| bad(ctx, m))?;
     }
     symbols.ensure_fresh(ctx).await?;
-    let snap = Snapshot::of_pairs(symbols, &assets);
-    note(ctx, &assets, &snap).await;
+    let snap = Snapshot::build(symbols, &assets);
+    note(ctx, &snap).await;
     let loaded_at = symbols
         .loaded_at()
         .ok_or_else(|| bad(ctx, "справочник пар Binance не получен".to_string()))?;
@@ -82,14 +81,12 @@ pub async fn subscribe(
 
 /// Запись в журнал: монеты без торгуемой пары, пары, где Binance не примет наш ордер (решение 254), и пары, закрытые
 /// для API. Ошибок нет.
-async fn note(ctx: &Ctx, assets: &[Pair], snap: &Snapshot) {
-    // Решение 770: пара обмена и пары к другой валюте — отдельными записями (gateway/by_pair.rs).
-    let missing = by_pair::missing_main(&ctx.journal, &ctx.settings, super::ctx::ID, assets, &snap.missing).await;
-    if !missing.is_empty() {
+async fn note(ctx: &Ctx, snap: &Snapshot) {
+    if !snap.missing.is_empty() {
         let m = format!(
             "Binance: нет пары TRADING для {} монет: {}",
-            missing.len(),
-            missing.join(", ")
+            snap.missing.len(),
+            snap.missing.join(", ")
         );
         ctx.log(Level::Warn, "venue.subscribe", m).await;
     }

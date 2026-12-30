@@ -25,7 +25,6 @@ use super::super::ctx::Ctx;
 use super::super::pools::families::{self, Proto};
 use super::super::pools::registry::Entry;
 use super::super::pools::verify_inf_stable;
-use super::pool_role::Role;
 use super::hook_curve::HookCurve;
 
 /// Первая часть: пул достоверен и не пуст. Принимает: окружение, запись. Возвращает: Err — причина (тексты как в select.rs).
@@ -55,13 +54,12 @@ pub fn sleep(e: &Entry) -> Result<(), String> {
 }
 
 /// Последняя статическая часть: DEX, Infinity Stable, banned, крючок (порядок select.rs). Принимает: окружение, запись,
-/// факты пула, сторону, роль в сделке. Возвращает: влияние крючка (наибольшее по лесенке, %, и лесенка) или Err — причина. Ошибок иных нет.
+/// факты пула, сторону. Возвращает: влияние крючка (наибольшее по лесенке, %, и лесенка) или Err — причина. Ошибок иных нет.
 pub fn tail(
     ctx: &Ctx,
     e: &Entry,
     facts: &PoolFacts,
     side: Side,
-    role: Role,
 ) -> Result<(Decimal, HookCurve), String> {
     // DEX подключена и её вид не менялся на лету (pools/families.rs); пул не исключён проверкой «кто меняет».
     families::still(ctx, e.family)?;
@@ -76,7 +74,7 @@ pub fn tail(
     if let Some(why) = ctx.index.banned(&e.pool.reference) {
         return Err(why.to_string());
     }
-    hook(ctx, e, facts, side, role)
+    hook(ctx, e, facts, side)
 }
 
 /// Отказ «крючок ещё не мерили»: не свойство пула — у вселенной такая сторона ждёт замера (cycle_grade.rs, решение 639).
@@ -89,7 +87,6 @@ fn hook(
     e: &Entry,
     facts: &PoolFacts,
     side: Side,
-    role: Role,
 ) -> Result<(Decimal, HookCurve), String> {
     // Решение 585 ч. 4 (§3): группа для допуска — pools/hooks.rs effective_group (Alphix с лесенкой квотера — A).
     let Some(group) = super::super::pools::hooks::effective_group(e) else {
@@ -117,9 +114,8 @@ fn hook(
     } else {
         "hooks.max_impact_c_pct"
     };
-    // Решение 247, п. В: продажа выхода — порог входа hooks.max_impact_* не применяется (влияние — в модель); решение 750 — и у
-    // перевёрнутой записи пула её монеты (pool_role.rs).
-    let exit = role.free(side);
+    // Решение 247, п. В: продажа выхода — порог входа hooks.max_impact_* не применяется (влияние — в модель).
+    let exit = side == Side::Sell && crate::gateway::exit_scope::is_exit();
     let limit = if exit {
         None
     } else {

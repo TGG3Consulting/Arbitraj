@@ -8,7 +8,7 @@ use rust_decimal::Decimal;
 
 use super::{deal::Deal, engine::Core};
 use crate::core::types::{DexAccountId, Side, VenueId};
-use crate::gateway::contract::LocalSellRules;
+use crate::gateway::contract::{LocalSellOrder, LocalSellRules};
 
 mod near;
 
@@ -197,7 +197,7 @@ async fn scenario_for(
         (arrive, costs)
     };
     let ticker = super::venue_ticker::ticker_on(core, asset, venue);
-    let pair = super::dirctx_venue::pair_rules(core, venue, &ticker, &crate::core::types::Cash::Base)?;
+    let pair = super::dirctx_venue::pair_rules(core, venue, &ticker)?;
     let sell_qty = match &pair {
         Some(p) => {
             qty - qty
@@ -212,7 +212,7 @@ async fn scenario_for(
     let mut ahead = near::around(core, deal, venue, asset);
     let (mut book, mut after) = (book, None);
     if let Some(x) = &ahead {
-        match x.book(core, venue, asset, sell_qty).await? {
+        match x.book(core, venue, asset).await? {
             Some(b) => book = Some(b),
             None => after = x.dex(core, wallet, venue, asset, sell_qty).await.transpose()?,
         }
@@ -229,7 +229,6 @@ async fn scenario_for(
                 wallet,
                 venue,
                 asset,
-                &crate::core::types::Cash::Base,
                 sell_qty,
                 Some(&deal.id),
                 book,
@@ -244,22 +243,25 @@ async fn scenario_for(
         let deep = sell_qty + ahead.as_ref().map_or(Decimal::ZERO, |a| a.off);
         let worst =
             super::worst::worst_of(venue, book, Side::Sell, deep).map_err(|e| e.message)?;
-        super::costs_quote::order_limits(&venue.0, pair.as_ref(), sell_qty, worst.price.get())
+        super::costs_quote::order_limits(&venue.0, pair.as_ref(), sell_qty, worst.price)
             .map_err(|e| e.to_string())?;
         if let LocalSellRules::Rejected(reason) = adapter.local_sell_rules(&|| {
-            let best_bid = book.snap.own()?.best(Side::Sell)?;
-            let on = super::venue_ticker::on_venue(core, asset, venue);
-            Some(super::ask::local_order(on, &crate::core::types::Cash::Base, sell_qty, worst.price, best_bid))
+            let best_bid = book.snap.book()?.bids.first()?.price;
+            Some(LocalSellOrder {
+                asset: super::venue_ticker::on_venue(core, asset, venue),
+                qty: sell_qty,
+                worst: worst.price,
+                best_bid,
+            })
         }) {
             return Err(reason);
         }
     }
-    let unit = super::cash_rate::unit_of_deal(core, deal);
     for cost in charges
         .iter()
         .filter(|c| !c.in_price && !super::convert::in_coin(c, &asset.ticker))
     {
-        net -= super::fills::usdt_in(core, &deal.at, &asset.ticker, quote.avg_price, cost, unit.as_ref()).await?;
+        net -= super::fills::usdt(core, &deal.at, &asset.ticker, quote.avg_price, cost).await?;
     }
     // Решение 516: прошлые продажи — в валюте сети (её единица учёта), курса USDC↔USDT нет. BSC — сумма та же.
     net += past.iter().map(|(_, a)| *a).sum::<Decimal>();
@@ -319,7 +321,6 @@ async fn settlement_cost(
     cash: Decimal,
 ) -> Result<Decimal, String> {
     let mut total = Decimal::ZERO;
-    let unit = super::cash_rate::unit_of_deal(core, deal);
     let parts = return_amounts(past, venue, cash);
     for (from, budget) in parts {
         if budget <= Decimal::ZERO || from == deal.direction.buy_on {
@@ -334,8 +335,8 @@ async fn settlement_cost(
         // Only a still-grouped close can split the aggregate before its first send.
         let active_group = deal.group.as_ref().is_some_and(|g| !g.left)
             && !super::coin_group_left::recorded(core, deal);
-        // Решения 533, 770: деньги сделки биржа ↔ биржа — по сети сделки (cex_net::of_deal).
-        let own = super::cex_net::Own::Coin(super::cex_net::of_deal(&core.inner.deps.settings, deal));
+        // Решение 533: деньги сделки биржа ↔ биржа — по сети её монеты.
+        let own = super::cex_net::Own::Coin(deal.direction.asset.chain.as_ref());
         let parts = if active_group {
             super::coin_group_flush::return_parts(core, &from, &deal.direction.buy_on, budget, own)
                 .1
@@ -350,7 +351,6 @@ async fn settlement_cost(
                 wallet,
                 amount,
                 own,
-                unit.as_ref(),
             )
             .await?;
         }

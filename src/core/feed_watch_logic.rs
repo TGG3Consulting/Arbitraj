@@ -38,8 +38,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::core::types::Pair;
-use crate::gateway::feed_health::{FeedHealth, On};
+use crate::gateway::feed_health::FeedHealth;
 
 use super::feed_confirm::{self as confirm, QuietCfg};
 use super::feed_confirm_queue as queue;
@@ -103,21 +102,18 @@ impl PairSt {
     }
 }
 
-/// Ключ пары в состоянии сторожа: соединение, пара (тикер площадки и валюта — решение 770).
-pub(super) type Key = (String, On);
-
 /// Состояние сторожа одной площадки между проходами.
 #[derive(Debug, Default)]
 pub struct State {
-    pub(super) pairs: HashMap<Key, PairSt>,
+    pub(super) pairs: HashMap<(String, String), PairSt>,
     pub(super) conns: HashMap<String, super::feed_watch_conn::ConnSt>,
     /// Решение 213: проверки тихих пар и ведро запросов площадки.
-    pub(super) checks: HashMap<Key, confirm::CheckSt>,
+    pub(super) checks: HashMap<(String, String), confirm::CheckSt>,
     pub(super) bucket: confirm::Bucket,
-    /// Решение 367 (ревью Н2): пары площадки, нужные торговле сейчас (сигнал «держится» / «кандидат», очередь
+    /// Решение 367 (ревью Н2): тикеры площадки, нужные торговле сейчас (сигнал «держится» / «кандидат», очередь
     /// расчёта — core/feed_need.rs; ставит feed_watch.rs перед проходом). Пусто — ранних проверок нет (как до 367),
     /// кроме монет идущих сделок (аргумент deals прохода).
-    pub needed: HashSet<On>,
+    pub needed: HashSet<String>,
     /// Решение 367 (ревью Н2): счётчики для сводки журнала (отложено ведром, ранние проверки и их исходы).
     pub(super) stats: super::feed_confirm_queue::Stats,
     /// Решение 383: запас хода (мс) — от начала прошлого прохода до применения ответов последнего прохода с
@@ -127,21 +123,21 @@ pub struct State {
 }
 
 /// Один проход. Принимает: снимок свежести, сейчас (unix мс), настройки, монеты идущих сделок площадки
-/// (пара → id сделок), состояние. Возвращает: действия по порядку. Ошибок нет.
+/// (тикер → id сделок), состояние. Возвращает: действия по порядку. Ошибок нет.
 pub fn decide(
     h: &FeedHealth,
     now: i64,
     c: &Cfg,
-    deals: &HashMap<On, Vec<String>>,
+    deals: &HashMap<String, Vec<String>>,
     st: &mut State,
 ) -> Vec<Action> {
     let mut out = vec![];
     let mut wants: Vec<queue::Want> = vec![];
     let dead_after = c.book_stale_ms * c.dead_mult;
-    let present: HashSet<Key> = h
+    let present: HashSet<(String, String)> = h
         .conns
         .iter()
-        .flat_map(|k| k.pairs.iter().map(|p| (k.conn.clone(), p.on())))
+        .flat_map(|k| k.pairs.iter().map(|p| (k.conn.clone(), p.ticker.clone())))
         .collect();
     st.pairs.retain(|k, _| present.contains(k));
     st.checks.retain(|k, _| present.contains(k));
@@ -157,7 +153,7 @@ pub fn decide(
         let mut dead = 0usize;
         let mut quiet_new = vec![];
         for p in &conn.pairs {
-            let key = (conn.conn.clone(), p.on());
+            let key = (conn.conn.clone(), p.ticker.clone());
             let fresh = p.last_ms.is_some_and(|l| now - l <= dead_after);
             // Решение 213 / t163: кадр пришёл после последней проверки — замолчит снова, проверка сразу (ведро позволит),
             // прежний срок не держит; запомненный ответ «кадры потеряны» (дополнение 10.11, feed_rest_ref.rs) к новой
@@ -175,7 +171,7 @@ pub fn decide(
             // Н1: устаревший стакан выбивает направление из «держится» / «кандидат» (сигнал без цены), поэтому пара,
             // ставшая нужной при тишине выше порога ранней проверки, остаётся нужной (sticky), пока биржа не
             // подтвердит книгу или не придёт новый кадр (сброс выше).
-            let want_now = st.needed.contains(&key.1) || deals.contains_key(&key.1);
+            let want_now = st.needed.contains(&p.ticker) || deals.contains_key(&p.ticker);
             if want_now && queue::due(p, now, c, lead) {
                 let cs = st.checks.entry(key.clone()).or_default();
                 if !cs.sticky {
@@ -193,7 +189,7 @@ pub fn decide(
                 {
                     out.push(Action::Recovered {
                         conn: conn.conn.clone(),
-                        pair: p.pair.clone(),
+                        ticker: p.ticker.clone(),
                     });
                 }
                 // t163 (решение 367): пара нужна торговле и скоро устареет для котировки — спросить биржу заранее (не
@@ -224,8 +220,8 @@ pub fn decide(
             let in_round = st.pairs.get(&key).is_some_and(|s| s.attempts > 0);
             let silent = dead_pair(p, now, c, dead_after);
             match &mode {
-                _ if in_round => round_step(st, &key, &p.pair, now, c, &mut out),
-                Mode::Resub if silent => round_step(st, &key, &p.pair, now, c, &mut out),
+                _ if in_round => round_step(st, &key, now, c, &mut out),
+                Mode::Resub if silent => round_step(st, &key, now, c, &mut out),
                 Mode::Confirm(min_ms, _) if silent => {
                     let kind = if need {
                         queue::Kind::Need
@@ -235,7 +231,7 @@ pub fn decide(
                     wants.extend(queue::wanted(st, &key, p, now, c, *min_ms, kind))
                 }
                 Mode::Journal(_) if silent && confirm::note_quiet(st, &key) => {
-                    quiet_new.push(p.pair.clone())
+                    quiet_new.push(p.ticker.clone())
                 }
                 _ => {}
             }
@@ -251,7 +247,7 @@ pub fn decide(
             out.push(Action::QuietNoConfirm {
                 conn: conn.conn.clone(),
                 why: why.clone(),
-                pairs: quiet_new,
+                tickers: quiet_new,
             });
         }
         super::feed_watch_conn::step(conn, dead, now, c, deals, st, &mut out);
@@ -264,7 +260,7 @@ pub fn decide(
 }
 
 /// Шаг круга переподписки пары (решение 202): очередная попытка по интервалу или конец круга и пауза. Ошибок нет.
-fn round_step(st: &mut State, key: &Key, pair: &Pair, now: i64, c: &Cfg, out: &mut Vec<Action>) {
+fn round_step(st: &mut State, key: &(String, String), now: i64, c: &Cfg, out: &mut Vec<Action>) {
     let s = st.pairs.entry(key.clone()).or_default();
     if now < s.next_at {
         return;
@@ -274,7 +270,7 @@ fn round_step(st: &mut State, key: &Key, pair: &Pair, now: i64, c: &Cfg, out: &m
         s.next_at = now + c.interval_ms;
         out.push(Action::Resub {
             conn: key.0.clone(),
-            pair: pair.clone(),
+            ticker: key.1.clone(),
             attempt: s.attempts,
             round: s.rounds + 1,
         });
@@ -289,14 +285,13 @@ fn round_step(st: &mut State, key: &Key, pair: &Pair, now: i64, c: &Cfg, out: &m
 /// Ошибок нет.
 pub(super) fn start_round(
     st: &mut State,
-    key: &Key,
-    pair: &Pair,
+    key: &(String, String),
     now: i64,
     c: &Cfg,
     out: &mut Vec<Action>,
 ) {
     if st.pairs.get(key).is_none_or(|s| s.attempts == 0) {
-        round_step(st, key, pair, now, c, out);
+        round_step(st, key, now, c, out);
     }
 }
 

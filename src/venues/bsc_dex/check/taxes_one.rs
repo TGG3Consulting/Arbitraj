@@ -25,7 +25,7 @@ use super::facts_use::Acc;
 use super::pool_taxes;
 use super::state::Checks;
 use super::tax_progress::Pool;
-use super::taxes_util::{Sources, whole_source};
+use super::taxes_util::Sources;
 use super::{native_probe, probe, probe_fail, source_uni};
 
 /// Окружение пробы монеты (одно на монету).
@@ -72,11 +72,10 @@ impl One<'_> {
         };
         let deep = |x: &Entry| {
             let any = select::Need::Any;
-            whole_source(checks, e.usdt, x)
-                && matches!(
-                    select::deep_side(ctx, reg, tokens, x, usdt_dec, any),
-                    Ok(None)
-                )
+            matches!(
+                select::deep_side(ctx, reg, tokens, x, usdt_dec, any),
+                Ok(None)
+            )
         };
         let source = match if super::loan_probe::lent(e) {
             super::loan_probe::pick(ctx, reg, sources, e, wallet, exclude, amount, deep).await

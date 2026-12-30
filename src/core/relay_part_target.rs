@@ -12,7 +12,7 @@
 //! всех нет — S из того, что осталось; соседи забрали всё — выручка ≤ 0 с отметкой crowded (оценена, не лучшая, не пыль). Каждая
 //! такая оценка — строкой core.relay с ID соседей. Соседа нет или с ним не посчиталось — прежний путь.
 //! Кто вызывает: core/relay.rs, core/manual_relay.rs.
-//! От чего зависит: relay_value.rs (arrival, value_parts_s), шлюз (quote_fills), deep_book.rs (fill, решение 751), venue_ticker.rs, sell_turn_fresh.rs.
+//! От чего зависит: relay_value.rs (arrival, value_parts_s), шлюз (quote_fills), venue_ticker.rs, sell_turn_fresh.rs.
 //! Настройки: нет.
 
 use std::future::Future;
@@ -87,9 +87,7 @@ async fn depth(
         .ok()?;
     let gw = core.inner.deps.gw.get_as(to, acc).await.ok()?;
     let on = super::venue_ticker::on_venue(core, a, to);
-    let fill = super::ask::Ask::of_coin(gw.as_ref(), on, &crate::core::types::Cash::Base, None).fillable(Side::Sell, arrive).await.ok()?;
-    // Решение 751: у биржи — лучший стакан.
-    let fill = super::deep_book_rule::for_deal(deal, super::deep_book::fill(core, to, a, &crate::core::types::Cash::Base, arrive, fill)).await;
+    let fill = gw.quote_fills(&on, Side::Sell, arrive).await.ok()?;
     if fill >= arrive || arrive <= Decimal::ZERO {
         return None;
     }

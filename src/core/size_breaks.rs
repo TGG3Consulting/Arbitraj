@@ -142,8 +142,7 @@ pub async fn core_breaks(
         } else {
             max_qty
         };
-        let ask = super::ask::Ask::of(v.as_ref(), on, d, side == Side::Sell);
-        let Ok(b) = ask.breaks_of(side, route, max, limit).await else {
+        let Ok(b) = v.quote_breaks(&on, side, route, max, limit).await else {
             continue;
         };
         if side == Side::Buy {

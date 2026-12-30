@@ -17,8 +17,6 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 
-use crate::core::types::{Cash, Pair};
-use crate::gateway::by_pair::{ByPair, Skipped, name};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::SpotPairState;
 use crate::gateway::symbols_quote::LoadedQuote;
@@ -26,7 +24,7 @@ use crate::storage::journal::Level;
 
 use super::ctx::{Ctx, ID};
 use super::rest;
-pub use super::symbols_parse::{Parsed, parse_all, parse_products};
+pub use super::symbols_parse::{Parsed, parse_products};
 
 /// Статус пары (свои коды для ядра): status равен venue.pair_status_listed — торгуется.
 pub const STATUS_LISTED: i64 = 1;
@@ -74,26 +72,26 @@ impl SymbolRules {
 /// Когда справочник получен: для срока (Instant) и для ядра (время).
 type Loaded = Option<(Instant, DateTime<Utc>)>;
 
-/// Справочник (ключ пар — тикер монеты и валюта пары, решение 770). Дешёво клонируется; данные — за Arc (без копии всего справочника).
+/// Справочник (ключ пар — тикер монеты). Дешёво клонируется; данные — за Arc (без копии всего справочника).
 #[derive(Clone, Default)]
 pub struct Symbols {
-    map: Arc<RwLock<Arc<ByPair<SymbolRules>>>>,
+    map: Arc<RwLock<Arc<HashMap<String, SymbolRules>>>>,
     scales: Arc<RwLock<Arc<HashMap<String, u32>>>>,
     loaded: Arc<RwLock<Loaded>>,
-    skipped: Skipped,
-    /// Решения 542, 770: валюты, с которыми справочник загружен и которые нужны ядру (gateway/symbols_quote.rs).
+    told: Arc<RwLock<String>>,
+    /// Решение 542: валюта, с которой справочник загружен (gateway/symbols_quote.rs).
     pub quote: LoadedQuote,
 }
 
 impl Symbols {
-    /// Загружает пары к основной валюте биржи и к валютам, нужным ядру (решение 770), и масштабы всех монет. Возвращает: число пар.
+    /// Загружает пары с котируемой монетой venue.quote_asset и масштабы всех монет. Возвращает: число пар.
     /// Ошибки: связь, ответ Phemex, настройки. Пропущенные пары — в журнал (при изменении списка).
     pub async fn refresh(&self, ctx: &Ctx) -> GatewayResult<usize> {
-        let quotes = self.quote.needed(&ctx.quote_asset()?);
-        let q = quotes.clone();
+        let quote = ctx.text("venue.quote_asset")?;
+        let q = quote.clone();
         let listed = ctx.text("venue.pair_status_listed")?;
         let data = rest::public(ctx, "/public/products", vec![], true).await?;
-        let (map, scales, skipped) = tokio::task::spawn_blocking(move || parse_all(&data, &q, &listed))
+        let p = tokio::task::spawn_blocking(move || parse_products(&data, &q, &listed))
             .await
             .map_err(|e| {
                 ctx.tag(GatewayError::new(
@@ -102,24 +100,27 @@ impl Symbols {
                     format!("разбор /public/products прерван: {e}"),
                 ))
             })??;
-        let n = map.len();
-        self.put(map, scales, Utc::now());
-        self.quote.set_all(quotes.into_iter().map(|(_, q)| q).collect());
-        if let Some(m) = self.skipped.news(&skipped) {
+        let n = p.pairs.len();
+        let text = p.skipped.join("; ");
+        self.load(p, Utc::now());
+        self.quote.set(&quote);
+        let new = {
+            let mut t = self.told.write().unwrap_or_else(|p| p.into_inner());
+            let new = *t != text;
+            *t = text.clone();
+            new
+        };
+        if new && !text.is_empty() {
+            let m = format!("products: пропущено (неразборчивые поля): {text}");
             ctx.log(Level::Warn, "venue.symbols", m).await;
         }
         Ok(n)
     }
 
-    /// Ставит разобранный справочник одной — основной — валюты и время получения (тесты, прогон записи). Ошибок нет.
+    /// Ставит разобранный справочник и время получения. Ошибок нет.
     pub fn load(&self, p: Parsed, at: DateTime<Utc>) {
-        self.put(p.pairs.into(), p.scales, at);
-    }
-
-    /// Ставит пары всех валют, масштабы монет и время получения. Ошибок нет.
-    pub fn put(&self, pairs: ByPair<SymbolRules>, scales: HashMap<String, u32>, at: DateTime<Utc>) {
-        *self.map.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(pairs);
-        *self.scales.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(scales);
+        *self.map.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(p.pairs);
+        *self.scales.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(p.scales);
         *self.loaded.write().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), at));
     }
 
@@ -131,30 +132,21 @@ impl Symbols {
             .map(|(_, at)| at)
     }
 
-    /// Перечитывает справочник, если он не загружен, старше venue.symbols_refresh_s, загружен для другой
-    /// venue.quote_asset (решение 542 — сразу, не по сроку) или без валюты, нужной ядру. Ошибки: как у refresh.
+    /// Перечитывает справочник, если он не загружен, старше venue.symbols_refresh_s или загружен для другой
+    /// venue.quote_asset (решение 542 — сразу, не по сроку). Ошибки: как у refresh.
     pub async fn ensure_fresh(&self, ctx: &Ctx) -> GatewayResult<()> {
-        self.reread_if(ctx, self.quote.stale(&ctx.settings, ID)).await
-    }
-
-    /// То же перед ордером и коридором пары: нужна свежесть справочника и валюта этой пары. Нехватка другой валюты ордер не задерживает —
-    /// её дочитает подписка (решение 770). Ошибки: как у refresh.
-    pub async fn ensure_pair(&self, ctx: &Ctx, cash: &Cash) -> GatewayResult<()> {
-        self.reread_if(ctx, self.quote.check_pair(&ctx.settings, ID, cash).is_err()).await
-    }
-
-    /// Перечитывает, если справочник чужой (`foreign`), не загружен или старше срока. Ошибки: как у refresh.
-    async fn reread_if(&self, ctx: &Ctx, foreign: bool) -> GatewayResult<()> {
         let max_age = Duration::from_secs(ctx.int("venue.symbols_refresh_s")?);
         let loaded = *self.loaded.read().unwrap_or_else(|p| p.into_inner());
-        if foreign || loaded.is_none_or(|(at, _)| at.elapsed() >= max_age) {
+        if loaded.is_none_or(|(at, _)| at.elapsed() >= max_age)
+            || self.quote.stale(&ctx.settings, ID)
+        {
             self.refresh(ctx).await?;
         }
         Ok(())
     }
 
     /// Все пары (указатель, без копии). Ошибок нет.
-    pub fn all(&self) -> Arc<ByPair<SymbolRules>> {
+    pub fn all(&self) -> Arc<HashMap<String, SymbolRules>> {
         self.map.read().unwrap_or_else(|p| p.into_inner()).clone()
     }
 
@@ -177,33 +169,28 @@ impl Symbols {
         })
     }
 
-    /// Правила пары: тикер монеты и валюта пары (решение 770). Ошибка BadResponse — такой пары у Phemex нет.
+    /// Правила пары по тикеру. Ошибка BadResponse — такой пары у Phemex нет.
     /// Решение 542: справочник загружен для другой venue.quote_asset — StaleData «перечитывается», правил нет.
-    pub fn rules(&self, ctx: &Ctx, ticker: &str, cash: &Cash) -> GatewayResult<SymbolRules> {
-        self.quote.check_pair(&ctx.settings, ID, cash)?;
-        self.all().get(ticker, cash).cloned().ok_or_else(|| {
+    pub fn get(&self, ctx: &Ctx, ticker: &str) -> GatewayResult<SymbolRules> {
+        self.quote.check(&ctx.settings, ID)?;
+        self.all().get(ticker).cloned().ok_or_else(|| {
             ctx.tag(GatewayError::new(
                 ErrorCode::BadResponse,
                 None,
-                format!("Пары {} нет в справочнике Phemex", name(ticker, cash)),
+                format!("Пары {ticker} нет в справочнике Phemex"),
             ))
         })
     }
 
-    /// Правила пары к основной валюте по тикеру. Ошибки: как у rules.
-    pub fn get(&self, ctx: &Ctx, ticker: &str) -> GatewayResult<SymbolRules> {
-        self.rules(ctx, ticker, &Cash::Base)
-    }
-
     /// Символ Phemex пары монеты. None — пары нет. Ошибок нет.
-    pub fn symbol_of(&self, on: &Pair) -> Option<String> {
-        self.all().get(&on.ticker, on.cash()).map(|r| r.symbol.clone())
+    pub fn symbol_of(&self, ticker: &str) -> Option<String> {
+        self.all().get(ticker).map(|r| r.symbol.clone())
     }
 
     /// Состояние пары монеты для ядра (MarketEvent::SpotPairs). None — пары нет. Ошибок нет.
-    pub fn state(&self, on: &Pair) -> Option<SpotPairState> {
-        self.all().get(&on.ticker, on.cash()).map(|r| SpotPairState {
-            ticker: on.ticker.clone(),
+    pub fn state(&self, ticker: &str) -> Option<SpotPairState> {
+        self.all().get(ticker).map(|r| SpotPairState {
+            ticker: ticker.to_string(),
             status: r.status,
             online: r.tradable(),
             api_buy: r.tradable(),
@@ -215,7 +202,6 @@ impl Symbols {
             max_qty: r.max_qty,
             order_block: None,
             price_band: None,
-            cash: on.cash().clone(),
         })
     }
 }

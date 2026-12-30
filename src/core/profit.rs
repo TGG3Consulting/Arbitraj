@@ -32,7 +32,7 @@
 use rust_decimal::Decimal;
 use serde::Serialize;
 
-use crate::core::types::{Direction, Side, UnitPx, VenueId};
+use crate::core::types::{Direction, Side, VenueId};
 use crate::settings::read::At;
 
 use super::calc_detail::{stage_detail, stage_sync_detail};
@@ -79,23 +79,6 @@ pub async fn decide_pre(
     pre: Option<Box<DirCtx>>,
 ) -> Verdict {
     decide_capped(core, d, mode, None, None, pre, None).await
-}
-
-/// Решение 770: подбор за основную валюту продажи на DEX отказал — тот же расчёт за следующую. Принимает: контекст основной валюты, её отказ; прочее — как у
-/// decide_from. Других валют нет (в том числе всегда у бота без списка валют и при прямом возврате с продажей за валюту сети) — отказ основной как есть; не
-/// вышло и у следующей — причины обеих. Ошибок нет.
-async fn next_cash<K: Kind>(
-    core: &Core,
-    d: &Direction,
-    mode: &super::dry::Mode,
-    cap: Option<Decimal>,
-    cx: DirCtx,
-    outer_from: Option<std::time::Instant>,
-    (reason, best): (String, Option<Calc>),
-) -> Verdict {
-    let Some((next, cur)) = super::cash_route_sale::next(cx) else { return Verdict::Reject { reason, best } };
-    let other = Box::pin(decide_from::<K>(core, d, mode, cap, None, Some(Box::new(next)), outer_from)).await;
-    super::cash_route_sale::both((reason, best), &cur, other)
 }
 
 /// То же, но бюджет не больше `cap` (решение 103: свободный баланс A прямо перед ордером меньше бюджета — объём
@@ -159,10 +142,7 @@ pub(super) async fn decide_from<K: Kind>(
         Ok(b) => cap.map_or(b, |c| b.min(c)),
         Err(e) => return reject(e, None),
     };
-    let price = {
-        let market = crate::market_rd!(core.inner.market);
-        super::ask::unit_best(&market, &d.buy_on, &cx.a.ticker, &d.buy_cash, Side::Buy, cx.unit.as_ref()).map(UnitPx::get)
-    };
+    let price = crate::market_rd!(core.inner.market).best(&d.buy_on, &cx.a.ticker, Side::Buy);
     let price = match price.or(rd(&core.inner.spreads)
         .get(d)
         .and_then(|v| v.prices.as_ref().map(|p| p.buy)))
@@ -185,8 +165,7 @@ pub(super) async fn decide_from<K: Kind>(
     if let Some(w) = want {
         let min = (min_usd, min_pct);
         let fast = super::precheck_fast::recalc_boxed(core, &cx, w, budget, p.step, min);
-        if let Some(mut c) = fast.await {
-            super::cash_route::noted(&cx, &mut c);
+        if let Some(c) = fast.await {
             return Verdict::Accept(c);
         }
     }
@@ -218,11 +197,7 @@ pub(super) async fn decide_from<K: Kind>(
     .await
     {
         Ok(f) => f,
-        Err(e) => {
-            // Решение 770: у основной валюты продажи на DEX объёма нет — считается следующая; её нет — прежний отказ.
-            drop(curve);
-            return Box::pin(next_cash::<K>(core, d, mode, cap, cx, outer_from, (e.to_string(), None))).await;
-        }
+        Err(e) => return reject(e.to_string(), None),
     };
     let mut choice = found.choice;
     choice.why = why(&choice, &d.asset.ticker);
@@ -248,9 +223,7 @@ pub(super) async fn decide_from<K: Kind>(
             .first()
             .map_or(super::net_cash::UNSET_LABEL, String::as_str);
         let text = super::size_early::reason(s, choice.profit, min_usd, &choice.why, unit);
-        // Решение 770: у основной валюты продажи на DEX прибыль мала — то же: до сравнения валют (cash_route_sale.rs pick) подбор не дошёл.
-        drop(curve);
-        return Box::pin(next_cash::<K>(core, d, mode, cap, cx, outer_from, (text, Some(found.best.data)))).await;
+        return reject(text, Some(found.best.data));
     }
     // Решение 111: фильтр финальной котировки (kyber.final_gate_usd). У направления с DEX при exec.via_kyber = да
     // финальная котировка — запрос к KyberSwap (лимит запросов); своя математика заведомо минусовая — не тратим запрос.
@@ -306,10 +279,6 @@ pub(super) async fn decide_from<K: Kind>(
             d.asset.ticker
         );
         choice.qty = c.qty;
-    }
-    // Решение 770: что в маршруте возврата не проверено — в тексте плана.
-    if let Some(note) = super::cash_route::note(&cx, &c) {
-        choice.why.push_str(&note);
     }
     c.size = Some(choice.clone());
     if c.profit_usd < min_usd {
@@ -510,12 +479,11 @@ async fn final_fillable(core: &Core, cx: &DirCtx, qty: Decimal) -> Result<Decima
     let a = super::dex_account::venue_dir(deps, d, &d.buy_on).await?;
     let b = super::dex_account::venue_dir(deps, d, &d.sell_on).await?;
     // Решение 211: каждой площадке — её тикер монеты (Presence::ticker в DirCtx).
-    let ask_a = super::ask::Ask::of(a.as_ref(), cx.on_a(), d, false);
-    let ask_b = super::ask::Ask::of(b.as_ref(), cx.on_b(), d, true);
+    let (on_a, on_b) = (cx.on_a(), cx.on_b());
     let (qa, qb) = crate::gateway::quote_stage::final_scope(async {
         tokio::join!(
-            ask_a.price_own(Side::Buy, qty),
-            ask_b.price_own(Side::Sell, qty)
+            a.quote(&on_a, Side::Buy, qty),
+            b.quote(&on_b, Side::Sell, qty)
         )
     })
     .await;

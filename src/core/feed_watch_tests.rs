@@ -11,7 +11,6 @@ use std::collections::HashMap;
 
 use super::feed_confirm::QuietCfg;
 use super::feed_watch_logic::{Action, Cfg, State, decide};
-use crate::core::types::{Cash, Pair};
 use crate::gateway::feed_health::{ConnHealth, FeedHealth, PairHealth};
 
 fn cfg() -> Cfg {
@@ -39,7 +38,7 @@ fn conn(name: &str, now: i64, pairs: &[(&str, Option<i64>)]) -> ConnHealth {
         pairs: pairs
             .iter()
             .map(|(t, l)| PairHealth {
-                pair: Pair::for_test_coin(t),
+                ticker: t.to_string(),
                 last_ms: *l,
                 since_ms: 0,
                 last_id: None,
@@ -88,7 +87,7 @@ fn warmup_then_rounds_then_recovered() {
         a,
         vec![Action::Resub {
             conn: "m1".into(),
-            pair: Pair::for_test_coin("QAIT"),
+            ticker: "QAIT".into(),
             attempt: 1,
             round: 1
         }]
@@ -129,7 +128,7 @@ fn warmup_then_rounds_then_recovered() {
         decide(&h, n, &c, &none, &mut st),
         vec![Action::Recovered {
             conn: "m1".into(),
-            pair: Pair::for_test_coin("QAIT")
+            ticker: "QAIT".into()
         }]
     );
 }
@@ -138,7 +137,7 @@ fn warmup_then_rounds_then_recovered() {
 fn two_rounds(
     h: &FeedHealth,
     c: &Cfg,
-    deals: &HashMap<crate::gateway::feed_health::On, Vec<String>>,
+    deals: &HashMap<String, Vec<String>>,
     st: &mut State,
     t0: i64,
 ) -> Vec<Action> {
@@ -186,7 +185,7 @@ fn reconnect_only_dead_batch_and_blocked_by_deal() {
     );
     // То же, но по паре C соединения m1 идёт сделка — блок, без переподключения.
     let mut st = State::default();
-    let deals = HashMap::from([(("C".to_string(), Cash::Base), vec!["d1".to_string()])]);
+    let deals = HashMap::from([("C".to_string(), vec!["d1".to_string()])]);
     let a = two_rounds(&h, &c, &deals, &mut st, t);
     assert!(
         a.iter().any(

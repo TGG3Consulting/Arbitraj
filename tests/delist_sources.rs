@@ -62,16 +62,16 @@ fn known(pairs: &[(&str, &str)]) -> HashMap<String, String> {
 fn mexc_st_blocks_ass() {
     let got =
         arb::venues::mexc::delist::parse(&load("mexc_exchange_info_st.json"), "USDT").unwrap();
-    let ass = got.find("ASS", &arb::core::types::Cash::Base, true).unwrap();
+    let ass = got.find("ASS", true).unwrap();
     assert_eq!(ass.symbol, "ASSUSDT");
     assert_eq!(ass.trading_end, None);
     assert!(ass.st && ass.source.contains("st = true"));
     // Уточнение 08.11: метка ST без delist.st_block = да не блокирует.
-    assert!(got.find("ASS", &arb::core::types::Cash::Base, false).is_none());
-    assert!(got.find("NTX", &arb::core::types::Cash::Base, true).is_some());
-    assert!(got.find("BTC", &arb::core::types::Cash::Base, true).is_none());
+    assert!(got.find("ASS", false).is_none());
+    assert!(got.find("NTX", true).is_some());
+    assert!(got.find("BTC", true).is_none());
     // DOPE с st только у пары к USD1 — к USDT записи нет.
-    assert!(got.find("DOPE", &arb::core::types::Cash::Base, true).is_none());
+    assert!(got.find("DOPE", true).is_none());
     // Ядро: метка ST при delist.st_block = да — отказ на MEXC при любом пороге.
     let now = Utc.with_ymd_and_hms(2026, 11, 8, 12, 0, 0).unwrap();
     let why =
@@ -85,8 +85,8 @@ fn kucoin_st_and_announcements() {
         arb::venues::kucoin::delist::parse(&load("kucoin_symbols_st.json")["data"], "USDT")
             .unwrap();
     assert_eq!(got.items.len(), 3);
-    assert!(got.find("POLS", &arb::core::types::Cash::Base, true).is_some() && got.find("BTC", &arb::core::types::Cash::Base, true).is_none());
-    assert!(got.items.iter().all(|i| i.st) && got.find("POLS", &arb::core::types::Cash::Base, false).is_none());
+    assert!(got.find("POLS", true).is_some() && got.find("BTC", true).is_none());
+    assert!(got.items.iter().all(|i| i.st) && got.find("POLS", false).is_none());
     assert_eq!(k.get("BTC").map(String::as_str), Some("BTC-USDT"));
 
     let (anns, total) = arb::venues::kucoin::delist_ann::parse(
@@ -127,7 +127,7 @@ fn bybit_st_per_pair_and_announcements() {
     let t: Vec<&str> = got.items.iter().map(|i| i.ticker.as_str()).collect();
     assert_eq!(t, ["FTT", "CTC"]);
     // DYDX: метка только у пары к USDC.
-    assert!(got.find("DYDX", &arb::core::types::Cash::Base, true).is_none() && k.contains_key("DYDX"));
+    assert!(got.find("DYDX", true).is_none() && k.contains_key("DYDX"));
     assert!(got.items.iter().all(|i| i.st));
 
     let (anns, oldest) =
@@ -229,9 +229,9 @@ fn bitget_off_time() {
     let t: Vec<&str> = got.items.iter().map(|i| i.ticker.as_str()).collect();
     assert_eq!(t, ["ALPINE", "QUBIC"]);
     let at = Utc.with_ymd_and_hms(2026, 11, 13, 10, 0, 0).unwrap();
-    assert_eq!(got.find("ALPINE", &arb::core::types::Cash::Base, false).unwrap().trading_end, Some(at));
+    assert_eq!(got.find("ALPINE", false).unwrap().trading_end, Some(at));
     // До делистинга 5 дней — при пороге 72 ч сделка разрешена, за 48 ч до него — нет.
-    let item = got.find("ALPINE", &arb::core::types::Cash::Base, false).unwrap();
+    let item = got.find("ALPINE", false).unwrap();
     let early = Utc.with_ymd_and_hms(2026, 11, 8, 12, 0, 0).unwrap();
     assert!(
         arb::core::delist_check::verdict("bitget", item, true, early, Decimal::from(72)).is_ok()
@@ -250,10 +250,10 @@ fn phemex_timeline() {
     let t: Vec<&str> = got.items.iter().map(|i| i.ticker.as_str()).collect();
     assert_eq!(t, ["VOXEL", "FIS", "FOXY", "ELX", "SKATE", "PIGGY"]);
     let at = Utc.timestamp_millis_opt(1764928800000).unwrap();
-    let voxel = got.find("VOXEL", &arb::core::types::Cash::Base, false).unwrap();
+    let voxel = got.find("VOXEL", false).unwrap();
     assert_eq!(voxel.trading_end, Some(at));
     // Снятые (Delisted) и пары без timeline[3] — не в списке.
-    assert!(got.find("CTR", &arb::core::types::Cash::Base, false).is_none() && got.find("BTC", &arb::core::types::Cash::Base, false).is_none());
+    assert!(got.find("CTR", false).is_none() && got.find("BTC", false).is_none());
     // Время в прошлом (05.12.2025), пара Listed — блок до явной отмены/переноса (Тигран 08.11; живая проверка: стакан
     // пуст, последняя сделка — в момент делистинга).
     let now = Utc.with_ymd_and_hms(2026, 11, 8, 12, 0, 0).unwrap();
@@ -268,7 +268,7 @@ fn htx_dl_tca() {
         .unwrap();
     let t: Vec<&str> = got.items.iter().map(|i| i.ticker.as_str()).collect();
     assert_eq!(t, ["EURR", "WLFI", "USDR", "VELODROME"]);
-    let w = got.find("WLFI", &arb::core::types::Cash::Base, false).unwrap();
+    let w = got.find("WLFI", false).unwrap();
     assert_eq!(w.symbol, "wlfiusdt");
     assert_eq!(
         w.trading_end,
@@ -276,9 +276,9 @@ fn htx_dl_tca() {
     );
     // dl = false (в т. ч. altusdt с необычным tca) и offline — не в списке.
     assert!(
-        got.find("ALT", &arb::core::types::Cash::Base, false).is_none()
-            && got.find("C98", &arb::core::types::Cash::Base, false).is_none()
-            && got.find("CKB", &arb::core::types::Cash::Base, false).is_none()
+        got.find("ALT", false).is_none()
+            && got.find("C98", false).is_none()
+            && got.find("CKB", false).is_none()
     );
 }
 
@@ -299,7 +299,7 @@ fn strictest_record_wins() {
     let merged = delist_ann::merge(base, Ok(no_pages(&anns, &k, since)));
     assert_eq!(merged.items.len(), 3);
     // Запись без времени строже записи со временем.
-    assert_eq!(merged.find("ALPINE", &arb::core::types::Cash::Base, false).unwrap().trading_end, None);
+    assert_eq!(merged.find("ALPINE", false).unwrap().trading_end, None);
     // Причина сбоя второстепенного источника — в warnings, пары основного источника остаются.
     let w = delist_ann::merge(merged, Err("анонсы не читаются".into()));
     assert_eq!(w.warnings, ["анонсы не читаются"]);

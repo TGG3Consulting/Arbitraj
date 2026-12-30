@@ -1,11 +1,11 @@
 //! Файл: tests/core_usdt_chain_cexcex_base.rs
 //! Что делает: живой бот 29.11.2026 (сборка 087153750) — все направления биржа → биржа по USDC с переводом в сети Base
 //! отказаны «ни одна биржа не сообщила адрес котируемой монеты (USDT) в сети base»: расчёт (dirctx.rs) брал USDT в
-//! сети монеты, а возврат биржа → биржа (cash_return::route_asset) шёл в сети по умолчанию. Тогда правило сделали одним —
-//! «сеть по умолчанию». Решение 770 (С7: «возврат — в той сети, где идёт сделка; через BSC не возвращаем») меняет его: сеть
-//! монеты и на старой базе. Проверяется core/cash_chain.rs на записанном справочнике сетей BingX 2026-11-21
-//! (tests/data/bingx_2026-11-21/config_getall.json: USDC есть в сети BASE, USDT в BASE нет — как в живом отказе):
-//! (1) биржа ↔ биржа по монете Base — сеть денег Base; валюты бирж в ней нет — отказ; сделка прежней сборки — по BSC;
+//! сети монеты, а возврат биржа → биржа (cash_return::route_asset) идёт в сети по умолчанию. Проверяется общее правило
+//! core/cash_chain.rs на записанном справочнике сетей BingX 2026-11-21 (tests/data/bingx_2026-11-21/config_getall.json:
+//! USDC есть в сети BASE, USDT в BASE нет — как в живом отказе):
+//! (1) биржа ↔ биржа по монете Base — сеть USDT направления = сеть возврата route_asset (по умолчанию), адрес — USDT
+//! BEP20, имя сети возврата у B — BEP20 (как берёт перегон, transfers::network), а не имя сети монеты;
 //! (2) биржа ↔ биржа по монете BSC — как раньше (сеть по умолчанию, имя сети монеты у B);
 //! (3) биржа ↔ DEX — сеть USDT = сеть монеты, как раньше; сеть перегона — сеть стороны DEX.
 //! Кто вызывает: cargo test.
@@ -85,37 +85,39 @@ fn dir(asset: &Asset, a: &str, b: &str) -> Direction {
         asset: asset.clone(),
         buy_on: v(a),
         sell_on: v(b),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     }
 }
 
 #[tokio::test]
-async fn cex_cex_base_coin_goes_by_coin_net() {
-    let (core, _) = core("usdt-chain-cexcex-base").await;
+async fn cex_cex_base_coin_uses_return_network_usdt() {
+    let (core, bsc) = core("usdt-chain-cexcex-base").await;
     let usdc = Asset {
         chain: Some(base()),
         ticker: "USDC".into(),
         contract: Some(recorded("USDC", "BASE")),
     };
-    // USDT в сети Base не сообщила ни одна биржа.
+    // Живой отказ: USDT в сети монеты (Base) не сообщила ни одна биржа.
     let e = registry_chains::usdt_of(&core, Some(&base())).unwrap_err();
     assert!(e.contains("в сети base"), "{e}");
     for (a, b) in [("mexc", "bingx"), ("bingx", "mexc")] {
         let d = dir(&usdc, a, b);
-        // Решение 770, С7: деньги сделки — по сети монеты, а не по BSC. Валюты бирж в этой сети нет — перегон отказан.
-        assert_eq!(cash_chain::of_dir(&core, &d).unwrap(), Some(base()), "{a} → {b}");
+        let tag = cash_chain::of_dir(&core, &d).unwrap();
+        assert_eq!(tag, None, "{a} → {b}: сеть возврата — по умолчанию");
+        let addr = registry_chains::usdt_of(&core, tag.as_ref()).unwrap();
+        assert_eq!(addr, bsc);
+        // То же, что у самого перегона выручки B → A.
+        // Решение 533: возврат сделки — с монетой направления (старая база — сеть по умолчанию, как раньше).
         let own = Own::Coin(d.asset.chain.as_ref());
-        assert!(cash_return::route_asset(&core, &d.sell_on, &d.buy_on, own).is_err());
-        // Сделка прежней сборки (сеть не записана) доводится по сети по умолчанию.
-        let old = cash_return::route_asset(&core, &d.sell_on, &d.buy_on, Own::Coin(None)).unwrap();
-        assert_eq!((old.chain.clone(), old.contract), (None, Some(recorded("USDT", "BEP20"))));
-        // Имя сети возврата у B для денег в другой сети, чем монета, — как берёт перегон.
-        if b == "bingx" {
-            let net = cash_chain::return_net(&core, &d, &old, "BASE").unwrap();
-            assert_eq!((net.as_str(), transfers::network(&core, &old, &d.sell_on).unwrap()), ("BEP20", "BEP20".into()));
-        }
+        let route = cash_return::route_asset(&core, &d.sell_on, &d.buy_on, own).unwrap();
+        assert_eq!((route.chain.clone(), route.contract), (tag, Some(addr)));
     }
+    // Имя сети возврата у B (комиссия возврата, DirCtx.usdt_b): как у перегона, а не имя сети монеты.
+    let d = dir(&usdc, "mexc", "bingx");
+    let own = Own::Coin(d.asset.chain.as_ref());
+    let cash = cash_return::route_asset(&core, &d.sell_on, &d.buy_on, own).unwrap();
+    let net = cash_chain::return_net(&core, &d, &cash, "BASE").unwrap();
+    assert_eq!(net, "BEP20");
+    assert_eq!(net, transfers::network(&core, &cash, &d.sell_on).unwrap());
 }
 
 #[tokio::test]
@@ -160,7 +162,12 @@ async fn bsc_and_dex_directions_unchanged() {
     assert_eq!((at, tag), (v("arb_dex"), Some(arb_chain())));
     let (at, tag) = cash_chain::route(&core, &v("bingx"), &v("mexc"), Own::Free).unwrap();
     assert_eq!((at, tag), (v("bingx"), None));
-    // Правило без ядра (пересчёт «без потолка») — то же: сеть монеты.
-    assert_eq!(cash_chain::by_coin(Some(&base())), Some(base()));
-    assert_eq!(cash_chain::by_coin(None), None);
+    // Правило без ядра (пересчёт «без потолка») — то же: сторона DEX — сеть монеты, биржа ↔ биржа — по умолчанию
+    // (старая база; новая — сеть монеты, решение 533: tests/cex_net_533.rs).
+    assert_eq!(
+        cash_chain::by_kinds(true, true, Some(&base())),
+        Some(base())
+    );
+    assert_eq!(cash_chain::by_kinds(true, false, Some(&base())), None);
+    assert_eq!(cash_chain::by_kinds(true, false, None), None);
 }

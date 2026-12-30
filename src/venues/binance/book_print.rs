@@ -11,9 +11,7 @@
 //! (Binance)», вопрос — docs/TASKS.md); номер ответа не используется.
 //! Решение 238: тот же запрос и разбор — снимок стакана пары для ордера (snapshot, контракт quote_rest), когда стакан
 //! потока устарел: все уровни ответа (limit = venue.depth_levels, тот же предел 5/10/20, вес «1-100: 5»).
-//! Решение 751: snapshot_rows — тот же запрос и разбор на `n` строк: самый полный стакан для продажи, которой обычного не
-//! хватило (контракт quote_deep).
-//! Кто вызывает: mod.rs (book_version, quote_rest, quote_deep).
+//! Кто вызывает: mod.rs (book_version, quote_rest).
 //! От чего зависит: rest.rs (public — пауза после 418/429 по Retry-After соблюдается там), depth.rs (разбор уровней),
 //! ctx.rs (символ пары, настройки), ws.rs (DEPTH_LEVELS), book.rs (Books::print), gateway/feed_health.rs.
 //! Настройки: venue.depth_levels [binance] (N), venue.quote_asset [binance] (символ пары), адрес REST — rest.rs.
@@ -30,7 +28,7 @@
 
 use serde_json::Value;
 
-use crate::core::types::{OrderBook, Pair};
+use crate::core::types::{Asset, OrderBook};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::feed_health::{BookPrint, BookPrints, BookVersion};
 
@@ -42,15 +40,12 @@ use super::ws::DEPTH_LEVELS;
 
 /// Путь стакана REST.
 const PATH: &str = "/api/v3/depth";
-/// Решение 751: самый полный стакан — официально «Maximum: 5000»; вес по limit: «501-1000: 50», «1001-5000: 250» (раздел в шапке,
-/// выписка — sbe_snap.rs). Ступени — по весу: 1000 строк, и только если их мало — 5000.
-pub const DEEP_LEVELS: &[u32] = &[1000, 5000];
 
-/// Отпечатки стакана пары для сторожа ядра. Принимает: окружение, стаканы в памяти, пару (тикер Binance, решение 211; валюта, решение 770).
+/// Отпечатки стакана пары для сторожа ядра. Принимает: окружение, стаканы в памяти, тикер Binance (решение 211).
 /// Возвращает: BookVersion с print (id, changed_ms, server_ms — None). Ошибки: NotConfigured — venue.depth_levels не
 /// задана или не 5/10/20 (тот же предел, что у кадра, ws.rs), venue.quote_asset, адрес REST; связь, RateLimited, коды
 /// Binance (rest.rs); BadResponse — вид ответа.
-pub async fn book_version(ctx: &Ctx, books: &Books, on: &Pair) -> GatewayResult<BookVersion> {
+pub async fn book_version(ctx: &Ctx, books: &Books, ticker: &str) -> GatewayResult<BookVersion> {
     let n = ctx.int("venue.depth_levels")?;
     if !DEPTH_LEVELS.contains(&n) {
         return Err(ctx.tag(GatewayError::new(
@@ -59,17 +54,17 @@ pub async fn book_version(ctx: &Ctx, books: &Books, on: &Pair) -> GatewayResult<
             format!("venue.depth_levels = {n}: частичный стакан Binance — только {DEPTH_LEVELS:?}"),
         )));
     }
-    let p = vec![("symbol", ctx.symbol(on)?), ("limit", n.to_string())];
+    let p = vec![("symbol", ctx.symbol(ticker)?), ("limit", n.to_string())];
     let v = rest::public(ctx, PATH, p).await?;
     let rest = parse(&v, n as usize).map_err(|why| {
         ctx.tag(GatewayError::new(
             ErrorCode::BadResponse,
             None,
-            format!("Binance {PATH} {on}: {why}"),
+            format!("Binance {PATH} {ticker}: {why}"),
         ))
     })?;
     // Свой стакан — ПОСЛЕ ответа: кадр, пришедший во время запроса, ядро увидит в свежем снимке feed_health.
-    let ours = books.print(on, n as usize);
+    let ours = books.print(ticker, n as usize);
     Ok(BookVersion {
         print: Some(BookPrints {
             levels: n as usize,
@@ -81,9 +76,9 @@ pub async fn book_version(ctx: &Ctx, books: &Books, on: &Pair) -> GatewayResult<
 }
 
 /// Решение 238: снимок стакана пары по REST для ордера — GET /api/v3/depth (symbol, limit = venue.depth_levels; раздел,
-/// вес — в шапке файла). Принимает: окружение, пару (тикер Binance). Возвращает: стакан (все уровни ответа, от лучшей
+/// вес — в шапке файла). Принимает: окружение, монету (тикер Binance). Возвращает: стакан (все уровни ответа, от лучшей
 /// цены; времени биржи в ответе нет). Ошибки: как book_version.
-pub async fn snapshot(ctx: &Ctx, asset: &Pair) -> GatewayResult<OrderBook> {
+pub async fn snapshot(ctx: &Ctx, asset: &Asset) -> GatewayResult<OrderBook> {
     let n = ctx.int("venue.depth_levels")?;
     if !DEPTH_LEVELS.contains(&n) {
         return Err(ctx.tag(GatewayError::new(
@@ -92,13 +87,8 @@ pub async fn snapshot(ctx: &Ctx, asset: &Pair) -> GatewayResult<OrderBook> {
             format!("venue.depth_levels = {n}: частичный стакан Binance — только {DEPTH_LEVELS:?}"),
         )));
     }
-    snapshot_rows(ctx, asset, n).await
-}
-
-/// Решение 751: как snapshot, на `n` строк (limit). Ошибки: как snapshot, кроме venue.depth_levels.
-pub async fn snapshot_rows(ctx: &Ctx, asset: &Pair, n: u64) -> GatewayResult<OrderBook> {
     let p = vec![
-        ("symbol", ctx.symbol(asset)?),
+        ("symbol", ctx.symbol(&asset.ticker)?),
         ("limit", n.to_string()),
     ];
     let v = rest::public(ctx, PATH, p).await?;
@@ -106,13 +96,16 @@ pub async fn snapshot_rows(ctx: &Ctx, asset: &Pair, n: u64) -> GatewayResult<Ord
         ctx.tag(GatewayError::new(
             ErrorCode::BadResponse,
             None,
-            format!("Binance {PATH} {asset}: {why}"),
+            format!("Binance {PATH} {}: {why}", asset.ticker),
         ))
     };
     let p: Partial<'_> =
         serde::Deserialize::deserialize(&v).map_err(|e| bad(format!("ответ не разобран: {e}")))?;
     let (bids, asks) = depth::levels(&p).map_err(bad)?;
-    Ok(crate::gateway::rest_book::pair_book(ctx.venue(), asset, bids, asks, None))
+    let (venue, asset) = (ctx.venue(), asset.clone());
+    Ok(crate::gateway::rest_book::book(
+        venue, asset, bids, asks, None,
+    ))
 }
 
 /// Разбор ответа GET /api/v3/depth: первые n уровней каждой стороны от лучшей цены. Ответ того же вида, что данные

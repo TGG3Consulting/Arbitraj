@@ -24,64 +24,20 @@
 //! Решение 514 (Тигран, 08.12.2026; BingX 100437 — незавершённый депозит держит ЛЮБОЙ вывод): venue.withdraw_hold_mode
 //! [площадка A] = amount (как раньше: свободно − удержания ≥ покупки) | any (есть хоть одно удержание — сделки нет,
 //! verdict_any); не задана — amount. BingX теперь отдаёт удержания (venues/bingx/deposit_hold.rs).
-//! Решение 770: удержания, свободное и сумма покупки — в валюте пары покупки (Direction.buy_cash): биржу спрашивают о ней же (Bybit отвечает по одной
-//! монете). Fetch направления не знает — валюту ему даёт область paying (precheck.rs); её нет — основная валюта, как раньше. Удержание в другой
-//! монете — через валюту сети по курсам K. Settle сверяет валюту полученного с валютой плана: другая — отказ, чужие суммы не сравниваются.
 //! Настройки: venue.quote_asset, venue.withdraw_hold_mode (по площадке A).
 
 use std::collections::HashSet;
-use std::future::Future;
 use std::sync::Mutex;
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Cash, Direction, HoldItem, Unit, VenueId, WithdrawHold};
+use crate::core::types::{Direction, VenueId, WithdrawHold};
 use crate::gateway::contract::VenueKind;
 use crate::settings::read::At;
-use crate::settings::venue_quotes;
 use crate::storage::journal::Level;
 
 use super::costs::Calc;
 use super::engine::{Core, rd};
-
-/// Чем платит покупка: валюта пары на A и курсы расчёта (None — списка валют нет ни у одной биржи: без K, как раньше).
-#[derive(Clone)]
-struct Paying {
-    cash: Cash,
-    unit: Option<Unit>,
-}
-
-tokio::task_local! { static PAYING: Paying; }
-
-impl Paying {
-    /// Валюта покупки направления. Курсы — из памяти, без запросов; валюта сети не задана — без K. Ошибок нет.
-    fn of(core: &Core, d: &Direction) -> Paying {
-        let second = !d.buy_cash.is_base();
-        let unit = (second || super::cash_rate::listed(core).is_some())
-            .then(|| super::net_cash::of_dir(core, d).ok())
-            .flatten()
-            .and_then(|net| super::cash_rate::unit(core, &net, second));
-        Paying { cash: d.buy_cash.clone(), unit }
-    }
-
-    /// Валюта области задачи; области нет — основная. Ошибок нет.
-    fn current() -> Paying {
-        PAYING.try_with(Paying::clone).unwrap_or(Paying { cash: Cash::Base, unit: None })
-    }
-
-    /// Тикер валюты на A. Ошибки: не задана venue.quote_asset.
-    fn name(&self, core: &Core, a: &VenueId) -> Result<String, String> {
-        let at = At { venue: Some(&a.0), coin: None };
-        venue_quotes::name(&core.inner.deps.settings, at, &self.cash).map_err(|e| e.message)
-    }
-}
-
-/// Что делает: исполняет `work` в области «чем платит покупка направления»: fetch внутри спрашивает удержания в этой валюте. Область живёт в той же
-/// задаче: внутри `work` fetch не должен уходить в spawn. Принимает: ядро, направление, работу. Ошибок нет.
-pub(super) async fn paying<T>(core: &Core, d: &Direction, work: impl Future<Output = T>) -> T {
-    // Работа большая — в куче, как прочие будущие предпроверки.
-    PAYING.scope(Paying::of(core, d), Box::pin(work)).await
-}
 
 /// Что делает: проверка «можно вывести» на бирже A перед покупкой. Принимает: ядро, направление, свежий расчёт.
 /// Возвращает: Ok — A не биржа, удержаний нет или выводимого хватает. Ошибки: текст причины — сбой запроса удержаний,
@@ -91,9 +47,17 @@ pub async fn check(core: &Core, d: &Direction, plan: &Calc) -> Result<(), String
     if super::trade_ops::kind(core, a)? != VenueKind::Cex {
         return Ok(());
     }
-    let pay = Paying::of(core, d);
-    let quote = pay.name(core, a)?;
-    let (held, why) = match held_in(core, a, &quote, &pay).await? {
+    let at = At {
+        venue: Some(&a.0),
+        coin: None,
+    };
+    let quote = core
+        .inner
+        .deps
+        .settings
+        .text("venue.quote_asset", at)
+        .map_err(|e| e.message)?;
+    let (held, why) = match held(core, a, &quote).await? {
         Held::Nothing => return Ok(()),
         Held::Unknown(why) => {
             unknown_once(core, a, &why).await;
@@ -105,7 +69,7 @@ pub async fn check(core: &Core, d: &Direction, plan: &Calc) -> Result<(), String
         return verdict_any(&a.0, &quote, held, &why);
     }
     let free = super::limits::free_now(core, a, None, &quote).await?;
-    verdict(&a.0, &quote, free, held, plan.own_spend_max(), &why)
+    verdict(&a.0, &quote, free, held, plan.spend_max, &why)
 }
 
 /// Решение 514: строгий режим удержаний на бирже A — venue.withdraw_hold_mode = any. Не задана или amount — false
@@ -137,20 +101,13 @@ pub fn verdict_any(venue: &str, quote: &str, held: Decimal, why: &str) -> Result
 }
 
 /// Решение 266 (precheck.parallel): всё, что проверка «можно вывести» берёт у биржи A, — без расчёта сделки.
-pub struct Got {
-    /// Валюта пары покупки, о которой спрошено (решение 770).
-    cash: Cash,
-    what: What,
-}
-
-/// Ответ биржи A об удержаниях.
-enum What {
+pub enum Got {
     /// Удержаний нет.
     Nothing,
     /// Биржа не может сказать — причина от адаптера (запись в журнал — в settle, на прежнем месте шага).
     Unknown(String),
     /// Удержания есть: котируемая монета A, свободно на A (None — fetch баланс не читал), удержано в котируемой монете A
-    /// (валюта пары покупки; поле usdt — прежнее имя), тексты удержаний.
+    /// (venue.quote_asset; поле usdt — прежнее имя), тексты удержаний.
     Held {
         quote: String,
         free: Option<Decimal>,
@@ -166,12 +123,19 @@ enum What {
 /// Возвращает: Got. Ошибки: те же тексты, что у check (не задана venue.quote_asset, сбой удержаний, нет цены
 /// удержания, сбой баланса).
 pub async fn fetch(core: &Core, a: &VenueId, own_free: bool) -> Result<Got, String> {
-    let pay = Paying::current();
-    let quote = pay.name(core, a)?;
-    let got = |what: What| Got { cash: pay.cash.clone(), what };
-    let (usdt, why) = match held_in(core, a, &quote, &pay).await? {
-        Held::Nothing => return Ok(got(What::Nothing)),
-        Held::Unknown(why) => return Ok(got(What::Unknown(why))),
+    let at = At {
+        venue: Some(&a.0),
+        coin: None,
+    };
+    let quote = core
+        .inner
+        .deps
+        .settings
+        .text("venue.quote_asset", at)
+        .map_err(|e| e.message)?;
+    let (usdt, why) = match held(core, a, &quote).await? {
+        Held::Nothing => return Ok(Got::Nothing),
+        Held::Unknown(why) => return Ok(Got::Unknown(why)),
         Held::Usdt { usdt, why } => (usdt, why),
     };
     let free = if own_free {
@@ -179,19 +143,19 @@ pub async fn fetch(core: &Core, a: &VenueId, own_free: bool) -> Result<Got, Stri
     } else {
         None
     };
-    Ok(got(What::Held {
+    Ok(Got::Held {
         quote,
         free,
         usdt,
         why,
-    }))
+    })
 }
 
 /// Что делает: решение 266 — «решить» из check по уже полученному (fetch) и свежему расчёту: запись «неизвестно» в
 /// журнал (одна на площадку, как у check) и решение по числам (verdict). Принимает: ядро, биржу A, полученное,
-/// расчёт, свободный баланс A в валюте пары, прочитанный предпроверкой (часть 4; None — нет). Свободного нет ни в
+/// расчёт, свободный баланс котируемой A, прочитанный предпроверкой (часть 4; None — нет). Свободного нет ни в
 /// полученном, ни от предпроверки — читается здесь, как в check. Возвращает: Ok — удержаний нет, неизвестно или
-/// выводимого хватает. Ошибки: текст verdict; сбой баланса; полученное — не в валюте покупки плана.
+/// выводимого хватает. Ошибки: текст verdict; сбой баланса.
 pub async fn settle(
     core: &Core,
     a: &VenueId,
@@ -199,19 +163,13 @@ pub async fn settle(
     plan: &Calc,
     known: Option<Decimal>,
 ) -> Result<(), String> {
-    if got.cash != plan.direction.buy_cash {
-        return Err(format!(
-            "{}: удержания вывода получены не в валюте покупки — ожидается свежий план",
-            a.0
-        ));
-    }
-    match got.what {
-        What::Nothing => Ok(()),
-        What::Unknown(why) => {
+    match got {
+        Got::Nothing => Ok(()),
+        Got::Unknown(why) => {
             unknown_once(core, a, &why).await;
             Ok(())
         }
-        What::Held {
+        Got::Held {
             quote,
             free,
             usdt,
@@ -224,7 +182,7 @@ pub async fn settle(
                 Some(f) => f,
                 None => super::limits::free_now(core, a, None, &quote).await?,
             };
-            verdict(&a.0, &quote, free, usdt, plan.own_spend_max(), &why)
+            verdict(&a.0, &quote, free, usdt, plan.spend_max, &why)
         }
     }
 }
@@ -235,7 +193,7 @@ pub enum Held {
     Nothing,
     /// Биржа не может сказать (нет в документации) — причина от адаптера.
     Unknown(String),
-    /// Удержано на сумму usdt (в спрошенной валюте; имя поля прежнее), тексты удержаний через «; ».
+    /// Удержано на сумму usdt (в котируемой монете A — venue.quote_asset; имя поля прежнее), тексты удержаний через «; ».
     Usdt { usdt: Decimal, why: String },
 }
 
@@ -243,11 +201,6 @@ pub enum Held {
 /// Тот же расчёт — у ручного перевода USDT (решение 176, cash_transfer_plan.rs). Принимает: ядро, биржу, котируемую.
 /// Возвращает: Held. Ошибки: сбой запроса удержаний («не торгуем вслепую»), нет цены удержания.
 pub async fn held(core: &Core, a: &VenueId, quote: &str) -> Result<Held, String> {
-    held_in(core, a, quote, &Paying { cash: Cash::Base, unit: None }).await
-}
-
-/// То же для валюты покупки `pay` (её тикер на A — `quote`). Ошибки: как у held; нет K валюты.
-async fn held_in(core: &Core, a: &VenueId, quote: &str, pay: &Paying) -> Result<Held, String> {
     let gw = core.inner.deps.gw.get(a).await.map_err(|e| e.message)?;
     let hold = gw.withdraw_hold(quote).await.map_err(|e| {
         format!(
@@ -261,7 +214,7 @@ async fn held_in(core: &Core, a: &VenueId, quote: &str, pay: &Paying) -> Result<
     if hold.is_empty() {
         return Ok(Held::Nothing);
     }
-    let usdt = held_usdt(core, a, quote, pay, &hold).await?;
+    let usdt = held_usdt(core, a, quote, &hold).await?;
     Ok(Held::Usdt {
         usdt,
         why: reasons(&hold),
@@ -277,7 +230,6 @@ async fn held_usdt(
     core: &Core,
     a: &VenueId,
     quote: &str,
-    pay: &Paying,
     hold: &WithdrawHold,
 ) -> Result<Decimal, String> {
     let mut cex = vec![a.clone()];
@@ -294,32 +246,17 @@ async fn held_usdt(
             continue;
         }
         // Решение 211 (ревью В7): удержание — в тикере биржи A; на других биржах — по их тикеру того же адреса.
-        let p = own_price(core, &cex, a, h, pay).await.map_err(|e| {
-            format!(
-                "{}: {} — стоимость в {quote} неизвестна ({e}), вывод может не пройти",
-                a.0, h.reason
-            )
-        })?;
+        let p = super::convert_at::price_at(core, &cex, a, &h.asset, None, h.amount)
+            .await
+            .map_err(|e| {
+                format!(
+                    "{}: {} — стоимость в {quote} неизвестна ({e}), вывод может не пройти",
+                    a.0, h.reason
+                )
+            })?;
         sum += h.amount * p;
     }
     Ok(sum)
-}
-
-/// Цена удержанной монеты в валюте покупки (решение 770). Курсов нет — живая цена, как раньше. Есть — цена в валюте сети: у валюты со своим K на A
-/// это K, у монеты — живая цена; затем делится на K валюты покупки. Принимает: ядро, биржи по порядку, биржу A, удержание, чем платит покупка.
-/// Ошибки: нет живой цены, нет K валюты покупки; покупка за вторую валюту, а курсов нет совсем.
-async fn own_price(core: &Core, cex: &[VenueId], a: &VenueId, h: &HoldItem, pay: &Paying) -> Result<Decimal, String> {
-    let live = super::convert_at::price_at(core, cex, a, &h.asset, None, h.amount, pay.unit.as_ref());
-    let Some(unit) = &pay.unit else {
-        // Живая цена — не в валюте покупки: без курсов её не перевести, а сложить как есть — чужие суммы (судья, С1).
-        return if pay.cash.is_base() { live.await } else { Err("курсов валют нет — цену не перевести в валюту покупки".into()) };
-    };
-    let own = unit.ratio(a, &pay.cash).map_err(|e| e.to_string())?;
-    let net = match unit.rates.ratio(a, &h.asset) {
-        Ok(k) => k.unwrap_or(Decimal::ONE),
-        Err(_) => live.await?,
-    };
-    Ok(own.map_or(net, |k| net / k))
 }
 
 /// Площадки, о которых уже записано «неизвестно» (одна запись на площадку за запуск).

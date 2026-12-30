@@ -189,8 +189,7 @@ fn rebuild(
         };
         let hs = graph_legs::hop_side(e, token_in).ok_or("ребро не соединяет токены хопа")?;
         // Решение 584: ворота исполнителя (как exec/live.rs).
-        let role = select::Role::of(e, v.coin, v.side);
-        let usable = select::usable_via_role(v.q, e, hs, v.usdt_dec, super::super::pools::v4_native_gate::Gate::Exec, role)
+        let usable = select::usable_via(v.q, e, hs, v.usdt_dec, super::super::pools::v4_native_gate::Gate::Exec)
             .map_err(|w| format!("{} {}: {w}", e.family.title, e.ticker))?;
         let dec_in =
             v.q.tokens

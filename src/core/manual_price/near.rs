@@ -3,18 +3,17 @@
 //! считается после них, как у «Перегона», и человеку названо, кто это. Соседей нет — прежний расчёт, новых запросов нет. Посчитать с ними
 //! не вышло (DEX не ответил на пару котировок) — тоже прежний.
 //! Кого видела эта оценка, в сверку перед переводом (return_again.rs seen) не пишется: здесь только показ, перевод оценит цель заново.
-//! Кто вызывает: manual_price.rs (scenario_for). От чего зависит: return_depth.rs (look, Ahead), return_depth_book.rs, deep_book.rs,
+//! Кто вызывает: manual_price.rs (scenario_for). От чего зависит: return_depth.rs (look, Ahead), return_depth_book.rs, exec_book.rs,
 //! trade_ops.rs (kind). Настроек нет.
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Asset, DexAccountId, Quote, VenueId};
+use crate::core::types::{Asset, DexAccountId, Quote, Side, VenueId};
 use crate::gateway::contract::VenueKind;
 
 use super::super::deal::Deal;
 use super::super::engine::Core;
-use super::super::deep_book;
-use super::super::exec_book::Book;
+use super::super::exec_book::{self, Book};
 use super::super::return_depth::{self, Ahead};
 use super::super::return_depth_book;
 use super::super::trade_ops;
@@ -46,14 +45,13 @@ impl Around {
         format!("{why} (раньше там продадут наши сделки {} — {} {})", self.ids, self.off.normalize(), self.ticker)
     }
 
-    /// Стакан биржи после соседей; DEX — None. Решение 751: не хватило обычного на соседей и наши `n` — самый полный. Ошибки:
-    /// снимок не взят.
-    pub async fn book(&self, core: &Core, venue: &VenueId, asset: &Asset, n: Decimal) -> Result<Option<Book>, String> {
+    /// Стакан биржи после соседей; DEX — None. Ошибки: снимок не взят.
+    pub async fn book(&self, core: &Core, venue: &VenueId, asset: &Asset) -> Result<Option<Book>, String> {
         if trade_ops::kind(core, venue)? != VenueKind::Cex {
             return Ok(None);
         }
-        let b = deep_book::book(core, venue, asset, &crate::core::types::Cash::Base, self.off + n).await.map_err(|e| e.message)?;
-        Ok(Some(return_depth_book::after(&b, self.off)?))
+        let b = exec_book::book(core, venue, asset, Side::Sell).await.map_err(|e| e.message)?;
+        Ok(Some(return_depth_book::after(&b, self.off)))
     }
 
     /// DEX: выручка и котировка наших `n` монет после соседей. None — посчитать не вышло. Ошибка: глубины на всё не осталось.

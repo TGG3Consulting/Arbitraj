@@ -241,7 +241,7 @@ fn book_print_live_part_orderbook() {
     assert_eq!((bids.len(), asks.len()), (50, 50));
     let ours = BookPrint::top(&bids, &asks, 20);
     let pair = PairHealth {
-        pair: arb::core::types::Pair::for_test_coin("CAKE"),
+        ticker: "CAKE".into(),
         last_ms: Some(1),
         since_ms: 0,
         last_id: None,

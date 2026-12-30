@@ -40,8 +40,6 @@ async fn read_needs_no_context_and_context_is_separate() {
         },
         buy_on: v("bingx"),
         sell_on: v("bsc_dex"),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     };
     // Справочника пар нет: у биржи — строка «не прочитан», у DEX — ничего; коридоров нет.
     let mut bands = Box::pin(read(&core, &d)).await;

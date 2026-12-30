@@ -27,7 +27,6 @@ use crate::core::types::VenueId;
 use crate::settings::read::At;
 use crate::storage::journal::Level;
 
-use super::cash_return_parts::Spot;
 use super::cash_return_state::{self as st, UsdtReturn};
 use super::deal::Deal;
 use super::engine::Core;
@@ -81,53 +80,37 @@ pub async fn prepare(core: &Core, deal: &mut Deal) -> Vec<Job> {
     if parts.is_empty() {
         return vec![];
     }
-    Box::pin(start_parts(core, deal, parts, &[])).await
+    Box::pin(start_parts(core, deal, parts)).await
 }
 
 /// Что делает: перегоны частей сделки (тело prepare после решения о частях; решение 394 — и общий возврат группы,
-/// coin_group.rs flush). Решение 770: у биржи со списком валют часть сразу подписывается валютой выручки (cash_return_drift.rs sign);
-/// валюта неясна — «не вернулись». Принимает: ядро, сделку, части (откуда, сумма), ID остальных сделок общего возврата группы.
-/// Возвращает: перегоны — запустить после сохранения сделки. Ошибок нет: сбой — страховка.
+/// coin_group.rs flush). Принимает: ядро, сделку, части (откуда, сумма). Возвращает: перегоны — запустить после
+/// сохранения сделки. Ошибок нет: сбой — страховка.
 pub(super) async fn start_parts(
     core: &Core,
     deal: &mut Deal,
     parts: Vec<(VenueId, Decimal)>,
-    with: &[String],
 ) -> Vec<Job> {
-    let to = deal.direction.buy_on.clone();
-    let mut signed = Vec::with_capacity(parts.len());
-    for (from, amount) in parts {
-        let cur = super::cash_return_drift::sign(core, deal, &from, &to, with).await;
-        signed.push((from, amount, cur));
-    }
-    let parts = signed;
     // Решение 132: перегон выручки — кошельком сделки.
     let acc = match super::dex_account::of(core, deal) {
         Ok(a) => a,
         Err(e) => {
-            for (from, amount, cur) in parts {
-                let why = format!("перегон не начат: {e}");
-                not_returned_in(core, deal, (amount, cur.ok().flatten()), &from, st::Why::unsent(&why)).await;
+            for (from, amount) in &parts {
+                not_returned(core, deal, *amount, from, st::Why::unsent(&format!("перегон не начат: {e}"))).await;
             }
             return vec![];
         }
     };
+    let to = deal.direction.buy_on.clone();
     let n = parts.len();
     let mut jobs = Vec::with_capacity(n);
-    for (i, (from, amount, cur)) in parts.into_iter().enumerate() {
+    for (i, (from, amount)) in parts.into_iter().enumerate() {
         // Без перегона, «USDT не вернулись», решает человек: решение 249 — биржа → биржа запрещена venue.cex_cex или списком
         // venue.cex_cex_deny (могли поменять после начала сделки); решение 587 — ввод человека не подтверждён.
-        let cur = match cur {
-            Ok(c) => c,
-            Err(why) => {
-                not_returned(core, deal, amount, &from, st::Why::unsent(&why)).await;
-                continue;
-            }
-        };
-        let unit = cur.clone().unwrap_or_else(|| super::quote_unit::of(core, &from));
+        let unit = super::quote_unit::of(core, &from);
         let doubt = || super::manual_own::human_sale::block(deal, &from, amount, &unit);
         if let Some(why) = return_block(core, deal, &from, &to).or_else(doubt) {
-            not_returned_in(core, deal, (amount, cur), &from, st::Why::unsent(&why)).await;
+            not_returned(core, deal, amount, &from, st::Why::unsent(&why)).await;
             continue;
         }
         let of = if n > 1 {
@@ -146,27 +129,24 @@ pub(super) async fn start_parts(
             .deps
             .log(Level::Info, "core.usdt_return", Some(&from.0), text, None)
             .await;
-        let spot = Spot::from(&from);
-        super::cash_return_parts::put(deal, UsdtReturn::start(amount, &spot, to.clone(), cur));
+        let state = UsdtReturn::Pending {
+            amount,
+            from: from.clone(),
+            to: to.clone(),
+        };
+        super::cash_return_parts::put(deal, state);
         jobs.push(Job {
             deal: deal.id.clone(),
             amount,
-            from: spot,
+            from,
             to: to.clone(),
             acc: acc.clone(),
             pieces: vec![],
             tag: String::new(),
-            coin: super::cex_net::of_deal(&core.inner.deps.settings, deal).cloned(),
+            coin: deal.direction.asset.chain.clone(),
         });
     }
     jobs
-}
-
-/// Решение 770: выручка сделки в разных валютах — одной суммой её не вернуть: бот не переводит ничего, человеку — что где лежит. Ошибок нет.
-pub(super) async fn unsummed(core: &Core, deal: &mut Deal, why: &str) {
-    let text = format!("Возврат выручки не начат: {why} — переведите сами");
-    deal.note(text.clone());
-    core.inner.deps.log(Level::Error, "core.usdt_return", Some(&deal.at.0), format!("{}: {text}", deal.id), None).await;
 }
 
 /// Одна часть — все продажи на площадке закрытия (как до решения 227). Принимает: ядро, сделку. Возвращает: (откуда,
@@ -181,18 +161,11 @@ async fn single(core: &Core, deal: &mut Deal) -> Option<(VenueId, Decimal)> {
         return None;
     }
     // Решение 118 (Я-22): уходит то, что пришло: выручка минус комиссия продажи в котируемой монете площадки.
-    let quote = crate::settings::venue_quotes::base(&deps.settings, at(&deal.at));
-    // Сырая выручка в монете площадки (решение арбитра 29.11.2026, proceeds_ledger.rs; BSC — proceeds).
-    let all = match super::proceeds_ledger::cash(deal) {
-        Ok(x) => x,
-        Err(why) => {
-            unsummed(core, deal, &why).await;
-            return None;
-        }
-    };
+    let quote = deps.settings.text("venue.quote_asset", at(&deal.at));
     let mut amount = match &quote {
-        Ok(q) => all - sell_fee(deal, q),
-        Err(_) => all,
+        // Сырая выручка в монете площадки (решение арбитра 29.11.2026, proceeds_ledger.rs; BSC — proceeds).
+        Ok(q) => super::proceeds_ledger::cash(deal) - sell_fee(deal, q),
+        Err(_) => super::proceeds_ledger::cash(deal),
     };
     if amount <= Decimal::ZERO {
         return None;
@@ -254,26 +227,12 @@ pub(super) async fn not_returned(
     from: &VenueId,
     why: st::Why<'_>,
 ) {
-    not_returned_in(core, deal, (amount, None), from, why).await;
-}
-
-/// Как not_returned, с подписью валюты выручки (решение 770; None — в записи не названа). Ошибок нет.
-pub(super) async fn not_returned_in(
-    core: &Core,
-    deal: &mut Deal,
-    (amount, cur): (Decimal, Option<String>),
-    from: &VenueId,
-    why: st::Why<'_>,
-) {
-    let u = cur.clone().unwrap_or_else(|| super::proceeds_ledger::unit_in(core, deal, from));
+    let u = super::proceeds_ledger::unit_in(core, deal, from);
     let (text, maybe) = st::settle(deal, from, why);
     let why = st::Why { text: &text, maybe };
     deal.note(st::not_returned_text(&deal.id, amount, from, why, &u));
     super::cash_return_parts::put(deal, why.state(amount, from));
-    // Сделка в учёт ещё не записана: валюту извещению называет вызывающий.
-    let unit = if cur.is_some() { u } else { st::unit(core, &deal.id, from) };
-    super::cash_return_parts::sign(deal, from, cur);
-    st::alarm_in(core, &deal.id, amount, from, why, &unit).await;
+    st::alarm(core, &deal.id, amount, from, why).await;
 }
 
 /// Комиссия продаж сделки в котируемой монете (её нет в выручке). Принимает: сделку, тикер котируемой. Ошибок нет.
@@ -296,7 +255,7 @@ pub fn bot_part(deal: &Deal, quote: Option<&str>) -> Decimal {
 /// Решение 227: сумма части с площадки `v` — выручка бота там минус комиссия в котируемой монете площадки
 /// (venue.quote_asset) плюс ввод человека (решение 587). Принимает: ядро, сделку, площадку. Ошибок нет.
 pub fn amount_of(core: &Core, deal: &Deal, v: &VenueId) -> Decimal {
-    let q = crate::settings::venue_quotes::base(&core.inner.deps.settings, at(v));
+    let q = core.inner.deps.settings.text("venue.quote_asset", at(v));
     super::cash_return_parts::amount_at(deal, v, q.ok().as_deref())
 }
 
@@ -321,7 +280,10 @@ pub fn own_cap(core: &Core, deal: &Deal, v: &VenueId, amount: Decimal) -> Decima
 
 /// Котируемая монета площадки из настроек (None — не задана). Принимает: ядро, площадку. Ошибок нет.
 pub(super) fn quote_of(core: &Core, v: &VenueId) -> Option<String> {
-    crate::settings::venue_quotes::base(&core.inner.deps.settings, at(v))
+    core.inner
+        .deps
+        .settings
+        .text("venue.quote_asset", at(v))
         .ok()
 }
 

@@ -41,13 +41,11 @@ async fn rejected_by_all_channels_closes_only_its_own_step_record() {
         },
         side: Side::Buy,
         qty: Decimal::ONE,
-        worst_price: crate::core::types::OwnPx::for_test(Decimal::ONE),
+        worst_price: Decimal::ONE,
         deal_id: hash.to_string(),
         route: None,
         exit_position: false,
         remeasure: None,
-        cash: crate::core::types::Cash::Base,
-        client_id: None,
     };
     let step = format!("target-order/{hash}");
     let marker = PendingRef {

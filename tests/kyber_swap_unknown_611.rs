@@ -42,13 +42,11 @@ fn request() -> TradeRequest {
         asset: Asset { chain: None, ticker: "COIN".into(), contract: Some(COIN) },
         side: Side::Sell,
         qty: Decimal::from(400),
-        worst_price: arb::core::types::OwnPx::for_test(Decimal::new(1, 2)),
+        worst_price: Decimal::new(1, 2),
         deal_id: "k611COIN".into(),
         route: None,
         exit_position: false,
         remeasure: None,
-        cash: arb::core::types::Cash::Base,
-        client_id: None,
     }
 }
 
@@ -83,8 +81,6 @@ fn prepared() -> Prepared {
             signal_route: None,
             pick: None,
             at: chrono::Utc::now(),
-            cash: arb::core::types::Cash::Base,
-            raw: None,
         },
     }
 }

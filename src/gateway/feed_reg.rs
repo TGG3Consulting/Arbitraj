@@ -3,8 +3,6 @@
 //! пары, на каждом кадре отмечает время, получает команды сторожа ядра из своего канала; снимок свежести и доставка
 //! команд для методов контракта feed_health / resubscribe_pair / reconnect_conn. Решение 213: на кадре — ещё и версия
 //! книги из кадра (номер и/или время изменения по часам биржи), чтобы ядро сравнило её с версией по REST.
-//! Решение 770: пара учёта — (тикер площадки, валюта): кадр, подтверждение и переподписка одной пары монеты не трогают
-//! другую.
 //! Кто вызывает: адаптеры бирж (соединения стаканов и методы контракта).
 //! От чего зависит: gateway/feed_health.rs (типы), gateway/errors.rs, tokio (канал команд), chrono.
 //! Настройки: нет.
@@ -14,8 +12,6 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, RwLock};
 
 use tokio::sync::mpsc;
-
-use crate::core::types::{Cash, Pair};
 
 use super::feed_health::{Cmd, ConnHealth, FeedHealth, PairHealth};
 
@@ -28,8 +24,8 @@ fn now_ms() -> i64 {
 const NO_VER: i64 = i64::MIN;
 
 /// Учёт одной пары. Время: 0 — «не было»; версия: NO_VER — «не было».
-struct Row {
-    pair: Pair,
+struct Pair {
+    ticker: String,
     /// Последний кадр стакана (часы бота).
     last: AtomicI64,
     /// (Пере)подписка — начало прогрева.
@@ -46,9 +42,8 @@ struct Conn {
     alive: AtomicI64,
     started: AtomicI64,
     session: RwLock<Session>,
-    pairs: Vec<Row>,
-    /// Тикер → места его пар в pairs (валют у монеты единицы): поиск на кадре — без копии строки.
-    idx: HashMap<String, Vec<usize>>,
+    pairs: Vec<Pair>,
+    idx: HashMap<String, usize>,
     tx: mpsc::UnboundedSender<Cmd>,
 }
 
@@ -63,14 +58,6 @@ struct Session {
 #[derive(Clone, Default)]
 pub struct FeedReg {
     conns: Arc<RwLock<Vec<Arc<Conn>>>>,
-}
-
-impl Conn {
-    /// Место пары. Принимает: тикер площадки, валюту. None — пары в соединении нет. Ошибок нет.
-    fn row(&self, ticker: &str, cash: &Cash) -> Option<&Row> {
-        let places = self.idx.get(ticker)?;
-        places.iter().map(|i| &self.pairs[*i]).find(|r| r.pair.cash() == cash)
-    }
 }
 
 /// Ручка соединения: отметки времени без поиска по всем соединениям. Дешёво клонируется.
@@ -88,27 +75,28 @@ impl FeedReg {
             .clear();
     }
 
-    /// Регистрирует соединение и его пары (монеты с тикером площадки, решение 211; валюта — решение 770). Возвращает: ручку и канал команд соединения.
+    /// Регистрирует соединение и его пары (тикеры площадки, решение 211). Возвращает: ручку и канал команд соединения.
     pub fn register(
         &self,
         name: &str,
-        pairs: &[Pair],
+        tickers: &[String],
     ) -> (ConnHandle, mpsc::UnboundedReceiver<Cmd>) {
         let (tx, rx) = mpsc::unbounded_channel();
-        let mut idx: HashMap<String, Vec<usize>> = HashMap::new();
-        for (i, p) in pairs.iter().enumerate() {
-            idx.entry(p.ticker.clone()).or_default().push(i);
-        }
         let conn = Arc::new(Conn {
             name: name.to_string(),
             alive: AtomicI64::new(0),
             started: AtomicI64::new(0),
             session: RwLock::new(Session::default()),
-            idx,
-            pairs: pairs
+            idx: tickers
                 .iter()
-                .map(|p| Row {
-                    pair: p.clone(),
+                .cloned()
+                .enumerate()
+                .map(|(i, t)| (t, i))
+                .collect(),
+            pairs: tickers
+                .iter()
+                .map(|t| Pair {
+                    ticker: t.clone(),
                     last: AtomicI64::new(0),
                     since: AtomicI64::new(0),
                     id: AtomicI64::new(NO_VER),
@@ -126,11 +114,11 @@ impl FeedReg {
 
     /// Причина отсутствия локальной книги на пути отказа котировки. Реестр отражает
     /// назначение пары основной WS-сессии, а не подтверждение подписки биржей.
-    pub fn missing_book(&self, ticker: &str, cash: &Cash) -> String {
+    pub fn missing_book(&self, ticker: &str) -> String {
         let conns = self.conns.read().unwrap_or_else(|e| e.into_inner());
         let Some((conn, pair)) = conns
             .iter()
-            .find_map(|c| c.row(ticker, cash).map(|p| (c, p)))
+            .find_map(|c| c.idx.get(ticker).map(|i| (c, &c.pairs[*i])))
         else {
             return "стакана нет: пары нет в текущем реестре подписок WS".into();
         };
@@ -165,7 +153,7 @@ impl FeedReg {
         scheduled: bool,
         per_pair: bool,
         confirm: bool,
-        pair: Option<(&str, &Pair)>,
+        pair: Option<(&str, &str)>,
     ) -> FeedHealth {
         let opt = |v: i64| (v > 0).then_some(v);
         let ver = |a: &AtomicI64| Some(a.load(Ordering::Relaxed)).filter(|&v| v != NO_VER);
@@ -182,11 +170,9 @@ impl FeedReg {
                 pairs: c
                     .pairs
                     .iter()
-                    .filter(|p| {
-                        pair.is_none_or(|(_, x)| p.pair.ticker == x.ticker && p.pair.cash() == x.cash())
-                    })
+                    .filter(|p| pair.is_none_or(|(_, ticker)| p.ticker == ticker))
                     .map(|p| PairHealth {
-                        pair: p.pair.clone(),
+                        ticker: p.ticker.clone(),
                         last_ms: opt(p.last.load(Ordering::Relaxed)),
                         since_ms: p.since.load(Ordering::Relaxed),
                         last_id: ver(&p.id),
@@ -262,18 +248,19 @@ impl ConnHandle {
 
     /// Кадр стакана пары (и кадр соединения), без версии книги. Неизвестный тикер — только кадр соединения.
     /// Ошибок нет.
-    pub fn frame(&self, ticker: &str, cash: &Cash) {
-        self.frame_ver(ticker, cash, None, None);
+    pub fn frame(&self, ticker: &str) {
+        self.frame_ver(ticker, None, None);
     }
 
     /// Решение 213: кадр стакана пары с версией книги из кадра — номер (та же шкала, что BookVersion.id по
     /// документации биржи) и/или время изменения по часам биржи (та же шкала, что BookVersion.changed_ms). Отмечать на
     /// КАЖДОМ кадре, в том числе на кадре с тем же номером, который ядру не отдаётся (решение 109). None — биржа такого
     /// поля не даёт (прежнее значение затирается: версия должна быть именно из последнего кадра). Ошибок нет.
-    pub fn frame_ver(&self, ticker: &str, cash: &Cash, id: Option<i64>, changed_ms: Option<i64>) {
+    pub fn frame_ver(&self, ticker: &str, id: Option<i64>, changed_ms: Option<i64>) {
         let now = now_ms();
         self.conn.alive.store(now, Ordering::Relaxed);
-        if let Some(p) = self.conn.row(ticker, cash) {
+        if let Some(&i) = self.conn.idx.get(ticker) {
+            let p = &self.conn.pairs[i];
             p.last.store(now, Ordering::Relaxed);
             p.id.store(id.unwrap_or(NO_VER), Ordering::Relaxed);
             p.changed
@@ -282,9 +269,9 @@ impl ConnHandle {
     }
 
     /// Пара переподписана: прогрев пары — с этого момента. Ошибок нет.
-    pub fn resubscribed(&self, ticker: &str, cash: &Cash) {
-        if let Some(p) = self.conn.row(ticker, cash) {
-            p.since.store(now_ms(), Ordering::Relaxed);
+    pub fn resubscribed(&self, ticker: &str) {
+        if let Some(&i) = self.conn.idx.get(ticker) {
+            self.conn.pairs[i].since.store(now_ms(), Ordering::Relaxed);
         }
     }
 }
@@ -292,34 +279,33 @@ impl ConnHandle {
 #[cfg(test)]
 mod tests {
     use super::FeedReg;
-    use crate::core::types::{Cash, Pair};
 
     #[test]
     fn absent_book_reports_current_subscription_session_and_first_frame() {
         let reg = FeedReg::default();
-        let (ws, _commands) = reg.register("market-2", &[Pair::for_test_coin("ACE")]);
+        let (ws, _commands) = reg.register("market-2", &["ACE".into()]);
         assert!(
-            reg.missing_book("BTC", &Cash::Base)
+            reg.missing_book("BTC")
                 .contains("нет в текущем реестре подписок")
         );
-        assert!(reg.missing_book("ACE", &Cash::Base).contains("сессия ещё не запущена"));
+        assert!(reg.missing_book("ACE").contains("сессия ещё не запущена"));
         ws.session_started();
-        assert!(reg.missing_book("ACE", &Cash::Base).contains("первый кадр"));
-        ws.frame("ACE", &Cash::Base);
-        assert!(reg.missing_book("ACE", &Cash::Base).contains("кадр пары уже наблюдался"));
-        assert!(!reg.missing_book("ACE", &Cash::Base).contains("предыдущее завершение"));
+        assert!(reg.missing_book("ACE").contains("первый кадр"));
+        ws.frame("ACE");
+        assert!(reg.missing_book("ACE").contains("кадр пары уже наблюдался"));
+        assert!(!reg.missing_book("ACE").contains("предыдущее завершение"));
         ws.session_ended("сбой соединения WS (venue.ws)");
-        let missing = reg.missing_book("ACE", &Cash::Base);
+        let missing = reg.missing_book("ACE");
         assert!(missing.contains("market-2") && missing.contains("сессия не активна"));
         ws.session_started();
-        let warming = reg.missing_book("ACE", &Cash::Base);
+        let warming = reg.missing_book("ACE");
         assert!(
             warming.contains("первый кадр")
                 && warming.contains("сбой соединения WS (venue.ws), Unix мс")
         );
         reg.clear();
         assert!(
-            reg.missing_book("ACE", &Cash::Base)
+            reg.missing_book("ACE")
                 .contains("нет в текущем реестре подписок")
         );
     }

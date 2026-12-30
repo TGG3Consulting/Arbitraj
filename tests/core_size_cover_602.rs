@@ -44,8 +44,8 @@ async fn closed_means_nothing_better() {
     let core = sieve_common::core(&dir).await;
     let rec = Rec::load("cover-602").await;
     let fz = Frozen {
-        a: arb::core::ask::View::over(Arc::new(frozen(&rec, Side::Buy))),
-        b: arb::core::ask::View::over(Arc::new(frozen(&rec, Side::Sell))),
+        a: Arc::new(frozen(&rec, Side::Buy)),
+        b: Arc::new(frozen(&rec, Side::Sell)),
         at: chrono::Utc::now(),
         decided: None,
     };

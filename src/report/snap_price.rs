@@ -44,9 +44,7 @@ pub async fn price(
         return Err("количество не больше 0".into());
     }
     let on = crate::core::venue_ticker::on_venue(core, a, v);
-    let ticker = on.ticker.clone();
-    let ask = crate::core::ask::Ask::of_coin(gw.as_ref(), on, &crate::core::types::Cash::Base, None);
-    let q = until(deadline, ask.price(Side::Sell, qty))
+    let q = until(deadline, gw.quote(&on, Side::Sell, qty))
         .await?
         .map_err(|e| e.message)?;
     if q.fillable_qty < qty {
@@ -57,7 +55,7 @@ pub async fn price(
     for c in q.costs.iter().filter(|c| !c.in_price) {
         if c.asset == quote {
             net -= c.amount;
-        } else if c.asset == ticker {
+        } else if c.asset == on.ticker {
             net -= c.amount * q.avg_price;
         } else {
             skipped.push(format!("{} {}", c.amount, c.asset));

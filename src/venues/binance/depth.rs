@@ -21,7 +21,7 @@ use chrono::Utc;
 use rust_decimal::Decimal;
 use serde::Deserialize;
 
-use crate::core::types::{OrderBook, Pair, PriceLevel, VenueId};
+use crate::core::types::{Asset, OrderBook, PriceLevel, VenueId};
 
 /// Уровень как в кадре: [цена, количество] строками.
 type RawLevel<'a> = (Cow<'a, str>, Cow<'a, str>);
@@ -111,14 +111,13 @@ fn convert(items: &[RawLevel<'_>], side: &str) -> Result<Vec<PriceLevel>, String
 }
 
 /// Собирает OrderBook ядра (времени биржи в частичном стакане нет — exchange_time пусто). Ошибок нет.
-pub fn to_book(on: &Pair, bids: Vec<PriceLevel>, asks: Vec<PriceLevel>) -> OrderBook {
+pub fn to_book(asset: Asset, bids: Vec<PriceLevel>, asks: Vec<PriceLevel>) -> OrderBook {
     OrderBook {
         venue: VenueId(super::ctx::ID.to_string()),
-        asset: on.asset().clone(),
+        asset,
         bids,
         asks,
         exchange_time: None,
         received_at: Utc::now(),
-        cash: on.cash().clone(),
     }
 }

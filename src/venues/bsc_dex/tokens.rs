@@ -4,7 +4,6 @@
 //! Кто вызывает: mod.rs (subscribe_market кладёт монеты), wallet/balances.rs, pools/*, quote/*, exec/*.
 //! От чего зависит: ctx.rs, tokens_list.rs, node/call.rs, node/abi.rs, core/types (Asset).
 //! Настройки: venue.quote_asset [bsc_dex] (тикер USDT).
-//! Решение 770: sold — продажа за валюту R, а не за валюту сети (tokens_convert.rs).
 //!
 //! decimals — из контракта токена: https://eips.ethereum.org/EIPS/eip-20 (decimals). Адрес токена — только из
 //! справочника ядра (API биржи, CLAUDE.md: «адрес контракта у биржи совпадает с адресом токена в пуле»).
@@ -42,8 +41,6 @@ pub struct Tokens {
     pinned: bool,
     /// Решение 571: окружение обмена выручки — usdt() отдаёт валюту dex_dex.proceeds_token (tokens_convert.rs).
     pub(super) anchor: Option<Address>,
-    /// Решение 770: продажа за другую валюту сети — её подпись и токены площадки (tokens_convert.rs). None — за валюту сети.
-    pub(super) sold: Option<Arc<super::tokens_convert::Sold>>,
 }
 
 impl Tokens {
@@ -159,7 +156,6 @@ impl Tokens {
             )),
             pinned: true,
             anchor: self.anchor,
-            sold: self.sold.as_ref().map(|s| Arc::new(s.pinned())),
         }
     }
 

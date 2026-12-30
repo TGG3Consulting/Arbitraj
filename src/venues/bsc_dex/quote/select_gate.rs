@@ -23,25 +23,18 @@ use super::super::pools::depth_key::Prep;
 use super::super::pools::registry::Entry;
 use super::super::pools::v4_native_gate::{self, Gate};
 use super::Quoting;
-use super::pool_role::Role;
 use super::select::Usable;
 
 /// Что делает: допуск пула (select::usable) с воротами потребителя. Принимает: котировку, пул, сторону, знаки валюты,
 /// ворота. Возвращает: как select::usable. Ошибки: как select::usable и причина ворот.
 pub fn usable_via(q: &Quoting, e: &Entry, side: Side, usdt_decimals: u8, gate: Gate) -> Result<Usable, String> {
-    usable_via_role(q, e, side, usdt_decimals, gate, Role::Whole)
-}
-
-/// Решение 750: usable_via пула пути — сторона пула по токену входа, пороги входа — по роли в сделке (quote/pool_role.rs).
-/// Принимает: как usable_via, роль. Возвращает и ошибки: как usable_via.
-pub fn usable_via_role(q: &Quoting, e: &Entry, side: Side, usdt_decimals: u8, gate: Gate, role: Role) -> Result<Usable, String> {
-    let u = super::usable_reuse::usable(q, e, side, usdt_decimals, role)?;
+    let u = super::usable_reuse::usable(q, e, side, usdt_decimals)?;
     v4_native_gate::check(&q.ctx, e, gate)?;
-    super::hook_code_gate::check_role(q, e, side, gate, role)?;
+    super::hook_code_gate::check(q, e, side, gate)?;
     Ok(u)
 }
 
-/// Что делает: select::usable_role с воротами потребителя (одна подготовка глубины на котировку графа). Принимает и
+/// Что делает: select::usable_with с воротами потребителя (одна подготовка глубины на котировку графа). Принимает и
 /// возвращает: как usable_with. Ошибки: как usable_with и причина ворот.
 pub fn usable_via_with(
     q: &Quoting,
@@ -50,10 +43,9 @@ pub fn usable_via_with(
     usdt_decimals: u8,
     prep: Option<&Prep>,
     gate: Gate,
-    role: Role,
 ) -> Result<Usable, String> {
-    let u = super::select::usable_role(q, e, side, usdt_decimals, prep, role)?;
+    let u = super::select::usable_with(q, e, side, usdt_decimals, prep)?;
     v4_native_gate::check(&q.ctx, e, gate)?;
-    super::hook_code_gate::check_role(q, e, side, gate, role)?;
+    super::hook_code_gate::check(q, e, side, gate)?;
     Ok(u)
 }

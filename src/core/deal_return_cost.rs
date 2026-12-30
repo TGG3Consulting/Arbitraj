@@ -24,7 +24,6 @@ use rust_decimal::Decimal;
 use crate::core::types::{Cost, VenueId};
 use crate::storage::journal::Level;
 
-use super::cash_return_parts::Spot;
 use super::cash_return_state::UsdtReturn;
 use super::deal::Deal;
 use super::engine::Core;
@@ -45,10 +44,9 @@ pub struct Relayed {
 }
 
 impl Relayed {
-    /// Что делает: состояние части «вернулись» по итогу перегона. Принимает: запрошенную сумму, место части, куда.
+    /// Что делает: состояние части «вернулись» по итогу перегона. Принимает: запрошенную сумму, откуда, куда.
     /// Возвращает: UsdtReturn::Done с sent и fee_usd. Ошибок нет.
-    pub fn done(&self, amount: Decimal, spot: impl Into<Spot>, to: VenueId) -> UsdtReturn {
-        let Spot { at: from, no } = spot.into();
+    pub fn done(&self, amount: Decimal, from: VenueId, to: VenueId) -> UsdtReturn {
         UsdtReturn::Done {
             amount,
             credited: self.credited,
@@ -56,11 +54,6 @@ impl Relayed {
             to,
             sent: Some(self.sent),
             fee_usd: self.fee_usd,
-            cur: None,
-            no,
-            cost: None,
-            swaps: vec![],
-            rest: None,
         }
     }
 
@@ -98,36 +91,8 @@ pub fn part_cost(p: &UsdtReturn) -> Option<Decimal> {
             fee_usd,
             ..
         } => Some(sent.unwrap_or(*amount) - *credited + fee_usd.unwrap_or_default()),
-        UsdtReturn::Manual { credited: None, .. }
-        | UsdtReturn::Pending { .. }
-        | UsdtReturn::Retrying { .. }
-        | UsdtReturn::Converting { .. }
-        | UsdtReturn::NotReturned { .. } => None,
+        _ => None,
     }
-}
-
-/// Решение 770: те же затраты в валюте сети. Посчитанное при завершении шага (Done.cost) — готовое. Иначе ушло — по K отправителя, пришло — по K
-/// получателя, оба — из снимка сделки. Снимка нет — part_cost. K нет — None: затраты неизвестны. Ошибок нет.
-pub(super) fn value(d: &Deal, p: &UsdtReturn) -> Option<Decimal> {
-    let Some(cash) = &d.cash else {
-        return part_cost(p);
-    };
-    let (out, got, from, to, fee) = match p {
-        UsdtReturn::Done { cost: Some(c), .. } => return Some(*c),
-        UsdtReturn::Done { amount, credited, from, to, sent, fee_usd, .. } => (sent.unwrap_or(*amount), *credited, from, to, *fee_usd),
-        UsdtReturn::Manual { amount, credited: Some(c), at, to, .. } => (*amount, *c, at, to, None),
-        UsdtReturn::Manual { credited: None, .. }
-        | UsdtReturn::Pending { .. }
-        | UsdtReturn::Retrying { .. }
-        | UsdtReturn::Converting { .. }
-        | UsdtReturn::NotReturned { .. } => return None,
-    };
-    let cur = match p.cur() {
-        Some(c) => c,
-        None => cash.name(from, &crate::core::types::Cash::Base).ok()?,
-    };
-    let (out, got) = (cash.to_unit(from, cur, out).ok()?, cash.to_unit(to, cur, got).ok()?);
-    Some(out - got + fee.unwrap_or_default())
 }
 
 /// Что делает: известные затраты возврата сделки — сумма по частям «вернулись»; решение 394 (ревью 3, Б1) — плюс
@@ -136,7 +101,7 @@ pub(super) fn value(d: &Deal, p: &UsdtReturn) -> Option<Decimal> {
 pub fn known(d: &Deal) -> Decimal {
     let parts: Decimal = super::cash_return_parts::all(d)
         .into_iter()
-        .filter_map(|p| value(d, p))
+        .filter_map(part_cost)
         .sum();
     match d.group.as_ref().and_then(|g| g.pieces.as_ref()) {
         Some(p) => parts + p.cost(),
@@ -144,11 +109,11 @@ pub fn known(d: &Deal) -> Decimal {
     }
 }
 
-/// Что делает: возврат ещё идёт — есть часть «идёт» или «ждёт повтора»; решение 770: и пока выручка меняется на другую валюту. Принимает: сделку. Ошибок нет.
+/// Что делает: возврат ещё идёт — есть часть «идёт» или «ждёт повтора». Принимает: сделку. Ошибок нет.
 pub fn in_progress(d: &Deal) -> bool {
     super::cash_return_parts::all(d)
         .iter()
-        .any(|p| p.in_progress())
+        .any(|p| matches!(p, UsdtReturn::Pending { .. } | UsdtReturn::Retrying { .. }))
 }
 
 /// Что делает: части без известной стоимости возврата («не вернулись», «перегнано вручную» без ответа человека —
@@ -156,13 +121,11 @@ pub fn in_progress(d: &Deal) -> bool {
 pub fn unknown_parts(d: &Deal) -> usize {
     super::cash_return_parts::all(d)
         .iter()
-        .filter(|p| match p {
-            UsdtReturn::NotReturned { .. } | UsdtReturn::Manual { credited: None, .. } => true,
-            UsdtReturn::Manual { credited: Some(_), .. }
-            | UsdtReturn::Pending { .. }
-            | UsdtReturn::Retrying { .. }
-            | UsdtReturn::Converting { .. }
-            | UsdtReturn::Done { .. } => false,
+        .filter(|p| {
+            matches!(
+                p,
+                UsdtReturn::NotReturned { .. } | UsdtReturn::Manual { credited: None, .. }
+            )
         })
         .count()
 }
@@ -214,13 +177,12 @@ async fn booked(core: &Core, d: &Deal, delta: Decimal) {
         .await;
 }
 
-/// Что делает: затрата вывода USDT не в котируемой монете → USDT (газ BNB кошелька — по живой цене, fills::usdt_in).
-/// Решение 770: у сделки со снимком валют — в валюту сети по её K. Принимает: ядро, ID перегона (чья сделка), площадку-отправителя, котируемую монету, затрату вывода (None — площадка не сообщила).
+/// Что делает: затрата вывода USDT не в котируемой монете → USDT (газ BNB кошелька — по живой цене, fills::usdt).
+/// Принимает: ядро, площадку-отправителя, котируемую монету, затрату вывода (None — площадка не сообщила).
 /// Возвращает: Some(USDT); None — затраты нет или она в котируемой монете (уже в sent − credited).
 /// Ошибки: текст — нет живой цены валюты затраты.
 pub async fn fee_usd(
     core: &Core,
-    id: &str,
     venue: &VenueId,
     quote: &str,
     fee: Option<&Cost>,
@@ -228,10 +190,7 @@ pub async fn fee_usd(
     let Some(c) = fee.filter(|c| !c.amount.is_zero() && c.asset != quote) else {
         return Ok(None);
     };
-    let unit = super::deal_cash::unit_of_relay(core, id);
-    // Цена монеты возврата — ONE — верна, только когда она и есть валюта сети: иначе её цена — живая, через K сделки.
-    let coin = if unit.as_ref().is_none_or(|u| u.d() == quote) { quote } else { "" };
-    super::fills::usdt_in(core, venue, coin, Decimal::ONE, c, unit.as_ref())
+    super::fills::usdt(core, venue, quote, Decimal::ONE, c)
         .await
         .map(Some)
 }

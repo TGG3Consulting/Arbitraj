@@ -12,7 +12,6 @@
 //! изменение — копия значений и новый снимок под замком писателя.
 //! Решение 242, дополнение: пара «площадка · тип направления» при записи проверяется по видам площадок шлюза
 //! (settings/venue_kinds.rs).
-//! Решение 770: список валют биржи замораживает её основную валюту (settings/venue_quotes.rs).
 //! История — settings/history.rs. Кошельки DEX и маппинг (решение 132) — settings/accounts/, доступ — accounts(). Решение 128: новый id области «DEX» не длиннее dex.id_max_len (если задана).
 
 use std::sync::Arc;
@@ -216,11 +215,6 @@ impl Store {
             .collect()
     }
 
-    /// То же без служебных отметок бота — для интерфейса и файла экспорта (решение 770). Ошибок нет.
-    pub fn shown(&self) -> Vec<(String, Scope, Value)> {
-        self.all().into_iter().filter(|(n, ..)| n != super::venue_quotes::FIXED).collect()
-    }
-
     /// Задаёт или очищает значение (None — очистить): база + история, кэш, журнал, рассылка.
     /// Если значение не изменилось — ничего не пишет и возвращает None.
     /// Принимает: имя, область, значение, кто меняет.
@@ -245,23 +239,6 @@ impl Store {
     /// ядро сменило значение либо expected не совпало. При конфликте expected ключ и история сохраняются
     /// без изменений. Db — ошибка базы.
     pub async fn set_checked(
-        &self, name: &str, scope: Scope, value: Option<Value>, by: &str,
-        expected: Option<Option<Value>>,
-    ) -> Result<Option<Change>, SetError> {
-        // Решение 770: правила списка валют биржи (settings/venue_quotes.rs).
-        super::venue_quotes::allowed(self, name, &scope, value.as_ref()).map_err(SetError::Invalid)?;
-        if let (super::venue_quotes::LIST, Scope::Venue(id), Some(v)) = (name, &scope, &value)
-            && !self.pinned
-            && !id.trim().is_empty()
-            && expected.as_ref().is_none_or(|e| *e == self.get_exact(name, &scope))
-        {
-            super::venue_quotes::before_list(self, id, v, by).await?;
-        }
-        self.write(name, scope, value, by, expected).await
-    }
-
-    /// Запись, как описано у set_checked, без правил списка валют: их вызывает он сам и settings/venue_quotes.rs before_list.
-    pub(super) async fn write(
         &self, name: &str, scope: Scope, value: Option<Value>, by: &str,
         expected: Option<Option<Value>>,
     ) -> Result<Option<Change>, SetError> {
@@ -337,10 +314,6 @@ impl Store {
         if expected.as_ref().is_some_and(|value|value!=&old){return Err(conflict());}
         if old == new {
             return Ok(None);
-        }
-        // Решение 770: у биржи был список валют — основная хранит смысл старых записей (под замком записи).
-        if let Some(why) = super::venue_quotes::frozen(self, name, &scope, new.as_ref()) {
-            return Err(SetError::Invalid(why));
         }
         let at = Utc::now();
         let (n, sk, by_s, at_s) = (

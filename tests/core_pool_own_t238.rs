@@ -103,8 +103,6 @@ fn dir(r: &Value, a: &str, b: &str) -> Direction {
         asset: asset(r),
         buy_on: VenueId(a.into()),
         sell_on: VenueId(b.into()),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     }
 }
 
@@ -197,13 +195,11 @@ fn sale(r: &Value, id: &str) -> TradeResult {
             asset: asset(r),
             side: Side::Sell,
             qty: dv(s, "qty"),
-            worst_price: arb::core::types::OwnPx::for_test(dv(s, "worst")),
+            worst_price: dv(s, "worst"),
             deal_id: id.into(),
             route: Some(route(r, s["route_block"].as_u64().unwrap())),
             exit_position: true,
             remeasure: None,
-            cash: arb::core::types::Cash::Base,
-            client_id: None,
         },
         status: TradeStatus::Filled,
         filled_qty: dv(s, "qty"),
@@ -245,8 +241,6 @@ fn quote_at(r: &Value, block: u64) -> Quote {
         signal_route: None,
         pick: None,
         at: Utc::now(),
-        cash: arb::core::types::Cash::Base,
-        raw: None,
     }
 }
 

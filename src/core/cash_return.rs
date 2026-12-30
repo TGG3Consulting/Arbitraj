@@ -57,16 +57,29 @@ pub fn route_asset(core: &Core, venue: &VenueId, to: &VenueId, own: Own) -> Resu
             venue.0, to.0
         ));
     }
-    let ticker = crate::settings::venue_quotes::base(&core.inner.deps.settings, At { venue: Some(&venue.0), coin: None })
+    let ticker = core
+        .inner
+        .deps
+        .settings
+        .text(
+            "venue.quote_asset",
+            At {
+                venue: Some(&venue.0),
+                coin: None,
+            },
+        )
         .map_err(|e| e.message)?;
     // Живой бот 29.11.2026: одно правило сети возврата для перегона и расчёта направления (cash_chain.rs, dirctx.rs).
     let (network, tag) = super::cash_chain::route(core, venue, to, own)?;
     let network = &network;
     // Этот путь проводит USDT. Вернуть USDC можно лишь с отдельным подтверждённым обменом.
-    let other = crate::settings::venue_quotes::own(&core.inner.deps.settings, to);
+    let other = core.inner.deps.settings.get_exact(
+        "venue.quote_asset",
+        &crate::settings::scope::Scope::Venue(to.0.clone()),
+    );
     // Решение 530: переводится только валюта сети перевода.
     let net = super::net_cash::of_tag(core, tag.as_ref())?;
-    super::settlement::direct_return(&net, &ticker, other.as_deref())?;
+    super::settlement::direct_return(&net, &ticker, other.as_ref().and_then(|v| v.as_str()))?;
     let addr = super::net_ready::usdt_of(core, network, tag.as_ref())?;
     if (from_dex || to_dex)
         && let Some(bound) = super::settlement_market::configured(core, network)?
@@ -135,7 +148,6 @@ pub(super) async fn relay_try(
     // Решение 236: газ кошелька DEX (BNB) — в USDT по живой цене; комиссия в USDT уже в «ушло − зачислено».
     let (fee_usd, fee_note) = match super::deal_return_cost::fee_usd(
         core,
-        id,
         from,
         &a.ticker,
         sent.fee.as_ref(),

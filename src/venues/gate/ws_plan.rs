@@ -16,7 +16,7 @@
 
 use serde_json::json;
 
-use crate::core::types::Pair;
+use crate::core::types::Asset;
 
 use super::depth::{self, BOOK_CHANNEL};
 use super::fast_pick::Fast;
@@ -25,7 +25,7 @@ use super::ws::Cfg;
 
 /// Очередь подписок соединения.
 pub struct Plan<'a> {
-    assets: &'a [(Pair, String)],
+    assets: &'a [(Asset, String)],
     levels: u64,
     interval: String,
     /// Подписок на пару: 2 (снимки и spot.obu) или 1 (только снимки).
@@ -35,8 +35,8 @@ pub struct Plan<'a> {
 }
 
 impl<'a> Plan<'a> {
-    /// Принимает: пары соединения (пара, символ Gate), настройки соединения. Ошибок нет.
-    pub fn new(assets: &'a [(Pair, String)], cfg: &Cfg) -> Self {
+    /// Принимает: пары соединения (монета, символ Gate), настройки соединения. Ошибок нет.
+    pub fn new(assets: &'a [(Asset, String)], cfg: &Cfg) -> Self {
         Self {
             assets,
             levels: cfg.levels,

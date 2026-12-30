@@ -20,7 +20,7 @@ use std::time::Duration;
 use serde_json::json;
 use tokio::sync::mpsc;
 
-use crate::core::types::Pair;
+use crate::core::types::Asset;
 use crate::gateway::events::MarketEvent;
 use crate::settings::wait::{Note, until_ok};
 use crate::storage::journal::Level;
@@ -32,14 +32,14 @@ use super::subs::{Parts, Subs};
 /// Код записей журнала.
 const CODE: &str = "venue.symbols";
 
-/// Цикл обновления. Принимает: подписку, части адаптера, пары подписки, канал событий, снимок пар подписки.
+/// Цикл обновления. Принимает: подписку, части адаптера, монеты подписки, канал событий, снимок пар подписки.
 /// Работает, пока задачу не остановят (новая подписка). Не задан venue.symbols_refresh_s — запись в журнал и выход
 /// (подписка без него и не начнётся: market.rs → symbols.ensure_fresh). Ошибки запроса — в журнал, прежний справочник
 /// остаётся, повтор через период.
 pub async fn run(
     subs: Subs,
     p: Parts,
-    assets: Vec<Pair>,
+    assets: Vec<Asset>,
     out: mpsc::Sender<MarketEvent>,
     mut last: Snapshot,
 ) {
@@ -72,7 +72,7 @@ pub async fn run(
             send(&p, &out, &last).await;
             continue;
         }
-        let now = Snapshot::of_pairs(&p.symbols, &assets);
+        let now = Snapshot::build(&p.symbols, &assets);
         if now == last {
             send(&p, &out, &now).await;
             continue;
@@ -80,7 +80,7 @@ pub async fn run(
         let changes = now.changes(&last);
         let books_changed = now.books != last.books;
         let m = format!(
-            "Справочник пар Bybit изменился у {} пар{}",
+            "Справочник пар Bybit изменился у {} монет{}",
             changes.len(),
             if books_changed {
                 " — пересподписка стаканов"

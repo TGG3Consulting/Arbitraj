@@ -10,8 +10,6 @@
 //! они уходят по очереди в этой же задаче и одной части учёта (cash_return_pieces.rs); без кусков — как раньше.
 //! Решение 731: вывод закрыт биржей до известного срока — повторы заданы: сразу «ждёт повтора» без потраченной попытки (переживает
 //! перезапуск), не заданы — ждём здесь.
-//! Решение 770: основная валюта биржи — не та, в которой получена выручка (cash_return_drift.rs): первая попытка не отправляется, «ждёт
-//! повтора» (и куски) или «не вернулись».
 //! Возврата путём денежного круга нет (решение 03.12.2026, шаг 4, часть 1): каждая часть — прямой перегон.
 //! Кто вызывает: core/cash_return_deal.rs (prepare создаёт Job), core/ledger.rs (finish запускает после сохранения),
 //! coin_group_flush.rs (start_recorded — общий возврат группы).
@@ -23,7 +21,6 @@ use rust_decimal::Decimal;
 use crate::core::types::{ChainId, DexAccountId, VenueId};
 use crate::gateway::urgency::{self, Urgency};
 
-use super::cash_return_parts::Spot;
 use super::cash_return_state as st;
 use super::engine::{Core, lk};
 
@@ -32,8 +29,7 @@ use super::engine::{Core, lk};
 pub struct Job {
     pub(super) deal: String,
     pub(super) amount: Decimal,
-    /// Место части: площадка, где лежат деньги, и номер.
-    pub(super) from: Spot,
+    pub(super) from: VenueId,
     pub(super) to: VenueId,
     pub(super) acc: Option<DexAccountId>,
     /// Решение 394 (ревью 3, Б1): куски общего возврата группы по очереди (сумма = amount); пусто — один вывод.
@@ -61,27 +57,18 @@ impl Job {
         if self.pieces.len() > 1 {
             return st::mark_not_returned(core, &self.deal, self.amount, &self.from, st::Why::unsent(why)).await;
         }
-        wait(core, &self.deal, self.amount, (&self.from, &self.to), why).await;
-    }
-
-    /// Решение 770: можно ли отправлять часть в нынешней основной валюте биржи (cash_return_drift.rs). Нельзя — состояние части уже
-    /// поставлено: «ждёт повтора» (и куски: продолжатся сами, cash_return_retry.rs) или «не вернулись». Возвращает: true — нельзя. Ошибок нет.
-    async fn held(&self, core: &Core) -> bool {
-        use super::cash_return_drift::{Verdict, stop, verdict};
-        match verdict(core, &self.deal, &self.from).await {
-            Verdict::Go => return false,
-            Verdict::Wait(why) => wait(core, &self.deal, self.amount, (&self.from, &self.to), &why).await,
-            Verdict::Never(cur, why) => stop(core, &self.deal, self.amount, &self.from, cur, &why).await,
+        let (way, e) = ((&self.from, &self.to), super::op_error::OpError::from(why.to_string()));
+        if super::cash_return_retry::fail(core, &self.deal, self.amount, way, 0, &e).await {
+            super::cash_return_retry::schedule(core, &self.deal, &self.from);
         }
-        true
     }
 
     /// Решение 731: вывод закрыт, а повторы заданы и части с вводом человека нет — причина для «ждёт повтора». None — попытка идёт. Ошибок нет.
     fn shut(&self, core: &Core) -> Option<String> {
-        super::cash_return_retry::plan(core, &self.from.at)?;
-        let why = super::withdraw_closed_cash::refusal(core, &self.from.at)?;
+        super::cash_return_retry::plan(core, &self.from)?;
+        let why = super::withdraw_closed_cash::refusal(core, &self.from)?;
         // Часть с вводом «Продано вручную» сам бот не повторяет (решение 587) — она ждёт на месте.
-        let own = lk(&core.inner.deals).get(&self.deal).is_some_and(|d| d.human_sales.iter().all(|h| h.venue != self.from.at));
+        let own = lk(&core.inner.deals).get(&self.deal).is_some_and(|d| d.human_sales.iter().all(|h| h.venue != self.from));
         own.then_some(why)
     }
 
@@ -97,16 +84,11 @@ impl Job {
                 from: self.from.clone(),
                 done: false,
             };
-            // Решение 770: уходит только та валюта, в которой получена выручка.
-            if Box::pin(self.held(&c)).await {
-                guard.done = true;
-                return;
-            }
             // Решение 394 (ревью 3, Б1): куски — по очереди, одна часть учёта (cash_return_pieces.rs).
             if self.pieces.len() > 1 {
                 return Box::pin(super::cash_return_pieces::run(&c, &self, &mut guard)).await;
             }
-            let id = super::relay_owner::relay_id(&self.deal, self.from.no, "u");
+            let id = format!("{}u", self.deal);
             let acc = self.acc.as_ref();
             // Решение 163: повторы заданы — сбой первой попытки известит итог повторов, а не usdt.relay_failed.
             let way = (&self.from, &self.to);
@@ -115,17 +97,12 @@ impl Job {
                 guard.done = true;
                 return self.refused(&c, &why).await;
             }
-            super::withdraw_closed_cash::opened(&c, &self.from.at, &format!("Возврат USDT {id}")).await;
-            // Пока ждали конца закрытия вывода, основную валюту могли сменить.
-            if Box::pin(self.held(&c)).await {
-                guard.done = true;
-                return;
-            }
-            let res = if super::cash_return_retry::plan(&c, &self.from.at).is_some() {
-                super::cash_return::relay_try(&c, &id, &self.from.at, &self.to, acc, self.amount, own)
+            super::withdraw_closed_cash::opened(&c, &self.from, &format!("Возврат USDT {id}")).await;
+            let res = if super::cash_return_retry::plan(&c, &self.from).is_some() {
+                super::cash_return::relay_try(&c, &id, &self.from, &self.to, acc, self.amount, own)
                     .await
             } else {
-                super::cash_return::relay(&c, &id, &self.from.at, &self.to, acc, self.amount, own)
+                super::cash_return::relay(&c, &id, &self.from, &self.to, acc, self.amount, own)
                     .await
             };
             guard.done = true;
@@ -135,12 +112,12 @@ impl Job {
                     let note = format!(
                         "USDT вернулись: {} {} → {}, зачислено {}{}",
                         self.amount,
-                        self.from.at.0,
+                        self.from.0,
                         self.to.0,
                         r.credited,
-                        r.tail(&super::quote_unit::of(&c, &self.from.at))
+                        r.tail(&super::quote_unit::of(&c, &self.from))
                     );
-                    let state = r.done(self.amount, &self.from, self.to);
+                    let state = r.done(self.amount, self.from, self.to);
                     st::set(&c, &self.deal, state, &note).await;
                 }
                 // Решение 163: исход неизвестен, вывод мог уйти, повторов нет — «не вернулись» (cash_return_retry::fail).
@@ -155,22 +132,13 @@ impl Job {
     }
 }
 
-/// Перевод не начат: часть «ждёт повтора» с причиной, повторы usdt.return_retry_*; не заданы — «не вернулись» со страховкой.
-/// Принимает: ядро, сделку, сумму части, откуда и куда, причину. Ошибок нет.
-pub(super) async fn wait(core: &Core, deal: &str, amount: Decimal, way: (&Spot, &VenueId), why: &str) {
-    let e = super::op_error::OpError::from(why.to_string());
-    if super::cash_return_retry::fail(core, deal, amount, way, 0, &e).await {
-        super::cash_return_retry::schedule(core, deal, way.0);
-    }
-}
-
 /// Страховка на случай, если задача перегона оборвалась (паника) до итога: «не вернулись» на amount (у кусков —
 /// остаток, cash_return_pieces.rs). Ошибок нет.
 pub(super) struct Guard {
     core: Core,
     deal: String,
     pub(super) amount: Decimal,
-    from: Spot,
+    from: VenueId,
     pub(super) done: bool,
 }
 

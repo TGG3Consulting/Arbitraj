@@ -47,11 +47,11 @@ async fn worst_now(core: &Core, deal: &Deal) -> Option<Decimal> {
     let (v, a) = (&deal.at, deal.held_asset());
     let w = match book {
         Some(b) => super::worst::worst_of(v, &b, Side::Sell, deal.qty).ok()?,
-        None => super::worst::worst_order(core, v, a, &crate::core::types::Cash::Base, Side::Sell, deal.qty, q.avg_price)
+        None => super::worst::worst_order(core, v, a, Side::Sell, deal.qty, q.avg_price)
             .await
             .ok()?,
     };
-    Some(w.price.get())
+    Some(w.price)
 }
 
 #[cfg(test)]

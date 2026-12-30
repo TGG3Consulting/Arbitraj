@@ -48,8 +48,6 @@ pub(super) fn record(core: &Core, key: &str) -> Result<(RecordKind, Deal), Strin
     match prefix {
         "a" => lk(&core.inner.alerts)
             .get(id)
-            // Решение 695: идёт сверка после отказа вывода — цену не считаем: доля посчиталась бы по пыли на Spot.
-            .filter(|(a, _)| a.balance_recovery.is_none())
             .map(|(_, d)| (RecordKind::Alert, d.clone())),
         "d" => lk(&core.inner.deals).get(id).filter(|d| d.step == Step::Halted).map(|d| (RecordKind::Halted, d.clone())),
         _ => None,

@@ -61,14 +61,6 @@ impl Mids {
         )))
     }
 
-    /// Решение 770: копия для продажи за валюту `sold` — она уже не промежуточная, а расчётная монета площадки `home` становится ею. Ошибок нет.
-    pub(in super::super) fn sold_for(&self, sold: Address, home: Mid) -> Mids {
-        let mut v = self.0.read().unwrap_or_else(|p| p.into_inner()).clone();
-        v.retain(|m| m.address != sold && m.address != home.address);
-        v.push(home);
-        Mids(Arc::new(RwLock::new(v)))
-    }
-
     /// Список, если промежуточные монеты сейчас включены (dex.intermediate_enabled = да; выключение действует сразу,
     /// новые адреса — после пересборки подписки). Ошибок нет: не задано или выключено — пусто.
     pub fn active(&self, ctx: &Ctx) -> Vec<Mid> {

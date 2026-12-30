@@ -42,8 +42,10 @@ pub async fn trade(
         Some(p) => p,
         None => order_rules::ready(ctx, symbols, &req).await?,
     };
-    crate::venues::own_id::unchanged(&req, p.qty).map_err(|e| ctx.tag(e))?;
-    let pending = found(&p, &req);
+    let pending = PendingRef {
+        sent_at_s: Some(chrono::Utc::now().timestamp()),
+        ..PendingRef::order(&p.symbol, &p.client_id, p.qty)
+    };
     let placed = rest::signed(
         ctx,
         Method::POST,
@@ -74,7 +76,7 @@ pub async fn trade(
                 None => return Err(e.pending(pending)),
             }
         }
-        Err(e) => return Err(crate::venues::own_id::refused(e, &req)),
+        Err(e) => return Err(e),
     };
     let known = pending.with_ref(&order_id);
     let state = match order_state::settle(ctx, &order_id).await {
@@ -125,24 +127,4 @@ pub fn cancel_note(symbol: &str, order_id: &str, s: &Value) -> Option<(Level, St
             "Poloniex {symbol}: ордер {order_id} ({state}) снят биржей, cancelReason {code}: {why}"
         ),
     ))
-}
-
-/// «Чем найти» ордер, если исход окажется неизвестен (решение 231). Ошибок нет.
-fn found(p: &order_rules::Prepared, req: &TradeRequest) -> PendingRef {
-    PendingRef {
-        sent_at_s: Some(chrono::Utc::now().timestamp()),
-        ..PendingRef::order(&p.symbol, &p.client_id, p.qty, &req.cash)
-    }
-}
-
-/// Решение 770: ордер обмена до отправки — те же правила и округление, что у trade; ордера нет. Возвращает: запрос со своим ID для trade и «чем найти» для
-/// базы. Ошибки: как у проверки ордера — ордер не ставился.
-pub async fn prepare(
-    ctx: &Ctx,
-    symbols: &Symbols,
-    req: TradeRequest,
-) -> GatewayResult<(TradeRequest, PendingRef)> {
-    let p = order_rules::ready(ctx, symbols, &req).await?;
-    let found = found(&p, &req);
-    Ok(crate::venues::own_id::prepared(req, found))
 }

@@ -83,8 +83,6 @@ pub async fn run(core: Core, pot: String, cfg: Cfg, mut claim: Claim, _run: Runn
         asset: p.base.clone(),
         buy_on: v.clone(),
         sell_on: v.clone(),
-        buy_cash: crate::core::types::Cash::Base,
-        sell_cash: crate::core::types::Cash::Base,
     };
     let mut deal = super::ledger::open(&core, &dir, plan, Decimal::ZERO, Some(acc.clone()));
     deal.step = Step::Selling;
@@ -118,13 +116,11 @@ pub async fn run(core: Core, pot: String, cfg: Cfg, mut claim: Claim, _run: Runn
         asset: p.base.clone(),
         side: Side::Sell,
         qty: q,
-        worst_price: crate::core::types::OwnPx::new(worst),
+        worst_price: worst,
         deal_id: deal.id.clone(),
         route: quote.route.clone(),
         exit_position: false,
         remeasure: None,
-        cash: crate::core::types::Cash::Base,
-        client_id: None,
     };
     let (c2, v2, token) = (core.clone(), v.clone(), cfg.token);
     let check = move || {

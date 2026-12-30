@@ -19,7 +19,7 @@ use chrono::TimeZone;
 use serde_json::Value;
 use tokio::time::Instant;
 
-use crate::core::types::{OrderBook, Pair};
+use crate::core::types::{Asset, OrderBook};
 use crate::gateway::feed_health::BookPrint;
 use crate::storage::journal::Level;
 
@@ -46,7 +46,7 @@ impl<'a> Sess<'a> {
             }
         };
         let asset = self.by_symbol.get(symbol.as_str()).copied()?;
-        self.feed.frame(&asset.ticker, asset.cash());
+        self.feed.frame(&asset.ticker);
         let f = self.fast.as_mut()?;
         let applied = f.local.entry(symbol.clone()).or_default().apply(u);
         self.after(&symbol, asset, applied).await
@@ -71,7 +71,7 @@ impl<'a> Sess<'a> {
     pub async fn reconcile(
         &mut self,
         symbol: &str,
-        asset: &'a Pair,
+        asset: &'a Asset,
         snap: &OrderBook,
     ) -> Option<End> {
         let at = snap.exchange_time?.timestamp_millis();
@@ -89,7 +89,7 @@ impl<'a> Sess<'a> {
     pub(super) async fn after(
         &mut self,
         symbol: &str,
-        asset: &'a Pair,
+        asset: &'a Asset,
         a: Applied,
     ) -> Option<End> {
         match a {
@@ -104,7 +104,7 @@ impl<'a> Sess<'a> {
     }
 
     /// Стакан изменился: сверка с ждущим снимком, затем ядру, если время известно и не старее отданного.
-    async fn fresh(&mut self, symbol: &str, asset: &'a Pair) -> Option<End> {
+    async fn fresh(&mut self, symbol: &str, asset: &'a Asset) -> Option<End> {
         let levels = self.levels;
         let f = self.fast.as_mut()?;
         let lb = f.local.get(symbol)?;
@@ -120,12 +120,11 @@ impl<'a> Sess<'a> {
         }
         let book = OrderBook {
             venue: self.ctx.venue(),
-            asset: asset.asset().clone(),
+            asset: asset.clone(),
             bids,
             asks,
             exchange_time: chrono::Utc.timestamp_millis_opt(time).single(),
             received_at: chrono::Utc::now(),
-            cash: asset.cash().clone(),
         };
         if !self.newer(symbol, &book) {
             return None;
@@ -135,7 +134,7 @@ impl<'a> Sess<'a> {
             fast_log::note(
                 self.ctx,
                 Ev::ToFast,
-                &asset.to_string(),
+                &asset.ticker,
                 "стакан синхронизирован",
             );
         }
@@ -143,15 +142,15 @@ impl<'a> Sess<'a> {
     }
 
     /// Расхождение со снимком: счётчик и переход на снимки. Возвращает: как on_incr.
-    async fn diverged(&mut self, symbol: &str, asset: &'a Pair, why: &str) -> Option<End> {
-        fast_log::note(self.ctx, Ev::Diverge, &asset.to_string(), why);
+    async fn diverged(&mut self, symbol: &str, asset: &'a Asset, why: &str) -> Option<End> {
+        fast_log::note(self.ctx, Ev::Diverge, &asset.ticker, why);
         self.fallback(symbol, asset, why).await
     }
 
     /// Что делает: пара на снимках: локальный стакан сброшен, новый снимок REST не раньше паузы; если ядру шёл быстрый
     /// стакан — сразу последний кадр снимков (не старше venue.book_stale_ms и не старее отданного) или снятие стакана.
-    /// Принимает: символ, пару, причину. Возвращает: как on_incr.
-    pub async fn fallback(&mut self, symbol: &str, asset: &'a Pair, why: &str) -> Option<End> {
+    /// Принимает: символ, монету, причину. Возвращает: как on_incr.
+    pub async fn fallback(&mut self, symbol: &str, asset: &'a Asset, why: &str) -> Option<End> {
         let f = self.fast.as_mut()?;
         let was = f.on.remove(symbol);
         f.local
@@ -163,7 +162,7 @@ impl<'a> Sess<'a> {
             .insert(symbol.to_string(), Instant::now() + f.pause);
         let snap = f.snap.get(symbol).cloned();
         let ev = if was { Ev::ToSnap } else { Ev::ResyncFail };
-        fast_log::note(self.ctx, ev, &asset.to_string(), why);
+        fast_log::note(self.ctx, ev, &asset.ticker, why);
         if !was {
             return None;
         }
@@ -175,7 +174,7 @@ impl<'a> Sess<'a> {
         match usable {
             Some(b) => self.give(symbol, b),
             None => {
-                invalidate(self.ctx, self.books, self.out, asset);
+                invalidate(self.ctx, self.books, self.out, &asset.ticker);
                 None
             }
         }

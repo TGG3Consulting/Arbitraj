@@ -138,7 +138,7 @@ pub async fn pinned(q: &Quoting, pools: &[PoolRef], first: GatewayError) -> Gate
             // Ревью 2 (Н4): в причине — пул, который не прочитался.
             let reads = mems.iter().map(|m| async move {
                 // Решение 581 (Б1): формула — попутчиком лесенки, без новых запросов (pools/order_read.rs refresh).
-                order_read::refresh(ctx, q.tokens.home(), &q.reg, m, block)
+                order_read::refresh(ctx, &q.tokens, &q.reg, m, block)
                     .await
                     .map_err(|e| format!("{} {}: {}", m.family.title, m.ticker, e.message))
             });
@@ -155,7 +155,7 @@ pub async fn pinned(q: &Quoting, pools: &[PoolRef], first: GatewayError) -> Gate
         .collect();
     // Ревью Б1: ошибка памяти — только доказанная (логи узла, сравнение на H), фоном, не задерживая сделку.
     for (m, g) in mems.iter().zip(&got) {
-        quoter_refetch_proof::spawn(ctx, (q.tokens.home(), &q.reg), m, (block, g), (KIND, true));
+        quoter_refetch_proof::spawn(ctx, (&q.tokens, &q.reg), m, (block, g), (KIND, true));
     }
     let msg = format!(
         "{}; пулы доли перечитаны на блоке {block}, пересчёт по ним и сверка с квотером на том же блоке \

@@ -26,8 +26,7 @@
 
 use std::collections::HashMap;
 
-use crate::core::types::Pair;
-use crate::gateway::feed_health::{self, FeedHealth, On};
+use crate::gateway::feed_health::FeedHealth;
 
 use super::feed_confirm::{QuietCfg, Told};
 use super::feed_watch_action::Action;
@@ -38,8 +37,8 @@ use super::feed_watch_logic::{Cfg, State};
 pub struct LogGate {
     /// venue.feed_watch_log_ms; None — не задана.
     pub every: Option<i64>,
-    /// (соединение, пара, вид решения) → когда строка писалась (unix мс).
-    last: HashMap<(String, On, &'static str), i64>,
+    /// (соединение, тикер, вид решения) → когда строка писалась (unix мс).
+    last: HashMap<(String, String, &'static str), i64>,
     summary_at: Option<i64>,
     resubs: usize,
     recovered: usize,
@@ -61,12 +60,12 @@ impl LogGate {
         self.rest_queue_ms = self.rest_queue_ms.max(queue_ms);
     }
 
-    /// Писать ли строку решения по паре. Принимает: соединение, пару, вид решения, прежнее правило (смена состояния,
+    /// Писать ли строку решения по паре. Принимает: соединение, тикер, вид решения, прежнее правило (смена состояния,
     /// первая попытка круга), сейчас (unix мс). Возвращает: true — писать. Ошибок нет.
     pub fn pair(
         &mut self,
         conn: &str,
-        pair: &Pair,
+        ticker: &str,
         kind: &'static str,
         changed: bool,
         now: i64,
@@ -74,7 +73,7 @@ impl LogGate {
         let Some(every) = self.every else {
             return changed;
         };
-        let key = (conn.to_string(), feed_health::on(pair), kind);
+        let key = (conn.to_string(), ticker.to_string(), kind);
         if self.last.get(&key).is_some_and(|&t| now - t < every) {
             return false;
         }
@@ -129,7 +128,7 @@ impl LogGate {
             n[0] += 1;
             n[1] += usize::from(k.alive_ms.is_some_and(|a| now - a <= c.live_ms));
             for p in &k.pairs {
-                let key = (k.conn.clone(), p.on());
+                let key = (k.conn.clone(), p.ticker.clone());
                 if p.last_ms.is_some_and(|l| now - l <= dead_after) {
                     n[2] += 1;
                     continue;

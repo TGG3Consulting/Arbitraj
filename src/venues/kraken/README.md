@@ -55,7 +55,7 @@
 | `reply.rs` | Разбор {error, result} и ответов Funding; паузы «private», «trade», путь — после «Rate limit exceeded» / Throttled |
 | `errors.rs` | Строки ошибок Kraken → единые коды; текст «Kraken, ошибка …» (notify/reason.rs, решение 164). Отказы вывода (решение 253, дополнение t82): в spot-errors кодов адреса и аккаунта у вывода нет — без изменений |
 | `num.rs` | Числа и поля без потери точности; суммы Funding {asset, amount} / {asset_amount} |
-| `symbols.rs`, `symbols_parse.rs` | Ключ — монета и валюта пары (решение 770). Справочник `AssetPairs`: wsname, tick_size, lot_decimals, pair_decimals, ordermin, costmin, status |
+| `symbols.rs`, `symbols_parse.rs` | Справочник `AssetPairs`: wsname, tick_size, lot_decimals, pair_decimals, ordermin, costmin, status |
 | `pairs.rs`, `pairs_watch.rs`, `subs.rs`, `market.rs` | Снимок пар и SpotPairs, фоновое обновление, подписка по соединениям |
 | `fees.rs` | Ставки `TradeVolume` пачками пар (fee в процентах) фоном |
 | `methods.rs`, `networks_parse.rs`, `wallet.rs` | Методы Funding (все страницы / одна монета) + `Assets`: сети монет, адрес контракта, комиссия, минимумы, method_id |

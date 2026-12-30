@@ -7,7 +7,7 @@ use super::{
     size::{Curve, Found},
     size_memo::Memo,
 };
-use crate::core::types::{CostKind, Direction, PoolKind, Side};
+use crate::core::types::{CostKind, Direction, PoolKind};
 use chrono::{DateTime, Utc};
 use futures_util::FutureExt;
 use rust_decimal::{Decimal, MathematicalOps};
@@ -19,9 +19,8 @@ const MAX_POINTS: usize = 300;
 #[derive(Default)]
 pub(super) struct Cache(VecDeque<(Direction, Arc<Samples>)>);
 
-/// Отметка рынка точек кривой: время стакана пары направления (решение 770: своей пары) и поколение пулов. Публична для теста.
 #[derive(Clone, Copy, PartialEq)]
-pub struct Stamp {
+pub(super) struct Stamp {
     book: DateTime<Utc>,
     pools: u64,
 }
@@ -76,20 +75,14 @@ pub(super) fn enabled(core: &Core, cx: &DirCtx) -> bool {
             .flag(super::precheck_fast::FAST, Default::default())
             .unwrap_or(false)
 }
-/// Отметка рынка направления сейчас. Принимает: ядро, контекст. None — стакана пары или адреса монеты нет. Ошибок нет.
-pub fn stamp(core: &Core, cx: &DirCtx) -> Option<Stamp> {
+pub(super) fn stamp(core: &Core, cx: &DirCtx) -> Option<Stamp> {
     let token = cx.dir.asset.contract?;
     let (cex, ticker, dex) = if cx.pair_a.is_some() {
         (&cx.dir.buy_on, &cx.a.ticker, &cx.dir.sell_on)
     } else {
         (&cx.dir.sell_on, &cx.b.ticker, &cx.dir.buy_on)
     };
-    // Время кадра: цена не нужна.
-    let cash = if cx.pair_a.is_some() { &cx.dir.buy_cash } else { &cx.dir.sell_cash };
-    let book = {
-        let market = crate::market_rd!(core.inner.market);
-        super::ask::own_book(&market, cex, ticker, cash)?.at()
-    };
+    let book = crate::market_rd!(core.inner.market).book(cex, ticker)?.received_at;
     let pools = lk(&core.inner.quote_cache).generation(dex, token);
     Some(Stamp { book, pools })
 }
@@ -219,10 +212,13 @@ pub(super) async fn alternative(
     let bids = if samples.risk_only {
         Vec::new()
     } else {
-        let market = crate::market_rd!(core.inner.market);
-        // Решение 770: точки кривой — в валюте сети, и строки стакана пары — тоже. Нет K — подсказки нет, идёт полный расчёт.
-        let (v, cash) = (&cx.dir.sell_on, &cx.dir.sell_cash);
-        super::ask::unit_rows(&market, v, &cx.b.ticker, cash, Side::Sell, 64, cx.unit.as_ref())?
+        crate::market_rd!(core.inner.market)
+            .book(&cx.dir.sell_on, &cx.b.ticker)?
+            .bids
+            .iter()
+            .take(64)
+            .cloned()
+            .collect()
     };
     let model = Model {
         keep,

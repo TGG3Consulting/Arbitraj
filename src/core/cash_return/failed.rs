@@ -32,7 +32,7 @@ pub fn todo(from: &VenueId, to: &VenueId, e: &OpError) -> String {
 pub fn deal_button(core: &Core, relay: &str, from: &VenueId) -> Option<Act> {
     let id = crate::core::cash_return_hold::owner_of(core, relay)?;
     let deals = lk(&core.inner.deals);
-    let part = crate::core::cash_return_parts::key(deals.get(&id)?, crate::core::relay_owner::spot(&id, relay, from));
+    let part = crate::core::cash_return_parts::key(deals.get(&id)?, from);
     let key = ManualRecord::key_of(RecordKind::UsdtReturn, &part);
     Some(act("Перегнать", format!("usdt_retry:{key}")))
 }

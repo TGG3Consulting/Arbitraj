@@ -202,11 +202,11 @@ fn wide_price_never_flatters_smaller_size() {
         let way = t.way(("bsc_dex", ""), ("bingx", "USDC"));
         t.sized();
         let p = planned(&t, &way).await;
-        // Лимит 5000 USDT × продажа 1,02 / покупка 1 / K(USDC) 0,9990; приход 1008,1905 USDC — в окончательном расчёте.
+        // Лимит 5000 USDT × продажа 1,02 / покупка 1 / K(USDC) 0,9990. Окончательный расчёт — на выручку по лучшей цене без комиссии: 1009,2 USDC.
         let asked: Vec<_> = t.sized().iter().map(|q| q.round_dp(6)).collect();
         assert_eq!(asked.first(), Some(&d("5105.105105")), "{asked:?}");
-        assert!(asked[1..].iter().all(|q| *q <= d("1008.1905")) && asked.len() <= 3, "{asked:?}");
-        assert_eq!((p.qty, p.profit_usd.round_dp(6)), (d("1000"), d("5.844223")));
+        assert_eq!(asked[1..], [d("1009.2")]);
+        assert_eq!((p.qty, p.profit_usd.round_dp(6)), (d("1000"), d("5.843206")));
         let sized = p.size.as_ref().unwrap().profit;
         assert!(sized < p.profit_usd && sized > Decimal::ZERO, "подбор: {sized}");
     });

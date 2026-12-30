@@ -161,6 +161,7 @@ pub async fn rebuild(core: &Core) {
     if *rd(&inner.cash_addr) != cash {
         *wr(&inner.cash_addr) = cash;
     }
+    super::cash_route_warm::kick(core);
     // Решение 129: справочник не изменился (тот же список, тот же USDT) — карту тикеров, справочник и «Живой экран» не
     // трогаем; подписки всё равно сверяются (повтор неудавшейся подписки идёт по толчку пересборки).
     let same = same_other

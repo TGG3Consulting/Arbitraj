@@ -116,3 +116,26 @@ fn missing_intermediate_is_named() {
         assert!(e.contains("USDC — продажа на DEX за USDC: добавьте USDC в промежуточные монеты сети (dex.intermediate_tokens)"), "{e}");
     });
 }
+
+/// Н1: до первой сделки площадка спрошена об обмене каждой валюты возврата из промежуточных — кошельком строки маппинга и по снимку, без живой котировки. Списка
+/// валют нет — вопросов нет.
+#[test]
+fn return_currencies_are_warmed_before_deals() {
+    big(async {
+        for (list, want) in [(&["USDT", "USDC", "FDUSD"][..], vec!["USDC"]), (&[], vec![])] {
+            let t = Desk::new(&format!("sale-warm-{}", list.len()), BSC, "USDT", list).await;
+            t.wallet(&["USDC"]).await;
+            if list.is_empty() {
+                t.nets(&[]);
+            }
+            t.price("bsc_dex", "USDC", "USDT", "0.9988");
+            t.asked();
+            t.sized();
+            arb::core::cash_route_warm::run(&t.core).await;
+            let all = t.asked();
+            assert_eq!(all.iter().map(|q| q.coin.as_str()).collect::<Vec<_>>(), want);
+            assert!(all.iter().all(|q| q.at == "bsc_dex" && q.snap && !q.last));
+            assert_eq!(t.sized().len(), want.len());
+        }
+    });
+}

@@ -55,7 +55,7 @@ pub fn advice(core: &Core, d: &Deal) -> Option<String> {
 }
 
 /// Что делает: закрывает своими задачами сделки, ждавшие K, который уже есть. Не ждёт их. Принимает: ядро. Ошибок нет.
-pub(super) fn wake(core: &Core) {
+pub(in crate::core) fn wake(core: &Core) {
     let ids = super::unsettled::ids(core);
     let found: Vec<Deal> = {
         let deals = lk(&core.inner.deals);

@@ -283,6 +283,9 @@ fn waiting_deal_with_coins_is_valued_when_rate_comes() {
             let mut x = sold(id, "7");
             ledger::finish(&core, &mut x, step, "составлено").await;
             assert_eq!((x.step, x.provisional_usd), (step, None));
+            if step == Step::TakenOver {
+                held(&core, x);
+            }
         }
         let r = core.control();
         assert_eq!((r.day.result_usd, r.day.waits_k.len(), r.daily_stop), (Decimal::ZERO, 2, false));
@@ -338,7 +341,7 @@ fn late_rate_adds_money_not_profit() {
         set(&core, "risk.drawdown_max_usd", Scope::Global, json!("10")).await;
         let s = snap(&core).await;
         assert_eq!((s.base_usd, s.missing), (d("400"), vec![("USDC".to_string(), d("200"))]));
-        until("фоновые слепки сняты", || core.control().day.draw_want.is_empty()).await;
+        until("фоновый слепок снят", || !core.control().day.draw_want.contains_key(P)).await;
         loss(&core, "l1", "15").await;
         let state = || core.control().day.draw[P].clone();
         assert_eq!((state().balance_usd, state().peak_usd), (d("385"), d("400")));
@@ -364,12 +367,12 @@ fn dust_without_rate_does_not_hold_the_snapshot() {
         purse.put("bingx", "USDT", "400");
         purse.put("bingx", "USDC", "0.001");
         set(&core, "risk.drawdown_max_usd", Scope::Global, json!("10")).await;
-        until("слепок по настройке", || core.control().day.draw.contains_key(P) && core.control().day.draw_want.is_empty()).await;
+        until("слепок по настройке", || core.control().day.draw.contains_key(P) && !core.control().day.draw_want.contains_key(P)).await;
         for (id, by, human) in [("l1", "новый день (UTC)", false), ("l2", "человек", true)] {
             loss(&core, id, "15").await;
             assert!(core.control().pair_paused.contains_key(P), "{by}");
             drawdown_ask::request(&core, &[P.to_string()], by, human).await;
-            until("слепок новый", || core.control().day.draw_want.is_empty()).await;
+            until("слепок новый", || !core.control().day.draw_want.contains_key(P)).await;
             let r = core.control();
             assert!(r.pair_paused.is_empty(), "{by}: {:?}", r.pair_paused);
             assert_eq!((r.day.draw[P].peak_usd, &r.day.draw[P].snap.missing), (d("400"), &vec![("USDC".to_string(), d("0.001"))]));
@@ -415,14 +418,19 @@ fn one_balance_request_per_venue() {
     });
 }
 
-/// Взятая человеком сделка с монетами на кошельке DEX, часть выручки ждёт K; её запись «Беру на себя» — h1.
-async fn taken(core: &Core) {
+/// Взятая человеком сделка с монетами на `at`, часть выручки ждёт K; её запись «Беру на себя» — h1.
+async fn taken(core: &Core, at: &str) {
     let mut x = moving("t1", to("bingx", DEX), Step::Selling, "90", "");
-    (x.qty, x.at) = (d("7"), v(DEX));
+    (x.qty, x.at) = (d("7"), v(at));
     x.buy = Some(fill("bingx", &coin(Some(ETHEREUM.chain())), Cash::Base, Side::Buy, "100", "0.9", &[]));
     x.cash_parts = vec![CashPart { venue: v("mexc"), quote: "USDC".into(), raw: d("100"), ledger: Decimal::ZERO, unpriced: d("100") }];
     ledger::finish(core, &mut x, Step::TakenOver, "составлено").await;
-    let h = ManualHolding { id: "h1".into(), deal_id: "t1".into(), venue: v(DEX), asset: x.direction.asset.clone(), qty: d("7"), reason: "тест".into(), taken_at: chrono::Utc::now() };
+    held(core, x);
+}
+
+/// Запись «Беру на себя» h1 этой сделки.
+fn held(core: &Core, x: Deal) {
+    let h = ManualHolding { id: "h1".into(), deal_id: x.id.clone(), venue: x.at.clone(), asset: x.direction.asset.clone(), qty: x.qty, reason: "тест".into(), taken_at: chrono::Utc::now() };
     core.inner.holdings.lock().unwrap().insert("h1".into(), (h, x));
 }
 
@@ -437,7 +445,7 @@ fn returned_while_valued_is_not_booked() {
     big(async {
         for moved in [true, false] {
             let (core, purse) = core(&ETHEREUM, &format!("770-draw-race-{moved}"), true).await;
-            taken(&core).await;
+            taken(&core, DEX).await;
             purse.hold_quotes(true);
             list(&core, "mexc", Some("0.999")).await;
             until("котировка спрошена", || purse.quoted() > 0).await;
@@ -466,8 +474,8 @@ fn returned_while_valued_is_not_booked() {
 fn valued_then_returned_keeps_the_proceeds() {
     big(async {
         let (core, purse) = core(&ETHEREUM, "770-draw-then", true).await;
-        purse.put(DEX, "XCOIN", "7");
-        taken(&core).await;
+        purse.put("mexc", "XCOIN", "7");
+        taken(&core, "mexc").await;
         list(&core, "mexc", Some("0.999")).await;
         until("оценка в дне", || find(&core, "t1").provisional_usd == Some(d("9.9"))).await;
         assert_eq!(core.inner.holdings.lock().unwrap()["h1"].1.proceeds, d("99.9"));
@@ -483,8 +491,8 @@ fn valued_then_returned_keeps_the_proceeds() {
 fn returned_deal_takes_waiting_proceeds() {
     big(async {
         let (core, purse) = core(&ETHEREUM, "770-draw-carry", true).await;
-        purse.put(DEX, "XCOIN", "3.5");
-        taken(&core).await;
+        purse.put("mexc", "XCOIN", "3.5");
+        taken(&core, "mexc").await;
         manual_return::return_to_bot(&core, "h1").await.unwrap();
         let (old, new) = (find(&core, "t1"), find(&core, "t1r"));
         assert_eq!((new.invested, new.cash_parts[0].raw, new.cash_parts[0].unpriced), (d("45"), d("50"), d("50")));

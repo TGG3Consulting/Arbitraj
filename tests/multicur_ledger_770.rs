@@ -265,6 +265,8 @@ fn sale_without_rate_closes_when_rate_comes() {
         // Другую человек взял себе — она уже не ждёт.
         let mut taken = halted(&c, "w2").await;
         ledger::finish(&c, &mut taken, Step::TakenOver, "взял человек").await;
+        let h = ManualHolding { id: "h2".into(), deal_id: "w2".into(), venue: v("mexc"), asset: taken.direction.asset.clone(), qty: d("1"), reason: "тест".into(), taken_at: chrono::Utc::now() };
+        c.inner.holdings.lock().unwrap().insert("h2".into(), (h, taken));
         // Третья остановлена по другой причине, монет нет, K ей хватает: её разбирает человек, K тут ни при чём.
         let mut other = deal("w3", &ETHEREUM, ("ethereum_dex", B), ("mexc", B));
         other.cash = entry("USDT", &[("ethereum_dex", "USDT"), ("mexc", "USDT")], &K);

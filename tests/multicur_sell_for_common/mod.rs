@@ -67,6 +67,8 @@ pub struct Node {
     /// Методы запросов.
     pub calls: Mutex<Vec<String>>,
     pub mined: AtomicBool,
+    /// Симуляция не показывает прихода: остаток кошелька после обмена тот же.
+    pub silent: AtomicBool,
     /// Резервы составленных пулов V2.
     reserves: Mutex<Vec<Reserve>>,
 }
@@ -147,8 +149,12 @@ impl Node {
             "eth_simulateV1" => {
                 let logs = |a: &Address| json!({"address": a, "topics": ["0xc42079f94a6350d7e6235f29174924f928cc2ac818eb64fed8004e115fbcca67"], "data": "0x"});
                 let logs: Vec<Value> = self.way.lock().unwrap().0.iter().map(logs).collect();
-                // balanceOf — остаток кошелька; execute исполнителя возвращает выход; прочее — без ответа.
+                // balanceOf — остаток кошелька, у валюты выхода второе чтение — уже с приходом; execute исполнителя возвращает выход; прочее — без ответа.
+                let (paid, seen) = (json!(self.way.lock().unwrap().1), std::cell::Cell::new(self.silent.load(Ordering::SeqCst)));
                 let back = |c: &Value| match c["input"].as_str().unwrap() {
+                    x if x.starts_with("0x70a08231") && c["to"] == paid && !self.silent.load(Ordering::SeqCst) && seen.replace(true) => {
+                        format!("0x{}", word(U256::from(10).pow(U256::from(30)) + *self.out.lock().unwrap()))
+                    }
                     x if x.starts_with("0x70a08231") => self.call("", x),
                     _ if c["to"] == json!(EXECUTOR) => format!("0x{}", word(*self.out.lock().unwrap())),
                     _ => "0x".into(),

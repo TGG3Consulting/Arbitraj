@@ -115,7 +115,7 @@ fn run(name: &'static str, bot: Bot, new_base: bool, own: bool) {
         let mut stopped = deal("a2", dir("bingx", dex), vec![]);
         (stopped.step, stopped.invested, stopped.provisional_usd) = (Step::Halted, d("80"), Some(d("-7.5")));
         let mut back = deal("a3", dir("bingx", dex), vec![pending(dex, "bingx", "120", None)]);
-        back.plan = json!({"costs": [{"stage": arb::core::costs_types::RETURN_STAGE, "asset": cur, "amount": "1.5", "usdt": "1.5", "kind": "withdraw_fee"}]});
+        back.plan = json!({"costs": [{"stage": arb::core::costs_types::RETURN_STAGE, "asset": cur, "amount": "1.5", "usdt": "1.5", "kind": "UsdtReturn"}]});
         let far = deal("a4", dir(dex, "mexc"), vec![retrying("mexc", dex, "40", None)]);
         let mut gone = deal("a5", dir(dex, "bingx"), vec![lost("bingx", "60", None)]);
         gone.usdt_accepted = vec![accepted("a5", "bingx", "20", "60")];

@@ -18,12 +18,12 @@ use arb::core::drawdown_fact::Place;
 use arb::core::proceeds_ledger::CashPart;
 use arb::core::types::*;
 use arb::core::view::CoreEvent;
-use arb::core::{Core, cash_rate, cash_rate_job, cash_sources, drawdown_ledger, drawdown_pending, drawdown_snap, ledger, reconcile};
+use arb::core::{Core, cash_rate, cash_rate_job, cash_sources, daily, drawdown_ledger, drawdown_pending, drawdown_snap, ledger, reconcile};
 use arb::notify::menu;
 use arb::settings::scope::Scope;
 use multicur_ledger_common::{coin, fill};
 use multicur_money_common::{Purse, accepted, core, d, deal, done, group, keep, lost, pending, retrying, two, way};
-use multicur_net_common::{ETHEREUM, big};
+use multicur_net_common::{BASE, ETHEREUM, big};
 use rust_decimal::Decimal;
 use serde_json::json;
 use t533_common::{set, v};
@@ -119,6 +119,7 @@ fn sum_of_currencies() {
         limits(&core).await;
         let s = snap(&core).await;
         assert_eq!((s.base_usd, s.fact_usd), (d("1150"), d("1150")));
+        assert_eq!(drawdown_snap::once(&core, "bingx:cex_cex").await.unwrap().base_usd, d("1150"));
         assert!(s.place.ends_with("(1000 USDT + 300 USDC)"), "{}", s.place);
         // Своё: идёт — вложено 50; закрыта — 80 USDC едут домой, вошла при K 0,9.
         let a1 = moving("a1", to("bingx", DEX), Step::Transfer, "50", "0.9");
@@ -140,6 +141,26 @@ fn sum_of_currencies() {
         assert_eq!(s.foreign, [("b1".into(), d("24")), ("b2".into(), d("30")), ("b3".to_string(), d("10"))]);
         assert_eq!(s.base_usd, d("1150") + d("122") - d("64"));
     });
+}
+
+/// Единица — валюта сети направления, а не основная валюта биржи: бот Base, D = USDC. Старая база — то же.
+#[test]
+fn net_currency_is_the_unit() {
+    for (n, new_base) in [true, false].into_iter().enumerate() {
+        big(async move {
+            let (core, purse) = core(&BASE, &format!("770-draw-unit{n}"), new_base).await;
+            // Без списка — одна валюта, без K.
+            purse.put("bingx", "USDC", "1000");
+            purse.put("bingx", "USDT", "100");
+            for p in ["bingx:cex_dex@base", "bingx:cex_cex"] {
+                assert_eq!(drawdown_snap::once(&core, p).await.unwrap().base_usd, d("1000"), "{p}");
+            }
+            list(&core, "bingx", Some("0.5")).await;
+            for p in ["bingx:cex_dex@base", "bingx:cex_cex"] {
+                assert_eq!(drawdown_snap::once(&core, p).await.unwrap().base_usd, d("1200"), "{p}: 100 USDT — 200 USDC");
+            }
+        });
+    }
 }
 
 /// Новый K: баланс просадки не меняется; чужие USDC на счёте гасятся ровно при любом K.
@@ -202,7 +223,7 @@ fn unfinished_returns_are_in_unit() {
     let mut x = deal("u1", to("bingx", "mexc"), parts);
     x.usdt_accepted = vec![accepted("u1", "mexc", "20", "100")];
     x.group = Some(group("u1", "mexc", "30", Some("USDC")));
-    x.plan = json!({"costs": [{"stage": arb::core::costs_types::RETURN_STAGE, "asset": "USDT", "amount": "3", "usdt": "3", "kind": "withdraw_fee"}]});
+    x.plan = json!({"costs": [{"stage": arb::core::costs_types::RETURN_STAGE, "asset": "USDT", "amount": "3", "usdt": "3", "kind": "UsdtReturn"}]});
     assert_eq!(drawdown_pending::unreturned(&x), d("170"));
     x.cash = entry("0.5");
     // 80 × 0,5 + 60 + 30 × 0,5; доля затрат — от 100 × 0,5 + 60 + 5 + 30 × 0,5.
@@ -241,8 +262,12 @@ fn waiting_deal_is_not_a_loss() {
         ledger::finish(&core, &mut y, Step::Halted, "составлено").await;
         assert_eq!((core.control().day.result_usd, core.control().day.waits_k.len()), (Decimal::ZERO, 2));
         assert_eq!(y.day_book.iter().map(|e| e.amount).sum::<Decimal>(), Decimal::ZERO);
-        let again = Core::start(core.inner.deps.clone()).await;
-        assert_eq!((again.control().day.result_usd, again.control().day.waits_k.len()), (Decimal::ZERO, 2));
+        // Перезапуск в тот же день и в другой.
+        for sql in ["SELECT 1", "UPDATE daily_result SET day = '2026-12-01'"] {
+            core.inner.deps.db.ledger().write(move |c| c.execute_batch(sql)).await.unwrap();
+            let again = Core::start(core.inner.deps.clone()).await;
+            assert_eq!((again.control().day.result_usd, again.control().day.waits_k.len()), (Decimal::ZERO, 2), "{sql}");
+        }
         list(&core, "mexc", Some("0.999")).await;
         until("w1 закрыта", || !core.control().day.waits_k.contains("w1")).await;
         until("итог в дне", || core.control().day.final_usd == d("9.9")).await;
@@ -270,6 +295,23 @@ fn waiting_deal_with_coins_is_valued_when_rate_comes() {
         assert_eq!(core.control().day.result_usd, d("19.8"));
         assert_eq!((find("c1").step, find("c1").proceeds, find("c2").step), (Step::Halted, d("99.9"), Step::TakenOver));
         assert_eq!(find("c1").day_book.iter().map(|e| e.amount).sum::<Decimal>(), d("9.9"));
+    });
+}
+
+/// «Вернуть боту» у сделки, ждущей K: отметка снята, оценки нет ни у прежней, ни у новой — итог даст новая.
+#[test]
+fn returned_deal_stops_waiting() {
+    big(async {
+        let (core, _) = core(&ETHEREUM, "770-draw-back", true).await;
+        let mut old = sold("t1", "7");
+        ledger::finish(&core, &mut old, Step::TakenOver, "составлено").await;
+        assert_eq!(core.control().day.waits_k.len(), 1);
+        let mut new = moving("t1r", to(DEX, "mexc"), Step::Selling, "45", "");
+        daily::transfer(&core, &mut old, &mut new, d("0.5")).await;
+        let r = core.control();
+        assert!(r.day.waits_k.is_empty() && r.day.provisional.is_empty());
+        assert_eq!((old.provisional_usd, new.provisional_usd, r.day.result_usd), (None, None, Decimal::ZERO));
+        assert!(old.timeline.last().unwrap().1.contains("в итог дня не вошла"), "{:?}", old.timeline.last());
     });
 }
 

@@ -281,7 +281,9 @@ fn sale_without_rate_closes_when_rate_comes() {
         closes(&c, "w1").await;
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
         assert_eq!(pauses().await, had);
-        assert_eq!((now(&c, "w2").step, now(&c, "w2").proceeds), (Step::TakenOver, Decimal::ZERO));
+        // Взятую человеком бот не закрывает, но K пришёл — её оценка с выручкой снова в итоге дня (П5.2).
+        let w2 = now(&c, "w2");
+        assert_eq!((w2.step, w2.proceeds, w2.result_usd, w2.provisional_usd), (Step::TakenOver, d("99.9"), None, Some(d("9.6"))));
         assert_eq!(now(&c, "w3").step, Step::Halted);
         // Следующий K записанного не меняет.
         listed(&c, "mexc", "USDT", "0.5").await;

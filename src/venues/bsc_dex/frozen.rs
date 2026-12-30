@@ -23,6 +23,7 @@
 //! прочие, что читает котировка) — копия хранилища на момент снимка (settings/pinned.rs), список промежуточных монет —
 //! копия (pools/mids.rs pinned). Финальная котировка KyberSwap
 //! (решение 95) к снимку не относится: снимок — котировка своей математикой по пулам.
+//! Решение 770: снимок, взятый внутри quote_stage::memory_only, не ждёт узел и за разрешениями кошелька (wallet/allow_cache.rs quiet).
 //! Кто вызывает: venue.rs (quote_snapshot).
 //! От чего зависит: quote/mod.rs (Quoting), pools/registry_frozen.rs, wallet/allow_cache.rs, node/heads.rs, tokens.rs,
 //! check/state.rs (pinned), quote/gas.rs (pinned), settings/pinned.rs, pools/mids.rs (pinned),
@@ -110,6 +111,8 @@ pub fn take(q: Quoting, asset: &Asset, side: Side) -> GatewayResult<FrozenDex> {
     let checks = q
         .checks
         .pinned(&tokens, snap.entries.iter().map(|e| &e.pool.reference));
+    // Решение 770: снимок «без узла» дочитывает разрешения фоном — живым окружением, а не закреплённым ниже.
+    let quiet = crate::gateway::quote_stage::is_memory_only().then(|| q.allow.quiet(&q.ctx));
     let mut base = q;
     base.gas = gas;
     base.checks = checks;
@@ -117,7 +120,7 @@ pub fn take(q: Quoting, asset: &Asset, side: Side) -> GatewayResult<FrozenDex> {
     // Решение 239: настройки и промежуточные монеты — копия на момент снимка.
     base.ctx.settings = base.ctx.settings.pinned();
     base.mids = base.mids.pinned();
-    base.allow = base.allow.snapshot();
+    base.allow = quiet.unwrap_or_else(|| base.allow.snapshot());
     base.frozen_head = Some(head);
     Ok(FrozenDex {
         base,

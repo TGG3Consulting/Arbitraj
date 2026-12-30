@@ -3,7 +3,8 @@
 //! бирж, обмен после прихода. Всё — в валюте сети D, по курсам расчёта; этап строк прежний (RETURN_STAGE), обмен — своими видами SwapCex и SwapDex.
 //! - Ушло — по K биржи продажи, дошло — по K биржи покупки (проект 4.1): затраты возврата = выручка в D − дошедшее в D − остатки меньше шага. Выгода обменов и
 //!   разницы K гасит только их же потери: сверх нуля она в прибыль не идёт, а комиссия вывода считается целиком — отсев (bound_in.rs) вычитает её из верха прибыли.
-//! - Цена обмена — снимок площадки (ask.rs view): у биржи — её стакан и ставка из памяти, у кошелька DEX — только локальные пулы, без внешних источников цены.
+//! - Цена обмена — снимок площадки (ask.rs view): у биржи — её стакан и ставка из памяти, у кошелька DEX — только локальные пулы, без внешних источников цены
+//!   и без ожидания узла (quote_stage.rs memory_only).
 //!   Котировка кошелька — одна на расчёт (Wallet): считается на первый, верхний объём подбора, меньшие берут её цену.
 //! - Меньше минимума ордера обмена, вывода или депозита — TooSmall, как «меньше минимального ордера»: подбор ищет объём больше. Окончательный план сверяет
 //!   минимумы и с выручкой по худшей цене (`worst` — её доля от обычной).
@@ -274,7 +275,9 @@ impl Purse<'_> {
         let mut seen = self.wallet.seen.lock().await;
         if seen.get(&asset.ticker).is_none_or(|q| q.qty < self.sum) {
             let venue = super::dex_account::venue_dir(&self.core.inner.deps, &self.cx.dir, &x.at).await?;
-            let view = told(x, super::ask::Ask::of_coin(venue.as_ref(), asset.clone(), &Cash::Base, None).view(Side::Sell).await)?;
+            // Снимок узел не ждёт: разрешения кошелька на эту валюту читаются в общую память фоном, нет их — газ approve считается нужным.
+            let door = super::ask::Ask::of_coin(venue.as_ref(), asset.clone(), &Cash::Base, None);
+            let view = told(x, crate::gateway::quote_stage::memory_only(door.view(Side::Sell)).await)?;
             let top = self.top(&x.give).filter(|top| self.wallet.wide && *top > self.sum);
             let wide = match top {
                 Some(top) => view.price_own(top).await.ok(),

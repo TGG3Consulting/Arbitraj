@@ -20,6 +20,7 @@ use arb::core::types::{Asset, Cash, OwnPx, Pair, Quote, RouteMode, Side, TradeRe
 use arb::gateway::contract::Venue;
 use arb::gateway::errors::ErrorCode;
 use arb::gateway::quote_stage::final_scope;
+use arb::secrets::crypto::KdfParams;
 use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::BscDex;
 use arb::venues::bsc_dex::exec::{order, trade};
@@ -30,6 +31,7 @@ use arb::venues::bsc_dex::wallet::allow_cache::Allowances;
 use route_common::{BTCB, CAKE, USDT};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
+use zeroize::Zeroizing;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::Semaphore;
@@ -171,19 +173,41 @@ fn on(cash: Cash) -> Pair {
     Pair::for_test(&cake(), cash)
 }
 
+/// Ключ кошелька строки «Пробы и сигналы» — составной, денег на нём нет.
+const KDF: KdfParams = KdfParams {
+    memory_kib: 64,
+    iterations: 1,
+    parallelism: 1,
+};
+
+async fn wallet(ctx: &Ctx) {
+    let pw = || Zeroizing::new("pw".to_string());
+    ctx.vault.create(pw(), KDF).await.unwrap();
+    ctx.vault.change(pw(), "wallet.test.key", Some(Zeroizing::new(format!("0x{}", "11".repeat(32)))), KDF).await.unwrap();
+    let a = ctx.settings.accounts();
+    let id = a.reserve_id().await.unwrap();
+    a.add(&id, "тест", "wallet.test.key", "bsc_dex", "тест").await.unwrap();
+    a.map_set(arb::settings::accounts::ROW_PROBE, Some(&id), "тест").await.unwrap();
+}
+
 /// Площадка на пулах записи: режим графа, свежая голова, цена газа — от узла.
 async fn shop() -> (Parts, BscDex) {
     let p = route_common::parts().await;
     route_common::mids_checked(&p);
     route_common::channel(&p, "club48", "bundle").await;
+    wallet(&p.ctx).await;
     let node = wired(&p.ctx, 0).await;
     node.gate.add_permits(100_000);
     for (k, v) in [
         ("dex.router_mode", json!("graph")), ("dex.swap_mode", json!("direct")), ("dex.gas_mode", json!("legacy")), ("dex.size_quote_memory", json!("on")),
         ("dex.route_paths_ttl_ms", json!(600_000)), ("dex.native_wrapped", json!(route_common::WBNB.to_string())), ("dex.native_ticker", json!("BNB")),
         ("exec.dex_slippage_pct", json!("1")), ("send.gas_price_markup_pct", json!("0")), ("feed.stale_after_ms", json!(600_000)), ("feed.max_block_age_ms", json!(600_000)),
+        ("dex.approve_unlimited", json!(false)), ("dex.permit2_expiration_s", json!(3600)),
     ] {
         p.ctx.settings.set(k, Scope::Venue("bsc_dex".into()), Some(v), "тест").await.unwrap();
+    }
+    for e in p.registry.snapshot() {
+        p.checks.update_pool(&e.pool.reference, |f| (f.gas_approve_buy, f.gas_approve_sell) = (Some(45_000), Some(45_000)));
     }
     let now = u64::try_from(chrono::Utc::now().timestamp_millis()).unwrap();
     p.heads.observe(100);
@@ -209,8 +233,9 @@ async fn quote_for_r_is_not_cached_as_d() {
     let calcs = p.registry.depth().calcs();
     let got = shop.quote_for_size(&on(r.clone()), Side::Sell, QTY).await.unwrap();
     assert_eq!((&got.cash, got.fillable_qty), (&r, QTY));
-    // Одна CAKE — единицы USDT и стотысячные BTCB.
-    assert!(d1.avg_price > Decimal::ONE && got.avg_price < Decimal::new(1, 3) && got.avg_price > Decimal::ZERO, "{} {}", d1.avg_price, got.avg_price);
+    // Цены пулов записи: CAKE–USDT 2,0544 и CAKE–BTCB 26,806 с комиссией 1 % — такая эта запись; ниже них — комиссия и сдвиг цены.
+    let near = |x: Decimal, top: &str| x < top.parse().unwrap() && x > top.parse::<Decimal>().unwrap() * Decimal::new(98, 2);
+    assert!(near(d1.avg_price, "2.0555") && near(got.avg_price, "26.806"), "{} {}", d1.avg_price, got.avg_price);
     let last = got.route.as_ref().unwrap().legs.iter().map(|l| l.expected_out).sum::<Decimal>();
     assert!((last / QTY / got.avg_price - Decimal::ONE).abs() < Decimal::new(1, 6), "выход маршрута — в BTCB");
     let d2 = shop.quote_for_size(&on(Cash::Base), Side::Sell, QTY).await.unwrap();

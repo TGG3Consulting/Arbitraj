@@ -5,8 +5,10 @@
 //! нет. Покупка — на bingx за USDC (K 0,5), продажа — на gate за FDUSD (K 0,25), валюта сети USDT.
 //! Полный путь ядра — tests/multicur_k_path_770.rs. Кто вызывает: cargo test. От чего зависит: tests/{size,sieve}_common, arb::core.
 
+mod multicur_cases_common;
 mod sieve_common;
 mod size_common;
+mod t533_common;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -476,4 +478,59 @@ async fn never_is_refused() {
     let empty = Unit { rates: Rates::new("USDT", Default::default()), base: unit("USDT", "1", "1").base };
     let e = b.calc(&b.cx(x, y, Some(empty)), &fz, "40").await.err();
     assert!(matches!(&e, Some(Fail::Stop(t)) if t.contains("нет K для USDC на BingX")), "{e:?}");
+}
+
+/// № 18: цена газа для чаевых и прошлых оплат канала — по книгам всех валют биржи, через её K. Бот Base (валюта сети USDC), ETH на bingx — только к USDT:
+/// раньше такой книги не видели, и бюджета чаевых не было.
+#[test]
+fn row_18_tips() {
+    use multicur_cases_common::{BASE, Desk, big};
+    big(async {
+        for (list, k) in [(&["USDT", "USDC"][..], Some(d("0.9990"))), (&[], None)] {
+            let t = Desk::new(&format!("row18-{}", list.len()), BASE, "USDT", list).await;
+            let at = arb::settings::scope::Scope::Venue("base_dex".into());
+            t533_common::set(&t.core, "send.buy_tip_share_pct", at.clone(), serde_json::json!("50")).await;
+            t533_common::set(&t.core, "feed.stale_after_ms", at, serde_json::json!(600_000)).await;
+            let way = t.way(("base_dex", ""), ("bingx", "USDT"));
+            // 1 USDT на bingx = 1 / 0,9990 USDC.
+            let want = k.map(|k| d("2500") * (Decimal::ONE / k));
+            let now = chrono::Utc::now();
+            let got = arb::core::tip_budget::admitted(&t.core, &way.buy_on, &way, d("1000"), d("8"), now, Some((Side::Buy, d("1000"))));
+            assert_eq!(got.map(|b| b.native_usdt.unwrap().round_dp(12)), want.map(|x| x.round_dp(12)), "{list:?}");
+            let paid = arb::core::gas_cash::price(&t.core, "ETH", "USDC", d("0.002"));
+            assert_eq!(paid.map(|x| x.round_dp(12)), want.map(|x| x.round_dp(12)), "{list:?}");
+            // Валюта пары и есть валюта сети — книга как была, без K.
+            assert_eq!(arb::core::gas_cash::price(&t.core, "ETH", "USDT", d("0.002")), Some(d("2500")));
+        }
+    });
+}
+
+/// № 20: наименьший выход повторной продажи на DEX — в валюте продажи: выручка сделки, пересчитанная по K входа, ровно на пороге. Продажа за валюту сети — прежнее число.
+#[test]
+fn row_20_floor() {
+    use arb::core::deal_cash;
+    use arb::core::remeasure::{Guard, floor, of_at};
+    use multicur_cases_common::{BSC, Desk, X, big};
+    big(async {
+        let t = Desk::new("row20", BSC, "USDT", &["USDT", "USDC"]).await;
+        t.wallet(&["USDC"]).await;
+        t.depth("1000");
+        t.price("mexc", X, "USDC", "1");
+        t.price("bsc_dex", X, "USDC", "1.0110");
+        let way = t.way(("mexc", "USDC"), ("bsc_dex", ""));
+        let arb::core::profit::Verdict::Accept(plan) = arb::core::profit::decide(&t.core, &way, &arb::core::dry::Mode::Live).await else { panic!("план есть") };
+        let mut deal = arb::core::ledger::open(&t.core, &way, serde_json::Value::Null, Decimal::ZERO, None);
+        (deal.at, deal.qty, deal.invested, deal.spent) = (way.sell_on.clone(), d("998"), d("998"), d("1"));
+        // Выручка и чистыми — в валюте сети, как их отдаёт дверь.
+        let (gross, value, g) = (d("1006.96"), d("1006.9"), Guard::MaxLoss(Decimal::ZERO));
+        let plain = of_at(&t.core, &deal, value, gross, g).await.unwrap().floor;
+        assert_eq!(Some(plain), floor(&deal, value, gross, g));
+        assert_eq!(plain, d("999.06"), "вложено 998 + потрачено 1 + газ 0,06");
+        deal.cash = deal_cash::entry(&t.core, &way, &plan).unwrap();
+        let sold = of_at(&t.core, &deal, value, gross, g).await.unwrap().floor;
+        assert_eq!((sold * d("0.9980")).round_dp(12), plain, "в USDC по K биржи покупки: {sold}");
+        // K в снимке нет — границу не перевести: пере-замера нет.
+        deal.cash.as_mut().unwrap().k.clear();
+        assert!(of_at(&t.core, &deal, value, gross, g).await.is_none());
+    });
 }

@@ -13,7 +13,7 @@
 //!
 //! Списка валют нет ни у одной биржи — вызова нет. Сделку с монетами, взятую человеком и старую запись без снимка валют не трогает.
 //! Кто вызывает: cash_rate_job.rs, ledger.rs (wake); manual_feed.rs, manual_own/{sold, sold_text}.rs (sums). От чего зависит: unsettled.rs (незаконченные сделки), manual_own/claim.rs, proceeds_ledger.rs,
-//! ledger.rs, sell_slip.rs, manual.rs (экран).
+//! ledger.rs, sell_slip.rs, manual.rs (экран), daily.rs (record_stop), manual_own/taken_value.rs.
 //! Настройки: нет.
 
 use std::future::Future;
@@ -73,23 +73,27 @@ async fn revalue(core: &Core, id: &str) {
     }
     let est = super::manual_own::taken_value::estimate(core, &x).await;
     let same = |d: &Deal| d.step == was.step && d.qty == was.qty && d.cash == was.cash && d.cash_parts == was.cash_parts;
+    let (notes, booked) = (was.timeline.len(), was.day_book.len());
     if !lk(&core.inner.deals).get(id).is_some_and(same) {
         return;
     }
     let trip = super::daily::record_stop(core, &mut x, est).await;
-    let saved = {
+    {
+        // Только эти поля: остальное за время записи мог поправить другой.
         let mut deals = lk(&core.inner.deals);
         let Some(d) = deals.get_mut(id).filter(|d| same(d)) else { return };
-        *d = x;
+        (d.cash, d.cash_parts, d.invested, d.proceeds) = (x.cash, x.cash_parts, x.invested, x.proceeds);
+        (d.provisional_usd, d.duty_halted_pnl_usdt) = (x.provisional_usd, x.duty_halted_pnl_usdt);
+        d.timeline.extend(x.timeline.drain(notes..));
+        d.day_book.extend(x.day_book.drain(booked..));
         // «Вернуть боту» берёт сделку из записи «Беру на себя».
         for (h, old) in lk(&core.inner.holdings).values_mut() {
             if h.deal_id == id {
                 old.clone_from(d);
             }
         }
-        d.clone()
-    };
-    super::ledger::save(core, &saved).await;
+    }
+    super::ledger::save_now(core, id).await;
     super::manual::persist(core).await;
     super::manual::publish(core);
     super::daily_commit::announce(core, &trip).await;

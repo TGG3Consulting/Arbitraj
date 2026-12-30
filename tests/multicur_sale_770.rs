@@ -403,3 +403,18 @@ fn net_of_usdc_has_its_own_rates() {
         assert_eq!(got.round_dp(12), rate.round_dp(12));
     });
 }
+
+/// План продаёт за USDC, а курсов у него нет: выход симуляции не переводится один к одному — отказ до покупки (судья, С3).
+#[test]
+fn presell_without_rates_is_refused() {
+    big(async {
+        let (t, way) = two("sale-bare", "1.0170").await;
+        let mut p = planned(&t, &way).await;
+        p.direction.sell_cash = Cash::Token(Box::new(("USDC".into(), t.asset("USDC").contract.unwrap())));
+        p.cash = None;
+        t.presell("1.0120");
+        let why = precheck_sell::check(&t.core, &way, p).await.unwrap_err();
+        assert!(why.contains("продажа за USDC: у плана нет курсов"), "{why}");
+        assert_eq!(t.presold().len(), 1);
+    });
+}

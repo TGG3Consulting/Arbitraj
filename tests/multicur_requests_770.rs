@@ -13,7 +13,7 @@ use arb::core::costs::Calc;
 use arb::core::deal::Deal;
 use arb::core::precheck_balance::{self, Bal, Cand, Read};
 use arb::core::precheck_fast::Opts;
-use arb::core::{deal_cash, executor, limits, precheck, precheck_hint, precheck_sell, precheck_withdraw, trade_ops};
+use arb::core::{deal_cash, executor, limits, precheck, precheck_hint, precheck_sell, precheck_withdraw, proceeds_ledger, trade_ops};
 use arb::core::types::*;
 use arb::gateway::events::MarketEvent;
 use deod_661_common::{COIN, asset, d, v};
@@ -352,5 +352,20 @@ fn second_currency_without_rates_is_never_one_to_one() {
         (deal.cash, r.request.cash) = (None, BASE);
         deal_cash::bought(&mut deal, &r);
         assert_eq!((deal.invested, deal.uncounted.len()), (d("10"), 1));
+    });
+}
+
+/// Выручка второй валюты у сделки без снимка: в итог не входит и помечается; основная — как есть.
+#[test]
+fn proceeds_without_rates_are_marked() {
+    alone(async {
+        // Списков валют нет: снимок у сделки не появится и при учёте.
+        let t = Two { d1: multicur_guard_common::desk("req-proceeds").await };
+        let mut deal = Deal::new("770-SOLD".into(), way(), json!({}), Decimal::ZERO);
+        proceeds_ledger::add(t.core(), &mut deal, &v("poloniex"), &usdc(), d("10")).await;
+        assert_eq!((deal.proceeds, deal.uncounted.len(), deal.cash.is_none()), (Decimal::ZERO, 1, true));
+        assert!(deal.uncounted[0].contains("выручка 10 USDC"), "{:?}", deal.uncounted);
+        proceeds_ledger::add(t.core(), &mut deal, &v("poloniex"), &BASE, d("10")).await;
+        assert_eq!((deal.proceeds, deal.uncounted.len()), (d("10"), 1));
     });
 }

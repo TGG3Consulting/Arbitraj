@@ -280,3 +280,85 @@ fn recorded_caps_emit_whole_fills_for_both_assets_and_none_on_the_empty_book() {
     }
     assert_eq!((checked, empty), (14, 1));
 }
+
+/// Решение 770: ордер Hanji ИСПОЛНЕН и был за расчётную монету, новый запрос сделки — за другую валюту: второй продажи нет, факт — в валюте ордера. Кошелёк,
+/// ордер и ответы узла СОСТАВЛЕНЫ: ключа записанного кошелька нет.
+#[tokio::test]
+async fn filled_order_is_given_in_its_own_currency() {
+    use super::{execute::{Marker, key, prior}, wire::{Filled, Proof}};
+    use crate::{
+        core::types::{Cash, OwnPx, TradeRequest},
+        gateway::{pending::PendingRef, settlement_intent as intent},
+        secrets::crypto::KdfParams,
+        settings::scope::Scope,
+        venues::bsc_dex::{hashflow::recovery_tests::{directory, parts}, node::abi::IERC20, wallet::signer},
+    };
+    use alloy::sol_types::SolEvent;
+    use alloy_primitives::{Address, B256, keccak256};
+    use axum::{Json, Router, routing::post};
+    use serde_json::json;
+    use zeroize::Zeroizing;
+    let dir = directory("hanji-paid", 8453);
+    let mut p = parts(&dir, 8453, Address::ZERO).await;
+    let (pw, kdf) = (|| Zeroizing::new("pw".to_string()), KdfParams { memory_kib: 64, iterations: 1, parallelism: 1 });
+    p.ctx.vault.create(pw(), kdf).await.unwrap();
+    // Ключ из примера EIP-155 (https://eips.ethereum.org/EIPS/eip-155).
+    p.ctx.vault.change(pw(), "wallet.w1.key", Some(Zeroizing::new("46".repeat(32))), kdf).await.unwrap();
+    p.ctx.settings.accounts().add("w1", "w1", "wallet.w1.key", "base_dex:w1", "тест").await.unwrap();
+    p.ctx = p.ctx.with_account("w1");
+    let own = Scope::Venue(p.ctx.place.id.to_string());
+    let set = async |key: &str, scope: Scope, value: Value| p.ctx.settings.set(key, scope, Some(value), "тест").await.unwrap();
+    set("dex.evm_chain_id", own.clone(), json!(8453)).await;
+    set("dex.chain", own.clone(), json!("base")).await;
+    let payer = signer::address(&p.ctx).unwrap();
+    let at = |n: u8| Address::repeat_byte(n);
+    let (coin, usdc, one) = (at(0x11), at(0x22), U256::from(100_000_000u64));
+    let r = TradeRequest {
+        venue: p.ctx.venue(), asset: Asset { chain: None, ticker: "cbBTC".into(), contract: Some(coin) }, side: Side::Sell, qty: Decimal::ONE,
+        worst_price: OwnPx::for_test(Decimal::ONE), deal_id: "hanji-filled".into(), route: None, exit_position: false, remeasure: None, cash: Cash::Base, client_id: None,
+    };
+    let k = key(&p, &r).unwrap();
+    let got = U256::from(50_000_000u64);
+    let order = Proof {
+        executor: at(0x33), payer, market: at(0x44), input: coin, output: usdc, budget: one, max_unspent: U256::ZERO, min_received: got, max_received: got, price: 1,
+        max_commission: 10, deadline: u64::MAX, leg: keccak256(k.as_bytes()),
+    };
+    let (hash, block_hash) = (B256::repeat_byte(0x72), B256::repeat_byte(0x73));
+    let fill = Filled { payer, operationId: order.leg, market: order.market, input: coin, output: usdc, spent: one, received: got, feeUnits: 1 }.encode_log_data();
+    let pay = |from: Address, to: Address, value: U256| IERC20::Transfer { from, to, value }.encode_log_data();
+    let events = [(coin, pay(payer, order.market, one)), (usdc, pay(order.market, payer, got)), (order.executor, fill)];
+    let logs: Vec<Value> = events.iter().enumerate().map(|(i, (at, x))| json!({"address": at, "topics": x.topics(), "data": x.data, "blockNumber": "0x64", "blockHash": block_hash,
+        "transactionHash": hash, "transactionIndex": "0x0", "logIndex": format!("{i:#x}"), "removed": false})).collect();
+    let (input, executor) = (order.data().unwrap(), order.executor);
+    let answer = move |Json(q): Json<Value>| {
+        let (logs, input) = (logs.clone(), input.clone());
+        async move {
+            let result = match q["method"].as_str().unwrap() {
+                "eth_chainId" => json!("0x2105"),
+                "eth_blockNumber" => json!("0x6e"),
+                "eth_getBlockByNumber" => json!({"hash": block_hash, "number": "0x64", "transactions": [hash]}),
+                "eth_getTransactionByHash" => json!({"hash": hash, "blockHash": block_hash, "nonce": "0x5", "from": payer, "to": executor, "input": input, "value": "0x0"}),
+                "eth_getTransactionReceipt" => json!({"transactionHash": hash, "blockHash": block_hash, "blockNumber": "0x64", "transactionIndex": "0x0", "status": "0x1",
+                    "from": payer, "to": executor, "gasUsed": "0x5208", "effectiveGasPrice": "0x1", "l1Fee": "0x0", "logs": logs}),
+                x => panic!("лишний запрос {x}"),
+            };
+            Json(json!({"jsonrpc": "2.0", "id": q["id"], "result": result}))
+        }
+    };
+    let sock = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/", sock.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(sock, Router::new().route("/", post(answer))).await.unwrap() });
+    for (key, value) in [("bsc.node_http_url", json!(url)), ("bsc.node_http_rps", json!(1000)), ("send.deposit_confirmations", json!(1)), ("dex.gas_ticker", json!("ETH"))] {
+        set(key, own.clone(), value).await;
+    }
+    for (key, value) in [("http.timeout_ms", 3000), ("http.body_idle_ms", 5000), ("http.total_ms", 8000), ("http.max_body_bytes", 2_000_000)] {
+        set(key, Scope::Global, json!(value)).await;
+    }
+    let marker = Marker { order, key: k.clone(), account: p.ctx.account.clone().unwrap(), decs: (8, 6), channels: vec!["base".into()], outer: false };
+    let lookup = PendingRef { nonce: Some(5), venue_ref: Some(hash.to_string()), parse: Some(serde_json::to_value(marker).unwrap()), ..Default::default() };
+    intent::scope(p.ctx.journal.db(), &k, intent::Request::Order(Box::new(r.clone())), intent::before_send(&lookup)).await.unwrap();
+    let other = Cash::Token(Box::new(("X".into(), at(7))));
+    let done = prior(&p, &TradeRequest { cash: other, ..r }).await.unwrap().unwrap();
+    assert_eq!((done.filled_qty, done.avg_price, done.venue_ref.clone()), (Decimal::ONE, Decimal::from(50), hash.to_string()));
+    assert!(done.request.cash.is_base(), "{:?}", done.request.cash);
+}

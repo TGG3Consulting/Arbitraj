@@ -175,6 +175,7 @@ fn on(cash: Cash) -> Pair {
 async fn shop() -> (Parts, BscDex) {
     let p = route_common::parts().await;
     route_common::mids_checked(&p);
+    route_common::channel(&p, "club48", "bundle").await;
     let node = wired(&p.ctx, 0).await;
     node.gate.add_permits(100_000);
     for (k, v) in [

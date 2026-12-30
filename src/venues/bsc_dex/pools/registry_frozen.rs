@@ -81,7 +81,7 @@ impl Registry {
             if let Some(d) = home {
                 m.pair(d, w.usdt).chain(m.pair(w.usdt, d)).for_each(&mut add);
                 for a in w.mids.iter().chain(w.wbnb.iter()) {
-                    m.pair(*a, d).for_each(&mut add);
+                    m.pair(*a, d).chain(m.pair(w.usdt, *a)).for_each(&mut add);
                 }
             }
             for (r, _, _) in w.paths.iter().flatten() {

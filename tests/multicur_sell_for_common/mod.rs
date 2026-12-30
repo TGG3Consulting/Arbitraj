@@ -50,9 +50,9 @@ pub enum Way {
     Turned,
     /// Прямого пула нет: «монета — D — R», оба пула одного роутера.
     Router,
-    /// То же, пул «D — R» — у форка со своим роутером: бандл из двух обменов.
+    /// То же, оба пула — у форка со своим роутером: бандл с обменом через него.
     Bundle,
-    /// То же одной транзакцией через исполнитель кошелька.
+    /// Пулы у разных роутеров: одной транзакцией через исполнитель кошелька.
     Executor,
 }
 
@@ -113,23 +113,6 @@ impl Node {
         format!("0x{}", words.into_iter().map(word).collect::<String>())
     }
 
-    /// Переводы транзакции `at` из `of`: одна — монета ушла, валюта выхода пришла; бандл — между ними D через кошелёк.
-    fn logs(&self, (w, qty, paid): (Address, U256, Address), pools: &[Address], at: usize, of: usize, hash: &Value) -> Vec<Value> {
-        let (last, mid) = (pools[pools.len() - 1], U256::from(10).pow(U256::from(21)));
-        let mut all = vec![];
-        if at == 0 {
-            all.push(self.moved(CAKE, w, pools[0], qty, 0, hash));
-        } else {
-            all.push(self.moved(USDT, w, last, mid, 0, hash));
-        }
-        if at + 1 == of {
-            all.push(self.moved(paid, last, w, *self.out.lock().unwrap(), 1, hash));
-        } else {
-            all.push(self.moved(USDT, pools[0], w, mid, 1, hash));
-        }
-        all
-    }
-
     fn answer(&self, q: &Value) -> Value {
         let (p, method) = (&q["params"], q["method"].as_str().unwrap_or("?"));
         self.calls.lock().unwrap().push(method.into());
@@ -174,7 +157,7 @@ impl Node {
                 let (w, qty) = (*self.wallet.lock().unwrap(), U256::from(QTY) * U256::from(10).pow(U256::from(18)));
                 json!({"transactionHash": p[0], "blockNumber": format!("{:#x}", HEAD + 1), "blockHash": B256::repeat_byte(1), "transactionIndex": "0x1", "status": "0x1",
                     "gasUsed": "0x2b7e6", "effectiveGasPrice": "0x5f5e100", "from": w,
-                    "logs": self.logs((w, qty, paid), &pools, sent.iter().position(|raw| hash(raw) == p[0]).unwrap(), sent.len(), &p[0])})
+                    "logs": [self.moved(CAKE, w, pools[0], qty, 0, &p[0]), self.moved(paid, pools[pools.len() - 1], w, *self.out.lock().unwrap(), 1, &p[0])]})
             }
             "eth_getTransactionReceipt" | "eth_getTransactionByHash" => Value::Null,
             m => return json!({"jsonrpc": "2.0", "id": q["id"], "error": {"code": -32601, "message": format!("узел теста: {m}")}}),
@@ -315,9 +298,13 @@ async fn through_net(p: &Parts, node: &Node, way: Way) {
     let all = if way == Way::Turned {
         vec![of(BTCB, "BTCB", CAKE, NET_R, 10)]
     } else {
-        let (first, mut last) = (of(CAKE, "CAKE", USDT, CAKE_NET, 2), of(BTCB, "BTCB", USDT, NET_R, 20));
+        let (mut first, mut last) = (of(CAKE, "CAKE", USDT, CAKE_NET, 2), of(BTCB, "BTCB", USDT, NET_R, 20));
+        let fork = || families::make("biswap", "v2_fork").unwrap();
         if way != Way::Router {
-            last.family = families::make("biswap", "v2_fork").unwrap();
+            last.family = fork();
+        }
+        if way == Way::Bundle {
+            first.family = fork();
         }
         vec![first, last]
     };
@@ -338,7 +325,7 @@ async fn through_net(p: &Parts, node: &Node, way: Way) {
         put(&p.ctx, k, Scope::Dex("biswap".into()), v).await;
     }
     for (k, v) in [
-        ("dex.router_mode", json!("graph")), ("dex.route_paths_ttl_ms", json!(600_000)), ("dex.bundle_max_routers", json!(3)), ("dex.native_wrapped", json!(route_common::WBNB.to_string())),
+        ("dex.router_mode", json!("graph")), ("dex.route_paths_ttl_ms", json!(600_000)), ("dex.bundle_max_routers", json!(3)), ("dex.load_batch", json!(50)), ("verify.read_parallel_max", json!(4)), ("dex.native_wrapped", json!(route_common::WBNB.to_string())),
         ("verify.max_price_drift_pct", json!("1")), ("verify.max_staleness_blocks", json!(100)), ("verify.timeout_ms", json!(5000)),
         ("smart.universal_router", json!("0x0000000000000000000000000000000000000099")), ("smart.permit2", json!("0x0000000000000000000000000000000000000099")),
         ("smart.mixed_quoter", json!("0x0000000000000000000000000000000000000097")),

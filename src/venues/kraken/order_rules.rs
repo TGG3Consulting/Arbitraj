@@ -100,7 +100,7 @@ pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayR
         .map_err(|m| ctx.tag(GatewayError::new(ErrorCode::OrderRejected, None, m)))?;
     order_state::times(ctx)?;
     let buy = req.side == Side::Buy;
-    let cl_ord_id = crate::venues::own_id::of(req, || cl_ord_id(buy, &req.deal_id));
+    let cl_ord_id = cl_ord_id(buy, &req.deal_id);
     let form = vec![
         p("ordertype", "limit"),
         p("type", if buy { "buy" } else { "sell" }),

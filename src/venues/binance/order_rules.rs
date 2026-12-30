@@ -145,7 +145,7 @@ pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayR
     order_state::times(ctx)?;
     super::fills::limit(ctx)?;
     let buy = req.side == Side::Buy;
-    let client_id = crate::venues::own_id::of(req, || client_id(buy, &req.deal_id));
+    let client_id = client_id(buy, &req.deal_id);
     let params = vec![
         ("symbol", rules.symbol.clone()),
         ("side", (if buy { "BUY" } else { "SELL" }).to_string()),

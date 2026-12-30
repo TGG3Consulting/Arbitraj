@@ -160,7 +160,7 @@ pub fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayResult<
         .map_err(|m| ctx.tag(GatewayError::new(ErrorCode::OrderRejected, None, m)))?;
     let tif = ctx.text("venue.order_time_in_force")?;
     let buy = req.side == Side::Buy;
-    let client = crate::venues::own_id::of(req, || client_id(buy, &req.deal_id));
+    let client = client_id(buy, &req.deal_id);
     let params = vec![
         ("symbol", rules.symbol.clone()),
         ("side", (if buy { "BUY" } else { "SELL" }).to_string()),

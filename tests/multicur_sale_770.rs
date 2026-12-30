@@ -121,6 +121,19 @@ fn poor_main_currency_yields_to_next() {
     });
 }
 
+/// Нижняя граница выручки — тоже в R: 1000 × 1,0170 × (1 − 0,5 %) = 1011,915 USDC. Минимум ввода 1011 она проходит, 1012 — нет, и продажа идёт за USDT.
+#[test]
+fn lowest_proceeds_are_in_sale_currency() {
+    big(async {
+        for (min, cur, profit) in [("1011", "USDC", "12.842446"), ("1012", "USDT", "11.895266")] {
+            let (t, way) = two(&format!("sale-low-{min}"), "1.0170").await;
+            t.edit("mexc", "USDC", |i| i.deposit_min = Some(d(min)));
+            let p = planned(&t, &way).await;
+            assert_eq!((p.profit_usd.round_dp(6), kept(&p)), (d(profit), format!("— | {cur} | {cur}→FDUSD на mexc")));
+        }
+    });
+}
+
 /// Обычной сделке сравнивать нечего и после снятия замка: есть прямой возврат с продажей за валюту сети — путь через другую валюту отброшен.
 #[test]
 fn straight_sale_for_net_currency_compares_nothing() {

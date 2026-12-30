@@ -144,10 +144,7 @@ pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayR
         .map_err(|m| ctx.tag(GatewayError::new(ErrorCode::OrderRejected, None, m)))?;
     order_state::times(ctx)?;
     let buy = req.side == Side::Buy;
-    let cl_ord_id = match &req.client_id {
-        Some(own) => own.clone(),
-        None => uuid4().map_err(|e| ctx.tag(e))?,
-    };
+    let cl_ord_id = uuid4().map_err(|e| ctx.tag(e))?;
     let query: Params = vec![
         ("symbol", r.symbol.clone()),
         ("clOrdID", cl_ord_id.clone()),

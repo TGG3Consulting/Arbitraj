@@ -41,7 +41,10 @@ pub async fn trade(
         None => order_rules::ready(ctx, symbols, &req).await?,
     };
     let started_s = chrono::Utc::now().timestamp();
-    let pending = found(&p, &req, started_s);
+    let pending = PendingRef {
+        sent_at_s: Some(started_s),
+        ..PendingRef::order(&p.symbol, &p.text, p.qty, &req.cash)
+    };
     crate::gateway::settlement_intent::before_send(&pending).await?;
     let placed = rest::signed(
         ctx,
@@ -75,7 +78,7 @@ pub async fn trade(
                 None => return Err(e.pending(pending)),
             }
         }
-        Err(e) => return Err(crate::venues::own_id::refused(e, &req)),
+        Err(e) => return Err(e),
     };
     let by_id = pending.with_ref(&order_id);
     let state = match first.filter(order_state::is_final) {
@@ -85,24 +88,4 @@ pub async fn trade(
             .map_err(|e| e.pending(by_id.clone()))?,
     };
     order_state::result(ctx, req, &state, order_id, p.qty).map_err(|e| e.pending(by_id))
-}
-
-/// «Чем найти» ордер, если исход окажется неизвестен (решение 231). Ошибок нет.
-fn found(p: &order_rules::Prepared, req: &TradeRequest, started_s: i64) -> PendingRef {
-    PendingRef {
-        sent_at_s: Some(started_s),
-        ..PendingRef::order(&p.symbol, &p.text, p.qty, &req.cash)
-    }
-}
-
-/// Решение 770: ордер обмена до отправки — те же правила и округление, что у trade; ордера нет. Возвращает: запрос со своим ID для trade и «чем найти» для
-/// базы. Ошибки: как у проверки ордера — ордер не ставился.
-pub async fn prepare(
-    ctx: &Ctx,
-    symbols: &Symbols,
-    req: TradeRequest,
-) -> GatewayResult<(TradeRequest, PendingRef)> {
-    let p = order_rules::ready(ctx, symbols, &req).await?;
-    let found = found(&p, &req, chrono::Utc::now().timestamp());
-    Ok(crate::venues::own_id::prepared(req, found))
 }

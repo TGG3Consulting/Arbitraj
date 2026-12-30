@@ -325,13 +325,6 @@ impl Venue for Mexc {
         market_sell::sell(&self.ctx, &self.symbols, req, top).await
     }
 
-    /// Решение 770: ордер обмена до отправки — trade.rs prepare.
-    async fn prepare_order(&self, req: TradeRequest) -> GatewayResult<(TradeRequest, crate::gateway::pending::PendingRef)> {
-        self.symbols.quote.sure(ctx::ID, &req.cash)?;
-        self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
-        trade::prepare(&self.ctx, &self.symbols, req).await
-    }
-
     /// Решение 134: те же правила, что у настоящего ордера (order_rules::ready), и пробный ордер, если включён
     /// (order_rules::check). Решение 412: пробный — только здесь, перед настоящим ордером его нет.
     async fn check_order(&self, req: &TradeRequest) -> GatewayResult<()> {

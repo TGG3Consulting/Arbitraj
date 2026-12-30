@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use alloy_primitives::{Address, U256};
-use arb::core::types::{Asset, Cash, OwnPx, Pair, PoolRef, PoolState, Quote, RouteMode, Side, TradeRequest, VenueId};
+use arb::core::types::{Asset, Cash, OwnPx, Pair, PoolRef, PoolState, Quote, RouteMode, Side, TokenTaxes, TradeRequest, VenueId};
 use arb::gateway::contract::Venue;
 use arb::gateway::errors::ErrorCode;
 use arb::gateway::quote_purpose::{self, Purpose};
@@ -24,6 +24,7 @@ use arb::gateway::quote_stage::{final_scope, memory_only};
 use arb::secrets::crypto::KdfParams;
 use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::BscDex;
+use arb::venues::bsc_dex::check::service_tax;
 use arb::venues::bsc_dex::exec::{order, trade};
 use arb::venues::bsc_dex::parts::Parts;
 use arb::venues::bsc_dex::pools::mids::Mid;
@@ -294,6 +295,12 @@ async fn snapshot_reaches_r_through_net_currency() {
         p.ctx.settings.set(k, Scope::Venue("bsc_dex".into()), Some(v), "тест").await.unwrap();
     }
     let pair = on(token("R", r));
+    // Налог перевода расчётной монеты бот меряет отдельно (check/service_tax.rs); до замера через неё не ходят.
+    let e = shop.quote(&pair, Side::Sell, QTY).await.err().unwrap();
+    assert!(e.message.contains("USDT: налоги промежуточной монеты не проверены"), "{}", e.message);
+    let none = TokenTaxes { buy_pct: Decimal::ZERO, sell_pct: Decimal::ZERO, transfer_pct: Decimal::ZERO };
+    let (tx, _rx) = tokio::sync::mpsc::channel(4);
+    service_tax::deliver(&p.checks, &tx, service_tax::outcome(&p.checks, VenueId("bsc_dex".into()), "USDT", USDT, &Ok(none))).await;
     let live = shop.quote(&pair, Side::Sell, QTY).await.unwrap();
     // CAKE — 2,0544 USDT, то есть 1,027 R без комиссий.
     assert!(live.avg_price > Decimal::ONE && live.avg_price < Decimal::new(103, 2), "{}", live.avg_price);

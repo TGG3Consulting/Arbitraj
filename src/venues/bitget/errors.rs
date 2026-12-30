@@ -87,17 +87,36 @@ pub fn low(e: &GatewayError) -> Low {
     }
 }
 
-/// Решение 770: ответы «ордера нет» — 31007 «Order does not exist», 40109 (данные ордера не найдены), 43001 «The order does not exist»
+/// Решение 770: ответы «ордера нет» — 31007 «Order does not exist», 40109 (данные ордера не найдены), 43001 и 45057 «The order does not exist»
 /// (https://www.bitget.com/docs/classic/error-code/restapi). К каким запросам коды относятся, страница не говорит, поэтому сами по себе они ничего не доказывают:
 /// решает история ордеров (order_state.rs find). Ошибок нет.
 pub fn no_order(e: &GatewayError) -> bool {
-    e.code == ErrorCode::BadResponse && !e.server_error && ["31007", "40109", "43001"].iter().any(|c| e.message.starts_with(&format!("Bitget, код {c} (")))
+    e.code == ErrorCode::BadResponse && !e.server_error && ["31007", "40109", "43001", "45057"].iter().any(|c| e.message.starts_with(&format!("Bitget, код {c} (")))
 }
 
-/// Решение 770: отказ ордера обмена по существу. Полного перечня кодов у Bitget нет (шапка файла), и среди названных отказов ордера с кодом OrderRejected нет ни
-/// одного: цена вне диапазона и дубль ID — свои коды. Любой другой код — ордер ищут. Ошибок нет.
-pub fn firm(_: &GatewayError) -> bool {
-    false
+/// Коды «мало денег» и «цена вне предела», которых from_code не выделяет: https://www.bitget.com/docs/classic/error-code/restapi
+const SHORT: [&str; 3] = ["43012", "50020", "45002"];
+const PRICE: [&str; 2] = ["50046", "50047"];
+
+/// Решение 770: отказ ордера обмена по существу (та же страница): минимум, предел, шаг, число ордеров, пара закрыта или не найдена. Дубли clientOid 45034 и
+/// 50060 и коды с неясным смыслом (40010, 40725, 45001 и другие) отказом не считаются: ордер ищут. Ошибок нет.
+pub fn firm(e: &GatewayError) -> bool {
+    let codes = [
+        "43006", "43010", "43037", "31022", "45110", "45111", "45114", "43007", "43038", "45112", "45113", "43005", "43028", "45115", "45035",
+        "42016", "31019", "31021", "40102", "50024", "50025", "50026", "50027", "50028", "50030", "50065", "45043",
+    ];
+    crate::venues::own_id::named(e, "Bitget, код ", &codes)
+}
+
+/// Решение 770: у ордера обмена «мало денег» и «цена вне предела» — свои единые коды: от них зависит, какого события ждать. У обычного ордера эти ответы, как
+/// раньше, OrderRejected. Ошибок нет.
+pub fn exact(e: GatewayError, req: &crate::core::types::TradeRequest) -> GatewayError {
+    if e.code != ErrorCode::OrderRejected || !crate::venues::own_id::fixed(req) {
+        return e;
+    }
+    let is = |codes: &[&str]| crate::venues::own_id::named(&e, "Bitget, код ", codes);
+    let code = if is(&SHORT) { ErrorCode::InsufficientBalance } else if is(&PRICE) { ErrorCode::PriceOutOfRange } else { e.code };
+    GatewayError { code, ..e }
 }
 
 /// Отказ по операции: ордер — OrderRejected, вывод — WithdrawRejected, остальное — BadResponse. Ошибок нет.

@@ -452,15 +452,19 @@ async fn only_named_code_is_a_refusal() {
             "bybit" => (&["10002", "-1"], &["100021", "987654"]),
             "okx" => (&["51001", "51020", "51121", "50102"], &["510200", "98765"]),
             "htx" => (&["order-value-min-error", "order-disabled"], &["order-disabled-x", "made-up"]),
-            "bitget" => (&["43008"], &["98765", "00001"]),
+            "bitget" => (&["43008", "43012", "50020", "45002", "43006", "43010", "45110", "43028", "42016", "50047"], &["98765", "00001", "45034", "50060", "40010", "45001"]),
             "poloniex" => (&["21322", "21336", "21354", "21356"], &["213561", "98765"]),
             "mexc" => (&["700003", "10073", "11444"], &["987654"]),
             "kucoin" => (&["400002", "102429"], &["987654"]),
             "bingx" => (&["100202", "100441"], &["100400", "987654"]),
             "gate" => (&["AMOUNT_TOO_LITTLE", "INVALID_CURRENCY_PAIR", "REQUEST_EXPIRED"], &["ORDER_EXISTS", "REPEATED_CREATION", "DUPLICATE_REQUEST", "MADE_UP"]),
-            "kraken" => (&["EGeneral:Invalid arguments:volume", "EAPI:Invalid nonce", "EOrder:Insufficient funds"], &["EMade:Up"]),
+            "kraken" => (
+                &["EGeneral:Invalid arguments:volume", "EAPI:Invalid nonce", "EOrder:Insufficient funds", "EOrder:Order minimum not met", "EOrder:Cost minimum not met",
+                  "EOrder:Tick size check failed", "EOrder:Invalid price", "EService:Market in cancel_only mode", "EService:Market in post_only mode"],
+                &["EMade:Up", "EService:Unavailable", "EGeneral:Internal error", "EService:Deadline elapsed"],
+            ),
             "phemex" => (&["11053", "11056", "11115"], &["10001", "11033", "19999", "98765"]),
-            _ => (&["AUTH_105", "ORDER_008"], &["ORDER_0081", "MADE_UP"]),
+            _ => (&["AUTH_105", "ORDER_001", "ORDER_003", "ORDER_008"], &["ORDER_0081", "ORDER_004", "MADE_UP"]),
         };
         let s = shop("named", v).await;
         let (req, saved) = s.x.prepare_order(s.ask(&on(v), Side::Buy)).await.unwrap();
@@ -468,9 +472,17 @@ async fn only_named_code_is_a_refusal() {
             s.e.srv.on(bench::case(v).place, Some(coded(v, code)));
             let e = s.x.trade(req.clone()).await.unwrap_err();
             assert_eq!((e.code != ErrorCode::OutcomeUnknown, e.unsent), (firm, false), "{v} {code}: {e:?}");
-            assert_eq!(e.pending.map(|p| p.client_id), (!firm).then(|| saved.client_id.clone()), "{v} {code}");
+            assert_eq!(e.pending.as_ref().map(|p| &p.client_id), (!firm).then_some(&saved.client_id), "{v} {code}");
+            // «Мало денег» — свой исход обмена: от него зависит, какого события ждать.
+            if v == "bitget" && ["43012", "50020", "45002"].contains(code) {
+                assert_eq!(e.code, ErrorCode::InsufficientBalance, "{code}");
+            }
             let e = s.x.trade(TradeRequest { client_id: None, ..req.clone() }).await.unwrap_err();
-            assert_ne!(e.code, ErrorCode::OutcomeUnknown, "{v} {code}, обычный: {e:?}");
+            let lost = v == "kraken" && ["Unavailable", "Internal", "Deadline"].iter().any(|x| code.contains(x));
+            assert_eq!(e.code == ErrorCode::OutcomeUnknown, lost, "{v} {code}, обычный: {e:?}");
+            if v == "bitget" && *code == "43012" {
+                assert_eq!(e.code, ErrorCode::OrderRejected, "обычный ордер — как раньше");
+            }
         }
     }
     // Несколько ошибок в одном ответе: одна незнакомая — уже не отказ.

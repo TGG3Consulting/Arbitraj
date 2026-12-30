@@ -186,7 +186,7 @@ async fn history(s: &Shop, now: DateTime<Utc>) {
     let sent = now - Duration::hours(5);
     if v == "bitget" {
         // Коды «ордера нет» ничего не доказывают без истории: она прочитана — «нет», не прочитана — ответа нет, нашла — ордер есть.
-        for code in ["31007", "40109", "43001"] {
+        for code in ["31007", "40109", "43001", "45057"] {
             let no = Some((400, json!({"code": code, "msg": "Order does not exist", "data": null})));
             for (second, want) in [(list(v, vec![]), Some(OrderFound::Absent)), (Some((500, json!({}))), None), (record(v, ID), Some(OrderFound::There("71".into())))] {
                 set(s, Some((0, no.clone())));

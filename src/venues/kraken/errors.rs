@@ -120,11 +120,25 @@ pub fn from_funding(status: u16, raw: &str, op: Op) -> GatewayError {
     .with_raw(raw)
 }
 
-/// Решение 770: отказ ордера обмена по существу (шапка файла): неверные параметры и неверный nonce. Ошибок в ответе может быть несколько — названа должна быть
-/// каждая. Остальное — незнакомая строка: ордер ищут. Ошибок нет.
+/// Отказы ордера с кодом OrderRejected: https://docs.kraken.com/api/docs/guides/spot-errors/ . Там же: EService:Deadline elapsed, EGeneral:Internal error и
+/// EService:Unavailable о судьбе ордера не говорят — у ордера они «итог неизвестен» (unified).
+const FIRM: [&str; 9] = [
+    "EGeneral:Invalid arguments",
+    "EGeneral:Temporary lockout",
+    "EAPI:Invalid nonce",
+    "EOrder:Order minimum not met",
+    "EOrder:Cost minimum not met",
+    "EOrder:Tick size check failed",
+    "EOrder:Invalid price",
+    "EService:Market in cancel_only mode",
+    "EService:Market in post_only mode",
+];
+
+/// Решение 770: отказ ордера обмена по существу. Ошибок в ответе может быть несколько — названа должна быть каждая. Остальное — незнакомая строка: ордер ищут.
+/// Ошибок нет.
 pub fn firm(e: &GatewayError) -> bool {
     let all = e.message.strip_prefix(PREFIX).unwrap_or_default();
-    all.split("; ").all(|x| x.starts_with("EGeneral:Invalid arguments") || x.starts_with("EAPI:Invalid nonce"))
+    all.split("; ").all(|x| FIRM.iter().any(|known| x.starts_with(known)))
 }
 
 /// Ответ спот REST без понятного тела. 5XX — сторона Kraken. Принимает: статус, сырой ответ. Возвращает: GatewayError.

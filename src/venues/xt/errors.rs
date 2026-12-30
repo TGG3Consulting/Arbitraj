@@ -117,10 +117,10 @@ fn clock(mc: &str, ma: &str, op: Op, raw: &str) -> GatewayError {
     GatewayError::new(rejected(op), Some(venue()), text).with_raw(raw)
 }
 
-/// Решение 770: отказ ордера обмена по существу: AUTH_105 — время запроса (from_code), ORDER_008 — точность числа (range.rs). Остальное — незнакомый код: ордер
-/// ищут. Ошибок нет.
+/// Решение 770: отказ ордера обмена по существу: AUTH_105 — время запроса, ORDER_001 — отказ площадки, ORDER_003 — пара остановлена, ORDER_008 — точность числа
+/// (https://doc.xt.com/docs/spot/Access%20Description/ResponseCode). ORDER_004 «No transaction» неясен — не отказ. Остальное — незнакомый код: ордер ищут. Ошибок нет.
 pub fn firm(e: &GatewayError) -> bool {
-    crate::venues::own_id::named(e, "XT, код ", &["AUTH_105", "ORDER_008"])
+    crate::venues::own_id::named(e, "XT, код ", &["AUTH_105", "ORDER_001", "ORDER_003", "ORDER_008"])
 }
 
 /// Ордер или вывод: запрос мог дойти, а ясного итога нет — «результат неизвестен» (OutcomeUnknown, решение 64):

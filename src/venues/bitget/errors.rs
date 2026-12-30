@@ -91,7 +91,7 @@ pub fn low(e: &GatewayError) -> Low {
 /// (https://www.bitget.com/docs/classic/error-code/restapi). К каким запросам коды относятся, страница не говорит, поэтому сами по себе они ничего не доказывают:
 /// решает история ордеров (order_state.rs find). Ошибок нет.
 pub fn no_order(e: &GatewayError) -> bool {
-    e.code == ErrorCode::BadResponse && ["31007", "40109", "43001"].iter().any(|c| e.message.starts_with(&format!("Bitget, код {c} (")))
+    e.code == ErrorCode::BadResponse && !e.server_error && ["31007", "40109", "43001"].iter().any(|c| e.message.starts_with(&format!("Bitget, код {c} (")))
 }
 
 /// Отказ по операции: ордер — OrderRejected, вывод — WithdrawRejected, остальное — BadResponse. Ошибок нет.

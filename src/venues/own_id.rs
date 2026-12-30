@@ -54,11 +54,49 @@ pub fn not_market(venue: &str, req: &TradeRequest) -> GatewayResult<()> {
     Err(unsent(GatewayError::new(ErrorCode::NotApplicable, Some(VenueId(venue.into())), m), req))
 }
 
-/// Отказ постановки. «Такой ID уже есть» (DuplicateOrderId) видит только обмен: ордер на бирже есть, его ищут. У обычного ордера ID каждый раз новый — отказ
-/// остаётся OrderRejected, как раньше. Ошибок нет.
+/// Отказ постановки. У обычного ордера — та же ошибка, как раньше: только «такой ID уже есть» (DuplicateOrderId) остаётся OrderRejected, ID у него каждый раз новый.
+/// У ордера обмена от ответа зависит, можно ли ставить новый, поэтому верим лишь доказанному:
+/// - ответа биржи не было (сырого текста нет) и запрос не ушёл — своя пауза, ключи, настройки, соединение не установлено ни с одним адресом (rest.rs идёт на
+///   резервный адрес только после этого) — метка «не отправлялся»;
+/// - биржа ответила отказом по существу — он и есть;
+/// - остальное — сбой на стороне биржи, неясный код, что угодно ещё — OutcomeUnknown: ордер ищут.
+///
+/// Ошибок нет.
 pub fn refused(e: GatewayError, req: &TradeRequest) -> GatewayError {
-    match e.code {
-        ErrorCode::DuplicateOrderId if !fixed(req) => GatewayError { code: ErrorCode::OrderRejected, ..e },
-        _ => e,
+    if !fixed(req) {
+        return match e.code {
+            ErrorCode::DuplicateOrderId => GatewayError { code: ErrorCode::OrderRejected, ..e },
+            _ => e,
+        };
     }
+    if e.raw.is_none() && LOCAL.contains(&e.code) {
+        return e.before_send();
+    }
+    if e.raw.is_some() && !e.server_error && FIRM.contains(&e.code) {
+        return e;
+    }
+    let message = format!("{} — ордер мог быть принят, итог не получен", e.message);
+    GatewayError { code: ErrorCode::OutcomeUnknown, message, ..e }
 }
+
+/// Коды своих отказов до отправки (rest.rs, reply.rs gate, ctx.rs бирж): без сырого ответа другого источника у них нет — потерянный ответ у ордера несёт OutcomeUnknown.
+const LOCAL: [ErrorCode; 6] = [
+    ErrorCode::Unreachable,
+    ErrorCode::RateLimited,
+    ErrorCode::SecretsLocked,
+    ErrorCode::NotConfigured,
+    ErrorCode::InvalidCredentials,
+    ErrorCode::InsufficientPermissions,
+];
+
+/// Отказы биржи по существу: ордера нет, а у DuplicateOrderId он есть — его ищет ядро.
+const FIRM: [ErrorCode; 8] = [
+    ErrorCode::OrderRejected,
+    ErrorCode::InsufficientBalance,
+    ErrorCode::PriceOutOfRange,
+    ErrorCode::DuplicateOrderId,
+    ErrorCode::RateLimited,
+    ErrorCode::InvalidCredentials,
+    ErrorCode::InsufficientPermissions,
+    ErrorCode::IpNotAllowed,
+];

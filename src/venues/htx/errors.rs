@@ -176,11 +176,11 @@ pub fn bad(what: &str, raw: &str) -> GatewayError {
     .with_raw(raw)
 }
 
-/// «Запись не найдена» у HTX (ордер ещё или уже не виден) — по кодам документации. Ошибок нет.
-pub fn is_not_found(e: &GatewayError) -> bool {
-    ["base-record-invalid", "not-found", "base-not-found"]
-        .iter()
-        .any(|c| e.message.contains(&format!("код {c}:")))
+/// Решение 770: на запрос ордера по своему ID биржа ответила base-record-invalid — так она называет «ордера нет»
+/// (GET /v1/order/orders/getClientOrder, https://huobiapi.github.io/docs/spot/v1/en/). Лимит и
+/// сбой с этим же кодом в теле — не ответ; not-found и base-not-found для этого запроса документы не называют. Ошибок нет.
+pub fn no_order(e: &GatewayError) -> bool {
+    e.code == ErrorCode::BadResponse && !e.server_error && e.message.starts_with("HTX, код base-record-invalid:")
 }
 
 /// Площадка HTX для ошибок.

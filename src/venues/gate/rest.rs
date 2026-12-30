@@ -182,6 +182,7 @@ async fn send(
         }
         match crate::gateway::http::exchange_full(req, lim).await {
             Ok(r) => {
+                let status = r.status.as_u16();
                 let parsed = if HEAVY.try_with(|h| *h).unwrap_or(false) {
                     let (c, p) = (ctx.clone(), path.to_string());
                     tokio::task::spawn_blocking(move || reply::parse(&c, &p, &r, op))
@@ -193,7 +194,7 @@ async fn send(
                 } else {
                     reply::parse(ctx, path, &r, op)
                 };
-                return parsed.map_err(|e| errors::unsure(e, op));
+                return parsed.map_err(|e| errors::unsure(e, op).answered(status));
             }
             Err(f) if may_fallback(&f, op) => last = Some(errors::from_fail(&f, &lim)),
             Err(f) => return Err(errors::fail_for(&f, &lim, op)),

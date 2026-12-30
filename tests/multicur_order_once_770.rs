@@ -289,3 +289,133 @@ async fn repeated_preparation_asks_price_limit() {
     s.e.srv.on(limit, Some((200, json!({"retCode": 0, "retMsg": "OK", "result": low, "time": 1}))));
     assert_eq!(s.x.prepare_order(first).await.unwrap_err().code, ErrorCode::OrderRejected);
 }
+
+/// Биржа ответила на ордер неясно: сбой на её стороне с любым кодом в теле, у Binance ещё четыре кода без сбоя. Ордер обмена — «исход неизвестен» с «чем найти».
+#[tokio::test]
+async fn unclear_answer_is_unknown() {
+    for v in MULTI {
+        let s = shop("unclear", v).await;
+        let (req, saved) = s.x.prepare_order(s.ask(&on(v), Side::Sell)).await.unwrap();
+        let mut unclear = vec![];
+        if v != "kraken" {
+            unclear.push((503, bench::refusal(v).1));
+        }
+        unclear.push((500, json!({})));
+        if v == "binance" {
+            unclear.extend([-1000, -1001, -1008, -1016].map(|c| (400, json!({"code": c, "msg": "unclear"}))));
+        }
+        for no in unclear {
+            s.e.srv.on(bench::case(v).place, Some(no.clone()));
+            let n = s.orders().len();
+            let e = s.x.trade(req.clone()).await.unwrap_err();
+            assert_eq!((e.code, e.unsent), (ErrorCode::OutcomeUnknown, false), "{v} {no:?}: {e:?}");
+            assert_eq!(e.pending.unwrap().client_id, saved.client_id, "{v} {no:?}");
+            assert_eq!(s.orders().len(), n + 1, "{v}: второго ордера нет");
+        }
+        // Отказ по существу остаётся отказом.
+        if !["kraken", "gate"].contains(&v) {
+            s.e.srv.on(bench::case(v).place, Some(bench::refusal(v)));
+            let e = s.x.trade(req.clone()).await.unwrap_err();
+            assert!(e.code != ErrorCode::OutcomeUnknown && !e.unsent, "{v}: {e:?}");
+        }
+    }
+}
+
+/// Соединение не установлено ни с одним адресом — ордер обмена не ушёл; у обычного та же ошибка без метки. Первый адрес принял запрос и не ответил, а резервный
+/// недоступен — исход неизвестен.
+#[tokio::test]
+async fn no_connection_means_not_sent() {
+    const DEAD: &str = "http://127.0.0.1:1";
+    for v in MULTI {
+        let s = shop("dead", v).await;
+        let (req, _) = s.x.prepare_order(s.ask(&on(v), Side::Sell)).await.unwrap();
+        let usual = TradeRequest { client_id: None, ..req.clone() };
+        let live = s.e.settings.text("venue.rest_url", arb::settings::read::At { venue: Some(v), coin: None }).unwrap();
+        s.set("venue.rest_url", json!(DEAD)).await;
+        let (own, other) = (s.x.trade(req.clone()).await.unwrap_err(), s.x.trade(usual).await.unwrap_err());
+        assert_eq!((own.code, own.unsent), (ErrorCode::Unreachable, true), "{v}: {own:?}");
+        assert_eq!((other.code, other.unsent), (ErrorCode::Unreachable, false), "{v}: {other:?}");
+        assert_eq!(own.message, other.message, "{v}");
+        s.set("venue.rest_url", json!(live)).await;
+        s.set("venue.rest_fallback_url", json!(DEAD)).await;
+        replies::lose(&s.e, v);
+        let e = s.x.trade(req).await.unwrap_err();
+        assert_eq!((e.code, e.unsent), (ErrorCode::OutcomeUnknown, false), "{v}: {e:?}");
+        assert_eq!(s.orders().len(), 1, "{v}");
+    }
+}
+
+/// Правила пары отказали уже при постановке — биржу не спросили: метка у ордера обмена, у обычного её нет.
+#[tokio::test]
+async fn rules_refuse_before_sending() {
+    for v in MULTI {
+        let s = shop("rules", v).await;
+        let (req, _) = s.x.prepare_order(s.ask(&on(v), Side::Buy)).await.unwrap();
+        let bad = TradeRequest { worst_price: OwnPx::for_test(Decimal::ZERO), ..req };
+        let e = s.x.trade(bad.clone()).await.unwrap_err();
+        assert!(e.unsent, "{v}: {e:?}");
+        let e = s.x.trade(TradeRequest { client_id: None, ..bad }).await.unwrap_err();
+        assert!(!e.unsent, "{v}: {e:?}");
+        assert!(s.orders().is_empty(), "{v}");
+    }
+}
+
+/// Запись шага в базу перед отправкой (settlement_intent) не прошла: ордер не ушёл. У бирж без неё ордер уходит.
+#[tokio::test]
+async fn failed_record_before_sending_is_marked() {
+    use arb::gateway::settlement_intent::{Request, scope};
+    let mut seen = vec![];
+    for v in MULTI {
+        let s = shop("intent", v).await;
+        replies::lose(&s.e, v);
+        let (req, _) = s.x.prepare_order(s.ask(&on(v), Side::Sell)).await.unwrap();
+        // Запись с этим ключом уже есть, и она не читается.
+        s.e.db.ledger().write(|c| c.execute("INSERT INTO core_state(kind,id,body,updated_at) VALUES('settlement_action','k770','{','')", [])).await.unwrap();
+        for own in [true, false] {
+            let r = if own { req.clone() } else { TradeRequest { client_id: None, ..req.clone() } };
+            let n = s.orders().len();
+            let e = scope(&s.e.db, "k770", Request::Order(Box::new(r.clone())), s.x.trade(r)).await.unwrap_err();
+            if s.orders().len() == n {
+                assert_eq!((e.code, e.unsent), (ErrorCode::Internal, own), "{v}: {e:?}");
+                seen.push(v);
+            }
+        }
+    }
+    seen.dedup();
+    assert_eq!(seen, ["kucoin", "bingx", "gate", "bybit", "bitget", "xt"]);
+}
+
+/// Kraken читает монету комиссии до постановки: не задана — ордер обмена помечен «не отправлялся».
+#[tokio::test]
+async fn kraken_without_currency_is_not_sent() {
+    use arb::venues::kraken::{order_rules::Prepared, symbols::Symbols, trade};
+    let s = shop("quote", "kraken").await;
+    let (req, saved) = s.x.prepare_order(s.ask(&on("kraken"), Side::Sell)).await.unwrap();
+    s.e.settings.set("venue.quote_asset", Scope::Venue("kraken".into()), None, "тест").await.unwrap();
+    let ctx = ctx_619!(kraken, s.e, lane);
+    for own in [true, false] {
+        let ready = Prepared { symbol: saved.symbol.clone().unwrap(), qty: req.qty, price: Decimal::ONE, cl_ord_id: "a770".into(), form: vec![] };
+        let r = TradeRequest { client_id: req.client_id.clone().filter(|_| own), ..req.clone() };
+        let e = trade::trade(&ctx, &Symbols::default(), r, Some(ready)).await.unwrap_err();
+        assert_eq!((e.code, e.unsent), (ErrorCode::NotConfigured, own), "{e:?}");
+    }
+    assert!(s.orders().is_empty());
+}
+
+/// Ответ на постановку потерян, ордер на бирже есть: адаптер находит его сам и говорит номер. BingX сам не ищет — номера нет, ищет ядро.
+#[tokio::test]
+async fn number_of_found_order_is_told() {
+    use std::sync::{Arc, Mutex};
+    for v in MULTI {
+        let s = shop("found", v).await;
+        replies::lose(&s.e, v);
+        let (req, _) = s.x.prepare_order(s.ask(&on(v), Side::Sell)).await.unwrap();
+        replies::known(&s.e, v, "USDT", req.client_id.as_deref().unwrap());
+        let told: Arc<Mutex<Vec<String>>> = Arc::default();
+        let to = told.clone();
+        let r = arb::gateway::order_mark::scope(Arc::new(move |id: &str| to.lock().unwrap().push(id.into())), s.x.trade(req)).await;
+        let want: Vec<String> = if v == "bingx" { vec![] } else { vec![replies::fact("USDT").id.into()] };
+        assert_eq!((r.is_ok(), told.lock().unwrap().clone()), (v != "bingx", want), "{v}");
+        assert_eq!(s.orders().len(), 1, "{v}");
+    }
+}

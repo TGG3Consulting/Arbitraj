@@ -5,6 +5,8 @@
 //! расчёт самого пула. Кто вызывает: cargo test. От чего зависит: arb::venues::bsc_dex, axum. Моков бота нет.
 
 mod route_common;
+#[path = "../src/core/stack_depth.rs"]
+mod stack_depth;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -28,6 +30,7 @@ use axum::{Json, Router, extract::State, routing::post};
 use route_common::{BTCB, CAKE, CAKE_BTCB_UNI, USDT};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
+use stack_depth::on_worker;
 use zeroize::Zeroizing;
 
 const HEAD: u64 = 24_000_000;
@@ -40,6 +43,8 @@ struct Node {
     /// Выход обмена всего объёма, единицы R.
     out: Mutex<U256>,
     wallet: Mutex<Address>,
+    /// Пулы маршрута по порядку и монета выхода.
+    way: Mutex<(Vec<Address>, Address)>,
     /// Подписанные транзакции, пришедшие в канал.
     sent: Mutex<Vec<Vec<u8>>>,
     /// Методы запросов.
@@ -94,16 +99,24 @@ impl Node {
             "eth_getBlockByNumber" => json!({"number": p[0], "hash": B256::repeat_byte(1), "timestamp": format!("{:#x}", chrono::Utc::now().timestamp()),
                 "baseFeePerGas": "0x0", "extraData": "0x", "transactions": []}),
             "eth_call" => json!(self.call(p[0]["input"].as_str().or_else(|| p[0]["data"].as_str()).unwrap_or("0x00000000"))),
+            // Проба плана: вызовы прошли, обмен последнего — событиями Swap пулов маршрута.
+            "eth_simulateV1" => {
+                let logs = |a: &Address| json!({"address": a, "topics": ["0xc42079f94a6350d7e6235f29174924f928cc2ac818eb64fed8004e115fbcca67"], "data": "0x"});
+                let logs: Vec<Value> = self.way.lock().unwrap().0.iter().map(logs).collect();
+                let one = |_: &Value| json!({"status": "0x1", "returnData": "0x", "gasUsed": "0x2b7e6", "logs": logs});
+                json!([{"calls": p[0]["blockStateCalls"][0]["calls"].as_array().unwrap().iter().map(one).collect::<Vec<_>>()}])
+            }
             "eth_sendRawTransaction" => {
                 let raw = hex::decode(p[0].as_str().unwrap()).unwrap();
                 self.sent.lock().unwrap().push(raw.clone());
                 hash(&raw)
             }
             "eth_getTransactionReceipt" if mined && sent.iter().any(|raw| hash(raw) == p[0]) => {
+                let (pools, paid) = self.way.lock().unwrap().clone();
                 let (w, qty) = (*self.wallet.lock().unwrap(), U256::from(QTY) * U256::from(10).pow(U256::from(18)));
                 json!({"transactionHash": p[0], "blockNumber": format!("{:#x}", HEAD + 1), "blockHash": B256::repeat_byte(1), "transactionIndex": "0x1", "status": "0x1",
                     "gasUsed": "0x2b7e6", "effectiveGasPrice": "0x5f5e100", "from": w,
-                    "logs": [self.moved(CAKE, w, CAKE_BTCB_UNI, qty, 0, &p[0]), self.moved(BTCB, CAKE_BTCB_UNI, w, *self.out.lock().unwrap(), 1, &p[0])]})
+                    "logs": [self.moved(CAKE, w, pools[0], qty, 0, &p[0]), self.moved(paid, pools[pools.len() - 1], w, *self.out.lock().unwrap(), 1, &p[0])]})
             }
             "eth_getTransactionReceipt" | "eth_getTransactionByHash" => Value::Null,
             m => return json!({"jsonrpc": "2.0", "id": q["id"], "error": {"code": -32601, "message": format!("узел теста: {m}")}}),
@@ -159,7 +172,8 @@ async fn shop() -> (Parts, Arc<Node>) {
         ("send.gas_price_markup_pct", json!("0")), ("send.gas_limit_margin_pct", json!("20")), ("send.max_wait_blocks", json!(5)),
         ("send.bundle_max_blocks", json!(2)), ("send.cancel_gas_bump_pct", json!("12.5")), ("send.cancel_max_gas_gwei", json!("5")),
         ("send.cancel_max_attempts", json!(3)), ("send.queue_max_wait_s", json!(30)), ("send.replaced_confirm_blocks", json!(3)),
-        ("send.deposit_confirmations", json!(1)),
+        ("send.deposit_confirmations", json!(1)), ("send.exit_gas_cap_gwei", json!("5")), ("send.bundle_skip_single", json!(false)),
+        ("risk.min_bnb_balance", json!("0.01")), ("dex.chain", json!("bsc")),
     ] {
         put(ctx, k, Scope::Venue(VENUE.into()), v).await;
     }
@@ -206,15 +220,21 @@ fn r() -> Cash {
     Cash::Token(Box::new(("BTCB".into(), BTCB)))
 }
 
-/// Котировка за R и запрос продажи по ней; выход узла — выход котировки.
-async fn ask(shop: &BscDex, node: &Node) -> (TradeRequest, Decimal) {
-    let q = shop.quote(&Pair::for_test(&cake(), r()), Side::Sell, Decimal::from(QTY)).await.unwrap();
+/// Котировка за валюту `cash` и запрос продажи по ней; выход узла — выход котировки.
+async fn ask(shop: &BscDex, node: &Node, cash: Cash) -> (TradeRequest, Decimal) {
+    let paid = if cash == Cash::Base { USDT } else { BTCB };
+    let q = shop.quote(&Pair::for_test(&cake(), cash.clone()), Side::Sell, Decimal::from(QTY)).await.unwrap();
     let route: DexRoute = q.route.clone().unwrap();
     let out: Decimal = route.legs.iter().map(|l| l.expected_out).sum();
     *node.out.lock().unwrap() = (out * Decimal::from(10u64.pow(18))).trunc().normalize().to_string().parse().unwrap();
+    let at = |p: &PoolRef| match p {
+        PoolRef::Contract(a) => *a,
+        p => panic!("пул маршрута — не контракт: {p:?}"),
+    };
+    *node.way.lock().unwrap() = (route.legs.iter().flat_map(|l| &l.hops).map(|h| at(&h.pool)).collect(), paid);
     let req = TradeRequest {
         venue: VenueId(VENUE.into()), asset: cake(), side: Side::Sell, qty: Decimal::from(QTY), worst_price: OwnPx::for_test(q.avg_price * Decimal::new(99, 2)),
-        deal_id: "770".into(), route: Some(route), exit_position: false, remeasure: None, cash: r(), client_id: None,
+        deal_id: "770".into(), route: Some(route), exit_position: false, remeasure: None, cash, client_id: None,
     };
     (req, out)
 }
@@ -223,19 +243,13 @@ async fn sell(shop: &BscDex, req: TradeRequest) -> GatewayResult<TradeResult> {
     tokio::time::timeout(Duration::from_secs(20), shop.trade(req)).await.expect("итог продажи не пришёл")
 }
 
-/// Тело теста с большим стеком рабочих потоков: путь сделки в отладочной сборке в обычный не помещается.
-fn big<F: Future<Output = ()> + Send + 'static>(body: F) {
-    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(4).thread_stack_size(32 << 20).enable_all().build().unwrap();
-    rt.block_on(async { tokio::spawn(body).await }).unwrap();
-}
-
 /// Продажа и её факт — в R: одна транзакция, в ней адрес R и минимум в R, расчётной монеты площадки нет.
 #[test]
 fn sale_for_r_from_request_to_fact() {
-    big(async {
+    on_worker(async {
         let (p, node) = shop().await;
         let shop = BscDex::of(p);
-        let (req, out) = ask(&shop, &node).await;
+        let (req, out) = ask(&shop, &node, r()).await;
         let done = sell(&shop, req.clone()).await.unwrap_or_else(|e| panic!("{e:?}; {:?}", node.calls.lock().unwrap()));
         assert_eq!((done.filled_qty, &done.request.cash), (req.qty, &r()));
         assert_eq!((done.avg_price * done.filled_qty).round_dp(12), out.round_dp(12), "выручка — в BTCB");
@@ -244,22 +258,23 @@ fn sale_for_r_from_request_to_fact() {
         let tx = TxEnvelope::decode_2718(&mut sent[0].as_slice()).unwrap();
         let data = hex::encode(tx.input());
         assert!(data.contains(&hex::encode(BTCB)) && data.contains(&hex::encode(CAKE)) && !data.contains(&hex::encode(USDT)));
-        let least = req.worst_price.get() * req.qty * Decimal::from(10u64.pow(18));
-        let least: U256 = least.trunc().normalize().to_string().parse().unwrap();
-        // Минимум — проверка баланса R после обмена: прежний баланс (ответ узла) плюс худшая цена.
-        let check = word(U256::from(10).pow(U256::from(30)) + least);
-        assert!(data.contains(&check[..48]), "минимум {check} не найден");
+        // Минимум — проверка баланса R после обмена (Universal Router BALANCE_CHECK_ERC20: владелец, токен, не меньше): баланс до обмена плюс минимум.
+        let whom = format!("{}{}", pad(*node.wallet.lock().unwrap()).trim_start_matches("0x"), pad(BTCB).trim_start_matches("0x"));
+        let at = data.find(&whom).expect("проверка баланса R") + whom.len();
+        let min = U256::from_str_radix(&data[at..at + 64], 16).unwrap() - U256::from(10).pow(U256::from(30));
+        let units = |x: Decimal| -> U256 { (x * Decimal::from(10u64.pow(18))).trunc().normalize().to_string().parse().unwrap() };
+        assert!(min >= units(req.worst_price.get() * req.qty) && min <= units(out), "минимум {min}");
     });
 }
 
 /// Исход выясняет новый процесс: список монет пуст, R из промежуточных убрана. Итог — тот же.
 #[test]
 fn outcome_is_found_without_settings() {
-    big(async {
+    on_worker(async {
         let (p, node) = shop().await;
         let (ctx, wallet) = (p.ctx.clone(), *node.wallet.lock().unwrap());
         let shop = BscDex::of(p);
-        let (req, _) = ask(&shop, &node).await;
+        let (req, _) = ask(&shop, &node, r()).await;
         let done = sell(&shop, req.clone()).await.unwrap_or_else(|e| panic!("{e:?}"));
         let chain = done.chain.clone().unwrap();
         // «Чем найти», как его пишет отправка: контекст обмена и факт транзакции.
@@ -277,7 +292,7 @@ fn outcome_is_found_without_settings() {
 /// В учёте — ордер другого исполнителя, который может быть жив: монета под его подписью. Продажа за R отказана до отправки, как и продажа за расчётную монету.
 #[test]
 fn live_foreign_signature_stops_the_sale() {
-    big(async {
+    on_worker(async {
         let (mut p, node) = shop().await;
         let dir = std::env::temp_dir().join(format!("arb-sell-for-{}", std::process::id()));
         std::fs::remove_dir_all(&dir).ok();
@@ -290,7 +305,7 @@ fn live_foreign_signature_stops_the_sale() {
         p.ctx.journal = Journal::new(open(), tokio::sync::broadcast::channel(8).0);
         let ctx = p.ctx.clone();
         let shop = BscDex::of(p);
-        let (req, _) = ask(&shop, &node).await;
+        let (req, _) = ask(&shop, &node, r()).await;
         // Tristero работает в сети 42161 (venues/bsc_dex/tristero/accepted.json): в прочих его записи никого не держат. Проверка стоит до газа и узла.
         put(&ctx, "dex.evm_chain_id", Scope::Venue(VENUE.into()), json!(42161)).await;
         for cash in [r(), Cash::Base] {
@@ -300,4 +315,28 @@ fn live_foreign_signature_stops_the_sale() {
         }
         assert!(node.sent.lock().unwrap().is_empty());
     });
+}
+
+/// Глубина стека одной продажи от запроса до факта за валюту `cash`. Узел и канал — в своей среде: на потоке замера только продажа.
+fn depth(cash: Cash) -> usize {
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).thread_stack_size(32 << 20).enable_all().build().unwrap();
+    let (shop, req, node) = rt.block_on(rt.spawn(async move {
+        let (p, node) = shop().await;
+        let shop = BscDex::of(p);
+        let (req, _) = ask(&shop, &node, cash).await;
+        (shop, req, node)
+    })).unwrap();
+    let (depth, _) = stack_depth::measure(move || async move {
+        sell(&shop, req).await.unwrap_or_else(|e| panic!("{e:?}"));
+    });
+    assert_eq!(node.sent.lock().unwrap().len(), 1);
+    depth
+}
+
+/// Продажа за R не глубже обычной и помещается в предел продаж (stack_depth.rs LIMIT; поток бота — src/runtime.rs WORKER_STACK, 4 МиБ).
+#[test]
+fn sale_for_r_is_not_deeper_than_for_d() {
+    let (d, r) = (depth(Cash::Base), depth(r()));
+    println!("стек продажи: за D {} КиБ, за R {} КиБ", d >> 10, r >> 10);
+    assert!(r <= d + d / 20, "за R {r}, за D {d}");
 }

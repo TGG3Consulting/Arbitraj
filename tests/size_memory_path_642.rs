@@ -90,7 +90,11 @@ fn only_candidate_sizing_enters_the_memory() {
         assert_eq!(default, format!("{{self.{plain}(asset,side,qty).await}}"));
     }
     assert_eq!(uses("decide_from::<WithMemory>"), files(&[(topup, 1)]));
-    assert_eq!(uses("decide_from::<"), files(&[(source, 1), (topup, 1)]));
+    // Решение 770, П4.3: core/profit.rs зовёт сам себя за следующую валюту продажи, когда у основной нет объёма. Вид источника — тот же K, что
+    // выбрал вызывающий, поэтому нового входа в память подбора здесь нет.
+    let profit = "src/core/profit.rs";
+    assert_eq!(uses("decide_from::<"), files(&[(profit, 1), (source, 1), (topup, 1)]));
+    assert_eq!(uses("decide_from::<K>("), files(&[(profit, 1)]));
     let text = read(source);
     let plain = squeeze(block(&text, "pub fn decide_capped("));
     assert_eq!(

@@ -23,7 +23,7 @@
 //! Сделки других пар с тем же счётом покупки (BingX → DEX и BingX → биржа делят счёт BingX) — общий котёл, не чужое.
 //!
 //! Решение 770: всё — в валюте сети D. Своё — по K входа сделки; чужое на бирже с несколькими валютами — по K слепка (drawdown_cash.rs).
-//! Остановленная сделка, чья сумма ждёт K, в своё не входит.
+//! Остановленная сделка, чья сумма ждёт K, — как идущая: вложенное минус выручка дома. Деньги в валютах без K — отдельно, сырыми (Count.missing).
 //! Кто вызывает: drawdown_snap.rs (count_in, active), drawdown_pending.rs (pair_fn).
 //! От чего зависит: unsettled.rs, cash_return_hold.rs, cash_return_parts.rs, day_pair.rs (of_kinds), deal.rs,
 //! drawdown_fact.rs (Place), drawdown_pending.rs, drawdown_cash.rs, proceeds_ledger.rs (waits_k).
@@ -50,6 +50,8 @@ pub struct Count {
     pub foreign: Vec<(String, Decimal)>,
     /// Плановые затраты возврата USDT сделок пары.
     pub pending_cost: Decimal,
+    /// Решение 770: свои деньги на счёте в валютах без K, сырыми (Snap.missing).
+    pub missing: Vec<(String, Decimal)>,
 }
 
 /// Выручка продаж сделки на счёте `pl` (продано × цена − комиссия деньгами) в валюте сети: по K входа сделки (решение 770). K нет — продажи нет
@@ -66,8 +68,8 @@ pub fn on_place(d: &Deal, pl: &Place, quote: &str) -> Decimal {
 pub fn own_of(d: &Deal, pl: &Place, quote: &str) -> Decimal {
     match d.step {
         Step::Closed | Step::TakenOver => super::drawdown_pending::unreturned(d),
-        // Решение 770: сумма ждёт K — итог неизвестен: ни вложенного, ни выручки в слепке нет, как и в итоге дня.
-        Step::Halted if super::proceeds_ledger::waits_k(d) => Decimal::ZERO,
+        // Решение 770: сумма ждёт K — итог неизвестен, вложенное — капитал в пути, как у идущей (в итоге дня такой сделки нет: daily.rs).
+        Step::Halted if super::proceeds_ledger::waits_k(d) => d.invested - on_place(d, pl, quote),
         Step::Halted => d.invested + d.provisional_usd.unwrap_or_default() - on_place(d, pl, quote),
         _ => d.invested - on_place(d, pl, quote),
     }
@@ -113,7 +115,12 @@ pub fn count(core: &Core, p: &str, pl: &Place, quote: &str) -> Count {
 pub(super) fn count_in(core: &Core, p: &str, pl: &Place, quote: &str, money: Option<&super::drawdown_cash::Cash>) -> Count {
     let pair = pair_fn(core);
     let ids = super::unsettled::ids(core);
-    let mut c = Count::default();
+    let mut c = Count { missing: money.map(|m| m.lacks(pl)).unwrap_or_default(), ..Count::default() };
+    // Чужое и уже посчитанное вложенным — не свои деньги и в валюте без K.
+    let less = |c: &mut Count, d: &Deal, own: bool| {
+        let Some(m) = money else { return };
+        c.missing.iter_mut().for_each(|(cur, x)| *x -= m.raw(d, pl, cur, own));
+    };
     let mut others: HashSet<String> = HashSet::new();
     let mut foreign: BTreeMap<String, Decimal> = BTreeMap::new();
     {
@@ -124,6 +131,9 @@ pub(super) fn count_in(core: &Core, p: &str, pl: &Place, quote: &str, money: Opt
             }
             if pair(d) == p {
                 c.active.push(d.id.clone());
+                if !matches!(d.step, Step::Closed | Step::TakenOver) {
+                    less(&mut c, d, true);
+                }
                 let o = own_of(d, pl, quote);
                 if !o.is_zero() {
                     c.own.push((d.id.clone(), o));
@@ -135,6 +145,7 @@ pub(super) fn count_in(core: &Core, p: &str, pl: &Place, quote: &str, money: Opt
                 // Решение 770: выручка сделки, ждущей K, уже в резерве возвратов (cash_return_hold.rs) — второй раз не считается.
                 let reserved = d.cash.as_ref().is_some_and(|c| c.closing.is_some()) && pl.venue != d.direction.buy_on;
                 if !matches!(d.step, Step::Closed | Step::TakenOver) && !reserved {
+                    less(&mut c, d, false);
                     let f = money.map_or_else(|| on_place(d, pl, quote), |m| m.on_place(d, pl));
                     if f > Decimal::ZERO {
                         *foreign.entry(d.id.clone()).or_default() += f;
@@ -153,6 +164,11 @@ pub(super) fn count_in(core: &Core, p: &str, pl: &Place, quote: &str, money: Opt
     for (id, a) in held.into_iter().filter(|(id, _)| others.contains(id)) {
         *foreign.entry(id).or_default() += a;
     }
+    for (cur, x) in c.missing.iter_mut() {
+        let h = super::cash_return_hold::held(core, &pl.venue, pl.acc.as_ref(), cur);
+        *x -= h.lines.iter().filter(|(id, _, _)| others.contains(id)).map(|l| l.2).sum::<Decimal>();
+    }
+    c.missing.retain(|(_, x)| !x.is_zero());
     c.foreign_usd = foreign.values().copied().sum();
     c.foreign = foreign.into_iter().collect();
     c.active.sort();

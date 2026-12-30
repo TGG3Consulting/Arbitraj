@@ -66,6 +66,9 @@ pub struct Snap {
     pub own: Vec<(String, Decimal)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub foreign: Vec<(String, Decimal)>,
+    /// Решение 770: свои деньги на счёте в валютах, у которых в момент слепка не было K, — сырыми; в base_usd их нет. K пришёл — прибавляются (add).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing: Vec<(String, Decimal)>,
 }
 
 /// Состояние просадки направления (в книге дня, daily_result — переживает перезапуск и полночь).
@@ -129,6 +132,13 @@ pub fn fresh(snap: Snap, seen: Decimal, day: NaiveDate, pending: Decimal) -> Dra
         seen_usd: seen,
         seen_day: day,
         snap,
+    }
+}
+
+/// Что делает: деньги, которых слепок не видел без K (решение 770), — к слепку, балансу и пику поровну: просадка и пауза прежние. Ошибок нет.
+pub fn add(st: &mut DrawState, x: Decimal) {
+    for sum in [&mut st.snap.fact_usd, &mut st.snap.base_usd, &mut st.balance_usd, &mut st.peak_usd] {
+        *sum += x;
     }
 }
 

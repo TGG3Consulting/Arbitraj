@@ -163,17 +163,44 @@ pub async fn provisional(core: &Core, deal: &mut Deal) -> Trip {
 
 /// Первичная оценка при завершении пути. Последующие сверки остатка вызывают record напрямую.
 pub(super) async fn record_stop(core: &Core, deal: &mut Deal, est: Estimate) -> Trip {
+    duty(deal, &est);
+    record(core, deal, est).await
+}
+
+/// Итог остановленной сделки для дежурного; цены или K нет — не известен. Ошибок нет.
+fn duty(deal: &mut Deal, est: &Estimate) {
     if deal.step == super::deal::Step::Halted {
         let known = est.priced && !super::proceeds_ledger::waits_k(deal);
         deal.duty_halted_pnl_usdt = known.then_some(est.amount);
     }
-    record(core, deal, est).await
+}
+
+/// Решение 770: K пришёл — оценка сделки, ждавшей его, в итог дня. Отметка ожидания, запись сделки (`keep` — перенести её туда; нет — сделку продали,
+/// взяли или вернули боту) и итог дня меняются вместе: «Вернуть боту» (transfer) в это время ждёт. Принимает: сделку, оценку, keep. Возвращает: None —
+/// не записано ничего. Ошибок нет.
+pub(super) async fn record_waited(core: &Core, deal: &mut Deal, est: Estimate, keep: impl FnOnce(&Deal) -> bool) -> Option<Trip> {
+    let _receipt_lock = core.inner.channel_day.write().await;
+    if !lk(&core.inner.risk).day.waits_k.contains(&deal.id) {
+        return None;
+    }
+    duty(deal, &est);
+    let (today, book) = enter(core, deal, est);
+    if !keep(deal) {
+        return None;
+    }
+    Some(commit(core, today, book).await)
 }
 
 /// Записывает оценку позиции в итог дня (повторный учёт той же сделки заменяет прежний). Принимает: сделку (у неё
 /// запоминается сумма), оценку (daily_value::estimate). Возвращает: что сработало (лимиты, Trip).
 pub async fn record(core: &Core, deal: &mut Deal, est: Estimate) -> Trip {
     let _receipt_lock = core.inner.channel_day.read().await;
+    let (today, book) = enter(core, deal, est);
+    commit(core, today, book).await
+}
+
+/// Оценка сделки — в книгу дня и в саму сделку; в учёт дня её пишет commit. Ошибок нет.
+fn enter(core: &Core, deal: &mut Deal, est: Estimate) -> (NaiveDate, Book) {
     let (today, mut book) = today_book(core);
     let pair = super::daily_venue::of_deal(core, &book, deal);
     // Ревью t199, С1: плановые затраты возврата этой сделки — из неё самой (в учёте ядра она ещё прежняя).
@@ -202,7 +229,7 @@ pub async fn record(core: &Core, deal: &mut Deal, est: Estimate) -> Trip {
         deal.provisional_usd = None;
         let why = super::proceeds_ledger::price_pending(deal).err().unwrap_or_default();
         deal.note(format!("В итог дня {today} не входит — ждёт K: {why}"));
-        return commit(core, today, book).await;
+        return (today, book);
     }
     book.waits_k.remove(&deal.id);
     day_entry(deal, today, DayPart::Estimate, est.amount, "оценка позиции");
@@ -220,7 +247,7 @@ pub async fn record(core: &Core, deal: &mut Deal, est: Estimate) -> Trip {
         crate::notify::human::money(est.amount),
         est.note
     ));
-    commit(core, today, book).await
+    (today, book)
 }
 
 /// Факт закрытой сделки: снимает её оценку (если была) и добавляет факт; разбор в другой день — коррекция в итог дня

@@ -236,7 +236,7 @@ async fn filled_order_is_given_in_its_own_currency() {
     let own = Scope::Venue(p.ctx.place.id.to_string());
     for (key, scope, value) in [
         ("dex.evm_chain_id", own.clone(), json!(8453)), ("bsc.node_http_url", own.clone(), json!(url)), ("bsc.node_http_rps", own.clone(), json!(1000)),
-        ("send.deposit_confirmations", own, json!(1)), ("http.timeout_ms", Scope::Global, json!(3000)), ("http.body_idle_ms", Scope::Global, json!(5000)),
+        ("send.deposit_confirmations", own.clone(), json!(1)), ("dex.chain", own, json!("base")), ("http.timeout_ms", Scope::Global, json!(3000)), ("http.body_idle_ms", Scope::Global, json!(5000)),
         ("http.total_ms", Scope::Global, json!(8000)), ("http.max_body_bytes", Scope::Global, json!(2_000_000)),
     ] {
         p.ctx.settings.set(key, scope, Some(value), "test").await.unwrap();

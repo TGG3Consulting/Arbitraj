@@ -331,7 +331,7 @@ impl Venue for Bitget {
     }
 
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
-        self.symbols.quote.sure(ctx::ID, &req.cash)?;
+        self.symbols.quote.sure(ctx::ID, &req.cash).map_err(|e| crate::venues::own_id::unsent(e, &req))?;
         // Решение 770: у ордера обмена справочник прочла prepare_order — между записью ID и ордером запроса нет.
         if !crate::venues::own_id::fixed(&req) {
             self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
@@ -363,6 +363,21 @@ impl Venue for Bitget {
         let book = self.books.freeze(&self.ctx, &self.fees, &symbol, &on, req.side);
         let top = crate::venues::market_cap::top(book);
         market_sell::sell(&self.ctx, &self.symbols, req, top).await
+    }
+
+    /// Решение 770: метка времени — в пределах 30 с от часов биржи, опережение не названо — ещё одно окно; история ордеров — 90 дней:
+    /// https://www.bitget.com/docs/classic/rest-api , https://www.bitget.com/docs/catalog/classic-spot-trade/classic-spot-trade#get-history-orders
+    fn order_proof(&self) -> Option<crate::gateway::order_proof::OrderProof> {
+        Some(crate::gateway::order_proof::OrderProof::new(30, 30, 90 * 24))
+    }
+
+    /// Решение 770: есть ли ордер с этим своим ID — order_state.rs find.
+    async fn find_order(
+        &self,
+        p: &crate::gateway::pending::PendingRef,
+        sent: chrono::DateTime<chrono::Utc>,
+    ) -> GatewayResult<crate::gateway::order_proof::OrderFound> {
+        order_state::find(&self.ctx, p, sent).await
     }
 
     /// Решение 770: ордер обмена до отправки — trade.rs prepare.

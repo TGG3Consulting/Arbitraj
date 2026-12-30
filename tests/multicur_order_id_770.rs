@@ -195,8 +195,12 @@ async fn proof_table_matches_docs() {
             "mexc" => Some([60_000, 60_000, 604_800_000]),
             // 30 с и 2 часа.
             "okx" => Some([30_000, 30_000, 7_200_000]),
-            // Сроки не подтверждены страницей или второго чтения ещё нет — решает человек.
-            "bitget" | "gate" | "kraken" | "phemex" | "poloniex" | "xt" => None,
+            // 30 с и 90 дней истории.
+            "bitget" => Some([30_000, 30_000, 7_776_000_000]),
+            // 1 минута и 7 дней: столько в истории живут отменённые.
+            "poloniex" => Some([60_000, 60_000, 604_800_000]),
+            // Сроки не подтверждены страницей — решает человек.
+            "gate" | "kraken" | "phemex" | "xt" => None,
             _ => unreachable!("{v}"),
         };
         assert_eq!(bench::venue(&e, v).order_proof().map(|p| [p.window_ms, p.lead_ms, p.memory_ms]), want, "{v}");
@@ -210,6 +214,8 @@ async fn venue_without_swap_refuses() {
     let x = bench::venue(&e, "coinex");
     let no = x.prepare_order(bench::ask("coinex", Side::Buy)).await.unwrap_err();
     assert_eq!((no.code, x.order_proof()), (ErrorCode::NotApplicable, None));
+    let saved = arb::gateway::pending::PendingRef::withdraw("b770");
+    assert_eq!(x.find_order(&saved, chrono::Utc::now()).await.unwrap_err().code, ErrorCode::NotApplicable);
     assert!(bench::orders(&e, "coinex").is_empty());
 }
 

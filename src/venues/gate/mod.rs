@@ -348,7 +348,7 @@ impl Venue for Gate {
     }
 
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
-        self.symbols.quote.sure(ctx::ID, &req.cash)?;
+        self.symbols.quote.sure(ctx::ID, &req.cash).map_err(|e| crate::venues::own_id::unsent(e, &req))?;
         // Решение 770: у ордера обмена справочник прочла prepare_order — между записью ID и ордером запроса нет.
         if !crate::venues::own_id::fixed(&req) {
             self.symbols.ensure_pair(&self.ctx, &req.cash).await?;

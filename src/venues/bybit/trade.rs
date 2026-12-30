@@ -41,14 +41,14 @@ pub async fn trade(
     let limit_sale = prepared.is_none() && req.side == Side::Sell;
     let p = match prepared {
         Some(p) => p,
-        None => order_rules::ready(ctx, symbols, &req).await?,
+        None => order_rules::ready(ctx, symbols, &req).await.map_err(|e| crate::venues::own_id::unsent(e, &req))?,
     };
     crate::venues::own_id::unchanged(&req, p.qty).map_err(|e| ctx.tag(e))?;
     // Решение 231: «чем найти» — отправленное (округлённое) количество p.qty (gateway/pending.rs: sent_qty) и время
     // отправки. Расчётный круг Base: свой orderLinkId сохраняется ДО POST (settlement_intent::before_send; вне
     // расчётного шага ничего не делает) — после потери ответа ордер сверяется только чтением (settlement.rs).
     let pending = found(&p, &req);
-    crate::gateway::settlement_intent::before_send(&pending).await?;
+    crate::gateway::settlement_intent::before_send(&pending).await.map_err(|e| crate::venues::own_id::unsent(e, &req))?;
     let placed = rest::post(ctx, "/v5/order/create", &p.body, Op::Trade).await;
     // HTTP успешен, а orderId нет — итог неизвестен (повтор дал бы второй ордер).
     let placed = placed.and_then(|r| {
@@ -75,6 +75,7 @@ pub async fn trade(
         }
         Err(e) => return Err(crate::venues::own_id::refused(e, &req)),
     };
+    crate::gateway::order_mark::placed(&order_id);
     let state = order_state::settle(ctx, &p.symbol, &order_id).await;
     let (out, cut) = match state {
         Ok(s) => {
@@ -180,7 +181,7 @@ pub async fn prepare(
     symbols: &Symbols,
     req: TradeRequest,
 ) -> GatewayResult<(TradeRequest, PendingRef)> {
-    let p = order_rules::ready(ctx, symbols, &req).await?;
+    let p = order_rules::prepare(ctx, symbols, &req).await?;
     let found = found(&p, &req);
     Ok(crate::venues::own_id::prepared(req, found))
 }

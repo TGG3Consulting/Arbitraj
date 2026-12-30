@@ -296,7 +296,7 @@ impl Venue for Bybit {
     }
 
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
-        self.symbols.quote.sure(ctx::ID, &req.cash)?;
+        self.symbols.quote.sure(ctx::ID, &req.cash).map_err(|e| crate::venues::own_id::unsent(e, &req))?;
         // Решение 770: у ордера обмена справочник прочла prepare_order — между записью ID и ордером запроса нет.
         if !crate::venues::own_id::fixed(&req) {
             self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
@@ -334,6 +334,15 @@ impl Venue for Bybit {
     fn order_proof(&self) -> Option<crate::gateway::order_proof::OrderProof> {
         let window_ms = self.ctx.int("venue.recv_window_ms").ok()?;
         Some(crate::gateway::order_proof::OrderProof { window_ms, ..crate::gateway::order_proof::OrderProof::new(0, 1, 24) })
+    }
+
+    /// Решение 770: есть ли ордер с этим своим ID — order_state.rs find.
+    async fn find_order(
+        &self,
+        p: &crate::gateway::pending::PendingRef,
+        _sent: chrono::DateTime<chrono::Utc>,
+    ) -> GatewayResult<crate::gateway::order_proof::OrderFound> {
+        order_state::find(&self.ctx, p).await
     }
 
     /// Решение 770: ордер обмена до отправки — trade.rs prepare.

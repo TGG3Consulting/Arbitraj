@@ -21,6 +21,8 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
+use crate::gateway::order_proof::{OrderFound, asked};
+use crate::gateway::pending::PendingRef;
 
 use super::ctx::Ctx;
 use super::errors::Op;
@@ -126,6 +128,17 @@ async fn cancel(ctx: &Ctx, inst: &str, id: Id<'_>) -> GatewayResult<Value> {
     let (k, v) = id.field();
     let body = json!({"instId": inst, k: v});
     rest::post(ctx, "/api/v5/trade/cancel-order", body, Op::Other).await
+}
+
+/// Решение 770: есть ли ордер с этим своим ID — один вопрос, без отмены и ожидания (Venue::find_order). «Нет» — только ответ биржи 51603 «Order does not exist». Ошибки: не
+/// прочитали.
+pub async fn find(ctx: &Ctx, p: &PendingRef) -> GatewayResult<OrderFound> {
+    let (inst, client) = asked(p)?;
+    match query(ctx, inst, Id::Client(client)).await {
+        Ok(s) => OrderFound::there(client, num::text_opt(&s, "clOrdId"), num::text_opt(&s, "ordId")),
+        Err(e) if super::errors::no_order(&e) => Ok(OrderFound::Absent),
+        Err(e) => Err(e),
+    }
 }
 
 /// Запрос ордера (первая строка data). Ошибки: как у rest::get; 51603 «Order does not exist».

@@ -123,6 +123,11 @@ pub fn code_of(e: &GatewayError) -> Option<i64> {
     v.get("code")?.as_i64()
 }
 
+/// Решение 770: на запрос ордера биржа ответила −2013 «Order does not exist» — не сбой чтения. −2011 (отмена отклонена) этого не говорит. Ошибок нет.
+pub fn no_order(e: &GatewayError) -> bool {
+    e.code == ErrorCode::BadResponse && code_of(e) == Some(-2013)
+}
+
 /// Код отказа по операции: ордер — OrderRejected, вывод — WithdrawRejected, остальное — BadResponse. Ошибок нет.
 fn rejected(op: Op) -> ErrorCode {
     match op {

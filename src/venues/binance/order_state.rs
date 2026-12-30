@@ -22,6 +22,8 @@ use serde_json::Value;
 
 use crate::core::types::{TradeRequest, TradeResult, TradeStatus};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
+use crate::gateway::order_proof::{OrderFound, asked};
+use crate::gateway::pending::PendingRef;
 
 use super::ctx::Ctx;
 use super::errors::Op;
@@ -187,6 +189,17 @@ pub async fn result(
 async fn cancel(ctx: &Ctx, symbol: &str, id: (&'static str, &str)) -> GatewayResult<Value> {
     let p = vec![("symbol", symbol.to_string()), (id.0, id.1.to_string())];
     rest::signed(ctx, Method::DELETE, "/api/v3/order", p, Op::Trade).await
+}
+
+/// Решение 770: есть ли ордер с этим своим ID — один вопрос, без отмены и ожидания (Venue::find_order). «Нет» — только ответ биржи −2013 «Order does not exist». Ошибки: не
+/// прочитали.
+pub async fn find(ctx: &Ctx, p: &PendingRef) -> GatewayResult<OrderFound> {
+    let (symbol, client) = asked(p)?;
+    match query(ctx, symbol, ("origClientOrderId", client)).await {
+        Ok(s) => OrderFound::there(client, num::text_opt(&s, "clientOrderId"), num::text_opt(&s, "orderId")),
+        Err(e) if super::errors::no_order(&e) => Ok(OrderFound::Absent),
+        Err(e) => Err(e),
+    }
 }
 
 /// Запрос состояния по orderId или origClientOrderId. Ошибки: как rest::signed.

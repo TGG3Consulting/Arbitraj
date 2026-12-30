@@ -34,7 +34,7 @@ pub async fn trade(
 ) -> GatewayResult<TradeResult> {
     let p = match prepared {
         Some(p) => p,
-        None => order_rules::ready(ctx, symbols, &req).await?,
+        None => order_rules::ready(ctx, symbols, &req).await.map_err(|e| crate::venues::own_id::unsent(e, &req))?,
     };
     crate::venues::own_id::unchanged(&req, p.qty).map_err(|e| ctx.tag(e))?;
     // Решение 231 (264): «чем найти» — к любому «итог неизвестен» ниже (ядро выяснит исход само, resolve.rs).
@@ -71,6 +71,7 @@ pub async fn trade(
         }
         Err(e) => return Err(crate::venues::own_id::refused(e, &req)),
     };
+    crate::gateway::order_mark::placed(&order_id);
     let out = match order_state::settle(ctx, &p.symbol, &order_id).await {
         Ok(state) => order_result::result(ctx, req, &state, order_id.clone()),
         Err(e) => Err(e),

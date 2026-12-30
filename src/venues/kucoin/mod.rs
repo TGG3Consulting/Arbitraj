@@ -346,7 +346,7 @@ impl Venue for Kucoin {
     }
 
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
-        self.symbols.quote.sure(ctx::ID, &req.cash)?;
+        self.symbols.quote.sure(ctx::ID, &req.cash).map_err(|e| crate::venues::own_id::unsent(e, &req))?;
         // Решение 770: у ордера обмена справочник прочла prepare_order — между записью ID и ордером запроса нет.
         if !crate::venues::own_id::fixed(&req) {
             self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
@@ -367,7 +367,7 @@ impl Venue for Kucoin {
         let (at, said) = (&sent, &notes);
         let order = |r: TradeRequest| async move {
             // Решение 662: цена продажи — не глубже порога защиты от лучшего покупателя (стакан из памяти, без запроса).
-            let (order, note) = self.raised(&r).await?.unzip();
+            let (order, note) = self.raised(&r).await.map_err(|e| crate::venues::own_id::unsent(e, &r))?.unzip();
             band::put(at, order.as_ref().map_or(r.worst_price.get(), |p| p.price));
             said.lock().unwrap_or_else(|p| p.into_inner()).extend(note);
             trade::trade(&self.ctx, &self.symbols, r, order).await

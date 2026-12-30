@@ -110,8 +110,8 @@ impl Node {
             return format!("0x{}{}{}", word(x.2[0]), word(x.2[1]), word(U256::from(1)));
         }
         let (many, one) = (U256::from(10).pow(U256::from(30)), U256::from(1));
-        if input.starts_with("0xd06ca61f") {
-            return self.amounts_out(&input[10..]);
+        if let Some(args) = input.strip_prefix("0xd06ca61f") {
+            return self.amounts_out(args);
         }
         let words = match &input[..10] {
             // allowance(owner, spender) токена и allowance(user, token, spender) Permit2: (сумма, срок, номер).

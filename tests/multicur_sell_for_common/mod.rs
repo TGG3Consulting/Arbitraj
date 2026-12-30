@@ -43,12 +43,22 @@ pub enum Way {
     Own,
     /// Пул «монета — R» один и записан стороной R: обе — среди промежуточных.
     Turned,
+    /// Тот же пул без графа: прямой режим.
+    TurnedDirect,
+    /// Тот же пул без графа: умный режим.
+    TurnedSmart,
     /// Прямого пула нет: «монета — D — R», оба пула одного роутера.
     Router,
     /// То же, оба пула — у форка со своим роутером: бандл с обменом через него.
     Bundle,
     /// Пулы у разных роутеров: одной транзакцией через исполнитель кошелька.
     Executor,
+}
+
+impl Way {
+    pub fn turned(self) -> bool {
+        matches!(self, Way::Turned | Way::TurnedDirect | Way::TurnedSmart)
+    }
 }
 
 /// Составленный пул V2: адрес, токены по порядку и их резервы.
@@ -264,6 +274,12 @@ pub async fn shop_with(way: Way) -> (Parts, Arc<Node>) {
     if way == Way::Own {
         put(ctx, "dex.router_mode", Scope::Venue(VENUE.into()), json!("classic")).await;
     }
+    if matches!(way, Way::TurnedDirect | Way::TurnedSmart) {
+        put(ctx, "dex.router_mode", Scope::Venue(VENUE.into()), json!("classic")).await;
+    }
+    if way == Way::TurnedSmart {
+        put(ctx, "dex.swap_mode", Scope::Venue(VENUE.into()), json!("smart")).await;
+    }
     let pw = || Zeroizing::new("pw".to_string());
     ctx.vault.create(pw(), KDF).await.unwrap();
     // Ключ из примера EIP-155 (https://eips.ethereum.org/EIPS/eip-155).
@@ -321,7 +337,7 @@ async fn through_net(p: &Parts, node: &Node, way: Way) {
         node.reserves.lock().unwrap().push((at, [e.pool.token0, e.pool.token1], [reserve0, reserve1]));
         e
     };
-    let all = if way == Way::Turned {
+    let all = if way.turned() {
         // Второй пул — цена монеты в расчётной: по ней меряется глубина первого.
         vec![of(BTCB, "BTCB", CAKE, NET_R, 10), of(CAKE, "CAKE", USDT, CAKE_NET, 2)]
     } else {

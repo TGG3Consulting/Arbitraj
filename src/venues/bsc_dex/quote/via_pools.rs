@@ -100,6 +100,22 @@ impl Via<'_> {
         all
     }
 
+    /// Одиночные пулы «монета — R», записанные стороной R: прямую запись котирует классика (quote/mod.rs), эту — нет. Не за R — пусто. Причины — в why.
+    pub fn turned(&self, keep: &dyn Fn(&Entry) -> bool, why: &mut Vec<String>) -> Vec<Ok2> {
+        if !self.q.tokens.other_cash() || self.side != Side::Sell {
+            return Vec::new();
+        }
+        let native = self.native();
+        let mut ok = Vec::new();
+        for e in self.q.reg.pair_arcs(self.usdt, self.coin).into_iter().filter(|e| keep(e) && (!native || native::pool_ok(e.pool.kind))) {
+            match self.admit(&e).and_then(|u| pool_tax::v2_only(&e, &u).map(|_| u)) {
+                Ok(u) => ok.push((Entry::clone(&e), u)),
+                Err(w) => why.push(format!("{} {}: {w}", e.family.title, e.ticker)),
+            }
+        }
+        ok
+    }
+
     /// Допуск пула шага. Перевёрнутая запись (монета сделки или промежуточная — её встречный токен) — своей стороной пула и ролью в пути, как у
     /// сборки (exec/live.rs). Ошибки (текст): причина.
     fn admit(&self, e: &Entry) -> Result<select::Usable, String> {
@@ -159,6 +175,13 @@ impl Via<'_> {
         // Решения 336, 363: в подборе объёма (короб с reuse, gateway/calc_share.rs) обмен пула монеты P2 — один раз на
         // P2 (route_first.rs), не на пару. Вне подбора — как до 336.
         let reuse = super::cpu_local::share().is_some_and(|s| s.reuse());
+        for one in self.turned(keep, &mut why) {
+            match self.single(&one, qty) {
+                Ok(p) if best.as_ref().is_none_or(|x| better(&p, x, self.side)) => best = Some(p),
+                Ok(_) => {}
+                Err(e) => why.push(format!("{}: {}", one.0.family.title, e.message)),
+            }
+        }
         for (m, dec) in mids {
             let (p1, p2) = match self.pools(m, keep) {
                 Ok(x) => x,

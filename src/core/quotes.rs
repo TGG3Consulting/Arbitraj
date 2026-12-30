@@ -98,12 +98,17 @@ pub fn known(core: &Core, v: &VenueId) -> Vec<String> {
 }
 
 /// Валюты биржи, которым нужен K: её цены и деньги переводятся в валюту сети — для этого нужен K обеих, если они разные. USDT — мера, её K
-/// всегда 1. Список из одной валюты сети — пусто: переводить нечего. Списка нет — пусто. CoinEx — пусто: валюта одна. Ошибок нет.
+/// всегда 1. Список из одной валюты сети — пусто: переводить нечего. Списка нет — пусто; его убрали, а сделки и возвраты
+/// в другой валюте не кончились — K держится до их конца: сделка, ждущая его, закроется сама (критики П1.2, М5; П8.1, М2). CoinEx — пусто:
+/// валюта одна. Ошибок нет.
 pub fn need_k(core: &Core, v: &VenueId) -> Vec<String> {
-    if !venue_quotes::is_set(&core.inner.deps.settings, &v.0) || crate::gateway::pair_cash::one_cash(&v.0) {
+    if crate::gateway::pair_cash::one_cash(&v.0) {
         return vec![];
     }
     let Some(q) = Quotes::of(core, v) else { return vec![] };
+    if q.held.is_empty() && !venue_quotes::is_set(&core.inner.deps.settings, &v.0) {
+        return vec![];
+    }
     let own: Vec<String> = q.pairs().map(|(_, t)| t.clone()).collect();
     // Площадки DEX в игре нет — валюта сети неизвестна: сравниваются валюты биржи между собой.
     let nets = Some(net_currencies(core)).filter(|n| !n.is_empty()).unwrap_or_else(|| own.clone());

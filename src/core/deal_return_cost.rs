@@ -102,7 +102,7 @@ pub fn part_cost(p: &UsdtReturn) -> Option<Decimal> {
 
 /// Решение 770: те же затраты в валюте сети. Посчитанное при завершении шага (Done.cost) — готовое. Иначе ушло — по K отправителя, пришло — по K
 /// получателя, оба — из снимка сделки. Снимка нет — part_cost. K нет — None: затраты неизвестны. Ошибок нет.
-fn value(d: &Deal, p: &UsdtReturn) -> Option<Decimal> {
+pub(super) fn value(d: &Deal, p: &UsdtReturn) -> Option<Decimal> {
     let Some(cash) = &d.cash else {
         return part_cost(p);
     };

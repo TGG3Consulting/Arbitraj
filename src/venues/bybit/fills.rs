@@ -2,8 +2,9 @@
 //! Что делает: комиссия исполненного ордера Bybit и в какой монете (урок 7, 11): (1) cumFeeDetail окончательной записи
 //! ордера («Cumulative trading fee details instead of cumExecFee» у спота) — если там ровно одна монета; (2) иначе —
 //! исполнения ордера (поток execution.spot или GET /v5/execution/list) со сверкой суммы execQty с cumExecQty ордера
-//! (как решение 118, А-🔴1 у MEXC); не сошлось или монета комиссии не названа (решение 770) за
-//! venue.order_final_wait_ms — OutcomeUnknown, а не заниженная комиссия.
+//! (как решение 118, А-🔴1 у MEXC); не сошлось за venue.order_final_wait_ms — OutcomeUnknown, а не заниженная комиссия.
+//! Решение 770 (критик П8.1, О4): количество сошлось, а монету комиссии поток не назвал — сразу один запрос REST; не названа и там — факт с
+//! пустым тикером: ядро пометит «комиссия не учтена» (core/fills.rs), сделка идёт дальше, купленная монета не лежит непроданной.
 //! Кто вызывает: trade.rs (commission), order_rules.rs (limit — проверка до отправки ордера).
 //! От чего зависит: rest.rs, num.rs, ctx.rs, private_cache.rs, errors.rs.
 //! Настройки: venue.my_trades_limit [bybit] (1..100), venue.order_poll_ms, venue.order_final_wait_ms.
@@ -23,6 +24,7 @@ use std::time::Instant;
 use rust_decimal::Decimal;
 use serde_json::Value;
 
+use crate::core::types::Fee;
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 
 use super::ctx::Ctx;
@@ -46,32 +48,39 @@ pub fn limit(ctx: &Ctx) -> GatewayResult<u64> {
 }
 
 /// Что делает: комиссия ордера. Принимает: окружение, orderId, исполнено (cumExecQty), окончательную запись ордера.
-/// Возвращает: (комиссия, монета). Ошибки: BadResponse — комиссия в разных монетах; OutcomeUnknown — не подтверждена.
+/// Возвращает: комиссию по монетам — названную и, если есть, без названия (пустой тикер). Ошибки: BadResponse — комиссия в разных
+/// монетах; OutcomeUnknown — исполнения не сошлись с количеством.
 pub async fn commission(
     ctx: &Ctx,
     order_id: &str,
     executed: Decimal,
     order: &Value,
-) -> GatewayResult<(Decimal, String)> {
+) -> GatewayResult<Vec<Fee>> {
     if let Some(detail) = order.get("cumFeeDetail").and_then(Value::as_object)
         && detail.len() == 1
         && let Some((coin, v)) = detail.iter().next()
         && let Some(fee) = num::to_dec(v)
     {
-        return Ok((fee, coin.clone()));
+        return Ok(Fee::single(fee, coin.clone()));
     }
     let poll = std::time::Duration::from_millis(ctx.int("venue.order_poll_ms")?);
     let wait = std::time::Duration::from_millis(ctx.int("venue.order_final_wait_ms")?);
     let started = Instant::now();
     let why = loop {
         let stream = ctx.private.fills(order_id);
-        let list = if stream.is_empty() {
-            read(ctx, order_id).await
-        } else {
-            Ok(stream)
-        };
-        let why = match list.and_then(|l| sum(&l)) {
-            Ok((_, fees)) if fees.len() > 1 => {
+        let streamed = !stream.is_empty();
+        let list = if streamed { Ok(stream) } else { read(ctx, order_id).await };
+        let mut got = list.and_then(|l| sum(&l));
+        // Поток сошёлся по количеству, но монету не назвал: ждать нечего — её может знать REST. Не узнал — остаётся факт потока.
+        if streamed
+            && matches!(&got, Ok((qty, fees)) if *qty == executed && fees.contains_key(""))
+            && let Ok(full) = read(ctx, order_id).await.and_then(|l| sum(&l))
+            && full.0 == executed
+        {
+            got = Ok(full);
+        }
+        let why = match got {
+            Ok((_, fees)) if fees.keys().filter(|c| !c.is_empty()).count() > 1 => {
                 let coins: Vec<&String> = fees.keys().collect();
                 return Err(super::errors::bad(
                     &format!("ордер {order_id}: комиссия в разных монетах {coins:?}"),
@@ -79,8 +88,9 @@ pub async fn commission(
                 ));
             }
             Ok((qty, fees)) if qty == executed => {
-                let (coin, fee) = fees.into_iter().next().unwrap_or_default();
-                return Ok((fee, coin));
+                // Названная — первой.
+                let (named, unnamed): (Vec<_>, Vec<_>) = fees.into_iter().partition(|(coin, _)| !coin.is_empty());
+                return Ok(named.into_iter().chain(unnamed).flat_map(|(coin, fee)| Fee::single(fee, coin)).collect());
             }
             Ok((qty, _)) => format!("сумма execQty {qty} не равна cumExecQty {executed}"),
             Err(e) => format!("исполнения не прочитаны: {}", e.message),
@@ -97,8 +107,8 @@ pub async fn commission(
     )))
 }
 
-/// Сумма execQty и комиссии по монетам. Ошибки: BadResponse — поле не число; ненулевой execFee без feeCurrency: сумма без монеты в
-/// итог не ложится, молча её терять нельзя — commission ждёт названную монету, как при несошедшемся количестве (решение 770).
+/// Сумма execQty и комиссии по монетам; ненулевой execFee без feeCurrency — под пустым именем: молча его терять нельзя (решение 770).
+/// Ошибки: BadResponse — поле не число.
 fn sum(list: &[Value]) -> GatewayResult<(Decimal, HashMap<String, Decimal>)> {
     let mut qty = Decimal::ZERO;
     let mut fees: HashMap<String, Decimal> = HashMap::new();
@@ -108,7 +118,7 @@ fn sum(list: &[Value]) -> GatewayResult<(Decimal, HashMap<String, Decimal>)> {
         match num::text_opt(t, "feeCurrency") {
             Some(c) => *fees.entry(c).or_default() += fee,
             None if fee.is_zero() => {}
-            None => return Err(super::errors::bad(&format!("execFee {fee} без feeCurrency"), &t.to_string())),
+            None => *fees.entry(String::new()).or_default() += fee,
         }
     }
     Ok((qty, fees))

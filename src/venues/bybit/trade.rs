@@ -18,7 +18,7 @@ use chrono::Utc;
 use rust_decimal::Decimal;
 use serde_json::Value;
 
-use crate::core::types::{Fee, Side, TradeRequest, TradeResult, TradeStatus};
+use crate::core::types::{Side, TradeRequest, TradeResult, TradeStatus};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::pending::PendingRef;
 
@@ -149,8 +149,8 @@ pub async fn result(
     } else {
         value / filled
     };
-    let (fee, fee_asset) = if filled.is_zero() {
-        (Decimal::ZERO, String::new())
+    let fees = if filled.is_zero() {
+        vec![]
     } else {
         fills::commission(ctx, &order_id, filled, s).await?
     };
@@ -159,7 +159,7 @@ pub async fn result(
         status,
         filled_qty: filled,
         avg_price: avg,
-        fees: Fee::single(fee, fee_asset),
+        fees,
         venue_ref: order_id,
         chain: None,
         finished_at: Utc::now(),

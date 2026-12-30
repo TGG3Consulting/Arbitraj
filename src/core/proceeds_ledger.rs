@@ -21,6 +21,9 @@ use super::deal_cash;
 use super::engine::Core;
 use super::types::{Cash, VenueId};
 
+/// Знаков после запятой, дальше которых разница сумм — округление перевода по K.
+const DUST_DP: u32 = 12;
+
 /// Выручка сделки на одной площадке в одной валюте.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CashPart {
@@ -130,7 +133,8 @@ pub fn has_unpriced(deal: &Deal) -> bool {
 pub fn cash(deal: &Deal) -> Result<Decimal, String> {
     if let Some(c) = &deal.cash {
         // Выручка без части — продажи до появления снимка (deal_cash::learn): она в валюте сети.
-        let rest = deal.proceeds - deal.cash_parts.iter().map(|p| p.ledger).sum::<Decimal>();
+        // Перевод делит на K: последние знаки 28-значного числа — не деньги (критик П8.1, М5).
+        let rest = (deal.proceeds - deal.cash_parts.iter().map(|p| p.ledger).sum::<Decimal>()).round_dp(DUST_DP);
         let mut curs: Vec<&str> = deal.cash_parts.iter().map(|p| p.quote.as_str()).collect();
         curs.extend((!rest.is_zero()).then_some(c.unit.as_str()));
         if curs.iter().any(|x| *x != curs[0]) {

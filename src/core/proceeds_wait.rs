@@ -7,8 +7,11 @@
 //!   записанный в снимок K не меняется. K и теперь нет — сделка ждёт дальше, её не трогают;
 //! - захват — под замком учёта (claim::take_empty): человек нажал «Продано вручную» раньше — закрывает он; второй раз сделка не закроется.
 //!
+//! - пауза направления не ставится: её поставила остановка (критик П8.1, О2);
+//! - sums — записанная выручка словами: карточка её показывает, а «Продано вручную» принимает только 0 — иначе она вошла бы дважды (О1).
+//!
 //! Списка валют нет ни у одной биржи — вызова нет. Сделку с монетами, взятую человеком и старую запись без снимка валют не трогает.
-//! Кто вызывает: cash_rate_job.rs, ledger.rs. От чего зависит: unsettled.rs (незаконченные сделки), manual_own/claim.rs, proceeds_ledger.rs,
+//! Кто вызывает: cash_rate_job.rs, ledger.rs (wake); manual_feed.rs, manual_own/{sold, sold_text}.rs (sums). От чего зависит: unsettled.rs (незаконченные сделки), manual_own/claim.rs, proceeds_ledger.rs,
 //! ledger.rs, sell_slip.rs, manual.rs (экран).
 //! Настройки: нет.
 
@@ -24,6 +27,14 @@ use super::manual_own::claim;
 /// Ждёт ли сделка только K: остановлена при закрытии, монет нет. Ошибок нет.
 fn waits(d: &Deal) -> bool {
     d.step == Step::Halted && claim::coins(d) <= Decimal::ZERO && d.cash.as_ref().is_some_and(|c| c.closing.is_some())
+}
+
+/// Выручка сделки, ждущей K: «100 USDC на Poloniex». None — сделка его не ждёт. Ошибок нет.
+pub fn sums(d: &Deal) -> Option<String> {
+    let one = |p: &super::proceeds_ledger::CashPart| {
+        format!("{} на {}", crate::notify::human::amount(p.raw, &p.quote), crate::notify::human::venue(&p.venue.0))
+    };
+    waits(d).then(|| d.cash_parts.iter().map(one).collect::<Vec<_>>().join(", "))
 }
 
 /// Что делает: закрывает своими задачами сделки, ждавшие K, который уже есть. Не ждёт их. Принимает: ядро. Ошибок нет.
@@ -51,7 +62,7 @@ async fn close(core: &Core, id: &str) {
         return;
     };
     let was = deal.cash.as_ref().and_then(|c| c.closing.clone()).unwrap_or_default();
-    super::ledger::finish(core, &mut deal, Step::Closed, &format!("{was}; K валюты получен")).await;
+    super::ledger::finish_paused(core, &mut deal, Step::Closed, &format!("{was}; K валюты получен"), false).await;
     super::manual::publish(core);
     super::sell_slip::after_close(core, &deal).await;
 }

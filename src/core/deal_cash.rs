@@ -124,9 +124,14 @@ impl DealCash {
         if !self.main.iter().any(|(v, _)| v == venue) {
             self.main.push((venue.clone(), main));
         }
-        for (cur, r) in unit.rates.of(from) {
+        // Валюта дописана позже K самой D: отношение берётся нынешнее, а не из двух разных моментов (критик П8.1, М6).
+        let now = unit.rates.of(from);
+        let had = self.k.iter().find(|x| &x.venue == venue && x.cur == self.unit).map(|x| x.k);
+        let own = now.iter().find(|(cur, _)| *cur == self.unit).map(|(_, r)| r.k);
+        for (cur, r) in now {
             if !self.k.iter().any(|x| &x.venue == venue && x.cur == cur) {
-                self.k.push(Rate { venue: venue.clone(), cur, k: r.k, manual: r.manual, at: r.at });
+                let k = had.zip(own).filter(|(a, b)| a != b).map_or(r.k, |(a, b)| r.k * a / b);
+                self.k.push(Rate { venue: venue.clone(), cur, k, manual: r.manual, at: r.at });
             }
         }
     }

@@ -248,8 +248,8 @@ fn since(id: &str, from: i64) -> i64 {
     (mark - from).rem_euclid(1_000_000_000)
 }
 
-/// Два вывода подряд, когда время стоит, — две части одной сделки в одну миллисекунду: ID разные и после обрезки. У KuCoin номера части в ID нет: без
-/// своей метки ID совпали бы.
+/// Два вывода подряд, когда время стоит, — две части одной сделки в одну миллисекунду: ID разные и после обрезки. После обрезки номера части в ID
+/// нет (у KuCoin — при любой монете): без своей метки ID совпали бы.
 #[tokio::test]
 async fn withdraw_mark_is_never_repeated() {
     for v in ["binance", "bingx", "bitget", "bybit", "gate", "kucoin", "mexc", "okx", "xt"] {
@@ -258,7 +258,7 @@ async fn withdraw_mark_is_never_repeated() {
         let two = withdraw_id(v, "20261230123456789LONGCOINv3u").await;
         assert_ne!(one, two, "{v}");
         assert!((1..1000).contains(&since(&one, last)) && since(&two, last) > since(&one, last), "{v}: {one}, {two}, последняя метка {last}");
-        assert_eq!(one[10..] == two[10..], v == "kucoin", "{v}: {one}, {two}");
+        assert!(v != "kucoin" || one[10..] == two[10..], "{v}: {one}, {two}");
     }
     let last = ahead();
     type Make = fn(&str) -> String;

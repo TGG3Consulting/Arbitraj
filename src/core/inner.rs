@@ -362,7 +362,7 @@ impl Inner {
             queue_wake: Notify::new(),
             balance_sells: Mutex::default(),
             bal_cache: Default::default(),
-            free_cash: Default::default(),
+            free_cash: super::free_cash::Memory::default(),
             usdt_moves: Default::default(),
             gas: Mutex::default(),
             alerts: Mutex::default(),

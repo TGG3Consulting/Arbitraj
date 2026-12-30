@@ -29,6 +29,8 @@ pub type Asked = Arc<Mutex<Vec<(String, Side, Decimal)>>>;
 pub struct Till {
     pub asks: Mutex<Bids>,
     pub usdt: Mutex<Decimal>,
+    /// Решение 770: свободно USDC; 0 — строки в ответе биржи нет.
+    pub usdc: Mutex<Decimal>,
     pub nets: Mutex<Vec<CoinNetworkInfo>>,
     pub hold: Mutex<Option<WithdrawHold>>,
     pub band: Mutex<Option<PriceBand>>,
@@ -151,6 +153,10 @@ impl Venue for Buyer {
         let mut all = self.lane.balances().await?;
         all.push(row("USDT", *self.till.usdt.lock().unwrap()));
         all.push(row("BNB", Decimal::ONE));
+        let usdc = *self.till.usdc.lock().unwrap();
+        if !usdc.is_zero() {
+            all.push(row("USDC", usdc));
+        }
         Ok(all)
     }
     async fn withdraw_hold(&self, _: &str) -> GatewayResult<WithdrawHold> {

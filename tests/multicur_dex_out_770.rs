@@ -30,6 +30,7 @@ use arb::venues::bsc_dex::wallet::allow_cache::Allowances;
 use route_common::{BTCB, CAKE, USDT};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
+use zeroize::Zeroizing;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::Semaphore;
@@ -171,11 +172,29 @@ fn on(cash: Cash) -> Pair {
     Pair::for_test(&cake(), cash)
 }
 
+/// Ключ кошелька строки «Пробы и сигналы» — составной, денег на нём нет.
+const KDF: KdfParams = KdfParams {
+    memory_kib: 64,
+    iterations: 1,
+    parallelism: 1,
+};
+
+async fn wallet(ctx: &Ctx) {
+    let pw = || Zeroizing::new("pw".to_string());
+    ctx.vault.create(pw(), KDF).await.unwrap();
+    ctx.vault.change(pw(), "wallet.test.key", Some(Zeroizing::new(format!("0x{}", "11".repeat(32)))), KDF).await.unwrap();
+    let a = ctx.settings.accounts();
+    let id = a.reserve_id().await.unwrap();
+    a.add(&id, "тест", "wallet.test.key", "bsc_dex", "тест").await.unwrap();
+    a.map_set(arb::settings::accounts::ROW_PROBE, Some(&id), "тест").await.unwrap();
+}
+
 /// Площадка на пулах записи: режим графа, свежая голова, цена газа — от узла.
 async fn shop() -> (Parts, BscDex) {
     let p = route_common::parts().await;
     route_common::mids_checked(&p);
     route_common::channel(&p, "club48", "bundle").await;
+    wallet(&p.ctx).await;
     let node = wired(&p.ctx, 0).await;
     node.gate.add_permits(100_000);
     for (k, v) in [

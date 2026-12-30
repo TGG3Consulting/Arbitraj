@@ -41,8 +41,8 @@ pub struct GasUsdt<'a> {
     /// Пулы «WBNB — USDT» на момент котировки (решение 129); у USDT = WBNB — пусто. Решение 410 (t195): `Arc` записей
     /// реестра (pair_arcs), не копии — перевод живёт одну котировку.
     pub pools: Vec<Arc<Entry>>,
-    /// Решение 770: продажа за валюту R без пулов «WBNB — R»: пулы «R — расчётная монета», газ переводится через неё. Пусто — прямой перевод.
-    pub hub: Vec<Arc<Entry>>,
+    /// Решение 770: продажа за валюту R без пулов «WBNB — R»: пулы «R — расчётная монета», газ переводится через неё. None — прямой перевод.
+    pub hub: Option<Vec<Arc<Entry>>>,
 }
 
 impl<'a> GasUsdt<'a> {
@@ -76,7 +76,7 @@ impl<'a> GasUsdt<'a> {
             wbnb,
             gas_wei,
             pools,
-            hub: Vec::new(),
+            hub: None,
         })
     }
 
@@ -88,7 +88,7 @@ impl<'a> GasUsdt<'a> {
             && self.pools.is_empty()
         {
             self.pools = self.reg.pair_arcs(self.wbnb, d);
-            self.hub = rate::bridge_pools(self.reg, self.usdt, d);
+            self.hub = Some(rate::bridge_pools(self.reg, self.usdt, d));
         }
         self
     }
@@ -124,11 +124,12 @@ impl<'a> GasUsdt<'a> {
             wei
         } else {
             let out = rate::best_in(self.ctx, &self.pools, self.wbnb, self.wbnb, wei)?;
-            match self.hub.first() {
+            match self.hub.as_deref() {
                 None => out,
-                Some(e) => {
-                    let d = if e.coin == self.usdt { e.usdt } else { e.coin };
-                    rate::best_in(self.ctx, &self.hub, self.usdt, d, out)?
+                Some(all) => {
+                    // Пулов «R — расчётная монета» нет — ошибка best_in, а не сумма в чужой валюте.
+                    let d = all.first().map_or(self.usdt, |e| if e.coin == self.usdt { e.usdt } else { e.coin });
+                    rate::best_in(self.ctx, all, self.usdt, d, out)?
                 }
             }
         };

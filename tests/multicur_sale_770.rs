@@ -47,7 +47,7 @@ async fn two(name: &str, usdc: &str) -> (Desk, Direction) {
 #[test]
 fn best_sale_currency_wins_once() {
     big(async {
-        for (usdc, cur, profit) in [("1.0170", "USDC", "12.842459"), ("1.0140", "USDT", "11.895266")] {
+        for (usdc, cur, profit) in [("1.0170", "USDC", "12.842446"), ("1.0140", "USDT", "11.895266")] {
             let (t, way) = two(&format!("sale-{cur}"), usdc).await;
             let cx = t.cx(&way);
             assert_eq!((routes(&cx), other(&cx)), (vec!["— | USDT | USDT→FDUSD на mexc".into()], vec![vec!["— | USDC | USDC→FDUSD на mexc".to_string()]]));
@@ -64,8 +64,7 @@ fn best_sale_currency_wins_once() {
     });
 }
 
-/// Основная валюта не посчиталась — пулов с ней нет; у второй есть: сделка всё равно считается... только если подбор нашёл объём. Подбор идёт по основной, поэтому
-/// отказ называет её.
+/// Пулов монеты к валюте возврата нет — отказ называет эту пару, а не продаёт за валюту сети: выручка осталась бы не в той валюте.
 #[test]
 fn main_currency_without_pools_is_named() {
     big(async {

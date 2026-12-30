@@ -103,7 +103,7 @@ mod venue_universe;
 mod venue_scan;
 pub mod venue_account;
 mod venue_convert;
-mod venue_sell_for;
+pub mod venue_sell_for;
 mod venue_flash;
 mod venue_executor;
 mod venue_allow;

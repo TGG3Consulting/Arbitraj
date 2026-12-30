@@ -80,6 +80,14 @@ impl Rates {
         Rates { d: self.d, table: Arc::new(table) }
     }
 
+    /// Те же курсы, и у площадки `venue` — строки биржи `from`: у кошелька DEX своих K нет (deal_cash.rs source — то же правило). Ошибок нет.
+    pub(super) fn also(self, venue: &VenueId, from: &VenueId) -> Rates {
+        let Some(rows) = self.table.get(from).cloned() else { return self };
+        let mut table = Table::clone(&self.table);
+        table.entry(venue.clone()).or_insert(rows);
+        Rates { d: self.d, table: Arc::new(table) }
+    }
+
     /// K валюты на бирже. Ошибки: NoRate.
     fn k(&self, venue: &VenueId, cur: &str) -> Result<Decimal, NoRate> {
         if cur == K_MEASURE {

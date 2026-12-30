@@ -93,17 +93,21 @@ pub fn take(q: Quoting, asset: &Asset, side: Side) -> GatewayResult<FrozenDex> {
     } else {
         None
     };
-    let snap = q.reg.freeze(&Want {
+    // Решение 770: продажа за другую валюту — ещё и пулы расчётной монеты площадки.
+    let home = q.tokens.home().usdt(ctx).ok().filter(|d| *d != usdt);
+    let want = Want {
         coin,
         mids: &mids,
         usdt,
         wbnb: ctx.addr("dex.native_wrapped").ok(),
         paths: paths.as_ref().map_or(&[], |p| p.1.as_slice()),
-    });
+    };
+    let snap = q.reg.freeze_for(&want, home);
     // Решение 237: цена газа — закреплена на момент снимка (из памяти, без узла).
     let gas = q.gas.pinned();
     // Решение 239: проверки токенов и пулов снимка и decimals — копия на момент снимка.
     let mut tokens: Vec<Address> = vec![coin, usdt];
+    tokens.extend(home);
     tokens.extend(mids.iter().copied());
     tokens.extend(snap.entries.iter().flat_map(|e| [e.coin, e.usdt]));
     tokens.sort_unstable();

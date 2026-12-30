@@ -214,7 +214,7 @@ async fn run(
         }
     };
     if route.mode==RouteMode::Direct && let [h]=leg.hops.as_slice() && q.reg.entry(&h.pool).is_some_and(|e|super::super::quote::ekubo_v2_pricing::enabled(&e)) {
-        let native=super::native::is_native(ctx,&req.asset) || super::native::cash(ctx,&ctx.text("venue.quote_asset")?,q.tokens.usdt(ctx)?);
+        let native=super::native::is_native(ctx,&req.asset) || super::native::cash(ctx,&q.tokens.cash_label(ctx)?,q.tokens.usdt(ctx)?);
         return Box::pin(super::ekubo_v2_direct::NATIVE.scope(native,trade_direct::trade(q,env,nonces,req,&route,&leg,graph_mins))).await;
     }
     if route.mode == RouteMode::Direct
@@ -226,7 +226,7 @@ async fn run(
         let native = super::native::is_native(ctx, &req.asset)
             || super::super::quote::vista_pricing::cash(
                 ctx,
-                &ctx.text("venue.quote_asset")?,
+                &q.tokens.cash_label(ctx)?,
                 q.tokens.usdt(ctx)?,
             );
         return Box::pin(super::vista_direct::NATIVE.scope(

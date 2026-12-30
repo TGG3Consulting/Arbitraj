@@ -1,6 +1,6 @@
-"""Решение 770, П4.2: ожидаемые числа случаев Д1–Д13 (проект, 5.3) — отдельный расчёт, по движению денег, без кода бота.
+"""Решение 770, П4.2 и П4.3: ожидаемые числа случаев Д1–Д13 (проект, 5.3) — отдельный расчёт, по движению денег, без кода бота.
 
-Запуск: python3 docs/notes/scripts/multicur_770_cases.py. Числа стоят в tests/multicur_cases_770.rs и tests/multicur_route_770.rs.
+Запуск: python3 docs/notes/scripts/multicur_770_cases.py. Числа стоят в tests/multicur_cases_770.rs, tests/multicur_route_770.rs и tests/multicur_sale_770.rs.
 Монета: 1000 штук (если не сказано иное), комиссия пары 0,1 %, пара обмена 0,05 %, шаг обмена 0,01, вывод монеты 2, вывод валюты 0,30.
 K бирж РАЗНЫЕ: биржа продажи B (bingx) — USDC 0,9990, FDUSD 0,9980; биржа покупки A (mexc) — USDC 0,9980, FDUSD 0,9970. Газ — монетой сети: BNB = 500 USDT,
 ETH = 2500 USDT, обе цены — с bingx.
@@ -31,7 +31,8 @@ def case(name, d, buy, sell, r=None, before=None, after=None, qty=D(1000), gas=D
     spent = qty * pa if a == 'W' else unit(qty * pa * D('1.001'), va, 'A', d)
     got = qty if a == 'W' else qty - 2
     money = got * pb if b == 'W' else got * pb * D('0.999')
-    start = money if b == 'W' else unit(money, vb, 'B', d)
+    # Кошелёк DEX берёт K биржи направления: продажа на DEX — биржи покупки A.
+    start = unit(money, vb, 'A' if b == 'W' else 'B', d) if vb != d else money
     rests, wfee = D(0), D(0)
     cur = vb
     if before:
@@ -67,10 +68,20 @@ if __name__ == '__main__':
     U, C, F = 'USDT', 'USDC', 'FDUSD'
     W = 'W'
     case('Д1', U, ('A', D(1), U), (W, D('1.0100'), U), gas=bsc)
+    case('Д2', U, ('A', D(1), C), (W, D('1.0110'), C), gas=bsc)
+    case('Д13а', U, ('A', D(1), U), (W, D('1.0110'), C), after=(sell_base, D('0.9981'), U), gas=bsc)
+    case('Д13а, продажа за USDT', U, ('A', D(1), U), (W, D('1.0100'), U), gas=bsc)
+    # Покупка за FDUSD, ввод FDUSD закрыт: DEX продаёт за USDT или за USDC, на A — обмен в FDUSD.
+    case('Продажа за USDT, обмен в FDUSD', U, ('A', D(1), F), (W, D('1.0130'), U), after=(buy_base, D('0.9975'), F), gas=bsc)
+    case('Продажа за USDC, обмен в FDUSD', U, ('A', D(1), F), (W, D('1.0170'), C), after=(sell_base, D('0.9995'), F), gas=bsc)
+    case('Продажа за USDC подешевела', U, ('A', D(1), F), (W, D('1.0140'), C), after=(sell_base, D('0.9995'), F), gas=bsc)
     case('Д3', C, ('A', D(1), U), (W, D('1.0110'), C), after=(sell_base, D('0.9981'), U), gas=base)
     case('Д3, обмен выгоднее K', C, ('A', D(1), U), (W, D('1.0110'), C), after=(sell_base, D('0.9991'), U), gas=base)
     case('Д4', U, (W, D(1), U), ('B', D('1.0080'), U), gas=bsc)
     case('Д5', U, (W, D(1), U), ('B', D('1.0095'), C), after=('pool', D('0.9988'), U), gas=bsc + more)
+    # Цена пула падает на 0,000001 за каждый USDC обмена: приход 1008,1905 USDC.
+    case('Д5, цена от объёма', U, (W, D(1), U), ('B', D('1.0095'), C), after=('pool', D('0.9988') - D('0.000001') * D('1008.1905'), U), gas=bsc + more)
+    print('Верхний объём обмена, USDC', D(5000) * D('1.02') / K['B']['USDC'])
     case('Д6', C, (W, D(1), C), ('B', D('1.0100'), U), before=(buy_base, D('0.9992'), C), gas=base)
     # Д7: комиссия обмена на B — 0,05 % суммы в FDUSD, взятые BNB по 500.
     q7 = step(D(1000) * D('1.0110') * D('0.999') / D('0.9993'))

@@ -187,6 +187,31 @@ fn wallet_price_is_asked_twice_at_most() {
     });
 }
 
+/// Н2: цена обмена на кошельке падает с объёмом. Подбор спрашивает её один раз — на верхний объём, весь лимит сделки в отдаваемой валюте, — и берёт её для
+/// всех точек: прибыль точек не завышена. Окончательный расчёт спрашивает цену своего объёма.
+#[test]
+fn wide_price_never_flatters_smaller_size() {
+    big(async {
+        let t = Desk::new("route-slope", BSC, "USDT", &["USDT", "USDC"]).await;
+        t.wallet(&["USDC"]).await;
+        t.depth("1000");
+        t.slope("0.000001");
+        t.price("bsc_dex", X, "USDT", "1");
+        t.price("bsc_dex", "USDC", "USDT", "0.9988");
+        t.price("bingx", X, "USDC", "1.0095");
+        let way = t.way(("bsc_dex", ""), ("bingx", "USDC"));
+        t.sized();
+        let p = planned(&t, &way).await;
+        // Лимит 5000 USDT × продажа 1,02 / покупка 1 / K(USDC) 0,9990; приход 1008,1905 USDC — в окончательном расчёте.
+        let asked: Vec<_> = t.sized().iter().map(|q| q.round_dp(6)).collect();
+        assert_eq!(asked.first(), Some(&d("5105.105105")), "{asked:?}");
+        assert!(asked[1..].iter().all(|q| *q <= d("1008.1905")) && asked.len() <= 3, "{asked:?}");
+        assert_eq!((p.qty, p.profit_usd.round_dp(6)), (d("1000"), d("5.844223")));
+        let sized = p.size.as_ref().unwrap().profit;
+        assert!(sized < p.profit_usd && sized > Decimal::ZERO, "подбор: {sized}");
+    });
+}
+
 /// О3: маршрут плана — тот, чья цена вошла в прибыль, даже если стакан обмена сменился сразу после неё: второго выбора нет.
 #[test]
 fn plan_keeps_the_priced_route() {
@@ -307,7 +332,7 @@ fn no_route_reason_is_shown() {
         t.edit("mexc", "USDC", |i| i.deposit_enabled = false);
         let e = why().await;
         assert!(e.contains("USDC — mexc: депозит USDC в сети BASE не подтверждён"), "{e}");
-        assert!(e.contains("USDT — продажа на DEX — только за валюту сети"), "{e}");
+        assert!(e.contains("USDT — продажа на DEX за USDT: добавьте USDT в промежуточные монеты сети (dex.intermediate_tokens)"), "{e}");
         t.edit("mexc", "USDC", |i| (i.deposit_enabled, i.updated_at) = (true, i.updated_at - chrono::Duration::hours(5)));
         assert!(why().await.contains("USDC — mexc: справочник сетей (USDC BASE) старше venue.networks_stale_s"), "{}", why().await);
         t.nets(&["USDT", "USDC"]);

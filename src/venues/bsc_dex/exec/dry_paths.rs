@@ -90,7 +90,7 @@ pub async fn verified(
         .wei(ctx, &q.heads)
         .await?
         .max(send::planned_floor(ctx)?);
-    let usdt_ticker = ctx.text("venue.quote_asset")?;
+    let usdt_ticker = q.tokens.cash_label(ctx)?;
     let v = Via {
         q,
         coin,

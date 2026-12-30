@@ -3,7 +3,8 @@
 //! маршрут, чья цена вошла в прибыль, кладётся в план — тем же значением, второго выбора нет. Всё — внутри признака «финальная котировка» (quote_stage.rs).
 //! Котировка обмена на кошельке DEX — одна, по локальным пулам, вместе с котировкой покупки: расчёт её не ждёт отдельно. Минимумы обмена, вывода и депозита
 //! сверяются и с выручкой по худшей цене продажи — той же, что пойдёт в ордер.
-//! Кто вызывает: final_depth.rs (evaluate) — только при маршрутах. От чего зависит: costs.rs, costs_source.rs (Live), cash_route.rs, cash_route_cost.rs.
+//! Валют продажи на DEX несколько — сначала cash_route_sale.rs pick выбирает лучшую на этом объёме; финальная котировка — одна, за неё.
+//! Кто вызывает: final_depth.rs (evaluate) — только при маршрутах. От чего зависит: costs.rs, costs_source.rs (Live), cash_route.rs, cash_route_cost.rs, cash_route_sale.rs.
 //! Настройки: нет.
 
 use std::sync::OnceLock;
@@ -12,7 +13,7 @@ use rust_decimal::Decimal;
 
 use crate::core::types::{Cost, Direction, OwnPx, Quote};
 
-use super::cash_route::Routes;
+use super::cash_route::{Route, Routes};
 use super::cash_route_cost::{self as cost, Amount, Wallet};
 use super::convert::Rates;
 use super::costs::{Calc, Live, Source};
@@ -25,7 +26,9 @@ use super::size::Fail;
 struct Final<'a> {
     live: Live<'a>,
     cx: &'a DirCtx,
-    routes: &'a Routes,
+    routes: &'a [Route],
+    /// Направление с валютой продажи этого расчёта, если она не основная (cash_route_sale.rs pick).
+    sale: Option<Direction>,
     /// Котировка кошелька этого расчёта: подбор брал свою, на другом объёме и раньше.
     wallet: Wallet,
     /// Худшая цена продажи и её доля от средней.
@@ -37,31 +40,42 @@ struct Final<'a> {
 /// Что делает: окончательный расчёт на объём с маршрутом в плане. Принимает: ядро, контекст, его маршруты, объём, замер глубины. Ошибки: как у costs.rs evaluate.
 pub(super) async fn evaluate(core: &Core, cx: &DirCtx, routes: &Routes, qty: Decimal, capture: Option<&mut Observation>) -> Result<Calc, Fail> {
     let live = Live { core, src: None };
-    let src = Final { live, cx, routes, wallet: Wallet::default(), worst: OnceLock::new(), route: OnceLock::new() };
+    let (sale, routes) = match super::cash_route_sale::pick(core, cx, routes, qty).await {
+        Some((d, group)) => (Some(d), group),
+        None => (None, routes.all.as_slice()),
+    };
+    let src = Final { live, cx, routes, sale, wallet: Wallet::default(), worst: OnceLock::new(), route: OnceLock::new() };
     let work = super::costs::evaluate_observed(cx, qty, &src, None, capture);
-    let mut plan = crate::gateway::quote_stage::final_scope(work).await?;
+    let mut plan = super::cash_route_sale::homed(crate::gateway::quote_stage::final_scope(work).await?);
     if let (Some(i), Some((worst, _))) = (src.route.get(), src.worst.get()) {
-        super::cash_route::attach(cx, &mut plan, routes.all[*i].clone(), *worst);
+        super::cash_route::attach(cx, &mut plan, routes[*i].clone(), *worst);
     }
     Ok(plan)
+}
+
+impl Final<'_> {
+    /// Направление вопроса о стороне: у продажи — с выбранной валютой. Ошибок нет.
+    fn asks<'d>(&'d self, d: &'d Direction, sell: bool) -> &'d Direction {
+        self.sale.as_ref().filter(|_| sell).unwrap_or(d)
+    }
 }
 
 impl Source for Final<'_> {
     /// Котировка стороны; у покупки рядом считается обмен на кошельке, если он есть в маршруте. Ошибки: как у Live.
     async fn quote(&self, d: &Direction, sell: bool, qty: Decimal) -> Result<Quote, Fail> {
-        if sell || !self.routes.on_wallet() {
-            return self.live.quote(d, sell, qty).await;
+        if sell || !self.routes.iter().any(Route::on_wallet) {
+            return self.live.quote(self.asks(d, sell), sell, qty).await;
         }
         let swap = Box::pin(cost::warm(self.live.core, self.cx, self.routes, &self.wallet, qty));
         tokio::join!(self.live.quote(d, sell, qty), swap).0
     }
 
     async fn fillable(&self, d: &Direction, sell: bool, qty: Decimal) -> Result<Decimal, Fail> {
-        self.live.fillable(d, sell, qty).await
+        self.live.fillable(self.asks(d, sell), sell, qty).await
     }
 
     fn worst(&self, d: &Direction, sell: bool, qty: Decimal, avg: Decimal) -> Result<OwnPx, Fail> {
-        let px = self.live.worst(d, sell, qty, avg)?;
+        let px = self.live.worst(self.asks(d, sell), sell, qty, avg)?;
         if sell {
             let share = if avg > Decimal::ZERO { (px.get() / avg).min(Decimal::ONE) } else { Decimal::ONE };
             let _ = self.worst.set((px, share));

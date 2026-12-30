@@ -9,7 +9,7 @@
 //!
 //! Кошелёк DEX берёт K биржи направления: при записи снимка её строки повторяются под именем площадки DEX.
 //! Кто вызывает: core/deal.rs (поле Deal.cash); executor.rs (open, renew), relay.rs, manual_relay.rs, fills.rs, proceeds_ledger.rs (learn).
-//! `back` — маршрут возврата плана (cash_route.rs); `dex_out` заполняет пакет П4.3.
+//! `back` — маршрут возврата плана (cash_route.rs); `dex_out` — он же: продажа на DEX за валюту возврата (cash_route_sale.rs).
 //! Замок (до П7.5): план, у которого деньги не в валюте сети, сделку не открывает (cash_route.rs unready).
 //! От чего зависит: core/types (Asset, VenueId, Cash), cash_unit.rs (перевод), cash_rate.rs (память K), net_cash.rs (валюта сети).
 //! Настройки: через cash_rate.rs и net_cash.rs — venue.quote_asset, venue.quote_list, dex.net_currency.
@@ -201,7 +201,7 @@ pub fn entry(core: &Core, d: &crate::core::types::Direction, plan: &Calc) -> Res
         k: vec![],
         main: vec![],
         sell: String::new(),
-        dex_out: None,
+        dex_out: plan.cash.as_ref().and_then(|c| c.route.as_deref()).filter(|r| !r.sold.is_base()).map(|r| r.asset.clone()),
         back: back(plan),
         goes: Some(goes(core, plan.cash.as_ref().is_some_and(|c| c.route.is_some()))),
         unpriced: Decimal::ZERO,
@@ -218,7 +218,8 @@ pub fn entry(core: &Core, d: &crate::core::types::Direction, plan: &Calc) -> Res
         cash.to_unit(v, cur, Decimal::ONE).map_err(|e| e.to_string())?;
         Ok::<_, String>(cur.to_string())
     };
-    let (buy, sell) = (side(&d.buy_on, &d.buy_cash)?, side(&d.sell_on, &d.sell_cash)?);
+    let sold = super::cash_route_sale::sale_dir(plan).sell_cash;
+    let (buy, sell) = (side(&d.buy_on, &d.buy_cash)?, side(&d.sell_on, &sold)?);
     (cash.buy, cash.sell) = (buy, sell);
     Ok(Some(Box::new(cash)))
 }

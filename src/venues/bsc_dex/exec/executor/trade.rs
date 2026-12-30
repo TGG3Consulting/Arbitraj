@@ -116,8 +116,9 @@ pub async fn trade(
     }
     // Решение 234 (п. 4): minOut, ожидаемое и модельный налог каждой доли — в текст отката пробы (хронология сделки).
     // Аудит 28.11.2026: подпись расчётной монеты — venue.quote_asset площадки (не задана — «расчётная монета»).
-    let qa = ctx
-        .text("venue.quote_asset")
+    let qa = q
+        .tokens
+        .cash_label(ctx)
         .unwrap_or_else(|_| "расчётная монета".into());
     // Решение 530 (решение 398 — настройки до отправки): валюта сети площадки для бюджета чаевых ниже.
     let net_cash = ctx.text(crate::settings::net_currency::KEY).ok();

@@ -398,8 +398,10 @@ impl DirCtx {
         } else {
             None
         };
+        // Решение 770: продажа на DEX за валюту возврата — контекст спрашивает цену за неё; в плане направление прежнее (cash_route_sale.rs homed).
+        let (dir, unit) = super::cash_route_sale::into(dir, cash.as_ref(), unit);
         Ok(DirCtx {
-            dir: dir.clone(),
+            dir,
             units_b_per_a,
             a,
             b,

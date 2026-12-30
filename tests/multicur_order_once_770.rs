@@ -301,6 +301,9 @@ async fn unclear_answer_is_unknown() {
             unclear.push((503, bench::refusal(v).1));
         }
         unclear.push((500, json!({})));
+        if v == "kraken" {
+            unclear.push((503, json!({"error": ["EOrder:Insufficient funds"]})));
+        }
         if v == "binance" {
             unclear.extend([-1000, -1001, -1008, -1016].map(|c| (400, json!({"code": c, "msg": "unclear"}))));
         }

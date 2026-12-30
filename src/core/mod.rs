@@ -740,6 +740,8 @@ mod closed_repeat_tests;
 #[cfg(test)]
 mod closed_stack_tests;
 #[cfg(test)]
+mod cash_return_attempt_tests;
+#[cfg(test)]
 mod sale_reverted_tests;
 #[cfg(test)]
 mod private_miss_tests;

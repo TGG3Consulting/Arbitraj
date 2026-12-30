@@ -112,7 +112,7 @@ pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayR
     if ctx.flag("venue.price_limit_check").unwrap_or(false) {
         price_limit(ctx, &rules.symbol, buy, price).await?;
     }
-    let link_id = link_id(buy, &req.deal_id);
+    let link_id = crate::venues::own_id::of(req, || link_id(buy, &req.deal_id));
     let body = json!({
         "category": "spot",
         "symbol": rules.symbol,

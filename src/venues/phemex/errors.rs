@@ -46,6 +46,8 @@ pub fn from_code(status: u16, code: &str, msg: &str, op: Op, raw: &str) -> Gatew
         (500..=599, _) if op != Op::Other => ErrorCode::Timeout,
         (500..=599, _) => ErrorCode::Unreachable,
         (_, c) if NO_FUNDS.contains(&c) => ErrorCode::InsufficientBalance,
+        // Решение 770: 11085 TE_CL_ORD_ID_DUPLICATE (https://phemex-docs.github.io/#error-codes).
+        (_, "11085") if op == Op::Trade => ErrorCode::DuplicateOrderId,
         _ => rejected(op),
     };
     let msg = if msg.is_empty() { "(без msg)" } else { msg };

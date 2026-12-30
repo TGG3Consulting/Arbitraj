@@ -55,14 +55,10 @@ fn fresh(got: Instant, max_age: Option<Duration>) -> bool {
 /// Решение 770: свободные деньги торгового счёта — в память free_cash.rs. Списка валют у биржи нет или счёт не прочитан — ничего. Ошибок нет.
 fn note_cash(core: &Core, venue: &VenueId, v: &VenueView) {
     let trading: Vec<_> = v.accounts.iter().filter(|a| a.trading).collect();
-    if !super::free_cash::listed(core, venue) || trading.is_empty() || trading.iter().any(|a| a.error.is_some()) {
+    if trading.is_empty() || trading.iter().any(|a| a.error.is_some()) {
         return;
     }
-    let at = At { venue: Some(&venue.0), coin: None };
-    for cur in crate::settings::venue_quotes::list(&core.inner.deps.settings, at).unwrap_or_default() {
-        let free = trading.iter().flat_map(|a| &a.rows).filter(|r| r.asset == cur).map(|r| r.free).sum();
-        super::free_cash::note(core, venue, &cur, free);
-    }
+    super::free_cash::snapshot(core, venue, |cur| trading.iter().flat_map(|a| &a.rows).filter(|r| r.asset == cur).map(|r| r.free).sum());
 }
 
 impl Core {

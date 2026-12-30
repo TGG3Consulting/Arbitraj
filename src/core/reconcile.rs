@@ -21,7 +21,7 @@
 //! короткое сообщение risk.reconcile_paused (чат «Неудачные» и «Общий»).
 //! Решение 413 (ревью t198): ждущие доли остановленные сделки биржи подтверждаются по балансу круга (credit_halted.rs).
 //! Кто вызывает: core/engine.rs (задача run).
-//! От чего зависит: engine.rs, wait.rs, reconcile_pause.rs, reconcile_wallet.rs, cash_return.rs, precheck.rs (BNB), deal.rs,
+//! От чего зависит: engine.rs, wait.rs, free_cash.rs, reconcile_pause.rs, reconcile_wallet.rs, cash_return.rs, precheck.rs (BNB), deal.rs,
 //! reconcile/ledger_alarm.rs, cash_transfer/find.rs (решение 613), reconcile_confirm.rs, reconcile_key.rs (ключ монеты: биржа — тикер, DEX — адрес; решение 211, ревью В2).
 //! Настройки: ledger.reconcile_interval_s, ledger.reconcile_confirm_rounds, alert.min_usdt (через low_cash.rs),
 //! risk.min_bnb_balance, venue.quote_asset.
@@ -168,6 +168,8 @@ async fn once(core: &Core) -> (Vec<Found>, HashSet<String>, CheckedWallets) {
         // Решение 413 (четвёртое ревью С-1, пятое): пауза «баланс не читается» — проверка по тем же счетам, по которым
         // она ставится (account_balances; отметки нет — без запроса).
         if kind == VenueKind::Cex {
+            // Решение 770 (критик П5.1, М2): те же балансы — в память свободных денег: рост остатка снимает «ждёт пополнения» и без панели.
+            super::free_cash::snapshot(core, &v, |cur| b.iter().filter(|x| x.asset == cur).map(|x| x.free).sum());
             Box::pin(super::fact_pause::recheck_venue(core, &v)).await;
         }
         all.insert(label.clone(), json!(b));

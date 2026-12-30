@@ -27,7 +27,7 @@ use chrono::Utc;
 use rust_decimal::Decimal;
 use tokio::time::Instant;
 
-use crate::core::types::{Asset, Direction, Side, VenueId};
+use crate::core::types::{Asset, Cash, Direction, Side, VenueId};
 use crate::settings::read::At;
 
 use super::engine::{Core, lk, rd};
@@ -140,10 +140,13 @@ pub(super) fn order(
     }
     let late: Vec<Direction> = stored.iter().map(|(d, _)| d.clone()).collect();
     let dirs = merge(stored, all, dirs, first);
-    // До замка строк экрана: short берёт свои.
-    let poor: Vec<Direction> = dirs.iter().filter(|d| super::free_cash::short(core, d)).cloned().collect();
+    // До замка строк экрана: short берёт свои. Один раз на биржу и валюту (критик П5.1, М5).
+    let mut poor: HashMap<(VenueId, Cash), bool> = HashMap::new();
+    for d in &dirs {
+        poor.entry((d.buy_on.clone(), d.buy_cash.clone())).or_insert_with(|| super::free_cash::short(core, d));
+    }
     let seen = rd(&core.inner.spreads);
-    pairs(dirs, &late, |d| seen.get(d).and_then(|v| v.spread_pct), |d| poor.contains(d))
+    pairs(dirs, &late, |d| seen.get(d).and_then(|v| v.spread_pct), |d| poor.get(&(d.buy_on.clone(), d.buy_cash.clone())) == Some(&true))
 }
 
 /// Решение 770 (5.2 проекта): направления одной монеты на тех же двух площадках — сначала те, у кого есть деньги (критик П3.3, О1); среди равных —

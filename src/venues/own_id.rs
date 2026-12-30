@@ -58,11 +58,12 @@ pub fn not_market(venue: &str, req: &TradeRequest) -> GatewayResult<()> {
 /// У ордера обмена от ответа зависит, можно ли ставить новый, поэтому верим лишь доказанному:
 /// - ответа биржи не было (сырого текста нет) и запрос не ушёл — своя пауза, ключи, настройки, соединение не установлено ни с одним адресом (rest.rs идёт на
 ///   резервный адрес только после этого) — метка «не отправлялся»;
-/// - биржа ответила отказом по существу — он и есть;
-/// - остальное — сбой на стороне биржи, неясный код, что угодно ещё — OutcomeUnknown: ордер ищут.
+/// - биржа ответила отказом по существу — он и есть. OrderRejected errors.rs ставит и незнакомому коду, поэтому ему верим, только если код назван отказом ордера:
+///   `firm` — errors.rs этой биржи;
+/// - остальное — сбой на стороне биржи, незнакомый или неясный код, что угодно ещё — OutcomeUnknown: ордер ищут.
 ///
 /// Ошибок нет.
-pub fn refused(e: GatewayError, req: &TradeRequest) -> GatewayError {
+pub fn refused(e: GatewayError, req: &TradeRequest, firm: fn(&GatewayError) -> bool) -> GatewayError {
     if !fixed(req) {
         return match e.code {
             ErrorCode::DuplicateOrderId => GatewayError { code: ErrorCode::OrderRejected, ..e },
@@ -72,7 +73,8 @@ pub fn refused(e: GatewayError, req: &TradeRequest) -> GatewayError {
     if e.raw.is_none() && LOCAL.contains(&e.code) {
         return e.before_send();
     }
-    if e.raw.is_some() && !e.server_error && FIRM.contains(&e.code) {
+    let known = SURE.contains(&e.code) || (e.code == ErrorCode::OrderRejected && firm(&e));
+    if e.raw.is_some() && !e.server_error && known {
         return e;
     }
     let message = format!("{} — ордер мог быть принят, итог не получен", e.message);
@@ -89,9 +91,15 @@ const LOCAL: [ErrorCode; 6] = [
     ErrorCode::InsufficientPermissions,
 ];
 
-/// Отказы биржи по существу: ордера нет, а у DuplicateOrderId он есть — его ищет ядро.
-const FIRM: [ErrorCode; 8] = [
-    ErrorCode::OrderRejected,
+/// Назван ли код ответа среди `codes`. Принимает: ошибку, начало её текста до кода (как пишет errors.rs биржи: «OKX, код »), коды. Ошибок нет.
+pub fn named(e: &GatewayError, head: &str, codes: &[&str]) -> bool {
+    let Some(rest) = e.message.strip_prefix(head) else { return false };
+    let ends = |c: Option<char>| !c.is_some_and(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    codes.iter().any(|code| rest.strip_prefix(code).is_some_and(|tail| ends(tail.chars().next())))
+}
+
+/// Отказы биржи по существу: эти коды errors.rs ставит только названным ответам. Ордера нет, а у DuplicateOrderId он есть — его ищет ядро.
+const SURE: [ErrorCode; 7] = [
     ErrorCode::InsufficientBalance,
     ErrorCode::PriceOutOfRange,
     ErrorCode::DuplicateOrderId,

@@ -101,6 +101,12 @@ fn clock(msg: &str, op: Op, raw: &str) -> GatewayError {
     GatewayError::new(rejected(op), Some(venue()), text).with_raw(raw)
 }
 
+/// Решение 770: отказ ордера обмена по существу: 400002 — время запроса (from_code), 102429 — цена ниже порога защиты (low). Остальное — незнакомый код: ордер
+/// ищут. Ошибок нет.
+pub fn firm(e: &GatewayError) -> bool {
+    crate::venues::own_id::named(e, "KuCoin, код ", &["400002", "102429"])
+}
+
 /// Ордер, вывод или перевод: запрос мог дойти, а ясного итога нет — «результат неизвестен» (OutcomeUnknown,
 /// решение 64): ядро такую операцию не повторяет. Остальное — как есть. Ошибок нет.
 pub fn unsure(e: GatewayError, op: Op) -> GatewayError {

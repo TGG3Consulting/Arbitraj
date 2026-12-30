@@ -128,6 +128,12 @@ pub fn no_order(e: &GatewayError) -> bool {
     e.code == ErrorCode::BadResponse && !e.server_error && code_of(e) == Some(-2013)
 }
 
+/// Решение 770: отказ ордера обмена по существу (шапка файла): −2010 NEW_ORDER_REJECTED, −1013 фильтры пары, −1021 время запроса, −11xx параметры. Остальное —
+/// незнакомый код: ордер ищут. Ошибок нет.
+pub fn firm(e: &GatewayError) -> bool {
+    matches!(code_of(e), Some(-2010 | -1013 | -1021 | -1199..=-1100))
+}
+
 /// Код отказа по операции: ордер — OrderRejected, вывод — WithdrawRejected, остальное — BadResponse. Ошибок нет.
 fn rejected(op: Op) -> ErrorCode {
     match op {

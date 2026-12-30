@@ -94,6 +94,21 @@ fn busy(op: Op) -> ErrorCode {
     }
 }
 
+/// Решение 770: отказ ордера обмена по существу (шапка файла, «Trading → Error Code»): минимум суммы, точность цены и количества, цена, вид ордера, торги парой
+/// закрыты. Остальное — незнакомый код: ордер ищут. Ошибок нет.
+pub fn firm(e: &GatewayError) -> bool {
+    let codes = [
+        "order-value-min-error",
+        "order-orderprice-precision-error",
+        "order-orderamount-precision-error",
+        "order-invalid-price",
+        "order-type-invalid",
+        "base-symbol-trade-disabled",
+        "order-disabled",
+    ];
+    crate::venues::own_id::named(e, "HTX, код ", &codes)
+}
+
 /// Отказ по операции: ордер — OrderRejected, вывод — WithdrawRejected, остальное — BadResponse. Ошибок нет.
 pub fn rejected(op: Op) -> ErrorCode {
     match op {

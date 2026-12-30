@@ -432,6 +432,43 @@ fn attempt_touches_only_its_own_input() {
     });
 }
 
+/// Ввод подтверждён, но на счёте его ещё не видели. Сбой попытки части в USDC — и неясный, и «вывод точно не ушёл» — удержания с него не снимает: отметки и
+/// резерв прежние. Тот же сбой у части с вводом снимает, как задумано.
+#[test]
+fn failed_attempt_of_other_part_keeps_the_input() {
+    big(async {
+        let (core, _) = two("770-state-input-end").await;
+        let (own, other) = (Spot::from(&v("mexc")), Spot { at: v("mexc"), no: Some(2) });
+        let read = || core.inner.deals.lock().unwrap().get("a1").map(|d| (d.human_sales[0].seen, d.human_sales[0].hold)).unwrap();
+        let sum = || held(&core, &v("mexc"), None, "USDT").amount;
+        let sent = arb::core::op_error::OpError::from(&arb::gateway::errors::GatewayError::new(arb::gateway::errors::ErrorCode::OutcomeUnknown, None, "ответа нет"));
+        let unsent = arb::core::op_error::OpError::from("баланса нет".to_string());
+        assert!(!sent.withdraw_unsent() && unsent.withdraw_unsent());
+        for e in [&sent, &unsent] {
+            for held_before in [true, false] {
+                let start = async || {
+                    let mut x = twins(|sum, cur| pending("mexc", "bingx", sum, cur));
+                    x.human_sales = vec![HumanSale { seen: false, ..input("40", true) }];
+                    keep(&core, &[x]).await;
+                };
+                start().await;
+                assert_eq!((read(), sum()), ((false, true), d("100")));
+                hold::end(&core, "a1", &other, held_before, e);
+                assert_eq!((read(), sum()), ((false, true), d("100")), "чужая часть, {e}");
+                hold::end(&core, "a1", &own, held_before, e);
+                assert_eq!((read(), sum()), ((false, false), d("60")), "своя часть, {e}");
+                // То же через общий путь попытки.
+                start().await;
+                let failed = || Box::pin(std::future::ready(Err::<(), _>(e.clone())));
+                hold::watched(&core, "a1", &other, failed()).await.unwrap_err();
+                assert_eq!((read(), sum()), ((false, true), d("100")), "чужая часть, {e}");
+                hold::watched(&core, "a1", &own, failed()).await.unwrap_err();
+                assert_eq!((read(), sum()), ((false, false), d("60")), "своя часть, {e}");
+            }
+        }
+    });
+}
+
 /// Кнопки двух частей разом: каждая берёт свою; второе нажатие той же части деньги второй раз не решает.
 #[test]
 fn two_parts_are_claimed_apart() {

@@ -66,6 +66,8 @@ pub struct Node {
     pub sent: Mutex<Vec<Vec<u8>>>,
     /// Методы запросов.
     pub calls: Mutex<Vec<String>>,
+    /// Монеты, чьи разрешения спрашивали.
+    pub allowed: Mutex<Vec<String>>,
     pub mined: AtomicBool,
     /// Симуляция не показывает прихода: остаток кошелька после обмена тот же.
     pub silent: AtomicBool,
@@ -90,6 +92,9 @@ impl Node {
     }
 
     fn call(&self, to: &str, input: &str) -> String {
+        if input.starts_with("0xdd62ed3e") {
+            self.allowed.lock().unwrap().push(to.to_lowercase());
+        }
         // getReserves() составленного пула.
         if let Some(x) = self.reserves.lock().unwrap().iter().find(|x| to.eq_ignore_ascii_case(&x.0.to_string()) && input.starts_with("0x0902f1ac")) {
             return format!("0x{}{}{}", word(x.2[0]), word(x.2[1]), word(U256::from(1)));

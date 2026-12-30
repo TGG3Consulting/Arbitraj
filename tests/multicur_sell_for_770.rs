@@ -96,6 +96,9 @@ async fn sold_through_net(way: Way) {
     assert_eq!(hops, [if way == Way::Turned { 1 } else { 2 }], "{way:?}");
     // CAKE — 2 USDT, BTCB — 20 (или 10 CAKE): 1000 CAKE — 100 BTCB без комиссий и сдвига цены.
     assert!(out > Decimal::from(99) && out < Decimal::from(100), "{way:?}: {out}");
+    // Платит монета сделки, а не валюта, которой записан пул.
+    let asked = node.allowed.lock().unwrap().clone();
+    assert!(!asked.is_empty() && asked.iter().all(|t| *t == CAKE.to_string().to_lowercase()), "{way:?}: {asked:?}");
     // Предпроверка до покупки собирает ту же продажу и видит тот же выход.
     match shop.dex_presell(&req).await {
         Ok(PresellOutcome::Done(x)) => assert_eq!(x.out.round_dp(12), out.round_dp(12), "{way:?}"),

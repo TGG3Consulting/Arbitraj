@@ -140,7 +140,9 @@ fn d07_two_swaps() {
         t.price("bingx", "USDC", "FDUSD", "0.9993");
         let way = t.way(("bsc_dex", ""), ("bingx", "FDUSD"));
         assert_eq!(routes(&t.cx(&way)), ["FDUSD→USDC на bingx | USDC | USDC→USDT на bsc_dex"]);
-        assert_eq!(sums(&t.plan(&way, "1000").await).0, "8.56");
+        // В таблице — 8,56: USDC на этой бирже дешевле, чем говорит K, и обмен даёт ещё 1,21. План такой доход не обещает: цена обмена — не меньше 0.
+        let p = t.plan(&way, "1000").await;
+        assert_eq!((sums(&p).0.as_str(), cost(&p, CostKind::SwapCex)), ("7.35", Decimal::ZERO));
     });
 }
 

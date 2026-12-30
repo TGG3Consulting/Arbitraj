@@ -15,6 +15,7 @@ use arb::core::cash_route::{Route, Swap};
 use arb::core::costs::{self, Calc};
 use arb::core::dirctx::DirCtx;
 use arb::core::registry::{CoinEntry, PairSide, Presence};
+use arb::core::signal::{Prices, SpreadView, State};
 use arb::core::types::*;
 use arb::gateway::contract::*;
 use arb::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
@@ -161,6 +162,19 @@ pub fn cash(main: &str, cur: &str) -> Cash {
     if main == cur { Cash::Base } else { Cash::Named(cur.into()) }
 }
 
+/// Настройки толкают фоновую пересборку справочника, а та стирает монету и сети стенда. Толчки после одной последней пересборки
+/// забирают ждущие задачи теста: очередь толчков — по порядку ожидания.
+async fn quiet(core: &Core) {
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    for _ in 0..1000 {
+        let c = core.clone();
+        tokio::spawn(async move { c.inner.kick_rebuild.notified().await });
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    core.request_rebuild();
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+}
+
 impl Desk {
     /// Бот сети `net`, основная валюта бирж `main`; `list` — список валют обеих бирж (пусто — списка нет). K(USDC) = 0,9990, K(FDUSD) = 0,9980.
     pub async fn new(name: &str, net: Net, main: &'static str, list: &[&str]) -> Desk {
@@ -179,7 +193,6 @@ impl Desk {
             let shop = Shop { id, dex, main: if dex { net.d } else { main }, gas: (d(net.gas.0), d(net.gas.1)), shelf: desk.shelf.clone() };
             desk.core.inner.deps.gw.register(Arc::new(shop)).await;
         }
-        desk.nets(&["USDT", "USDC", "FDUSD"]);
         for id in ["bingx", "mexc"].into_iter().filter(|_| !list.is_empty()) {
             let at = || Scope::Venue(id.into());
             set(&desk.core, "venue.quote_list", at(), json!(list)).await;
@@ -196,6 +209,8 @@ impl Desk {
                 tokio::time::sleep(std::time::Duration::from_millis(10)).await;
             }
         }
+        quiet(&desk.core).await;
+        desk.nets(&["USDT", "USDC", "FDUSD"]);
         desk
     }
 
@@ -376,11 +391,37 @@ impl Desk {
         let now = chrono::Utc::now();
         let check = CoinCheck { venue: v(self.net.dex), asset: way.asset.clone(), taxes: CheckState::Known(zero), source: "стенд".into(), checked_at: Some(now), wait: None };
         self.core.inner.market.write().unwrap().apply(MarketEvent::CoinCheck(check));
+        self.seen(&way, buy);
         let mut vol = self.core.inner.vol.lock().unwrap();
         for (s, p) in [(20, 1000), (10, 1001)] {
             vol.sample(&way.sell_on, &way.asset, &way.sell_cash, Side::Sell, &way.buy_on, Decimal::new(p, 3), now - chrono::Duration::seconds(s), Some(60));
         }
         way
+    }
+
+    /// Строка «Живого экрана» с ценой покупки: подбор объёма у площадки DEX берёт цену из неё.
+    fn seen(&self, way: &Direction, (id, cur): (&str, &str)) {
+        let cur = if id == self.net.dex { self.net.d } else { cur };
+        let Some((_, ask)) = self.shelf.pairs.lock().unwrap().get(&(id.to_string(), X.to_string(), cur.to_string())).copied() else { return };
+        let at = chrono::Utc::now();
+        let prices = Prices { buy: ask, sell: ask, venue_sale: None, fees_pct: Decimal::ZERO, qty: Decimal::ONE, buy_at: at, sell_at: at, own: None };
+        let view = SpreadView {
+            direction: way.clone(),
+            prices: Some(prices),
+            spread_pct: None,
+            state: State::Candidate,
+            above_since: None,
+            updates: 1,
+            at,
+            trigger: Default::default(),
+            skipped_hold: false,
+            cex_still_ms: None,
+            ripen_at: None,
+            pool_at: None,
+            pool_block: None,
+            eval_started: None,
+        };
+        self.core.inner.spreads.write().unwrap().insert(way.clone(), view);
     }
 
     pub fn cx(&self, way: &Direction) -> DirCtx {

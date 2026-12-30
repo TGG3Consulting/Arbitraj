@@ -179,6 +179,19 @@ async fn history(s: &Shop, now: DateTime<Utc>) {
         (0..n).map(row).collect()
     };
     let sent = now - Duration::hours(5);
+    if v == "bitget" {
+        // Коды «ордера нет» ничего не доказывают без истории: она прочитана — «нет», не прочитана — ответа нет, нашла — ордер есть.
+        for code in ["31007", "40109", "43001"] {
+            let no = Some((400, json!({"code": code, "msg": "Order does not exist", "data": null})));
+            for (second, want) in [(list(v, vec![]), Some(OrderFound::Absent)), (Some((500, json!({}))), None), (record(v, ID), Some(OrderFound::There("71".into())))] {
+                set(s, Some((0, no.clone())));
+                s.e.srv.on(path, second);
+                let n = s.e.srv.frames().len();
+                assert_eq!(ask(s, sent).await.ok(), want, "{code}");
+                only_reads(s, n, 2);
+            }
+        }
+    }
     set(s, Some((1, list(v, rows(full - 1)))));
     assert_eq!(ask(s, sent).await.unwrap(), OrderFound::Absent, "{v}: строки других ордеров");
     let q = s.e.srv.last(path);

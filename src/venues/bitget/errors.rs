@@ -87,6 +87,13 @@ pub fn low(e: &GatewayError) -> Low {
     }
 }
 
+/// Решение 770: ответы «ордера нет» — 31007 «Order does not exist», 40109 (данные ордера не найдены), 43001 «The order does not exist»
+/// (https://www.bitget.com/docs/classic/error-code/restapi). К каким запросам коды относятся, страница не говорит, поэтому сами по себе они ничего не доказывают:
+/// решает история ордеров (order_state.rs find). Ошибок нет.
+pub fn no_order(e: &GatewayError) -> bool {
+    e.code == ErrorCode::BadResponse && ["31007", "40109", "43001"].iter().any(|c| e.message.starts_with(&format!("Bitget, код {c} (")))
+}
+
 /// Отказ по операции: ордер — OrderRejected, вывод — WithdrawRejected, остальное — BadResponse. Ошибок нет.
 pub fn rejected(op: Op) -> ErrorCode {
     match op {

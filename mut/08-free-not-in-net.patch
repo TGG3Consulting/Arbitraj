@@ -1,0 +1,11 @@
+--- a/src/core/limits.rs
++++ b/src/core/limits.rs
+@@ -149,7 +149,7 @@
+     if left > Decimal::ZERO
+         && let Some((x, net)) = to_net(core, d, &quote)?
+     {
+-        return Ok((left * x, net, h));
++        let _ = (x, net);
+     }
+     Ok((left, quote, h))
+ }

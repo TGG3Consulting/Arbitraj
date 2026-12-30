@@ -1,0 +1,11 @@
+--- a/src/core/fund_book_core.rs
++++ b/src/core/fund_book_core.rs
+@@ -26,7 +26,7 @@
+     ticker: &str,
+ ) -> Scope {
+     let relay = super::cash_return_hold::owner_of(core, deal).unwrap_or_else(|| deal.to_string());
+-    let reserved = super::cash_return_hold::held_except(core, from, acc, ticker, Some(&relay)).amount;
++    let reserved = super::cash_return_hold::held_except(core, from, acc, &super::quote_unit::of(core, from), Some(relay.as_str()).filter(|_| !ticker.is_empty())).amount;
+     Scope { relay, reserved }
+ }
+ 

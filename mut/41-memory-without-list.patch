@@ -1,0 +1,11 @@
+--- a/src/core/free_cash.rs
++++ b/src/core/free_cash.rs
+@@ -43,7 +43,7 @@
+ 
+ /// Задан ли у биржи список валют. Первое сравнение — в памяти: у бота без списков дальше него не идёт. Ошибок нет.
+ pub(super) fn listed(core: &Core, v: &VenueId) -> bool {
+-    core.inner.cash_rates.any() && venue_quotes::is_set(&core.inner.deps.settings, &v.0)
++    { let _ = (core, v); true }
+ }
+ 
+ /// Ключ валюты покупки направления. None — списка у биржи нет. Ошибок нет.

@@ -1,0 +1,11 @@
+--- a/src/core/cash_order.rs
++++ b/src/core/cash_order.rs
+@@ -191,7 +191,7 @@
+         .enter(&req.venue.0, &key, required, &req, &cred)
+         .map_err(|e| err(ErrorCode::StaleData, &req, e))?;
+     if let Some(prior) = &lease.legacy {
+-        let currency = currency(core, &req.venue, &req.cash).ok();
++        let currency = currency(core, &req.venue, &super::types::Cash::Base).ok();
+         let opening = db.cash_watch.saved(&req.venue.0, &req.deal_id);
+         let managed = super::engine::lk(&core.inner.deals)
+             .get(&req.deal_id)

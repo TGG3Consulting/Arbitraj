@@ -1,0 +1,11 @@
+--- a/src/core/fund_book_core.rs
++++ b/src/core/fund_book_core.rs
+@@ -81,7 +81,7 @@
+         let (R::Done { from: at, .. } | R::Manual { at, .. }) = p else { continue };
+         // Решение 770: часть снимает запись своей валюты; валюта в части не названа — всё, кроме валют других незаконченных частей там же.
+         let waits = |t: &str| parts.iter().any(|x| !x.finished() && x.venue() == at && x.cur() == Some(t));
+-        close(&d.id, Some(at), |t| p.cur().map_or_else(|| !waits(t), |c| c == t));
++        close(&d.id, Some(at), |t| p.cur().map_or_else(|| waits(t) || true, |c| c == t));
+     }
+ }
+ 

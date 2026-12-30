@@ -1,0 +1,11 @@
+--- a/src/core/withdraw_wait.rs
++++ b/src/core/withdraw_wait.rs
+@@ -59,7 +59,7 @@
+     let quote = crate::settings::venue_quotes::base(s, at).ok();
+     // Решение 770: у биржи со списком — любая её валюта.
+     let money = quote.as_deref() == Some(asset.ticker.as_str())
+-        || super::free_cash::listed(core, from) && super::quotes::is_money(core, from, &asset.ticker);
++        || super::free_cash::listed(core, from) && asset.ticker.is_empty() && super::quotes::is_money(core, from, &asset.ticker);
+     let what = money.then_some(asset.ticker.as_str());
+     let delay = s.integer("venue.withdraw_min_delay_ms", at).ok();
+     let paused = pause(core, deal, (from, gw), asset, what, delay).await;

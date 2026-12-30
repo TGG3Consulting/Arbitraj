@@ -1,0 +1,11 @@
+--- a/src/core/free_cash.rs
++++ b/src/core/free_cash.rs
+@@ -116,7 +116,7 @@
+ 
+ /// Остаток прочитан после отметки `reads`, и свободно 0. Ошибок нет.
+ pub(super) fn zero(core: &Core, d: &Direction, reads: u64) -> bool {
+-    get(core, d).is_some_and(|(_, x)| x.reads > reads && x.free.is_some_and(|f| f <= Decimal::ZERO))
++    get(core, d).is_some_and(|(_, x)| x.reads > reads && x.free.is_some())
+ }
+ 
+ /// Нет денег на покупку в валюте пары. Не известно или списка у биржи нет — false. Только память. Ошибок нет.

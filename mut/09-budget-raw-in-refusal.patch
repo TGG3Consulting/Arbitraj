@@ -1,0 +1,11 @@
+--- a/src/core/limits.rs
++++ b/src/core/limits.rs
+@@ -91,7 +91,7 @@
+ fn own_budget(core: &Core, d: &crate::core::types::Direction, budget: Decimal) -> Decimal {
+     let at = At { venue: Some(&d.buy_on.0), coin: None };
+     let quote = crate::settings::venue_quotes::name(&core.inner.deps.settings, at, &d.buy_cash).unwrap_or_default();
+-    to_net(core, d, &quote).ok().flatten().map_or(budget, |(x, _)| budget / x)
++    to_net(core, d, &quote).ok().flatten().map_or(budget, |_| budget)
+ }
+ 
+ /// Что делает: предел списания по уже прочитанному (М6/М7 ревью t191: та же сумма резерва и в вычете, и в тексте).

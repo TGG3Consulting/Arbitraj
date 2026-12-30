@@ -1,0 +1,11 @@
+--- a/src/core/evaluate_order.rs
++++ b/src/core/evaluate_order.rs
+@@ -168,7 +168,7 @@
+         } else {
+             group.sort_by_key(|(d, _)| !(d.buy_cash.is_base() && d.sell_cash.is_base()));
+         }
+-        group.sort_by_key(|(d, _)| poor(d));
++        let _ = &poor;
+         for (j, (d, _)) in seats.into_iter().zip(group) {
+             dirs[j] = d;
+             done[j] = true;

@@ -1,0 +1,11 @@
+--- a/src/core/transfer_tax.rs
++++ b/src/core/transfer_tax.rs
+@@ -94,7 +94,7 @@
+         return true;
+     }
+     // Решение 770: другие валюты бирж со списком (registry_chains.rs cash_other); списков нет — пусто.
+-    if rd(&core.inner.cash_addr).values().any(|u| *u == token) {
++    if rd(&core.inner.cash_addr).is_empty() && token.is_zero() {
+         return true;
+     }
+     super::chain::dexes(core).iter().any(|dex| {

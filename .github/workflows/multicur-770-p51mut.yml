@@ -1,0 +1,30 @@
+# Временная ветка test/multicur-snap-770 решения 770 (не вливать): два теста сети денег.
+name: Multicur 770 p51-mut
+on:
+  push:
+    branches: ["test/multicur-snap-770"]
+env:
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
+jobs:
+  guard:
+    name: ${{ matrix.m }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        m: ["01-buy-main-balance", "02-hold-any-currency", "03-hold-unsigned-lost", "04-group-any", "05-waits-k-free", "06-waits-k-home", "07-waits-k-any-currency", "08-free-not-in-net", "09-budget-raw-in-refusal", "10-view-main-only", "11-view-no-currency", "12-view-cex-once", "13-bucket-main-is-own", "14-withdraw-other-ticker", "15-book-close-all", "16-book-unsigned-takes-other", "17-order-main-request", "18-order-main-opening", "19-order-main-check", "20-index-old-kept", "21-index-old-name", "22-filter-without-k", "23-short-raw-free", "24-short-only-zero", "25-short-ignores-refusal", "26-pairs-ignore-money", "27-order-ignores-memory", "28-push-always", "29-push-never", "30-push-without-other", "31-push-under-seat", "32-growth-ignored", "33-any-read-releases", "34-snapshot-not-noted", "35-growth-releases-main", "36-zero-old-read", "37-zero-any-read", "38-event-keeps-memory", "39-refusal-not-remembered", "40-refusal-forgotten-by-read", "41-memory-without-list", "42-units-of-r", "43-tax-of-r", "44-wait-names-coin", "45-foreign-r-sold", "46-same-ticker-other-address", "47-reads-every-bot", "48-lock-kept"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: multicur-770
+      - run: sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
+      - run: git apply mut/${{ matrix.m }}.patch
+      - run: cargo test --locked --no-fail-fast --test multicur_money_770 --test multicur_empty_pair_770 --test multicur_events_770 --test multicur_money_single_770 --test multicur_directions_770
+      - run: cargo test --locked --no-fail-fast --lib -- cash_order cex_funds
+        if: always()

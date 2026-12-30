@@ -1,0 +1,12 @@
+--- a/src/storage/cex_funds.rs
++++ b/src/storage/cex_funds.rs
+@@ -19,8 +19,7 @@
+ /// свой индекс сама.
+ pub(super) fn index_holds(c: &Connection) -> rusqlite::Result<()> {
+     c.execute_batch(&format!(
+-        "CREATE INDEX IF NOT EXISTS {HOLD_INDEX} ON core_state(id) WHERE {HOLD_FILTER};
+-         DROP INDEX IF EXISTS cex_funds_held_deals"
++        "CREATE INDEX IF NOT EXISTS {HOLD_INDEX} ON core_state(id) WHERE {HOLD_FILTER}"
+     ))
+ }
+ 

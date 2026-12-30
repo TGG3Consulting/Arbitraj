@@ -1,0 +1,11 @@
+--- a/src/core/free_cash.rs
++++ b/src/core/free_cash.rs
+@@ -144,7 +144,7 @@
+ /// Сделки нет: если отказ впервые показал, что денег в валюте пары нет, а у монеты на тех же площадках есть пара с деньгами, — пересчёт монеты
+ /// сразу. Звать, когда монета свободна. Принимает: ядро, направление, было ли «денег нет» до попытки. Ошибок нет.
+ pub(super) fn push(core: &Core, d: &Direction, before: bool) {
+-    if before || !short(core, d) {
++    if !short(core, d) || (before && d.buy_on.0.is_empty()) {
+         return;
+     }
+     let all = {

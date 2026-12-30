@@ -1,0 +1,11 @@
+--- a/src/core/free_cash.rs
++++ b/src/core/free_cash.rs
+@@ -78,7 +78,7 @@
+         // Прежнее чтение неизвестно, а биржа отказала: любой остаток — новость.
+         let was = x.free.or(x.refused.then_some(Decimal::ZERO));
+         let grew = was.is_some_and(|w| free > w);
+-        *x = Seen { free: Some(free), refused: x.refused && !grew, reads: x.reads + 1 };
++        *x = Seen { free: Some(free), refused: false, reads: x.reads + 1 };
+         grew
+     };
+     if grew && let Ok(main) = venue_quotes::base(s, at) {

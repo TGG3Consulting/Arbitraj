@@ -1,0 +1,11 @@
+--- a/src/core/evaluate_order.rs
++++ b/src/core/evaluate_order.rs
+@@ -143,7 +143,7 @@
+     // До замка строк экрана: short берёт свои.
+     let poor: Vec<Direction> = dirs.iter().filter(|d| super::free_cash::short(core, d)).cloned().collect();
+     let seen = rd(&core.inner.spreads);
+-    pairs(dirs, &late, |d| seen.get(d).and_then(|v| v.spread_pct), |d| poor.contains(d))
++    pairs(dirs, &late, |d| seen.get(d).and_then(|v| v.spread_pct), |d| poor.is_empty() && poor.contains(d))
+ }
+ 
+ /// Решение 770 (5.2 проекта): направления одной монеты на тех же двух площадках — сначала те, у кого есть деньги (критик П3.3, О1); среди равных —

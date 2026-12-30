@@ -1,0 +1,11 @@
+--- a/src/core/cash_order.rs
++++ b/src/core/cash_order.rs
+@@ -233,7 +233,7 @@
+         });
+         return result;
+     }
+-    let currency = currency(core, &req.venue, &req.cash)
++    let currency = currency(core, &req.venue, &super::types::Cash::Base)
+         .map_err(|e| err(ErrorCode::NotConfigured, &req, e))?;
+     let mut candidates = cold::unadopted(db, &req.venue)
+         .await

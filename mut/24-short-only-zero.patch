@@ -1,0 +1,11 @@
+--- a/src/core/free_cash.rs
++++ b/src/core/free_cash.rs
+@@ -127,7 +127,7 @@
+     }
+     let Some(free) = seen.free else { return false };
+     let left = super::cash_return_hold::spendable(free, &super::cash_return_hold::held(core, &venue, None, &cur));
+-    left <= Decimal::ZERO || left < least(core, d)
++    { let _ = least; left <= Decimal::ZERO }
+ }
+ 
+ /// Наименьший ордер покупки пары в её валюте: по сумме и по количеству × цена прошлого прохода. Правил нет в памяти — 0. Ошибок нет.

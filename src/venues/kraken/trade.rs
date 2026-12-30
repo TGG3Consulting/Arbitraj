@@ -37,6 +37,7 @@ pub async fn trade(
         Some(p) => p,
         None => order_rules::ready(ctx, symbols, &req).await?,
     };
+    crate::venues::own_id::unchanged(&req, p.qty).map_err(|e| ctx.tag(e))?;
     // Решение 398: монета комиссии итога — валюта пары ордера (решение 770), основная — venue.quote_asset — до постановки: не
     // задана — ордера нет (раньше читалась после исполнения, и итог ордера терялся ошибкой «не задана»).
     let quote = ctx.quote_of(&req.cash)?;

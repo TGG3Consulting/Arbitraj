@@ -36,6 +36,7 @@ pub async fn trade(
         Some(p) => p,
         None => order_rules::ready(ctx, symbols, &req).await?,
     };
+    crate::venues::own_id::unchanged(&req, p.qty).map_err(|e| ctx.tag(e))?;
     // Решение 231 (264): «чем найти» — к любому «итог неизвестен» ниже (ядро выяснит исход само, resolve.rs).
     let pending = found(&p, &req);
     let placed = rest::post(ctx, "/api/v5/trade/order", p.body, Op::Trade).await;

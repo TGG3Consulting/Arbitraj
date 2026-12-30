@@ -59,6 +59,7 @@ pub async fn trade(
         Some(p) => p,
         None => order_rules::ready(ctx, symbols, &req)?,
     };
+    crate::venues::own_id::unchanged(&req, p.qty).map_err(|e| ctx.tag(e))?;
     // Нет ответа на постановку — OutcomeUnknown (rest.rs, решение 64): ядро не повторяет. Решение 231: свой ID у каждой
     // постановки свой (решение 114) — ошибка несёт «чем найти» (newClientOrderId), и ядро ищет ордер само
     // (resolve.rs, Query Order details по clientOrderID); сразу здесь не ищем.

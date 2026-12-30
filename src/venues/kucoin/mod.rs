@@ -347,7 +347,10 @@ impl Venue for Kucoin {
 
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         self.symbols.quote.sure(ctx::ID, &req.cash)?;
-        self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
+        // Решение 770: у ордера обмена справочник прочла prepare_order — между записью ID и ордером запроса нет.
+        if !crate::venues::own_id::fixed(&req) {
+            self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
+        }
         // Решение 688: отказ 102429 у продажи — новый ордер выше порога защиты (venues/band_sell.rs, band.rs).
         let sent = band::Sent::default();
         let notes = std::sync::Mutex::new(Vec::new());
@@ -378,15 +381,16 @@ impl Venue for Kucoin {
 
     /// Решение 268: рыночная продажа — market_sell.rs (POST /api/v1/hf/orders/sync, type market).
     async fn trade_market_sell(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
+        crate::venues::own_id::not_market(ctx::ID, &req)?;
         self.symbols.quote.sure(ctx::ID, &req.cash)?;
         self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
         market_sell::sell(&self.ctx, &self.symbols, req).await
     }
 
-    /// Решение 770: recvWindow — не больше 60 000 мс, метка — не больше 5 с вперёд; отменённый ордер — 2 дня:
+    /// Решение 770: recvWindow — не больше 60 000 мс, опережение метки не названо — ещё одно окно; отменённый ордер — 2 дня:
     /// https://www.kucoin.com/docs-new/authentication , https://www.kucoin.com/docs-new/api-3470182
     fn order_proof(&self) -> Option<crate::gateway::order_proof::OrderProof> {
-        Some(crate::gateway::order_proof::OrderProof::new(60, 5, 2 * 24))
+        Some(crate::gateway::order_proof::OrderProof::new(60, 60, 2 * 24))
     }
 
     /// Решение 770: ордер обмена до отправки — trade.rs prepare.

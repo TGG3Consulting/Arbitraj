@@ -26,7 +26,7 @@ use super::errors::Op;
 use super::symbols::Symbols;
 use super::{num, order_rules, order_state, rest};
 
-/// Срок ордера обмена, мс: столько же, сколько у Kraken; предела у x-gate-exptime официальная страница SDK не называет (проект 6.6).
+/// Срок ордера обмена, мс: 60 с (проект 6.6); предела у x-gate-exptime официальная страница SDK не называет.
 const EXPIRE_MS: i64 = 60_000;
 
 /// Ставит ордер и возвращает фактический результат. Ошибки: OrderRejected (правила, отказ Gate), OutcomeUnknown —
@@ -43,6 +43,7 @@ pub async fn trade(
         Some(p) => p,
         None => order_rules::ready(ctx, symbols, &req).await?,
     };
+    crate::venues::own_id::unchanged(&req, p.qty).map_err(|e| ctx.tag(e))?;
     let started_s = chrono::Utc::now().timestamp();
     let pending = found(&p, &req, started_s);
     crate::gateway::settlement_intent::before_send(&pending).await?;

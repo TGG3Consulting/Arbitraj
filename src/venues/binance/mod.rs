@@ -360,7 +360,10 @@ impl Venue for Binance {
 
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         self.symbols.quote.sure(ctx::ID, &req.cash)?;
-        self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
+        // Решение 770: у ордера обмена справочник прочла prepare_order — между записью ID и ордером запроса нет.
+        if !crate::venues::own_id::fixed(&req) {
+            self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
+        }
         // Решение 688: отказ по нижнему пределу цены у продажи — новый ордер внутри предела (venues/band_sell.rs);
         // предел — опорная цена × множитель (price_band.rs).
         let band = Band {
@@ -387,6 +390,7 @@ impl Venue for Binance {
     /// Решение 268: рыночная продажа — market_sell.rs (POST /api/v3/order, type MARKET). Отметка своей сделки для
     /// вывода (t89) — как у trade.
     async fn trade_market_sell(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
+        crate::venues::own_id::not_market(ctx::ID, &req)?;
         self.symbols.quote.sure(ctx::ID, &req.cash)?;
         self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
         // Решение 662: лучшие цены стакана из памяти (без запроса) — для рыночного предела биржи.

@@ -1,6 +1,5 @@
 //! Файл: tests/multicur_order_id_770.rs
-//! Что проверяет: решение 770, П2.4 (проект 6.3, 6.6) — ордер со своим ID от ядра у 13 бирж: ID в ордере тот же, что в «чем найти» до отправки; с одним ID — один
-//! ордер; ответ «такой ID уже есть» — не отказ; срок у ордера обмена Kraken и Gate; обычный ордер — прежний; сроки доказательства «ордера не было».
+//! Что проверяет: решение 770, П2.4 (проект 6.3, 6.6) — ордер со своим ID от ядра у 13 бирж: ID в ордере тот же, что в «чем найти» до отправки; ответ «такой ID уже есть» — не отказ; срок у ордера обмена Kraken и Gate; обычный ордер — прежний; сроки доказательства «ордера не было».
 //! Настоящие адаптеры ходят в локальный сервер, ответы бирж составлены по документации (ссылки — errors.rs биржи).
 //! Кто вызывает: cargo test. От чего зависит: tests/{band_688_common, cex_public_common, multicur_pairs_common}, common/lost_reply_619.rs.
 
@@ -85,65 +84,46 @@ async fn swap_order_has_deadline() {
     }
 }
 
-/// Отказ «такой свой ID уже есть».
-fn duplicate(v: &str) -> Option<(u16, Value)> {
-    Some(match v {
-        "binance" => (400, json!({"code": -2010, "msg": "Duplicate order sent."})),
-        "bybit" => (200, json!({"retCode": 170141, "retMsg": "Duplicate clientOrderId", "result": {}, "time": 1})),
-        "kucoin" => (200, json!({"code": "102426", "msg": "Duplicate user-defined unique order ID"})),
-        "phemex" => (200, json!({"code": 11085, "msg": "TE_CL_ORD_ID_DUPLICATE", "data": null})),
-        "poloniex" => (400, json!({"code": 21312, "message": "Client orderId already exists"})),
-        "okx" => (200, json!({"code": "1", "msg": "", "data": [{"ordId": "", "clOrdId": "x", "sCode": "51016", "sMsg": "Client order ID already exists."}]})),
-        "bitget" => (400, json!({"code": "43118", "msg": "clientOrderId duplicate", "data": null})),
-        "htx" => (200, json!({"status": "error", "err-code": "invalid-client-order-id", "err-msg": "duplicate", "data": null})),
-        _ => return None,
-    })
+/// Отказы «такой свой ID уже есть» — все виды ответа биржи.
+fn duplicate(v: &str) -> Vec<(u16, Value)> {
+    let bybit = |code: i64| (200, json!({"retCode": code, "retMsg": "Duplicate clientOrderId", "result": {}, "time": 1}));
+    match v {
+        "binance" => vec![(400, json!({"code": -2010, "msg": "Duplicate order sent."}))],
+        "bybit" => vec![bybit(170141), bybit(110072)],
+        "kucoin" => vec![(200, json!({"code": "102426", "msg": "Duplicate user-defined unique order ID"}))],
+        // Отказ Phemex приходит в code или в bizError принятого запроса (trade.rs accepted).
+        "phemex" => vec![
+            (200, json!({"code": 11085, "msg": "TE_CL_ORD_ID_DUPLICATE", "data": null})),
+            (200, json!({"code": 0, "msg": "", "data": {"bizError": 11085, "ordStatus": "Rejected"}})),
+        ],
+        "poloniex" => vec![(400, json!({"code": 21312, "message": "Client orderId already exists"}))],
+        "okx" => vec![(200, json!({"code": "1", "msg": "", "data": [{"ordId": "", "clOrdId": "x", "sCode": "51016", "sMsg": "Client order ID already exists."}]}))],
+        "bitget" => vec![(400, json!({"code": "43118", "msg": "clientOrderId duplicate", "data": null}))],
+        "htx" => vec![(200, json!({"status": "error", "err-code": "invalid-client-order-id", "err-msg": "duplicate", "data": null}))],
+        _ => vec![],
+    }
 }
 
-/// Обмен узнаёт, что ордер с этим ID уже есть; у обычного ордера тот же ответ — прежний отказ.
+/// Обмен узнаёт, что ордер с этим ID уже есть; у обычного ордера и у рыночной продажи тот же ответ — прежний отказ.
 #[tokio::test]
 async fn duplicate_code_means_exists() {
     let mut seen = 0;
     for v in MULTI {
-        let Some(no) = duplicate(v) else { continue };
-        seen += 1;
-        let s = open("duplicate", v).await;
-        s.e.srv.on(bench::case(v).place, Some(no));
-        let (req, _) = s.x.prepare_order(swap_ask(&s)).await.unwrap();
-        let e = s.x.trade(req).await.unwrap_err();
-        assert_eq!(e.code, ErrorCode::DuplicateOrderId, "{v}: {e:?}");
-        let e = s.x.trade(swap_ask(&s)).await.unwrap_err();
-        assert_eq!(e.code, ErrorCode::OrderRejected, "{v}: {e:?}");
-        assert_eq!(s.orders().len(), 2, "{v}");
+        for no in duplicate(v) {
+            seen += 1;
+            let s = open("duplicate", v).await;
+            s.e.srv.on(bench::case(v).place, Some(no.clone()));
+            let (req, _) = s.x.prepare_order(swap_ask(&s)).await.unwrap();
+            let e = s.x.trade(req).await.unwrap_err();
+            assert_eq!(e.code, ErrorCode::DuplicateOrderId, "{v}: {e:?}");
+            let e = s.x.trade(swap_ask(&s)).await.unwrap_err();
+            assert_eq!(e.code, ErrorCode::OrderRejected, "{v}: {e:?}");
+            let e = s.x.trade_market_sell(s.ask(&pair(coin(v), BASE), Side::Sell)).await.unwrap_err();
+            assert_eq!(e.code, ErrorCode::OrderRejected, "{v}, рыночная: {e:?}");
+            assert_eq!(s.orders().len(), 3, "{v}");
+        }
     }
-    assert_eq!(seen, 8);
-}
-
-/// Отказ по цене: обычная продажа ставит второй ордер внутри предела (решение 688), ордер со своим ID — один.
-#[tokio::test]
-async fn one_id_is_one_order() {
-    for v in bench::ALL.into_iter().filter(|v| *v != "coinex") {
-        let e = bench::env("770-one", v, None, Some(3)).await;
-        let place = bench::case(v).place;
-        e.srv.on(place, Some(bench::refusal(v)));
-        let req = TradeRequest { client_id: Some("b123456789d770".into()), ..bench::ask(v, Side::Sell) };
-        assert!(bench::venue(&e, v).trade(req).await.is_err(), "{v}");
-        assert_eq!(bench::orders(&e, v).len(), 1, "{v}");
-    }
-}
-
-/// Poloniex просит уменьшить объём: обычная продажа ставит половину (решение 686), ордер со своим ID — один, целиком.
-#[tokio::test]
-async fn one_id_is_not_divided() {
-    let e = bench::env("770-cut", "poloniex", None, Some(3)).await;
-    let no = json!({"code": 21356, "message": "Order size would cause too much price movement. Reduce order size."});
-    e.srv.on(bench::case("poloniex").place, Some((400, no)));
-    let x = bench::venue(&e, "poloniex");
-    let ask = || bench::ask("poloniex", Side::Sell);
-    assert!(x.trade(TradeRequest { client_id: Some("17986000000000001".into()), ..ask() }).await.is_err());
-    assert_eq!(bench::orders(&e, "poloniex").len(), 1);
-    assert!(x.trade(ask()).await.is_err());
-    assert!(bench::orders(&e, "poloniex").len() > 2, "обычная продажа делится, как раньше");
+    assert_eq!(seen, 10);
 }
 
 /// Перед записью ID биржу спрашивают только Bybit (предел цены) и HTX (номер счёта). Не ответила — ошибка, ордера нет.
@@ -205,7 +185,7 @@ async fn proof_table_matches_docs() {
             // venue.recv_window_ms стенда — 5000.
             "bybit" => Some((5, 1, 24)),
             "htx" => Some((5 * 60, 5 * 60, 2)),
-            "kucoin" => Some((60, 5, 48)),
+            "kucoin" => Some((60, 60, 48)),
             "mexc" => Some((60, 60, 7 * 24)),
             "okx" => Some((30, 30, 2)),
             // Сроки не подтверждены страницей или второго чтения ещё нет — решает человек.

@@ -315,7 +315,7 @@ async fn own_price(core: &Core, cex: &[VenueId], a: &VenueId, h: &HoldItem, pay:
         return if pay.cash.is_base() { live.await } else { Err("курсов валют нет — цену не перевести в валюту покупки".into()) };
     };
     let own = unit.ratio(a, &pay.cash).map_err(|e| e.to_string())?;
-    let net = match unit.ratio(a, &Cash::Named(h.asset.as_str().into())) {
+    let net = match unit.rates.ratio(a, &h.asset) {
         Ok(k) => k.unwrap_or(Decimal::ONE),
         Err(_) => live.await?,
     };

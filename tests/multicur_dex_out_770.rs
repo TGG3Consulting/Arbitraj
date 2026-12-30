@@ -103,7 +103,7 @@ const ROUTER: Address = Address::repeat_byte(4);
 /// Один расчёт: своя тихая копия памяти, разрешение исполнителю и пара Permit2. Дольше секунды — ждал узел.
 async fn calc(shared: &Allowances, ctx: &Ctx) -> (U256, U256) {
     let work = async {
-        let copy = shared.quiet(ctx);
+        let copy = shared.quiet(ctx, true);
         let own = copy.erc20(ctx, R, WALLET, ROUTER).await.unwrap();
         (own, copy.read(ctx, R, WALLET, PERMIT2, ROUTER).await.unwrap().permit2)
     };
@@ -343,4 +343,53 @@ async fn memory_only_snapshot_asks_node_nothing() {
     let was = node.asked();
     let _ = final_scope(shop.quote(&on(Cash::Base), Side::Sell, QTY)).await;
     assert!(node.asked() > was, "живая финальная котировка спрашивает узел о пуле с симуляцией");
+}
+
+/// Память разрешений не растёт с торговлей: разрешение продаваемой монеты после транзакции кошелька само не перечитывается, валют возврата — не больше предела.
+#[tokio::test]
+async fn only_return_currencies_are_read_again() {
+    let (node, ctx) = node(500).await;
+    node.gate.add_permits(100_000);
+    let shared = Allowances::default();
+    let ask = async |token: u8, keep: bool| shared.quiet(&ctx, keep).erc20(&ctx, Address::repeat_byte(token), WALLET, ROUTER).await.unwrap();
+    for coin in 10..60 {
+        ask(coin, false).await;
+    }
+    ask(1, true).await;
+    until("прочитаны монеты и валюта", async || node.asked() == 51).await;
+    assert_eq!(shared.kept(), 1);
+    shared.clear();
+    until("валюта перечитана", async || node.asked() == 52).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(node.asked(), 52, "монеты — только по новому спросу");
+    until("монета — по спросу", async || ask(10, false).await == U256::from(500)).await;
+    assert_eq!(node.asked(), 53);
+    for cur in 100..200 {
+        ask(cur, true).await;
+    }
+    assert_eq!(shared.kept(), 32, "предел размера");
+}
+
+/// Живой котировки за R ещё не было — путей к ней в памяти нет: снимок не ждёт и не врёт в большую сторону, а пути ищет фон. Дальше снимок равен живой котировке.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn paths_for_r_are_found_in_background() {
+    let (_, shop) = shop().await;
+    // Цену газа в память кладёт обычная котировка, за расчётную монету.
+    shop.quote(&on(Cash::Base), Side::Sell, QTY).await.unwrap();
+    let pair = on(token("BTCB", BTCB));
+    let price = async || {
+        let shot = memory_only(shop.quote_snapshot(&pair, Side::Sell)).await.unwrap();
+        final_scope(shot.quote(QTY)).await.map(|q| q.avg_price).unwrap_or_default()
+    };
+    let first = price().await;
+    let mut last = first;
+    for _ in 0..300 {
+        last = price().await;
+        if last > first {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(last > first, "{first} {last}");
+    assert_eq!(last, shop.quote(&pair, Side::Sell, QTY).await.unwrap().avg_price);
 }

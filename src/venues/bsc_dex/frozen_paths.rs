@@ -41,8 +41,11 @@ pub(super) fn graph_paths(
     route_cache::lookup(ctx, &q.reg, &search).ok().flatten()
 }
 
-/// Что ищется сейчас: площадка, монета, валюта продажи. Второго такого поиска рядом нет.
-static BUSY: LazyLock<Mutex<HashSet<(&'static str, Address, Address)>>> = LazyLock::new(Default::default);
+/// Поиск путей: площадка, монета, валюта продажи.
+type Hunt = (&'static str, Address, Address);
+
+/// Что ищется сейчас. Второго такого поиска рядом нет.
+static BUSY: LazyLock<Mutex<HashSet<Hunt>>> = LazyLock::new(Default::default);
 
 /// Что делает: ищет пути монеты к валюте продажи фоном (место счёта — фоновое) и кладёт их в тот же кэш, что живая котировка. Срок жизни набора
 /// (dex.route_paths_ttl_ms) не задан — кэша нет, искать незачем. Принимает: живое окружение, валюту продажи, монету, промежуточные. Ошибок нет: путей нет — следующий

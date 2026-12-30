@@ -15,6 +15,7 @@ use std::sync::Arc;
 use arb::core::costs;
 use arb::core::dirctx::DirCtx;
 use arb::core::types::Direction;
+use arb::gateway::contract::VenueKind;
 use arb::settings::scope::Scope;
 use multicur_cases_common::{BASE, BSC, Desk, X, big, d};
 use multicur_guard_common::{same, timeless};
@@ -67,6 +68,14 @@ fn single_currency_bsc_same_refusals() {
                     add(&mut rows, &format!("{id} без сети валюты")).await;
                     t.nets(&["USDT", "USDC", "FDUSD"]);
                 }
+                // Список валют — у биржи, которой в направлении нет: ничего не включает.
+                t.core.inner.kinds.write().unwrap().push((v("gate"), VenueKind::Cex));
+                let gate = || Scope::Venue("gate".into());
+                set(&t.core, "venue.quote_asset", gate(), json!("USDT")).await;
+                set(&t.core, "venue.quote_list", gate(), json!(["USDT", "USDC"])).await;
+                add(&mut rows, "список у третьей биржи").await;
+                t.core.inner.deps.settings.set("venue.quote_list", gate(), None, "тест").await.unwrap();
+                t.core.inner.kinds.write().unwrap().pop();
                 let had = t.core.inner.networks.read().unwrap().clone();
                 t.core.inner.networks.write().unwrap().insert(v("bingx"), Arc::new(vec![]));
                 add(&mut rows, "справочник bingx пуст").await;

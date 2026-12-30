@@ -359,11 +359,9 @@ async fn accepted_timed(
         Mode::Dry(_) => {
             Start::Dry("сухой режим (dry.enabled): ордера и переводы не выполняются".into())
         }
-        // Решение 770: план с обменом валют — сделки нет, пока обмен не включён (П7.5).
-        Mode::Live => match super::cash_route::unready(&calc) {
-            Some(why) => Start::NotTradable(why),
-            None => super::executor::accepted_with_depth(core, calc.clone(), remaining_depth).await,
-        },
+        Mode::Live => {
+            super::executor::accepted_with_depth(core, calc.clone(), remaining_depth).await
+        }
     };
     let dry = matches!(start, Start::Dry(_));
     // Решение 147: отказ исполнителя на входе — причина в строку, журнал (повторы — счётчиком, t165) и текст карточки.

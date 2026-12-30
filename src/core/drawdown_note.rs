@@ -79,11 +79,10 @@ pub(super) async fn report(core: &Core, p: &str, s: &Snap, lifted: Option<&str>,
 
 /// Решение 770: деньги, которых в слепке нет: «; не вошли 300 USDC — нет K, прибавятся, когда он появится». Вошли все — пусто. Ошибок нет.
 pub fn missing(s: &Snap) -> String {
-    // Меньше нуля — по учёту чужих денег в этой валюте больше, чем лежит: своих там нет, показывать нечего (критик П5.2, Н2).
-    let all: Vec<String> = s.missing.iter().filter(|(_, x)| *x > Decimal::ZERO).map(|(cur, x)| format!("{} {cur}", x.normalize())).collect();
-    if all.is_empty() {
+    if s.missing.is_empty() {
         return String::new();
     }
+    let all: Vec<String> = s.missing.iter().map(|(cur, x)| format!("{} {cur}", x.normalize())).collect();
     format!("; не вошли {} — нет K, прибавятся, когда он появится", all.join(", "))
 }
 

@@ -124,7 +124,6 @@ pub fn cx_with(
         return_per_trade: false,
         pair_a: a_cex.then(|| rec.pair.clone()),
         pair_b: b_cex.then(|| rec.pair.clone()),
-        cash: None,
         usdt_b: None,
         transfer_tax: a_cex.then_some(tax),
         sell_max: None,

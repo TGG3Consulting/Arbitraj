@@ -108,7 +108,7 @@ pub(super) fn decision(core: &Core, plan: &Calc, settings: Store) -> Result<Arc<
         plan.transit_s,
         plan.units_b_per_a,
         &settings,
-        plan.cash.as_deref(),
+        plan.cash.as_ref().map(|c| c.unit.clone()),
     )
     .map_err(|e| format!("контекст направления на момент решения: {e}"))?;
     let lines = PlanCosts::lines_of(&plan.costs);

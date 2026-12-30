@@ -312,7 +312,6 @@ fn cx(rec: &Rec) -> DirCtx {
         return_per_trade: false,
         pair_a: Some(rec.pair.clone()),
         pair_b: None,
-        cash: None,
         usdt_b: None,
         transfer_tax: Some(Decimal::ZERO),
         sell_max: None,

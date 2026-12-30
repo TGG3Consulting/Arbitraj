@@ -46,6 +46,9 @@
   /** Решение 414: сделки слепка строкой. */
   const deals = (v) => (v ?? []).map(([id, a]) => `${id} ${a}`).join(', ');
 
+  /** Свои деньги без K, которых в слепке нет; меньше нуля — чужих по учёту больше, чем лежит: показывать нечего. Принимает: итог пары. */
+  const noRate = (x) => (x.draw?.snap.missing ?? []).filter(([, sum]) => Number(sum) > 0);
+
   /** «Сбросить лимит дня» направления — только после подтверждения. Принимает: id пары, её итог. */
   function askReset(p, x) {
     if (x.draw_on) {
@@ -69,7 +72,7 @@
     {#if x.draw_on}
       {#if x.draw}
         <br />· просадка от пика (решение 414): слепок <strong>{x.draw.snap.base_usd}</strong> {unit(p)}
-        <span class="muted">({way(x.draw.snap.way)}; {x.draw.snap.by}; {showTime(x.draw.snap.at)}; {x.draw.snap.place}: по факту {x.draw.snap.fact_usd}{#if x.draw.snap.own?.length} + своё в пути {x.draw.snap.own_usd} ({deals(x.draw.snap.own)}){/if}{#if x.draw.snap.foreign?.length} − чужое {x.draw.snap.foreign_usd} ({deals(x.draw.snap.foreign)}){/if}{#if x.draw.snap.missing?.length}; не вошли {deals(x.draw.snap.missing)} — нет K, прибавятся, когда он появится{/if})</span>
+        <span class="muted">({way(x.draw.snap.way)}; {x.draw.snap.by}; {showTime(x.draw.snap.at)}; {x.draw.snap.place}: по факту {x.draw.snap.fact_usd}{#if x.draw.snap.own?.length} + своё в пути {x.draw.snap.own_usd} ({deals(x.draw.snap.own)}){/if}{#if x.draw.snap.foreign?.length} − чужое {x.draw.snap.foreign_usd} ({deals(x.draw.snap.foreign)}){/if}{#if noRate(x).length}; не вошли {deals(noRate(x))} — нет K, прибавятся, когда он появится{/if})</span>
         · пик {x.draw.peak_usd} · теоретический баланс {x.draw.balance_usd}{#if Number(x.draw.pending_cost_usd) !== 0} (из него −{x.draw.pending_cost_usd} — плановые затраты возврата USDT){/if}
         · просадка <strong>{x.draw.drawdown_usd}</strong> из {x.draw.limit_usd} {unit(p)}
         <span class="muted">({x.draw.pct != null ? `${x.draw.pct} % от пика = ${x.draw.pct_usd}` : '% не задан'}; {x.draw.usd != null ? `не более ${x.draw.usd} USDT` : 'USDT не задан'} — сработал {x.draw.by === 'usd' ? 'USDT' : '%'})</span>{#if x.draw.exceeded} — превышена{/if}

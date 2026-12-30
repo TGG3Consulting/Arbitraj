@@ -17,7 +17,8 @@
 //! свежесть данных), возврат USDT докупки без фиксированной части (costs_withdraw.rs top_up_return).
 //! Решение 464 (t238): исход нашей продажи монеты на площадке продажи неизвестен — котировки продажи нет
 //! (ride_settled::unsure).
-//! От чего зависит: costs_quote.rs, ride_quote.rs, ride_settled.rs, costs_withdraw.rs, plan_costs.rs, convert.rs, dirctx.rs, frozen.rs, engine.rs.
+//! Решение 770: у контекста есть маршруты возврата (DirCtx.cash) — цену даёт cash_route_cost.rs, и докупке тоже.
+//! От чего зависит: costs_quote.rs, ride_quote.rs, ride_settled.rs, costs_withdraw.rs, cash_route_cost.rs, plan_costs.rs, convert.rs, dirctx.rs, frozen.rs, engine.rs.
 //! Настройки: нет (у источника Live — через costs_quote.rs и convert.rs).
 
 use std::future::Future;
@@ -100,6 +101,11 @@ impl Live<'_> {
     /// Решение 394: применять ли котировки докупки — живой расчёт (без снимка) и не теневой замер 267. Ошибок нет.
     fn rides(&self) -> bool {
         self.src.is_none() && !super::busy_budget::in_shadow()
+    }
+
+    /// Докупка: группа того же направления уже идёт, и фиксированную часть возврата заплатит её первая сделка (решение 394). Ошибок нет.
+    pub(super) fn shared(&self, d: &Direction) -> bool {
+        self.rides() && !super::ride_quote::idle(self.core, d) && super::coin_ride::group_running(self.core, d).is_some()
     }
 
     /// Решение 237: затраты плана снимка (входы момента решения); None — живой расчёт или входы не сняты.
@@ -198,10 +204,12 @@ impl Source for Live<'_> {
         // Решение 394 (записка 269, п. 5): докупка (идёт группа того же направления) — фиксированная часть возврата USDT
         // одна на группу (в плане первой сделки), здесь — только процентная часть по данным площадки; решение 738 — со своей
         // фиксированной, если у биржи продажи включена exec.top_up_own_return.
-        if self.rides()
-            && !super::ride_quote::idle(self.core, &cx.dir)
-            && super::coin_ride::group_running(self.core, &cx.dir).is_some()
-        {
+        let shared = self.shared(&cx.dir);
+        // Решение 770: возврат по маршруту — с обменами валют; продажа на DEX со входами момента решения — затраты плана, как ниже.
+        if let Some(routes) = cx.cash.as_ref().filter(|_| cx.b.info.is_some() || self.plan().is_none()) {
+            return Box::pin(super::cash_route_cost::ret(self.core, cx, routes, amount, shared)).await;
+        }
+        if shared {
             return super::costs_withdraw::top_up_return(&self.core.inner.deps, cx, amount);
         }
         if let (Some(p), None) = (self.plan(), &cx.b.info) {

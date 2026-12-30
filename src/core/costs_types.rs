@@ -108,6 +108,9 @@ pub struct Calc {
 #[derive(Debug, Clone, Serialize)]
 pub struct CashPlan {
     pub own: OwnPlan,
+    /// Маршрут возврата выручки (cash_route.rs attach). None — возврат не нужен или маршрута у плана нет.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub route: Option<Box<super::cash_route::Route>>,
     /// Курсы, по которым посчитан план: по ним же считается всё, что идёт от плана (frozen.rs). В запись плана не входят.
     #[serde(skip)]
     pub unit: Unit,

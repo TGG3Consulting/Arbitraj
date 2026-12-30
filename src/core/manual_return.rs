@@ -36,6 +36,8 @@ pub async fn return_to_bot(core: &Core, holding_id: &str) -> Result<String, Stri
             let r = Box::pin(return_locked(core, h.clone(), old.clone())).await;
             if r.is_err() {
                 super::manual_own::claim::give_back(core, h, old);
+                // Решение 770: K мог прийти, пока записи не было, — оценка прежней сделки ждала бы следующего.
+                super::proceeds_wait::wake(core);
             }
             r
         }
@@ -72,9 +74,6 @@ async fn return_locked(core: &Core, h: ManualHolding, old: Deal) -> Result<Strin
     deal.cash_net = old.cash_net.clone();
     // Решение 770: доля вложенного — в той же валюте сети; валюты и K — прежнего входа. Не учтённая комиссия остаётся не учтённой.
     deal.cash = old.cash.clone();
-    if let Some(c) = deal.cash.as_mut() {
-        c.unpriced *= share;
-    }
     deal.uncounted = old.uncounted.clone();
     deal.qty = qty;
     deal.invested = old.invested * share;
@@ -91,6 +90,8 @@ async fn return_locked(core: &Core, h: ManualHolding, old: Deal) -> Result<Strin
     }
     // Решение 53: доля предварительного убытка «Беру на себя» переходит к сделке «Вернуть боту».
     let mut old = old;
+    // Решение 770: выручка, ждущая K, — той же долей (критик П5.2, М3).
+    super::proceeds_ledger::carry(&mut old, &mut deal, share);
     super::daily::transfer(core, &mut old, &mut deal, share).await;
     super::ledger::save(core, &old).await;
     super::manual::persist(core).await;

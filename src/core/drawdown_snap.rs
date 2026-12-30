@@ -21,8 +21,8 @@
 //! - снят: снимается и пауза, поставленная старым risk.max_daily_loss_usd до перехода направления на просадку
 //!   (ревью t199, С3); причина — в журнале и Telegram.
 //!
-//! Решение 770: у биржи со списком валют факт — все её валюты в валюте сети (drawdown_cash.rs). K какой-то нет, а деньги в ней есть — действует
-//! прежний слепок с причиной на экране; слепка ещё не было — он снимается по остальным валютам и тут же запрашивается новый.
+//! Решение 770: у биржи со списком валют факт — все её валюты в валюте сети (drawdown_cash.rs). K какой-то нет, а деньги в ней есть — слепок
+//! снимается по остальным, причина на экране (Snap.missing); K пришёл — эти деньги прибавляются.
 //! Запросы и запуск задачи — drawdown_ask.rs (вынесено, ревью t199). Повтор после неудачного чтения — ровно через 2
 //! минуты (чистого момента ждём один раз).
 //! Кто вызывает: drawdown_ask.rs (take); тесты (once; apply — на записанных сделках учёта, факт счёта — числом, как
@@ -84,23 +84,16 @@ async fn wait_clean(core: &Core, p: &str) -> bool {
 }
 
 /// Одно снятие: площадка покупки, факт USDT, слепок. Ошибки: текст (нет кошелька, не задана котируемая монета, сбой
-/// балансов, нет K валюты, в которой есть деньги).
+/// балансов).
 pub async fn once(core: &Core, p: &str) -> Result<Snap, String> {
     let pl = super::drawdown_fact::place(core, p)?;
     let q = super::drawdown_fact::quote(core, &pl.venue)?;
     // Решение 770: у биржи несколько валют — слепок по всем.
     if let Some(m) = super::drawdown_cash::read(core, p, &pl).await? {
-        let (fact, gap) = (m.fact(&pl), m.gap(&pl));
-        // K валюты нет: прежний слепок верен, новый показал бы пропажу денег. Слепка ещё не было — без него направление не торгует: по тому, что есть.
-        if let Some(why) = &gap
-            && (fact <= Decimal::ZERO || lk(&core.inner.risk).day.draw.contains_key(p))
-        {
-            return Err(why.clone());
-        }
-        let snap = apply_in(core, p, &pl, &q, fact, Some(&m)).await;
-        if let Some(why) = gap {
-            super::drawdown_ask::request(core, &[p.to_string()], "ждали K валюты", false).await;
-            super::drawdown_note::note(core, p, &why).await;
+        let snap = apply_in(core, p, &pl, &q, m.fact(&pl), Some(&m)).await;
+        // K мог прийти, пока слепок записывался, — его событие этого слепка ещё не видело.
+        if !snap.missing.is_empty() {
+            super::drawdown_cash::fill(core).await;
         }
         return Ok(snap);
     }
@@ -142,6 +135,7 @@ async fn apply_in(core: &Core, p: &str, pl: &Place, quote: &str, fact: Decimal, 
         },
         own: c.own,
         foreign: c.foreign,
+        missing: c.missing,
     };
     let seen = super::daily_venue::days(core, &book, today)
         .get(p)

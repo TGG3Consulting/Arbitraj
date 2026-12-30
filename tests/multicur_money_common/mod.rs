@@ -6,7 +6,7 @@
 #![allow(dead_code)]
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use arb::core::Core;
@@ -23,7 +23,7 @@ use arb::gateway::events::MarketEvent;
 use arb::settings::scope::Scope;
 use rust_decimal::Decimal;
 use serde_json::json;
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, mpsc};
 
 use crate::multicur_net_common::Bot;
 use crate::t533_common::{set, v};
@@ -37,11 +37,24 @@ pub fn d(s: &str) -> Decimal {
 pub struct Purse {
     free: Arc<Mutex<HashMap<(String, String), Decimal>>>,
     asked: Arc<AtomicUsize>,
+    /// Котировки: сколько спросили, держать ли ответ, толчок «отпустить».
+    quotes: Arc<(AtomicUsize, AtomicBool, Notify)>,
 }
 
 impl Purse {
     pub fn put(&self, venue: &str, ticker: &str, free: &str) {
         self.free.lock().unwrap().insert((venue.into(), ticker.into()), d(free));
+    }
+
+    /// Держать ответы котировок (true) или отпустить (false).
+    pub fn hold_quotes(&self, on: bool) {
+        self.quotes.1.store(on, Ordering::SeqCst);
+        self.quotes.2.notify_waiters();
+    }
+
+    /// Сколько котировок спросили.
+    pub fn quoted(&self) -> usize {
+        self.quotes.0.load(Ordering::SeqCst)
     }
 
     /// Сколько раз спросили остатки; счётчик — с нуля.
@@ -70,13 +83,20 @@ impl Venue for Place {
     }
     async fn balances(&self) -> GatewayResult<Vec<Balance>> {
         self.purse.asked.fetch_add(1, Ordering::SeqCst);
+        // Ответ биржи приходит не сразу: пока его ждут, спросить могут и другие.
+        tokio::task::yield_now().await;
         let all = self.purse.free.lock().unwrap();
         let mut rows: Vec<Balance> = all.iter().filter(|((p, _), _)| p == self.id)
             .map(|((_, t), free)| Balance { venue: self.id(), asset: t.clone(), free: *free, locked: Decimal::ZERO }).collect();
         rows.sort_by(|a, b| a.asset.cmp(&b.asset));
         Ok(rows)
     }
-    async fn quote(&self, _: &Pair, _: Side, _: Decimal) -> GatewayResult<Quote> { unused() }
+    async fn quote(&self, _: &Pair, _: Side, _: Decimal) -> GatewayResult<Quote> {
+        let open = self.purse.quotes.2.notified();
+        self.purse.quotes.0.fetch_add(1, Ordering::SeqCst);
+        if self.purse.quotes.1.load(Ordering::SeqCst) { open.await; }
+        unused()
+    }
     async fn trade(&self, _: TradeRequest) -> GatewayResult<TradeResult> { unused() }
     async fn withdraw(&self, _: WithdrawRequest) -> GatewayResult<Transfer> { unused() }
     async fn withdrawal_status(&self, _: &str) -> GatewayResult<Transfer> { unused() }

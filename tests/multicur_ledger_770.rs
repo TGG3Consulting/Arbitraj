@@ -14,7 +14,7 @@ use arb::core::deal::{Deal, Step};
 use arb::core::deal_cash::{self, DealCash, Rate};
 use arb::core::types::*;
 use arb::core::{
-    Core, cash_rate, cash_rate_job, cash_return_parts, deal_gas, deal_return_cost, drawdown_fact, drawdown_ledger, gas_stats, ledger, manual_feed, manual_own,
+    Core, cash_rate, cash_rate_job, cash_return_parts, deal_gas, deal_return_cost, drawdown_fact, drawdown_ledger, gas_stats, ledger, manual_feed, manual_own, manual_rows,
     proceeds_ledger, quotes, sell_slip,
 };
 use arb::gateway::events::{MarketEvent, SpotPairState};
@@ -265,6 +265,8 @@ fn sale_without_rate_closes_when_rate_comes() {
         // Другую человек взял себе — она уже не ждёт.
         let mut taken = halted(&c, "w2").await;
         ledger::finish(&c, &mut taken, Step::TakenOver, "взял человек").await;
+        let h = ManualHolding { id: "h2".into(), deal_id: "w2".into(), venue: v("mexc"), asset: taken.direction.asset.clone(), qty: d("1"), reason: "тест".into(), taken_at: chrono::Utc::now() };
+        c.inner.holdings.lock().unwrap().insert("h2".into(), (h, taken));
         // Третья остановлена по другой причине, монет нет, K ей хватает: её разбирает человек, K тут ни при чём.
         let mut other = deal("w3", &ETHEREUM, ("ethereum_dex", B), ("mexc", B));
         other.cash = entry("USDT", &[("ethereum_dex", "USDT"), ("mexc", "USDT")], &K);
@@ -313,6 +315,23 @@ fn removed_list_without_rate_tells_what_to_do() {
         assert!(card().buttons.iter().any(|b| b.input.as_deref().is_some_and(|w| w.contains(advice))));
         listed(&c, "mexc", "USDT", "0.999").await;
         closes(&c, "w1").await;
+    });
+}
+
+/// Сделку взял человек, список валют убран: K для неё уже никто не ищет — карточка говорит, что сделать; список на месте — молчит (критик П5.2, М2).
+#[test]
+fn taken_deal_tells_how_to_get_rate() {
+    big(async {
+        let c = core(&ETHEREUM, "770-advice-taken", true).await;
+        let at = || Scope::Venue("mexc".into());
+        set(&c, "venue.quote_list", at(), json!(["USDT", "USDC"])).await;
+        let mut x = halted(&c, "w1").await;
+        ledger::finish(&c, &mut x, Step::TakenOver, "взял человек").await;
+        let h = ManualHolding { id: "h1".into(), deal_id: "w1".into(), venue: v("mexc"), asset: x.direction.asset.clone(), qty: d("1"), reason: "тест".into(), taken_at: chrono::Utc::now() };
+        let card = || manual_rows::holding_record_ask(&h, &manual_own::sold_text::Ask::of(&c, &x)).text;
+        assert!(!card().contains("верните"), "{}", card());
+        c.inner.deps.settings.set("venue.quote_list", at(), None, "тест").await.unwrap();
+        assert!(card().contains("верните USDC в список валют MEXC и задайте K"), "{}", card());
     });
 }
 

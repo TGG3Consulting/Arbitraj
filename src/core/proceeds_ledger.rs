@@ -132,6 +132,28 @@ pub fn waits_k(deal: &Deal) -> bool {
     deal.cash.is_some() && has_unpriced(deal)
 }
 
+/// Что делает: «Вернуть боту» — суммы прежней сделки, ждущие K, переходят новой той же долей, что и вложенное: переведёт и вернёт их она. Принимает:
+/// прежнюю сделку, новую (со снимком валют прежней), долю. Ошибок нет: ждущих сумм нет — ничего не меняется.
+pub fn carry(old: &mut Deal, new: &mut Deal, share: Decimal) {
+    if !waits_k(old) {
+        return;
+    }
+    if let (Some(a), Some(b)) = (old.cash.as_mut(), new.cash.as_mut()) {
+        b.unpriced = a.unpriced * share;
+        a.unpriced -= b.unpriced;
+    }
+    for p in old.cash_parts.iter_mut().filter(|p| !p.unpriced.is_zero()) {
+        let x = p.unpriced * share;
+        p.unpriced -= x;
+        p.raw -= x;
+        if !x.is_zero() {
+            new.cash_parts.push(CashPart { venue: p.venue.clone(), quote: p.quote.clone(), raw: x, ledger: Decimal::ZERO, unpriced: x });
+            new.note(format!("От прежней сделки: выручка {} {} на {} ждёт K", x.normalize(), p.quote, p.venue.0));
+        }
+    }
+    old.cash_parts.retain(|p| !p.raw.is_zero());
+}
+
 /// Что делает: выручка сделки в монетах площадок (для возврата): proceeds без USDT-оценок частей плюс их сырые суммы.
 /// У сделки без частей (BSC) — proceeds. Принимает: сделку. Ошибки: выручка в разных валютах — одной суммой её не назвать (решение 770);
 /// у сделки без снимка валют ошибки не бывает.

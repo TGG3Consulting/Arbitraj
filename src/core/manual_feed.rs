@@ -68,10 +68,10 @@ pub fn halted_record_ask(d: &Deal, ask: &Ask) -> ManualRecord {
     }
     if let Some(sums) = &wait {
         text = text.kv("Выручка записана, ждём K", sums);
-        // Критик правок П8.1, Н2: список валют убран, K взять неоткуда — без человека сделка не закроется.
-        if let Some(a) = &ask.advice {
-            text = text.kv("K сам не придёт", a);
-        }
+    }
+    // Критик правок П8.1, Н2, и П5.2, М2: список валют убран, K взять неоткуда — без человека итога не будет.
+    if let Some(a) = &ask.advice {
+        text = text.kv("K сам не придёт", a);
     }
     if rest > Decimal::ZERO {
         text = text.kv(

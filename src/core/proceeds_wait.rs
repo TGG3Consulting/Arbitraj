@@ -38,24 +38,24 @@ pub fn sums(d: &Deal) -> Option<String> {
     waits(d).then(|| d.cash_parts.iter().map(one).collect::<Vec<_>>().join(", "))
 }
 
-/// Что сделать человеку, если K сам не придёт: список валют у биржи убран, а K ей взять неоткуда (cash_rate_job.rs назвал причину). Число тоже не вписать:
-/// валюта должна быть в списке. None — K есть, придёт сам или сделка его не ждёт. Ошибок нет.
+/// Что сделать человеку, если K сам не придёт: список валют у биржи убран, а K взять неоткуда (cash_rate_job.rs назвал причину) или его уже никто не ищет:
+/// сделку, взятую человеком, бот не ведёт. Число тоже не вписать: валюта должна быть в списке. None — K есть, придёт сам или сделка его не ждёт. Ошибок нет.
 pub fn advice(core: &Core, d: &Deal) -> Option<String> {
-    let cash = d.cash.as_ref().filter(|_| waits(d))?;
+    let cash = d.cash.as_ref().filter(|_| matches!(d.step, Step::Halted | Step::TakenOver))?;
     let sold = d.cash_parts.iter().filter(|p| p.unpriced > Decimal::ZERO).map(|p| (&p.venue, p.quote.as_str()));
     let bought = (cash.unpriced > Decimal::ZERO).then_some((&d.direction.buy_on, cash.buy.as_str()));
     let (rates, whys) = (core.inner.cash_rates.all(), core.inner.cash_rates.whys());
     let stuck = |(v, cur): &(&super::types::VenueId, &str)| {
         !crate::settings::venue_quotes::is_set(&core.inner.deps.settings, &v.0)
             && !rates.get(*v).is_some_and(|m| m.contains_key(*cur))
-            && whys.contains_key(&(v.0.clone(), cur.to_string()))
+            && (whys.contains_key(&(v.0.clone(), cur.to_string())) || !super::quotes::need_k(core, v).iter().any(|c| c == cur))
     };
     let (v, cur) = sold.chain(bought).find(stuck)?;
     Some(format!("верните {cur} в список валют {} и задайте K", crate::notify::human::venue(&v.0)))
 }
 
 /// Что делает: закрывает своими задачами сделки, ждавшие K, который уже есть. Не ждёт их. Принимает: ядро. Ошибок нет.
-pub(super) fn wake(core: &Core) {
+pub(in crate::core) fn wake(core: &Core) {
     let ids = super::unsettled::ids(core);
     let found: Vec<Deal> = {
         let deals = lk(&core.inner.deals);
@@ -79,7 +79,8 @@ pub(super) fn wake(core: &Core) {
 }
 
 /// Что делает: K пришёл, а сделка закрыться сама не может — в ней монеты или её взял человек: выручка переводится, в итог дня идёт её обычная оценка.
-/// Котировка — до записи; за это время сделку продали или взяли — не пишется ничего: её итог даст закрытие. Принимает: ядро, ID. Ошибок нет.
+/// Котировка — до записи; за это время сделку продали, взяли или вернули боту — не пишется ничего: её итог даст закрытие. Проверка и запись — вместе, под
+/// замком итога дня (daily.rs record_waited). Принимает: ядро, ID. Ошибок нет.
 async fn revalue(core: &Core, id: &str) {
     let Some(was) = lk(&core.inner.deals).get(id).cloned() else { return };
     let mut x = was.clone();
@@ -88,27 +89,26 @@ async fn revalue(core: &Core, id: &str) {
         return;
     }
     let est = super::manual_own::taken_value::estimate(core, &x).await;
-    let same = |d: &Deal| d.step == was.step && d.qty == was.qty && d.cash == was.cash && d.cash_parts == was.cash_parts;
     let (notes, booked) = (was.timeline.len(), was.day_book.len());
-    if !lk(&core.inner.deals).get(id).is_some_and(same) {
-        return;
-    }
-    let trip = super::daily::record_stop(core, &mut x, est).await;
-    {
-        // Только эти поля: остальное за время записи мог поправить другой.
+    let same = |d: &Deal| d.step == was.step && d.qty == was.qty && d.cash == was.cash && d.cash_parts == was.cash_parts;
+    let keep = |x: &Deal| {
         let mut deals = lk(&core.inner.deals);
-        let Some(d) = deals.get_mut(id).filter(|d| same(d)) else { return };
-        (d.cash, d.cash_parts, d.invested, d.proceeds) = (x.cash, x.cash_parts, x.invested, x.proceeds);
-        (d.provisional_usd, d.duty_halted_pnl_usdt) = (x.provisional_usd, x.duty_halted_pnl_usdt);
-        d.timeline.extend(x.timeline.drain(notes..));
-        d.day_book.extend(x.day_book.drain(booked..));
-        // «Вернуть боту» берёт сделку из записи «Беру на себя».
-        for (h, old) in lk(&core.inner.holdings).values_mut() {
-            if h.deal_id == id {
-                old.clone_from(d);
-            }
+        let Some(d) = deals.get_mut(id).filter(|d| same(d)) else { return false };
+        // «Вернуть боту» берёт сделку из записи «Беру на себя»: её уже забрали — итог даст новая сделка.
+        let mut holdings = lk(&core.inner.holdings);
+        let mut held = holdings.values_mut().filter(|(h, _)| h.deal_id == id).peekable();
+        if was.step == Step::TakenOver && held.peek().is_none() {
+            return false;
         }
-    }
+        // Только эти поля: остальное за время котировки мог поправить другой.
+        (d.cash, d.cash_parts, d.invested, d.proceeds) = (x.cash.clone(), x.cash_parts.clone(), x.invested, x.proceeds);
+        (d.provisional_usd, d.duty_halted_pnl_usdt) = (x.provisional_usd, x.duty_halted_pnl_usdt);
+        d.timeline.extend_from_slice(&x.timeline[notes..]);
+        d.day_book.extend_from_slice(&x.day_book[booked..]);
+        held.for_each(|(_, old)| old.clone_from(d));
+        true
+    };
+    let Some(trip) = super::daily::record_waited(core, &mut x, est, keep).await else { return };
     super::ledger::save_now(core, id).await;
     super::manual::persist(core).await;
     super::manual::publish(core);

@@ -172,6 +172,8 @@ pub struct Inner {
     /// Решение 414: пары «площадка × тип направления», у которых сейчас идёт снятие слепка баланса для лимита просадки
     /// (core/drawdown_snap.rs) — вторая задача на ту же пару не запускается. Блокировка: берётся отдельно.
     pub draw_busy: Mutex<HashSet<String>>,
+    /// Решение 770: идущие запросы остатков бирж для слепков — один на биржу (drawdown_cash.rs).
+    pub(super) draw_reads: Mutex<HashMap<VenueId, super::drawdown_cash::Reading>>,
     /// Решение 414 (повторное ревью t199): плановые затраты возврата закрываемых сейчас сделок (ID → Cur) — от итога
     /// дня до сохранения сделки в ledger::finish (core/drawdown_pending.rs). Блокировка: берётся отдельно.
     pub draw_closing: Mutex<std::collections::BTreeMap<String, super::drawdown_pending::Cur>>,
@@ -355,6 +357,7 @@ impl Inner {
             rides_live: Default::default(),
             unsettled: Mutex::default(),
             draw_busy: Mutex::default(),
+            draw_reads: Mutex::default(),
             draw_closing: Mutex::default(),
             manual_waits: Mutex::default(),
             manual_waits_live: Default::default(),

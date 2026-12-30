@@ -236,7 +236,6 @@ pub mod dirctx;
 pub mod dirctx_venue;
 pub mod drawdown;
 pub mod drawdown_ask;
-mod drawdown_cash;
 pub mod drawdown_cfg;
 pub mod drawdown_fact;
 pub mod drawdown_ledger;

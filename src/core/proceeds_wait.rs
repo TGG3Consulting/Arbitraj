@@ -5,7 +5,6 @@
 //!   и сама остановка — K мог прийти, пока сделка сохранялась;
 //! - закрытие — обычное (ledger::finish): сумма переводится один раз (proceeds_ledger.rs reprice), итог, день, возврат выручки, уведомление;
 //!   записанный в снимок K не меняется. K и теперь нет — сделка ждёт дальше, её не трогают;
-//! - сделка с монетами (или взятая человеком), чья часть выручки ждала K, не закрывается: в итог дня возвращается её оценка (revalue; П5.2);
 //! - захват — под замком учёта (claim::take_empty): человек нажал «Продано вручную» раньше — закрывает он; второй раз сделка не закроется.
 //!
 //! - пауза направления не ставится: её поставила остановка (критик П8.1, О2);
@@ -13,7 +12,7 @@
 //!
 //! Списка валют нет ни у одной биржи — вызова нет. Сделку с монетами, взятую человеком и старую запись без снимка валют не трогает.
 //! Кто вызывает: cash_rate_job.rs, ledger.rs (wake); manual_feed.rs, manual_own/{sold, sold_text}.rs (sums). От чего зависит: unsettled.rs (незаконченные сделки), manual_own/claim.rs, proceeds_ledger.rs,
-//! ledger.rs, sell_slip.rs, manual.rs (экран), daily.rs (record_stop), manual_own/taken_value.rs.
+//! ledger.rs, sell_slip.rs, manual.rs (экран).
 //! Настройки: нет.
 
 use std::future::Future;
@@ -55,48 +54,6 @@ pub(super) fn wake(core: &Core) {
         let job: Pin<Box<dyn Future<Output = ()> + Send>> = Box::pin(async move { close(&core, &d.id).await });
         tokio::spawn(job);
     }
-    let day: Vec<String> = lk(&core.inner.risk).day.waits_k.iter().cloned().collect();
-    for id in day {
-        let core = core.clone();
-        tokio::spawn(async move { revalue(&core, &id).await });
-    }
-}
-
-/// Что делает: K пришёл, а сделка закрыться сама не может — в ней монеты или её взял человек: выручка переводится, в итог дня идёт её обычная оценка.
-/// Котировка — до записи; за это время сделку продали или взяли — не пишется ничего: её итог даст закрытие. Принимает: ядро, ID. Ошибок нет.
-async fn revalue(core: &Core, id: &str) {
-    let Some(was) = lk(&core.inner.deals).get(id).cloned() else { return };
-    let mut x = was.clone();
-    super::proceeds_ledger::reprice(core, &mut x);
-    if waits(&was) || !matches!(was.step, Step::Halted | Step::TakenOver) || super::proceeds_ledger::has_unpriced(&x) {
-        return;
-    }
-    let est = super::manual_own::taken_value::estimate(core, &x).await;
-    let same = |d: &Deal| d.step == was.step && d.qty == was.qty && d.cash == was.cash && d.cash_parts == was.cash_parts;
-    let (notes, booked) = (was.timeline.len(), was.day_book.len());
-    if !lk(&core.inner.deals).get(id).is_some_and(same) {
-        return;
-    }
-    let trip = super::daily::record_stop(core, &mut x, est).await;
-    {
-        // Только эти поля: остальное за время записи мог поправить другой.
-        let mut deals = lk(&core.inner.deals);
-        let Some(d) = deals.get_mut(id).filter(|d| same(d)) else { return };
-        (d.cash, d.cash_parts, d.invested, d.proceeds) = (x.cash, x.cash_parts, x.invested, x.proceeds);
-        (d.provisional_usd, d.duty_halted_pnl_usdt) = (x.provisional_usd, x.duty_halted_pnl_usdt);
-        d.timeline.extend(x.timeline.drain(notes..));
-        d.day_book.extend(x.day_book.drain(booked..));
-        // «Вернуть боту» берёт сделку из записи «Беру на себя».
-        for (h, old) in lk(&core.inner.holdings).values_mut() {
-            if h.deal_id == id {
-                old.clone_from(d);
-            }
-        }
-    }
-    super::ledger::save_now(core, id).await;
-    super::manual::persist(core).await;
-    super::manual::publish(core);
-    super::daily_commit::announce(core, &trip).await;
 }
 
 /// Закрывает одну сделку. Ошибок нет: её уже закрыл или взял человек — ничего.

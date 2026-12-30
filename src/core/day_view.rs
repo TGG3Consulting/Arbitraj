@@ -80,9 +80,6 @@ pub struct DayView {
     pub provisional: BTreeMap<String, (Decimal, NaiveDate)>,
     /// Сделки, у которых цены не было — в оценке худший случай (вся вложенная сумма).
     pub unpriced: BTreeSet<String>,
-    /// Решение 770: остановленные сделки, чья сумма ждёт K валюты: в итог дня и просадку не входят, пока K нет.
-    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
-    pub waits_k: BTreeSet<String>,
     /// Сброс общего лимита дня сегодня (решение 153); None — не сбрасывался.
     pub limit_reset: Option<LimitReset>,
     /// Общий лимит дня всей системы (решение 173: risk.max_daily_loss_total_usd — «Стоп» всей системы);
@@ -175,7 +172,6 @@ impl Default for DayView {
             provisional_usd: Decimal::ZERO,
             provisional: Default::default(),
             unpriced: Default::default(),
-            waits_k: Default::default(),
             limit_reset: None,
             limit: None,
             pairs: BTreeMap::new(),

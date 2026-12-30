@@ -82,7 +82,7 @@ impl Quotes {
 }
 
 /// Валюты сетей, чьи площадки DEX в игре. Не заданы — пусто. Ошибок нет.
-pub(super) fn net_currencies(core: &Core) -> Vec<String> {
+fn net_currencies(core: &Core) -> Vec<String> {
     let dex = super::chain::dexes(core).into_iter().filter(|v| super::chain_play::in_play(core, v));
     dex.filter_map(|v| super::net_cash::of_venue(core, &v).ok()).collect()
 }

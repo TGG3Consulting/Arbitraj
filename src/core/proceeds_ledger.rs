@@ -127,11 +127,6 @@ pub fn has_unpriced(deal: &Deal) -> bool {
     deal.cash_parts.iter().any(|p| p.unpriced > Decimal::ZERO) || deal.cash.as_ref().is_some_and(|c| c.unpriced > Decimal::ZERO)
 }
 
-/// Решение 770: сделка со снимком валют, чья сумма ждёт K, — итог её неизвестен: остановленная в итог дня и просадку не входит. Ошибок нет.
-pub fn waits_k(deal: &Deal) -> bool {
-    deal.cash.is_some() && has_unpriced(deal)
-}
-
 /// Что делает: выручка сделки в монетах площадок (для возврата): proceeds без USDT-оценок частей плюс их сырые суммы.
 /// У сделки без частей (BSC) — proceeds. Принимает: сделку. Ошибки: выручка в разных валютах — одной суммой её не назвать (решение 770);
 /// у сделки без снимка валют ошибки не бывает.

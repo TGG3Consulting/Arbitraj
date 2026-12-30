@@ -6,6 +6,7 @@
 
 mod route_common;
 #[path = "../src/core/stack_depth.rs"]
+#[allow(dead_code)]
 mod stack_depth;
 
 use std::sync::atomic::{AtomicBool, Ordering};

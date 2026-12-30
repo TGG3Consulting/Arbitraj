@@ -1,5 +1,5 @@
 # Временная ветка test/multicur-snap-770 решения 770 (не вливать): тесты П4.2.
-name: Multicur 770 one
+name: Multicur 770 fix
 on:
   push:
     branches: ["test/multicur-snap-770"]
@@ -18,4 +18,4 @@ jobs:
         with:
           shared-key: multicur-770
       - run: sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
-      - run: cargo test --locked --no-fail-fast --test multicur_sell_for_770
+      - run: cargo test --locked --no-fail-fast --lib venue_stack_tests --test multicur_sale_770 --test multicur_sell_for_770 --test size_memory_path_642 --test order_requests_1223 --test cash_base_guard_770 --test ask_door_guard_770 --test core_dry_mode --test multicur_cases_770 --test multicur_route_770

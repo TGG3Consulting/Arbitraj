@@ -4,12 +4,13 @@
 //! - первая валюта (меньше обменов, при равенстве — D) — основная: контекст расчёта продаёт за неё (into), по ней идёт подбор объёма;
 //! - остальные (Routes.other) сравниваются с ней один раз, на найденном объёме, по пулам в памяти (pick) — рядом с окончательным расчётом основной. Второй
 //!   окончательный расчёт — только если лучше другая. Валюта одна или есть прямой возврат с продажей за D (cash_route.rs keep) — ни одного вопроса сверх прежних;
-//! - у основной валюты нет пути продажи — подбор идёт за следующую (next): направление не закрывается;
+//! - у основной валюты нет пути продажи или ранний выход подбора «ниже порога» — подбор идёт за следующую (next): направление не закрывается; отказали обе —
+//!   в причине обе (both);
 //! - направление плана прежнее: продажа — в основной валюте площадки (homed); за что продаём, говорит маршрут плана (Route.sold → Deal.cash.dex_out), и снимок
 //!   момента решения берётся у площадки за неё (sale_dir).
 //!
 //! K валюты R у кошелька DEX — биржи направления: своих курсов у площадки DEX нет.
-//! Кто вызывает: dirctx.rs (into), profit.rs (next), cash_route_final.rs (pick), size_curve.rs и cash_route_final.rs (homed), frozen.rs (sale_dir). От чего зависит: cash_route.rs,
+//! Кто вызывает: dirctx.rs (into), profit.rs (next, both), cash_route_final.rs (pick), size_curve.rs и cash_route_final.rs (homed), frozen.rs (sale_dir). От чего зависит: cash_route.rs,
 //! cash_route_cost.rs, ask.rs, cash_unit.rs.
 //! Настройки: нет.
 
@@ -22,6 +23,7 @@ use super::cash_route_cost::{self as cost, Amount, Wallet};
 use super::costs::Calc;
 use super::dirctx::DirCtx;
 use super::engine::Core;
+use super::profit::Verdict;
 
 /// Маршруты по валюте продажи на DEX, порядок прежний. Ошибок нет.
 pub(super) fn split(all: Vec<Route>) -> Vec<Vec<Route>> {
@@ -47,16 +49,28 @@ fn over(dir: &Direction, sold: &Cash) -> Direction {
     if sold.is_base() { dir.clone() } else { Direction { sell_cash: sold.clone(), ..dir.clone() } }
 }
 
-/// Контекст со следующей валютой продажи вместо основной: у основной объём не нашёлся. None — других валют нет. Ошибок нет.
-pub(super) fn next(mut cx: DirCtx) -> Option<DirCtx> {
+/// Контекст со следующей валютой продажи вместо основной и её тикер: у основной объём не нашёлся или мал. None — других валют нет. Ошибок нет.
+pub(super) fn next(mut cx: DirCtx) -> Option<(DirCtx, String)> {
     let routes = cx.cash.as_mut()?;
     if routes.other.is_empty() {
         return None;
     }
     let all: Vec<Route> = std::mem::take(&mut routes.other).into_iter().flatten().collect();
     cx.dir.sell_cash = all[0].sold.clone();
+    let cur = all[0].asset.ticker.clone();
     cx.cash = Some(Routes::of(all));
-    Some(cx)
+    Some((cx, cur))
+}
+
+/// Итог по двум валютам продажи: сделка следующей или отказ с причинами обеих, лучший расчёт — с большей прибылью. Принимает: отказ основной, тикер
+/// следующей, её итог. Ошибок нет.
+pub(super) fn both((main, had): (String, Option<Calc>), cur: &str, other: Verdict) -> Verdict {
+    let Verdict::Reject { reason, best } = other else { return other };
+    let best = match (had, best) {
+        (Some(a), Some(b)) => Some(if b.profit_usd > a.profit_usd { b } else { a }),
+        (a, b) => a.or(b),
+    };
+    Verdict::Reject { reason: format!("{main}; следующая валюта продажи, {cur}: {reason}"), best }
 }
 
 /// План — со своим направлением: валюта продажи на DEX в него не входит, иначе паузы, группы и память спредов искали бы другое. Ошибок нет.

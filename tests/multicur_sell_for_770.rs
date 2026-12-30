@@ -13,7 +13,7 @@ mod stack_depth;
 use alloy::consensus::{Transaction, TxEnvelope};
 use alloy::eips::eip2718::Decodable2718;
 use alloy_primitives::{U256, hex};
-use arb::core::types::{Cash, Pair, Side, TradeRequest};
+use arb::core::types::{Cash, Pair, PresellOutcome, Side, TradeRequest};
 use arb::gateway::contract::Venue;
 use arb::gateway::errors::ErrorCode;
 use arb::settings::scope::Scope;
@@ -96,8 +96,12 @@ async fn sold_through_net(way: Way) {
     assert_eq!(hops, [if way == Way::Turned { 1 } else { 2 }], "{way:?}");
     // CAKE — 2 USDT, BTCB — 20 (или 10 CAKE): 1000 CAKE — 100 BTCB без комиссий и сдвига цены.
     assert!(out > Decimal::from(99) && out < Decimal::from(100), "{way:?}: {out}");
-    let e = shop.dex_presell(&req).await.err().expect("выхода симуляции нет");
-    assert!(e.message.contains("BTCB") && !e.message.contains("не образуют путь"), "{way:?}: {}", e.message);
+    // Предпроверка до покупки собирает ту же продажу. Выход узел теста называет только у исполнителя (возврат execute), у прочих остаток кошелька не меняется.
+    match shop.dex_presell(&req).await {
+        Ok(PresellOutcome::Done(x)) => assert_eq!(x.out.round_dp(12), out.round_dp(12), "{way:?}"),
+        Ok(x) => panic!("{way:?}: {x:?}"),
+        Err(e) => assert!(way != Way::Executor && e.message.contains("BTCB меньше минимума"), "{way:?}: {}", e.message),
+    }
     let done = sell(&shop, req.clone()).await.unwrap_or_else(|e| panic!("{way:?}: {e:?}; {:?}", node.calls.lock().unwrap()));
     assert_eq!((done.filled_qty, &done.request.cash), (req.qty, &r()), "{way:?}");
     assert_eq!((done.avg_price * done.filled_qty).round_dp(12), out.round_dp(12), "{way:?}: выручка — в BTCB");

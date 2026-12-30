@@ -56,6 +56,9 @@ pub enum Way {
     Executor,
 }
 
+/// Составленный пул V2: адрес, токены по порядку и их резервы.
+type Reserve = (Address, [Address; 2], [U256; 2]);
+
 /// Узел и канал отправки.
 #[derive(Default)]
 pub struct Node {
@@ -70,7 +73,7 @@ pub struct Node {
     pub calls: Mutex<Vec<String>>,
     pub mined: AtomicBool,
     /// Резервы составленных пулов V2.
-    reserves: Mutex<Vec<(Address, U256, U256)>>,
+    reserves: Mutex<Vec<Reserve>>,
 }
 
 pub fn word(x: U256) -> String {
@@ -92,14 +95,11 @@ impl Node {
     fn call(&self, to: &str, input: &str) -> String {
         // getReserves() составленного пула.
         if let Some(x) = self.reserves.lock().unwrap().iter().find(|x| to.eq_ignore_ascii_case(&x.0.to_string()) && input.starts_with("0x0902f1ac")) {
-            return format!("0x{}{}{}", word(x.1), word(x.2), word(U256::from(1)));
+            return format!("0x{}{}{}", word(x.2[0]), word(x.2[1]), word(U256::from(1)));
         }
         let (many, one) = (U256::from(10).pow(U256::from(30)), U256::from(1));
         if input.starts_with("0xd06ca61f") {
-            // getAmountsOut(сумма, путь): последний элемент — выход.
-            let n = U256::from_str_radix(&input[10 + 128..10 + 192], 16).unwrap();
-            let all = (0..n.to::<usize>()).map(|_| word(*self.out.lock().unwrap())).collect::<String>();
-            return format!("0x{}{}{all}", word(U256::from(32)), word(n));
+            return self.amounts_out(&input[10..]);
         }
         let words = match &input[..10] {
             // allowance(owner, spender) токена и allowance(user, token, spender) Permit2: (сумма, срок, номер).
@@ -111,6 +111,21 @@ impl Node {
             _ => vec![*self.out.lock().unwrap(), one, one, one],
         };
         format!("0x{}", words.into_iter().map(word).collect::<String>())
+    }
+
+    /// getAmountsOut(сумма, путь) по резервам составленных пулов — формула Uniswap V2 с комиссией 0,25 %.
+    fn amounts_out(&self, args: &str) -> String {
+        let at = |i: usize| U256::from_str_radix(&args[i * 64..(i + 1) * 64], 16).unwrap();
+        let path: Vec<Address> = (0..at(2).to::<usize>()).map(|i| Address::from_word(at(3 + i).into())).collect();
+        let (all, mut sums) = (self.reserves.lock().unwrap(), vec![at(0)]);
+        for w in path.windows(2) {
+            let (_, tokens, r) = all.iter().find(|x| x.1.contains(&w[0]) && x.1.contains(&w[1])).expect("пул пути квотера");
+            let i = usize::from(tokens[1] == w[0]);
+            let paid = sums[sums.len() - 1] * U256::from(9975);
+            sums.push(paid * r[1 - i] / (r[i] * U256::from(10_000) + paid));
+        }
+        let list: String = sums.iter().map(|x| word(*x)).collect();
+        format!("0x{}{}{list}", word(U256::from(32)), word(U256::from(sums.len())))
     }
 
     fn answer(&self, q: &Value) -> Value {
@@ -137,7 +152,12 @@ impl Node {
             "eth_simulateV1" => {
                 let logs = |a: &Address| json!({"address": a, "topics": ["0xc42079f94a6350d7e6235f29174924f928cc2ac818eb64fed8004e115fbcca67"], "data": "0x"});
                 let logs: Vec<Value> = self.way.lock().unwrap().0.iter().map(logs).collect();
-                let back = |c: &Value| if c["input"].as_str().unwrap().starts_with("0x70a08231") { self.call("", "0x70a08231") } else { "0x".into() };
+                // balanceOf — остаток кошелька; execute исполнителя возвращает выход; прочее — без ответа.
+                let back = |c: &Value| match c["input"].as_str().unwrap() {
+                    x if x.starts_with("0x70a08231") => self.call("", x),
+                    _ if c["to"] == json!(EXECUTOR) => format!("0x{}", word(*self.out.lock().unwrap())),
+                    _ => "0x".into(),
+                };
                 let one = |c: &Value| json!({"status": "0x1", "returnData": back(c), "gasUsed": "0x2b7e6", "logs": logs});
                 json!([{"calls": p[0]["blockStateCalls"][0]["calls"].as_array().unwrap().iter().map(one).collect::<Vec<_>>()}])
             }
@@ -292,11 +312,12 @@ async fn through_net(p: &Parts, node: &Node, way: Way) {
         let (net, own) = (e24 * U256::from(price), e24);
         let (reserve0, reserve1) = if turned { (net, own) } else { (own, net) };
         e.pool.state = PoolState::V2 { reserve0, reserve1 };
-        node.reserves.lock().unwrap().push((at, reserve0, reserve1));
+        node.reserves.lock().unwrap().push((at, [e.pool.token0, e.pool.token1], [reserve0, reserve1]));
         e
     };
     let all = if way == Way::Turned {
-        vec![of(BTCB, "BTCB", CAKE, NET_R, 10)]
+        // Второй пул — цена монеты в расчётной: по ней меряется глубина первого.
+        vec![of(BTCB, "BTCB", CAKE, NET_R, 10), of(CAKE, "CAKE", USDT, CAKE_NET, 2)]
     } else {
         let (mut first, mut last) = (of(CAKE, "CAKE", USDT, CAKE_NET, 2), of(BTCB, "BTCB", USDT, NET_R, 20));
         let fork = || families::make("biswap", "v2_fork").unwrap();

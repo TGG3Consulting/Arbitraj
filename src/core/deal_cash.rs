@@ -50,7 +50,7 @@ pub struct DealCash {
     /// План возврата не прямо в валюте сети; None — смотри `goes`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub back: Option<Back>,
-    /// Как едет выручка по плану. None — запись прежней сборки: там этого не писали.
+    /// Как едет выручка. None — только запись прежней сборки: там этого не писали.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub goes: Option<Goes>,
     /// Куплено в валюте пары, а K для неё нет: в «вложено» не вошло. Не ноль — сделка итогом не закрывается (proceeds_ledger.rs).
@@ -203,7 +203,7 @@ pub fn entry(core: &Core, d: &crate::core::types::Direction, plan: &Calc) -> Res
         sell: String::new(),
         dex_out: None,
         back: back(plan),
-        goes: Some(goes(core, plan)),
+        goes: Some(goes(core, plan.cash.as_ref().is_some_and(|c| c.route.is_some()))),
         unpriced: Decimal::ZERO,
         closing: None,
     };
@@ -238,13 +238,13 @@ fn back(plan: &Calc) -> Option<Back> {
     plan.cash.as_ref().and_then(|c| c.route.as_deref()).map(Back::of)
 }
 
-/// Как едет выручка по этому плану. Ошибок нет.
-fn goes(core: &Core, plan: &Calc) -> Goes {
+/// Как едет выручка: `routed` — у плана есть маршрут. Ошибок нет.
+fn goes(core: &Core, routed: bool) -> Goes {
     let mode = core.inner.deps.settings.text("usdt_return.mode", crate::settings::read::At::default());
-    match plan.cash.as_ref().and_then(|c| c.route.as_ref()) {
-        Some(_) => Goes::Route,
-        None if mode.is_ok_and(|m| m == "per_trade") => Goes::Straight,
-        None => Goes::Off,
+    match routed {
+        true => Goes::Route,
+        false if mode.is_ok_and(|m| m == "per_trade") => Goes::Straight,
+        false => Goes::Off,
     }
 }
 
@@ -253,7 +253,7 @@ fn goes(core: &Core, plan: &Calc) -> Goes {
 pub fn renew(core: &Core, deal: &mut Deal, plan: &Calc) {
     if plan.cash.is_none() {
         if let Some(cash) = deal.cash.as_mut() {
-            (cash.back, cash.goes) = (None, Some(goes(core, plan)));
+            (cash.back, cash.goes) = (None, Some(goes(core, false)));
         }
     } else if let Ok(Some(new)) = entry(core, &deal.direction, plan) {
         deal.cash = Some(new);
@@ -293,7 +293,8 @@ pub fn learn(core: &Core, deal: &mut Deal, venue: &VenueId) {
             sell: net.clone(),
             dex_out: None,
             back: None,
-            goes: None,
+            // У сделки без снимка маршрута не было: выручка едет прямо или остаётся на месте.
+            goes: Some(goes(core, false)),
             unpriced: Decimal::ZERO,
             closing: None,
         };

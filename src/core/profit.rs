@@ -168,7 +168,8 @@ pub(super) async fn decide_from<K: Kind>(
     if let Some(w) = want {
         let min = (min_usd, min_pct);
         let fast = super::precheck_fast::recalc_boxed(core, &cx, w, budget, p.step, min);
-        if let Some(c) = fast.await {
+        if let Some(mut c) = fast.await {
+            super::cash_route::noted(&cx, &mut c);
             return Verdict::Accept(c);
         }
     }

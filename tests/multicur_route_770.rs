@@ -17,6 +17,8 @@ use arb::core::deal::Deal;
 use arb::core::deal_cash::{self, Goes, SwapPlan};
 use arb::core::dirctx::DirCtx;
 use arb::core::dry::Mode;
+use arb::core::precheck::replan_sized;
+use arb::core::precheck_fast::Want;
 use arb::core::profit::{Verdict, decide};
 use arb::core::sieve::{self, Sieve};
 use arb::core::size::Fail;
@@ -283,7 +285,13 @@ fn unknown_deposit_minimum_is_told() {
         assert!(!why(planned(&t, &way).await).contains("минимальный депозит"));
         t.edit("mexc", "USDT", |i| i.deposit_min = None);
         let text = why(planned(&t, &way).await);
-        assert!(text.contains("; MEXC: минимальный депозит USDT неизвестен — возврат по нему не проверен"), "{text}");
+        let told = "; MEXC: минимальный депозит USDT неизвестен — возврат по нему не проверен";
+        assert!(text.contains(told), "{text}");
+        // Быстрый пересчёт предпроверки по объёму кандидата — та же оговорка.
+        let c = planned(&t, &way).await;
+        let Verdict::Accept(fast) = replan_sized(&t.core, &way, None, Some(&mut Want::new(c.qty))).await else { panic!("пересчёт отказал") };
+        let text = why(fast);
+        assert!(text.ends_with(told) && text.contains("повторный подбор объёма не выполнялся"), "{text}");
     });
 }
 
@@ -457,6 +465,13 @@ fn recount_clears_old_route() {
         set(&t.core, "usdt_return.mode", Scope::Global, json!("separate")).await;
         deal_cash::renew(&t.core, &mut deal, &straight);
         assert_eq!(state(&deal), Some((false, Some(Goes::Off))));
+        // Сделка без снимка (списков при открытии не было), перегнанная на биржу со списком: как едет выручка — записано и у неё.
+        for (mode, want) in [("per_trade", Goes::Straight), ("separate", Goes::Off)] {
+            set(&t.core, "usdt_return.mode", Scope::Global, json!(mode)).await;
+            let mut late = ledger::open(&t.core, &way, Value::Null, Decimal::ZERO, None);
+            deal_cash::learn(&t.core, &mut late, &v("bingx"));
+            assert_eq!(state(&late), Some((false, Some(want))));
+        }
         let mut old = serde_json::to_value(deal.cash.as_ref().unwrap()).unwrap();
         old.as_object_mut().unwrap().remove("goes");
         assert_eq!(serde_json::from_value::<deal_cash::DealCash>(old).unwrap().goes, None);

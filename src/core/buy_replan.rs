@@ -128,6 +128,8 @@ async fn gas_ok(core: &Core, d: &Direction, c: &Calc) -> Result<(), String> {
 /// если прибыль выше порогов и списание по худшей цене не больше предела. Ошибки: текст отказа.
 pub fn accept(v: Verdict, cap: Decimal) -> Result<Calc, String> {
     match v {
+        // Решение 770: план с обменом валют — ордера нет, пока обмен не включён (П7.5).
+        Verdict::Accept(c) if super::cash_route::unready(&c).is_some() => Err(super::cash_route::unready(&c).unwrap_or_default()),
         Verdict::Accept(c) if c.spend_max <= cap => Ok(c),
         Verdict::Accept(c) => Err(format!(
             "списание по худшей цене {} больше предела списания {cap}",

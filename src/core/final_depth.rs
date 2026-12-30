@@ -140,10 +140,15 @@ pub(super) async fn evaluate(
         o.clear();
     }
     let src = Live { core, src: None };
-    crate::gateway::quote_stage::final_scope(super::costs::evaluate_observed(
+    let mut plan = crate::gateway::quote_stage::final_scope(super::costs::evaluate_observed(
         cx, qty, &src, None, capture,
     ))
-    .await
+    .await?;
+    // Решение 770: маршрут возврата — в план. Списка валют нет — маршрутов нет, план прежний.
+    if cx.cash.is_some() {
+        Box::pin(super::cash_route::attach(core, cx, &mut plan)).await?;
+    }
+    Ok(plan)
 }
 
 fn cex_pair(kinds: &[(VenueId, VenueKind)], sides: [&VenueId; 2]) -> bool {

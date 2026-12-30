@@ -225,6 +225,7 @@ fn one(c: &Value) -> (String, bool) {
         return_per_trade: !dex_b,
         pair_a: None,
         pair_b: None,
+        cash: None,
         usdt_b: (!dex_b).then(|| net(sell_on, "USDT", ret)),
         transfer_tax: (!dex_a).then_some(tax),
         sell_max: None,

@@ -141,6 +141,8 @@ pub fn cost_label(k: CostKind) -> &'static str {
         CostKind::ChannelTip => "Чаевые канала и газ их перевода, USDT",
         CostKind::WithdrawFee => "Комиссия вывода, USDT",
         CostKind::UsdtReturn => "Возврат USDT (затраты), USDT",
+        CostKind::SwapCex => "Обмен валюты на бирже, USDT",
+        CostKind::SwapDex => "Обмен валюты на кошельке, USDT",
         CostKind::PriceMoveReserve => "Запас на движение цены, USDT",
     }
 }

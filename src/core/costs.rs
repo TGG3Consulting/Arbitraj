@@ -161,7 +161,7 @@ pub(super) async fn evaluate_observed<S: Source>(
     let cash = unit.filter(|_| second || qa.raw.is_some() || qb.raw.is_some()).map(|u| {
         let spend_fee = super::costs_types::own_fee_at_worst(&qa, &cx.quote[0], own);
         let own = OwnPlan { buy_worst: own, spend_max: qty * own.get() + spend_fee, spend_fee, sell_worst };
-        Box::new(CashPlan { own, unit: u.clone() })
+        Box::new(CashPlan { own, route: None, unit: u.clone() })
     });
     // Решение 358 (только журнал): запас и прибыль по σ на горизонте T рядом с прежними; решение — по прежним.
     // Здесь фиксируются только денежные входы фонового расчёта.

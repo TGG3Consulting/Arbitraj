@@ -144,6 +144,7 @@ fn cx_to_xt(info: CoinNetworkInfo) -> DirCtx {
         return_per_trade: false,
         pair_a: None,
         pair_b: None,
+        cash: None,
         usdt_b: None,
         transfer_tax: None,
         sell_max: None,

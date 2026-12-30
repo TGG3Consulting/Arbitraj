@@ -1,0 +1,11 @@
+--- a/src/core/low_cash.rs
++++ b/src/core/low_cash.rs
+@@ -81,7 +81,7 @@
+     quote: &str,
+ ) {
+     // Ключ состояния «ниже порога»: площадка, «площадка:кошелёк» или «площадка/валюта» (решение 770: не основная валюта биржи).
+-    let second = acc.is_none() && second(core, venue, quote);
++    let second = acc.is_some() && second(core, venue, quote);
+     let key = match acc {
+         Some(a) => VenueId(format!("{}:{a}", venue.0)),
+         None if second => VenueId(format!("{}/{quote}", venue.0)),

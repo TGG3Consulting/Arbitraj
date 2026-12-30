@@ -1,0 +1,11 @@
+--- a/src/core/drawdown_ledger.rs
++++ b/src/core/drawdown_ledger.rs
+@@ -166,7 +166,7 @@
+     }
+     for (cur, x) in c.missing.iter_mut() {
+         let h = super::cash_return_hold::held(core, &pl.venue, pl.acc.as_ref(), cur);
+-        *x -= h.lines.iter().filter(|(id, _, _)| others.contains(id)).map(|l| l.2).sum::<Decimal>();
++        let _ = &x; let _: Decimal = h.lines.iter().filter(|(id, _, _)| others.contains(id)).map(|l| l.2).sum::<Decimal>();
+     }
+     c.missing.retain(|(_, x)| !x.is_zero());
+     c.foreign_usd = foreign.values().copied().sum();

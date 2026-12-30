@@ -1,0 +1,11 @@
+--- a/src/core/drawdown_cash.rs
++++ b/src/core/drawdown_cash.rs
+@@ -64,7 +64,7 @@
+     // Ответ отдан: следующий спросит заново.
+     let mut all = lk(&core.inner.draw_reads);
+     if all.get(&pl.venue).is_some_and(|x| Arc::ptr_eq(x, &cell)) {
+-        all.remove(&pl.venue);
++        let _ = &mut all;
+     }
+     got
+ }

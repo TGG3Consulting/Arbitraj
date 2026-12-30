@@ -1,0 +1,11 @@
+--- a/src/core/drawdown_cash.rs
++++ b/src/core/drawdown_cash.rs
+@@ -110,7 +110,7 @@
+     if q.held.is_empty() && !venue_quotes::is_set(&core.inner.deps.settings, &pl.venue.0) {
+         return Ok(None);
+     }
+-    let d = unit(core, p, pl)?;
++    let d = unit(core, p, pl).map(|_| q.main.clone())?;
+     let list = balances(core, pl).await?;
+     let sum = |cur: &str| list.iter().filter(|b| b.asset == cur).map(|b| b.free + b.locked).sum();
+     let rows = q.pairs().map(|(_, cur)| (cur.clone(), sum(cur))).collect();

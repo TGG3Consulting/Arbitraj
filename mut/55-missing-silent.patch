@@ -1,0 +1,11 @@
+--- a/src/notify/menu_day.rs
++++ b/src/notify/menu_day.rs
+@@ -127,7 +127,7 @@
+         x.label,
+         v.snap.base_usd.round_dp(2),
+         v.snap.at.format("%H:%M"),
+-        crate::core::drawdown_note::missing(&v.snap),
++        String::new(),
+         v.peak_usd.round_dp(2),
+         v.balance_usd.round_dp(2),
+         v.drawdown_usd.round_dp(2),

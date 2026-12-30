@@ -1,0 +1,11 @@
+--- a/src/core/drawdown_cash.rs
++++ b/src/core/drawdown_cash.rs
+@@ -111,7 +111,7 @@
+         return Ok(None);
+     }
+     let d = unit(core, p, pl)?;
+-    let list = balances(core, pl).await?;
++    let list = super::drawdown_fact::trading(core, pl).await?;
+     let sum = |cur: &str| list.iter().filter(|b| b.asset == cur).map(|b| b.free + b.locked).sum();
+     let rows = q.pairs().map(|(_, cur)| (cur.clone(), sum(cur))).collect();
+     Ok(Some(Cash { rates: super::cash_rate::now(core, &d), main: q.main, rows }))

@@ -1,0 +1,11 @@
+--- a/src/core/proceeds_wait.rs
++++ b/src/core/proceeds_wait.rs
+@@ -102,7 +102,7 @@
+         }
+         // Только эти поля: остальное за время котировки мог поправить другой.
+         (d.cash, d.cash_parts, d.invested, d.proceeds) = (x.cash.clone(), x.cash_parts.clone(), x.invested, x.proceeds);
+-        (d.provisional_usd, d.duty_halted_pnl_usdt) = (x.provisional_usd, x.duty_halted_pnl_usdt);
++        
+         d.timeline.extend_from_slice(&x.timeline[notes..]);
+         d.day_book.extend_from_slice(&x.day_book[booked..]);
+         held.for_each(|(_, old)| old.clone_from(d));

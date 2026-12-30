@@ -1,0 +1,28 @@
+# Временная ветка test/multicur-snap-770 решения 770 (не вливать): два теста сети денег.
+name: Multicur 770 p52-mut
+on:
+  push:
+    branches: ["test/multicur-snap-770"]
+env:
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
+jobs:
+  guard:
+    name: ${{ matrix.m }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        m: ["01-one-currency", "03-foreign-raw", "04-foreign-fee", "05-held-raw", "06-unit-is-main", "07-held-dropped", "08-foreign-entry-k", "09-waiting-twice", "11-returns-raw", "12-return-no-rate-is-one", "17-waiting-in-day", "18-waiting-not-carried", "19-waiting-stays-after-close", "21-coins-never-valued", "22-valued-not-saved", "23-record-gone", "24-low-main-only", "25-low-one-key", "26-menu-silent", "27-return-keeps-mark", "28-wallet-deals", "29-sums-lost", "30-yields-by-last-pass", "31-refusal-stays", "32-no-advice", "33-advice-always", "34-gas-exact", "35-gas-exact-closed", "36-waiting-holds-nothing", "40-no-rate-is-one", "41-waiting-lost", "42-missing-foreign", "43-missing-held", "44-missing-own-twice", "45-late-money-is-profit", "46-late-money-lost", "47-each-asks", "48-answer-kept", "49-mark-not-checked", "50-holding-not-checked", "51-holding-stale", "52-proceeds-left", "53-carry-whole", "54-duty-loss", "55-missing-silent", "56-taken-no-advice"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: multicur-770
+      - run: sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
+      - run: git apply mut/${{ matrix.m }}.patch
+      - run: cargo test --locked --no-fail-fast --test multicur_drawdown_770 --test multicur_empty_pair_770 --test multicur_ledger_770 --test core_deal_gas_236

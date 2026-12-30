@@ -1,0 +1,11 @@
+--- a/src/core/proceeds_wait.rs
++++ b/src/core/proceeds_wait.rs
+@@ -105,7 +105,7 @@
+         (d.provisional_usd, d.duty_halted_pnl_usdt) = (x.provisional_usd, x.duty_halted_pnl_usdt);
+         d.timeline.extend_from_slice(&x.timeline[notes..]);
+         d.day_book.extend_from_slice(&x.day_book[booked..]);
+-        held.for_each(|(_, old)| old.clone_from(d));
++        held.for_each(|(_, old)| { let _ = old; });
+         true
+     };
+     let Some(trip) = super::daily::record_waited(core, &mut x, est, keep).await else { return };

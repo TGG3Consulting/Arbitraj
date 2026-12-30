@@ -1,0 +1,11 @@
+--- a/src/core/drawdown_cash.rs
++++ b/src/core/drawdown_cash.rs
+@@ -157,7 +157,7 @@
+ 
+     /// Выручка продаж чужой сделки, лежащая на этом счёте, в D по K слепка. Ошибок нет: валюты без K нет и в факте.
+     pub fn on_place(&self, d: &Deal, pl: &Place) -> Decimal {
+-        self.rows.iter().filter_map(|(cur, _)| self.to_unit(pl, cur, self.raw(d, pl, cur, false)).ok()).sum()
++        self.rows.iter().filter_map(|(cur, _)| Some(self.raw(d, pl, cur, false))).sum()
+     }
+ 
+     /// Строки резерва возвратов на счёте: (сделка, сумма в D по K слепка). Ошибок нет.

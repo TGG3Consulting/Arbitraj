@@ -1,0 +1,10 @@
+--- a/src/core/daily.rs
++++ b/src/core/daily.rs
+@@ -296,7 +296,6 @@
+     super::daily_venue::add_final(&mut book, &pair, delta);
+     book.deal_pairs.remove(&deal.id);
+     book.unpriced.remove(&deal.id);
+-    book.waits_k.remove(&deal.id);
+     deal.provisional_usd = None;
+     commit(core, today, book).await
+ }

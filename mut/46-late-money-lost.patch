@@ -1,0 +1,11 @@
+--- a/src/core/cash_rate_job.rs
++++ b/src/core/cash_rate_job.rs
+@@ -176,7 +176,7 @@
+             super::proceeds_wait::wake(&self.core);
+             // И слепки просадки, снятые без него.
+             let core = self.core.clone();
+-            tokio::spawn(async move { super::drawdown_cash::fill(&core).await });
++            tokio::spawn(async move { { let _ = &core; } });
+         }
+     }
+ 

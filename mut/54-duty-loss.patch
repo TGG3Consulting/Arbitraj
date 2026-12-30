@@ -1,0 +1,11 @@
+--- a/src/core/daily.rs
++++ b/src/core/daily.rs
+@@ -170,7 +170,7 @@
+ /// Итог остановленной сделки для дежурного; цены или K нет — не известен. Ошибок нет.
+ fn duty(deal: &mut Deal, est: &Estimate) {
+     if deal.step == super::deal::Step::Halted {
+-        let known = est.priced && !super::proceeds_ledger::waits_k(deal);
++        let known = est.priced;
+         deal.duty_halted_pnl_usdt = known.then_some(est.amount);
+     }
+ }

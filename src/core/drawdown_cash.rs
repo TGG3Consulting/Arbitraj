@@ -19,7 +19,7 @@ use std::sync::Arc;
 use rust_decimal::Decimal;
 use tokio::sync::OnceCell;
 
-use crate::core::types::{Balance, Cash as Label, VenueId};
+use crate::core::types::{Balance, Cash as Label};
 use crate::settings::venue_dir::DirKind;
 use crate::settings::venue_quotes;
 use crate::storage::journal::Level;

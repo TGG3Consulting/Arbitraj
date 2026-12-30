@@ -38,7 +38,7 @@ pub async fn trade(
         None => order_rules::ready(ctx, symbols, &req).await?,
     };
     let path = "/api/v2/spot/trade/place-order";
-    let pending = found(&p, &req);
+    let pending = PendingRef::order(&p.symbol, &p.client_oid, p.qty, &req.cash).received_coin(&p.received);
     crate::gateway::settlement_intent::before_send(&pending).await?;
     let placed = rest::signed(ctx, Method::POST, path, vec![], Some(p.body), Op::Trade).await;
     let placed = placed.and_then(|r| {
@@ -64,28 +64,11 @@ pub async fn trade(
                 None => return Err(e.pending(pending)),
             }
         }
-        Err(e) => return Err(crate::venues::own_id::refused(e, &req)),
+        Err(e) => return Err(e),
     };
     let by_id = pending.with_ref(&order_id);
     let state = order_state::settle(ctx, &p.symbol, &order_id)
         .await
         .map_err(|e| e.pending(by_id.clone()))?;
     order_state::result(ctx, req, &state, order_id, &p.received).map_err(|e| e.pending(by_id))
-}
-
-/// «Чем найти» ордер, если исход окажется неизвестен (решение 231). Ошибок нет.
-fn found(p: &order_rules::Prepared, req: &TradeRequest) -> PendingRef {
-    PendingRef::order(&p.symbol, &p.client_oid, p.qty, &req.cash).received_coin(&p.received)
-}
-
-/// Решение 770: ордер обмена до отправки — те же правила и округление, что у trade; ордера нет. Возвращает: запрос со своим ID для trade и «чем найти» для
-/// базы. Ошибки: как у проверки ордера — ордер не ставился.
-pub async fn prepare(
-    ctx: &Ctx,
-    symbols: &Symbols,
-    req: TradeRequest,
-) -> GatewayResult<(TradeRequest, PendingRef)> {
-    let p = order_rules::ready(ctx, symbols, &req).await?;
-    let found = found(&p, &req);
-    Ok(crate::venues::own_id::prepared(req, found))
 }

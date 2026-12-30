@@ -80,8 +80,7 @@ where
     L: Future<Output = GatewayResult<Option<PriceBand>>>,
     B: Future<Output = Option<Vec<PriceLevel>>>,
 {
-    // Решение 770: ID ордера обмена один — второго ордера адаптер с ним не ставит.
-    let sale = (req.side == Side::Sell && !super::own_id::fixed(&req)).then(|| req.clone());
+    let sale = (req.side == Side::Sell).then(|| req.clone());
     match (order(req).await, sale) {
         (Err(e), Some(req)) if (band.low)(&e) != Low::No => {
             again(band, req, e, pair, limit, bids, order).await

@@ -114,7 +114,7 @@ pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayR
     order_state::times(ctx)?;
     order_state::history_limit(ctx)?;
     let buy = req.side == Side::Buy;
-    let text = crate::venues::own_id::of(req, || text(buy, &req.deal_id));
+    let text = text(buy, &req.deal_id);
     let body = json!({
         "text": text,
         "currency_pair": rules.symbol,

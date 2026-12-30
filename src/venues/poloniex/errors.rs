@@ -54,8 +54,6 @@ pub fn from_code(status: u16, code: &str, msg: &str, op: Op, raw: &str) -> Gatew
         // продажа код снимает (market_sell.rs).
         // Дополнение 268 (ревью 2): только у операции ордера (Op::Trade); у прочих операций — как до решения 268.
         (_, "21310" | "21311") if op == Op::Trade => ErrorCode::PriceOutOfRange,
-        // Решение 770: 21312 «Client orderId already exists» (Error Codes, ссылка выше).
-        (_, "21312") if op == Op::Trade => ErrorCode::DuplicateOrderId,
         _ => rejected(op),
     };
     let msg = if msg.is_empty() {

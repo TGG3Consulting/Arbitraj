@@ -113,7 +113,7 @@ pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayR
         )));
     }
     let buy = req.side == Side::Buy;
-    let cl_ord_id = crate::venues::own_id::of(req, || cl_ord_id(buy, &req.deal_id));
+    let cl_ord_id = cl_ord_id(buy, &req.deal_id);
     let body = json!({
         "instId": rules.symbol,
         "tdMode": TD_MODE,

@@ -77,7 +77,6 @@ pub fn codes() -> Vec<CodeMeta> {
             C::PriceOutOfRange,
             "Лимитный ордер отклонён: цена вне диапазона, разрешённого биржей (коридор от последней цены) — не повторяется; правило — только своё, общее и площадки: правило «Ордер отклонён площадкой» на него не действует (решение 392); у покупки на бирже паузы направления нет (решение 392); у продажи сделки при sell.market_on_price_range = да — рыночный ордер, если продажа выгодна (решение 268)",
         ),
-        c(C::DuplicateOrderId, "Биржа уже приняла ордер обмена валют с этим своим ID — второй не ставится, бот ищет первый"),
         c(C::OrderNotFilled, "Ордер отправлен, но не исполнился"),
         c(C::PartialFill, "Ордер исполнился частично"),
         c(
@@ -133,5 +132,5 @@ const _: fn(C) = |code| match code {
     C::NotApplicable | C::CoinNotChecked | C::CoinCheckFailed | C::NoRoute => {}
     C::QuoteMismatch | C::ChannelRejected | C::GasBelowChannelMin | C::TxNotIncluded => {}
     C::NonceConflict | C::WithdrawLocked | C::QueueHalted | C::AccountRestricted => {}
-    C::OutcomeUnknown | C::WithdrawLimit | C::PriceOutOfRange | C::DuplicateOrderId => {}
+    C::OutcomeUnknown | C::WithdrawLimit | C::PriceOutOfRange => {}
 };

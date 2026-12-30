@@ -154,7 +154,7 @@ pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayR
         .map_err(|m| ctx.tag(GatewayError::new(ErrorCode::OrderRejected, None, m)))?;
     order_state::times(ctx)?;
     let buy = req.side == Side::Buy;
-    let client_id = crate::venues::own_id::of(req, || client_id(buy));
+    let client_id = client_id(buy);
     let body = json!({
         "symbol": rules.symbol,
         "side": if buy { "BUY" } else { "SELL" },

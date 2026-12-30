@@ -292,6 +292,30 @@ fn sale_without_rate_closes_when_rate_comes() {
     });
 }
 
+/// Список валют убран, а K бирже взять неоткуда: карточка и вопрос говорят, что сделать; список на месте — просто ждём. Сделали — сделка закрылась.
+#[test]
+fn removed_list_without_rate_tells_what_to_do() {
+    big(async {
+        let c = core(&ETHEREUM, "770-advice", true).await;
+        let at = || Scope::Venue("mexc".into());
+        set(&c, "venue.quote_list", at(), json!(["USDT", "USDC"])).await;
+        set(&c, "venue.quote_k_manual", at(), json!(true)).await;
+        let x = halted(&c, "w1").await;
+        cash_rate_job::start(&c).await;
+        until("причина названа", || !c.inner.cash_rates.whys().is_empty()).await;
+        let card = || manual_feed::halted_record_ask(&x, &manual_own::sold_text::Ask::of(&c, &x));
+        assert!(!card().text.contains("верните"), "{}", card().text);
+        c.inner.deps.settings.set("venue.quote_list", at(), None, "тест").await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        let advice = "верните USDC в список валют MEXC и задайте K";
+        assert!(card().text.contains(advice), "{}", card().text);
+        assert!(card().buttons.iter().any(|b| b.disabled.as_deref().is_some_and(|w| w.contains(advice))), "{:?}", card().buttons);
+        assert!(card().buttons.iter().any(|b| b.input.as_deref().is_some_and(|w| w.contains(advice))));
+        listed(&c, "mexc", "USDT", "0.999").await;
+        closes(&c, "w1").await;
+    });
+}
+
 /// Бот перезапущен, K уже есть: сделка закрывается при запуске, после подъёма K.
 #[test]
 fn waiting_sale_closes_after_restart() {

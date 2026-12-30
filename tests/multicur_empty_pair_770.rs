@@ -230,33 +230,66 @@ async fn candidates(name: &str) -> Two {
     t
 }
 
-/// Расчёты пар идут параллельно, бедная закончила первой: монету она уступает, только если богатая сейчас кандидат и может торговать. Иначе —
-/// пробует сама: память могла устареть (критик П5.1, О1). Сама богатая не уступает никому.
+/// Расчёты пар идут параллельно, бедная закончила первой: монету она уступает, только если богатую сейчас считают и ей можно торговать. Иначе —
+/// пробует сама: память могла устареть (критик П5.1, О1; Н1). Сама богатая не уступает никому.
 #[test]
-fn poor_pair_yields_only_to_a_candidate() {
+fn poor_pair_yields_only_to_a_running_calc() {
     alone(async {
         let t = candidates("yield").await;
         let (core, poor, rich) = (t.core(), way(), ways(usdc(), usdc()));
         let any = |_: &Direction| true;
+        let calc = |on: bool| {
+            let mut all = core.inner.queued.lock().unwrap();
+            if on { all.insert(rich.clone()) } else { all.remove(&rich) };
+        };
+        calc(true);
         assert!(free_cash::yields(core, &poor, any).is_none(), "остатков ещё не читали");
         money(&t, "0", "500");
         read(&t).await;
-        let why = free_cash::yields(core, &poor, any).expect("богатая — кандидат");
+        let why = free_cash::yields(core, &poor, any).expect("богатую считают");
         assert!(why.contains("пара к USDC"), "{why}");
         assert!(free_cash::yields(core, &rich, any).is_none());
         assert!(free_cash::yields(core, &poor, |x| x.buy_cash == BASE).is_none(), "богатой торговать нельзя");
-        for x in core.inner.spreads.write().unwrap().values_mut().filter(|x| x.direction.buy_cash == usdc()) {
-            x.state = State::Below;
-        }
-        assert!(free_cash::yields(core, &poor, any).is_none(), "у богатой прибыли нет");
-        // До П7.5 вторая валюта не торгует — уступать некому, основная идёт как раньше, хотя пара к USDC снова кандидат.
-        for x in core.inner.spreads.write().unwrap().values_mut().filter(|x| x.direction == rich) {
-            x.state = State::Candidate;
-        }
+        // По строке прошлого прохода богатая — кандидат, но её расчёт кончился отказом: монета — той, что готова.
+        calc(false);
+        assert_eq!(t.view(&rich).state, State::Candidate);
+        assert!(free_cash::yields(core, &poor, any).is_none(), "богатую не считают");
+        // До П7.5 вторая валюта не торгует — уступать некому, основная идёт как раньше, хотя пару к USDC считают.
+        calc(true);
         t.coins();
         assert!(free_cash::yields(core, &poor, any).is_some());
         assert_eq!(executor::accepted(core, t.calc(&poor, "9000").await).await, Start::Started);
         until("монета свободна", || !coin_ride::held(core, &CoinKey::of(&asset()))).await;
+    });
+}
+
+/// Биржа отказала паре, хотя деньги есть (остаток прежний), а расчёт второй пары каждый раз кончается отказом по прибыли: первая торгует. Отметку отказа
+/// снимает круг сверки (Н1).
+#[test]
+fn wrong_memory_does_not_stop_the_pair() {
+    alone(async {
+        let t = candidates("wrong").await;
+        t.d1.r.s.set("venue.balance_events", Some("bingx"), json!(false)).await;
+        t.d1.r.s.set("ledger.reconcile_interval_s", None, json!(1)).await;
+        let (core, poor, rich) = (t.core(), way(), ways(usdc(), usdc()));
+        core.inner.queued.lock().unwrap().remove(&rich);
+        money(&t, "500", "500");
+        read(&t).await;
+        rfh::hold(core, &poor, 0);
+        assert!(free_cash::short(core, &poor));
+        for frame in 0..3 {
+            t.eval(&["bingx", "poloniex"]).await;
+            core.inner.queued.lock().unwrap().remove(&rich);
+            assert_eq!(t.view(&rich).state, State::Candidate);
+            assert!(free_cash::yields(core, &poor, |_| true).is_none(), "кадр {frame}");
+        }
+        t.coins();
+        assert_eq!(executor::accepted(core, t.calc(&poor, "9000").await).await, Start::Started);
+        until("монета свободна", || !coin_ride::held(core, &CoinKey::of(&asset()))).await;
+        rfh::hold(core, &poor, 0);
+        let task = tokio::spawn(arb::core::reconcile::run(core.clone()));
+        until("отметка снята", || !free_cash::short(core, &poor)).await;
+        task.abort();
     });
 }
 

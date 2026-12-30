@@ -23,7 +23,7 @@ use arb::notify::menu;
 use arb::settings::scope::Scope;
 use multicur_ledger_common::{coin, fill};
 use multicur_money_common::{Purse, accepted, core, d, deal, done, group, keep, lost, pending, retrying, two, way};
-use multicur_net_common::{BASE, ETHEREUM, big};
+use multicur_net_common::{BASE, BASE_USDT, ETHEREUM, big};
 use rust_decimal::Decimal;
 use serde_json::json;
 use t533_common::{set, v};
@@ -143,17 +143,17 @@ fn sum_of_currencies() {
     });
 }
 
-/// Единица — валюта сети направления, а не основная валюта биржи: бот Base, D = USDC. Старая база — то же.
+/// Единица — валюта сети направления, а не основная валюта биржи: бот Base, D = USDC, основная — USDC или USDT. Старая база — то же.
 #[test]
 fn net_currency_is_the_unit() {
-    for (n, new_base) in [true, false].into_iter().enumerate() {
+    for (n, (bot, new_base, alone)) in [(BASE, true, "1000"), (BASE, false, "1000"), (BASE_USDT, true, "100")].into_iter().enumerate() {
         big(async move {
-            let (core, purse) = core(&BASE, &format!("770-draw-unit{n}"), new_base).await;
+            let (core, purse) = core(&bot, &format!("770-draw-unit{n}"), new_base).await;
             // Без списка — одна валюта, без K.
             purse.put("bingx", "USDC", "1000");
             purse.put("bingx", "USDT", "100");
             for p in ["bingx:cex_dex@base", "bingx:cex_cex"] {
-                assert_eq!(drawdown_snap::once(&core, p).await.unwrap().base_usd, d("1000"), "{p}");
+                assert_eq!(drawdown_snap::once(&core, p).await.unwrap().base_usd, d(alone), "{p}");
             }
             list(&core, "bingx", Some("0.5")).await;
             for p in ["bingx:cex_dex@base", "bingx:cex_cex"] {
@@ -340,10 +340,12 @@ fn no_rate_keeps_the_snapshot() {
         // Все деньги без K: слепка нет, причина названа.
         assert!(drawdown_snap::once(&core, P).await.unwrap_err().contains("300 USDC: нет K для USDC"));
         purse.put("bingx", "USDT", "400");
-        limits(&core).await;
-        assert_eq!(core.control().day.draw[P].balance_usd, d("400"));
-        let note = || core.control().day.draw_want.get(P).and_then(|w| w.note.clone()).unwrap_or_default();
-        until("причина на экране", || note().contains("300 USDC: нет K для USDC")).await;
+        // Сделка идёт: фоновая задача ждёт её конца до двух минут, а причина и новый запрос видны сразу.
+        keep(&core, &[moving("n1", to("bingx", DEX), Step::Transfer, "10", "0.5")]).await;
+        set(&core, "risk.drawdown_max_usd", Scope::Global, json!("30")).await;
+        assert_eq!(snap(&core).await.base_usd, d("410"));
+        let want = core.control().day.draw_want.get(P).cloned().expect("новый запрос");
+        assert!(want.note.is_some_and(|n| n.contains("300 USDC: нет K для USDC")));
     });
 }
 

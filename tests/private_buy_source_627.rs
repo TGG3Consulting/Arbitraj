@@ -4,6 +4,8 @@
 //! keccak-256): сборка, разрешения, пробы и порядок шагов у BSC, Base, Arbitrum и Ethereum прежние. Что новый вызов у BSC
 //! шлёт те же байты, проверяет tests/private_buy_guard_627.rs.
 //! База: executor/trade.rs — 550614dd6; swap_send.rs — 628 (тело с пределом чаевых LunarBase tip_gate::LIMIT), вызов прежний.
+//! executor/trade.rs, решение 770 (П4.3): подпись расчётной монеты берётся у токенов сделки (tokens_convert.rs cash_label), а не прямо из venue.quote_asset. У обычной сделки
+//! это та же настройка тем же чтением; другая подпись — только у продажи за валюту возврата. Байты вызова, порядок шагов и запросы прежние во всех сетях.
 //! Другая правка этих функций — новый отпечаток и строка в CHANGED, почему BSC от неё не меняется.
 //! Кто вызывает: cargo test. От чего зависит: исходники src/. Настроек нет.
 
@@ -23,7 +25,7 @@ const CHANGED: [(&str, &str, &str, &str, &str); 2] = [
         "pub async fn trade(",
         "super::super::super::closed::path::submit(env, &slot, (executor, c.data(), value), None, cap, (&req, &sc))",
         "txs::send_capped(env, &slot, (executor, c.data(), value), true, None, cap)",
-        "1187057c6b0ff464de7142b354d25d3967f03a7019e89c50a8bc41ca87bed84d",
+        "b5a09ad9b53d806d3a574b00241f3a0600b84c0946f15488470f6cc26df8910d",
     ),
 ];
 

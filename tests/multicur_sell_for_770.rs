@@ -85,7 +85,7 @@ impl Node {
         let mined = self.mined.load(Ordering::SeqCst);
         let sent = self.sent.lock().unwrap().clone();
         let result = match method {
-            "eth_chainId" => json!(format!("{:#x}", self.chain.lock().unwrap())),
+            "eth_chainId" => json!(format!("{:#x}", *self.chain.lock().unwrap())),
             "eth_blockNumber" => json!(format!("{HEAD:#x}")),
             "eth_gasPrice" => json!("0x5f5e100"),
             "eth_estimateGas" => json!("0x2b7e6"),

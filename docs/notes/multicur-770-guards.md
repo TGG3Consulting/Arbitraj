@@ -200,7 +200,7 @@ relay.rs в разделе 12.3 стоит с пакетами П0.x, П8.1, П7
 | Функция | Было | Стало | Почему |
 |---|---|---|---|
 | `trade#0` | `01f4cea5da0ef883960bc98d2d46eab6ce4916c889c88f28113626d8bc853765` | `d4048f9b8effede5e6475be39e577684bee6e6ae11c501cf0b698436c8ba12d3` | первая строка: запрос за другую валюту сети (cash = Token) уходит в venue_sell_for.rs; иначе — прежнее тело |
-| `resolve_trade#0` | `ba119c9a898b36812d2277643378a2881ce0eec58e0c99adcb5347d197fc43d6` | `eb5877748e69d1080bd6c6e7836783352987626c08759e861dc6d536931b9fdc` | то же для выяснения исхода |
+| `resolve_trade#0` | `ba119c9a898b36812d2277643378a2881ce0eec58e0c99adcb5347d197fc43d6` | `b577095c817a2b3d91ad609d4d9e0ce01819fdebca744fc69e57de24178e9bef` | то же для выяснения исхода |
 | `quote#0` | `91c8c6e33936dff2160cbb60a68a286f278b54d98f50d047c697550268c2a20b` | `5da77c63aa22df12202e2da41dc60324de3871d2d8dce3351a5374e0b0c210c3` | то же для котировки |
 | `quote_breaks#0` | `92d03f9161b209ae73cfec26260693d50b237bf77200f7a3bec9b02938c6e00a` | `f6113286c26ca06ba7a2338cb94efa2ecc0c284d2f853cff5c1b2d0024c6c7b5` | то же для изломов кривой |
 | `quote_fills#0` | `be365ee38f2ac01ef3c0bf7d6362e1a76d2b78fb60486f8922ce9437585ada43` | `9f5d0c3f0df4b629cae98742b9212ddc8e0d6cdeae3710d9cc460789041a59c6` | то же для исполнимого объёма |

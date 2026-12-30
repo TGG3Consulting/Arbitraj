@@ -47,6 +47,12 @@ pub enum Way {
     TurnedDirect,
     /// Тот же пул без графа: умный режим.
     TurnedSmart,
+    /// Обмен выручки CAKE → BTCB по цене 1: пул записан монетой обмена.
+    EvenOwn,
+    /// То же, пул записан валютой обмена.
+    EvenTurned,
+    /// То же через обёртку: пул «валюта — обёртка» записан валютой обмена.
+    EvenTwo,
     /// Прямого пула нет: «монета — D — R», оба пула одного роутера.
     Router,
     /// То же, оба пула — у форка со своим роутером: бандл с обменом через него.
@@ -337,7 +343,17 @@ async fn through_net(p: &Parts, node: &Node, way: Way) {
         node.reserves.lock().unwrap().push((at, [e.pool.token0, e.pool.token1], [reserve0, reserve1]));
         e
     };
-    let all = if way.turned() {
+    let even = |coin, ticker, base, at| of(coin, ticker, base, at, 1);
+    let depth = || even(CAKE, "CAKE", USDT, CAKE_NET);
+    let all = if way == Way::EvenOwn {
+        vec![even(CAKE, "CAKE", BTCB, NET_R), depth()]
+    } else if way == Way::EvenTurned {
+        vec![even(BTCB, "BTCB", CAKE, NET_R), depth()]
+    } else if way == Way::EvenTwo {
+        let (first, last) = (Address::repeat_byte(0x5d), Address::repeat_byte(0x5e));
+        let wbnb = route_common::WBNB;
+        vec![even(CAKE, "CAKE", wbnb, first), even(BTCB, "BTCB", wbnb, last), even(wbnb, "BNB", USDT, CAKE_NET)]
+    } else if way.turned() {
         // Второй пул — цена монеты в расчётной: по ней меряется глубина первого.
         vec![of(BTCB, "BTCB", CAKE, NET_R, 10), of(CAKE, "CAKE", USDT, CAKE_NET, 2)]
     } else {

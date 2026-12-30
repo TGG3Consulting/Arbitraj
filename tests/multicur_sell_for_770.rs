@@ -154,7 +154,7 @@ async fn shop() -> (Parts, Arc<Node>) {
     }
     for (k, v) in [
         ("dex.router_mode", json!("classic")), ("dex.swap_mode", json!("direct")), ("dex.gas_mode", json!("legacy")), ("dex.evm_chain_id", json!(56)),
-        ("exec.dex_slippage_pct", json!("1")), ("dex.approve_unlimited", json!(false)), ("dex.permit2_expiration_s", json!(3600)), ("dex.deadline_s", json!(600)),
+        ("exec.dex_slippage_pct", json!("1")), ("dex.approve_unlimited", json!(false)), ("dex.permit2_expiration_s", json!(3600)), ("dex.deadline_s", json!(600)), ("dex.quoter_max_diff_pct", json!("0.1")),
         ("dex.inflow_wait_notify_s", json!(60)), ("transfer.max_time_s", json!(600)), ("feed.stale_after_ms", json!(600_000)), ("feed.max_block_age_ms", json!(600_000)),
         ("send.gas_price_markup_pct", json!("0")), ("send.gas_limit_margin_pct", json!("20")), ("send.max_wait_blocks", json!(5)),
         ("send.bundle_max_blocks", json!(2)), ("send.cancel_gas_bump_pct", json!("12.5")), ("send.cancel_max_gas_gwei", json!("5")),

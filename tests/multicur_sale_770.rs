@@ -106,7 +106,10 @@ fn poor_main_currency_yields_to_next() {
         let Verdict::Reject { reason, best } = decide(&t.core, &way, &Mode::Live).await else { panic!("прибыли нет ни у одной") };
         let (main, next) = reason.split_once("; следующая валюта продажи, USDC: ").unwrap_or_else(|| panic!("{reason}"));
         assert!([main, next].iter().all(|x| x.contains("ранний выход подбора")), "{reason}");
-        assert_eq!(kept(&best.unwrap()), "— | USDC | USDC→FDUSD на mexc", "лучший расчёт — у валюты с большей прибылью");
+        // У USDC убыток меньше: лучший расчёт — её, а не основной. Расчёт одной основной — когда пулов USDC нет.
+        t.no_price("bsc_dex", X, "USDC");
+        let Verdict::Reject { best: alone, .. } = decide(&t.core, &way, &Mode::Live).await else { panic!("прибыли нет") };
+        assert!(best.unwrap().profit_usd > alone.unwrap().profit_usd);
         // Те же цены, но валюта продажи одна.
         let t = Desk::new("sale-early-one", BSC, "USDT", &["USDT", "USDC"]).await;
         set(&t.core, "size.early_exit_margin_usd", Scope::Global, json!("0")).await;

@@ -26,7 +26,8 @@ use arb::core::deal_group::{DealGroup, GroupSum};
 use arb::core::ledger::{finish, save};
 use arb::core::manual_own::human_hold as hold;
 use arb::core::manual_own::human_sale::HumanSale;
-use arb::core::types::ManualAction as A;
+use arb::core::proceeds_ledger::add;
+use arb::core::types::{Cash, ManualAction as A};
 use arb::settings::scope::Scope;
 use arb::settings::venue_quotes::{FIXED, KEY};
 use rust_decimal::Decimal;
@@ -345,13 +346,16 @@ async fn unproven_input_waits_for_human_in_any_currency() {
     quote(&core, "mexc", "USDC").await;
     mark(&core, "mexc", "USDT");
     tokio::time::sleep(Duration::from_millis(20)).await;
-    let mut x = sold("s1DOGE");
-    let input = |hold| HumanSale {
-        venue: v("mexc"), qty: Decimal::ONE, amount: Decimal::from(50), share: Decimal::from(10), hold, seen: false, saved: false, by: "человек".into(), at: chrono::Utc::now(),
+    // Ввод 50 — в выручку той же функцией, что у «Продано вручную» (manual_own/sold.rs): к 300 продажи бота.
+    let with_input = async |id: &str, hold: bool| {
+        let mut x = sold(id);
+        add(&core, &mut x, &v("mexc"), &Cash::Base, Decimal::from(50)).await;
+        x.human_sales = vec![HumanSale {
+            venue: v("mexc"), qty: Decimal::ONE, amount: Decimal::from(50), share: Decimal::from(10), hold, seen: false, saved: false, by: "человек".into(), at: chrono::Utc::now(),
+        }];
+        x
     };
-    x.human_sales = vec![input(false)];
-    let mut ok = sold("s2DOGE");
-    ok.human_sales = vec![input(true)];
+    let (mut x, mut ok) = (with_input("s1DOGE", false).await, with_input("s2DOGE", true).await);
     finish(&core, &mut x, Step::Closed, "продано вручную").await;
     let s = until(&core, "s1DOGE", gone).await;
     lost(&s, &["ввод не проверен по рынку"]);

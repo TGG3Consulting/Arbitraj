@@ -87,7 +87,7 @@ async fn sold_through_net(way: Way) {
     let shop = BscDex::of(p);
     let pair = Pair::for_test(&cake(), r());
     if way != Way::Turned {
-        let e = shop.quote(&pair, Side::Sell, Decimal::from(QTY)).await.err().expect("налог D не измерен");
+        let e = shop.quote(&pair, Side::Sell, Decimal::from(QTY)).await.expect_err("налог D не измерен");
         assert!(e.message.contains("USDT: налоги промежуточной монеты не проверены"), "{way:?}: {}", e.message);
         net_tax_measured(&checks).await;
     }
@@ -140,7 +140,7 @@ fn presell_names_sale_currency() {
         let shop = BscDex::of(p);
         for (cash, own, alien) in [(r(), "BTCB", "USDT"), (Cash::Base, "USDT", "BTCB")] {
             let (req, _) = ask(&shop, &node, cash).await;
-            let e = shop.dex_presell(&req).await.err().expect("выхода симуляции нет");
+            let e = shop.dex_presell(&req).await.expect_err("выхода симуляции нет");
             assert!(e.message.contains(own) && !e.message.contains(alien), "{own}: {e:?}");
         }
     });

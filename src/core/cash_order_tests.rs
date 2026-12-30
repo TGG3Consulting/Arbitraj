@@ -690,7 +690,7 @@ async fn kucoin_buy_in_second_currency() {
     order(&core, venue.clone(), for_usdc("rest", 40), 1, false).await.unwrap();
     assert_eq!(venue.posts.load(Ordering::SeqCst), 3);
 }
-/// Возврат в своей валюте занимает её и на пути с бронью.
+/// Возврат занимает свою валюту и на пути с бронью: 30 USDC — из USDC, часть без валюты (прежняя запись) — из основной.
 #[tokio::test]
 async fn kucoin_return_holds_its_currency() {
     use crate::core::{cash_return_state::UsdtReturn, deal::{Deal, Step}, types::Direction};
@@ -701,9 +701,15 @@ async fn kucoin_return_holds_its_currency() {
     d.step = Step::Selling;
     d.usdt_return = Some(UsdtReturn::Pending { amount: 30.into(), from: at, to, cur: Some("USDC".into()), no: None, unasked: false });
     crate::core::persist::save_deal(&core.inner.deps.db, &d).await.unwrap();
+    d.id = "sold-before".into();
+    if let Some(UsdtReturn::Pending { amount, cur, .. }) = &mut d.usdt_return {
+        (*amount, *cur) = (40.into(), None);
+    }
+    crate::core::persist::save_deal(&core.inner.deps.db, &d).await.unwrap();
     assert_eq!(mixed(&core, venue.clone(), for_usdc("x", 71)).await.unwrap_err().code, ErrorCode::InsufficientBalance);
     mixed(&core, venue.clone(), for_usdc("x", 70)).await.unwrap();
-    mixed_as(&core, venue.clone(), for_usdt("y", 500)).await.unwrap();
+    assert_eq!(mixed_as(&core, venue.clone(), for_usdt("y", 461)).await.unwrap_err().code, ErrorCode::InsufficientBalance);
+    mixed_as(&core, venue.clone(), for_usdt("z", 460)).await.unwrap();
 }
 /// mixed со своим внешним ключом: вторая покупка того же ядра.
 async fn mixed_as(core: &Core, spot: Arc<Spot>, req: TradeRequest) -> GatewayResult<TradeResult> {

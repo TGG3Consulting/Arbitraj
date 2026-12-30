@@ -51,7 +51,7 @@ async fn stand(name: &str) -> Core {
     for id in ["bingx", "mexc"] {
         set(&core, "venue.balance_events", Scope::Venue(id.into()), json!(true)).await;
     }
-    set(&core, "transfer.credit_amount_tolerance_pct", Scope::Global, json!("1")).await;
+    set(&core, "transfer.credit_amount_tolerance_pct", Scope::Venue("mexc".into()), json!("1")).await;
     set(&core, "cex_cex.untaxed_ok", Scope::Global, json!(true)).await;
     keep(&core, &[deal("a1", way(Some(ETHEREUM.chain()), "mexc", "bingx"), vec![pending("bingx", "mexc", "300", Some("USDC"))])]).await;
     core

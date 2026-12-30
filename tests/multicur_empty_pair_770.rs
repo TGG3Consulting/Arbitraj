@@ -121,7 +121,8 @@ async fn refused(name: &str, usdt: &str, in_usdc: &str) -> (bool, bool) {
     for _ in 0..2 {
         t.coins();
         let was = t.view(&ways(usdc(), BASE)).at;
-        assert!(matches!(executor::accepted(t.core(), calc.clone()).await, Start::Started));
+        let start = executor::accepted(t.core(), calc.clone()).await;
+        assert!(matches!(start, Start::Started), "{name}, отказов до этого {}: {start:?}", woken.len());
         until("монета свободна", || !coin_ride::held(t.core(), &CoinKey::of(&asset()))).await;
         tokio::time::sleep(Duration::from_millis(300)).await;
         woken.push(t.view(&ways(usdc(), BASE)).at > was);
@@ -165,6 +166,7 @@ fn growth_in_snapshot_releases_wait() {
         t.d1.r.s.set("venue.balance_events", Some("bingx"), json!(true)).await;
         let (a, b) = (way(), ways(usdc(), usdc()));
         rf::clear();
+        t.eval(&["bingx"]).await;
         money(&t, "50", "20");
         read(&t).await;
         for x in [&a, &b] {

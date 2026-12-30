@@ -37,16 +37,17 @@ use std::time::Duration;
 use rust_decimal::Decimal;
 
 use crate::core::types::{
-    Asset, CostKind, DexAccountId, DexRoute, Quote, Side, TradeRequest, TradeResult, TradeStatus,
+    Asset, Cash, CostKind, DexAccountId, DexRoute, Direction, Quote, Side, TradeRequest, TradeResult, TradeStatus,
     VenueId,
 };
 use crate::gateway::contract::{Venue, VenueKind};
 use crate::gateway::errors::{ErrorCode, GatewayError};
+use crate::gateway::tip_budget::{self, ProfitBudget};
 use crate::settings::read::At;
 
 use super::convert;
 use super::deal_gas::Wasted;
-use super::engine::{Core, rd};
+use super::engine::{Core, lk, rd};
 use super::op_error::OpError;
 use super::rules_apply::{self, Next};
 
@@ -61,7 +62,7 @@ pub fn kind(core: &Core, v: &VenueId) -> Result<VenueKind, String> {
 
 pub use super::worst::{Worst, worst_price};
 
-/// Покупка или продажа. Принимает: ядро, id сделки, площадку, монету, сторону, количество,
+/// Покупка или продажа. Принимает: ядро, id сделки, площадку, монету, валюту пары (решение 770: в ней цена, худшая цена и бюджет), сторону, количество,
 /// маршрут DEX из котировки, среднюю цену котировки, худший уровень покупки плана (решение 262: Calc::buy_worst —
 /// лимит ордера покупки на бирже; покупка DEX — граница 591 или None), бюджет покупки (решение 66: qty × худшая
 /// цена не больше его — иначе ордер не ставится; None — без предела), место для газа вне итога обмена (решение 236,
@@ -74,6 +75,7 @@ pub async fn trade(
     deal: &str,
     v: &VenueId,
     a: &Asset,
+    cash: &Cash,
     side: Side,
     qty: Decimal,
     route: Option<DexRoute>,
@@ -83,10 +85,60 @@ pub async fn trade(
     gas: Option<&mut Vec<Wasted>>,
 ) -> Result<TradeResult, OpError> {
     let mut seen = None;
-    trade_seen(
-        core, deal, v, a, side, qty, route, avg, plan_worst, cap, None, &mut seen, gas, None, false,
+    trade_as(
+        core, deal, v, a, cash, side, qty, route, avg, plan_worst, cap, None, &mut seen, gas, None, false,
     )
     .await
+}
+
+/// Покупка сделки по её плану: пара, цены и предел — из плана, в валюте пары (решение 770). Принимает: ядро, id сделки, направление, план, худшую цену
+/// (биржа — худший уровень плана, решение 262; DEX — граница 591 или None), предел списания в валюте сети и свободно на счёте в валюте пары (None — не
+/// прочитано), место для газа вне итога обмена. Предел «количество × худшая цена» — за вычетом доли комиссии в котируемой монете (решение 219).
+/// Возвращает и ошибки: как trade.
+pub async fn buy(
+    core: &Core,
+    deal: &str,
+    d: &Direction,
+    plan: &super::costs::Calc,
+    worst: Option<crate::core::types::OwnPx>,
+    (cap, own): (Decimal, Option<Decimal>),
+    gas: &mut Vec<Wasted>,
+) -> Result<TradeResult, OpError> {
+    let q = &plan.buy_quote;
+    let (route, avg, cap) = (q.route.clone(), q.own_price().get(), plan.own_order_cap(cap, own));
+    trade(core, deal, &d.buy_on, &d.asset, &d.buy_cash, Side::Buy, plan.qty, route, avg, worst, Some(cap), Some(gas)).await
+}
+
+/// trade_as за основную валюту площадки: её зовёт продажа сделки (sell.rs, sell_range_run.rs), пока валюту сделки ей не даёт пакет П7.2. Принимает и
+/// возвращает: как trade_as.
+#[allow(clippy::too_many_arguments)]
+pub async fn trade_seen(
+    core: &Core,
+    deal: &str,
+    v: &VenueId,
+    a: &Asset,
+    side: Side,
+    qty: Decimal,
+    route: Option<DexRoute>,
+    avg: Decimal,
+    plan_worst: Option<crate::core::types::OwnPx>,
+    cap: Option<Decimal>,
+    book: Option<super::exec_book::Book>,
+    seen: &mut Option<Worst>,
+    gas: Option<&mut Vec<Wasted>>,
+    remeasure: Option<crate::core::types::Remeasure>,
+    market: bool,
+) -> Result<TradeResult, OpError> {
+    trade_as(core, deal, v, a, &Cash::Base, side, qty, route, avg, plan_worst, cap, book, seen, gas, remeasure, market).await
+}
+
+/// Решение 770: бюджет чаевых ордера. Продажа на DEX за валюту возврата — с её курсом входа в сделку: выход обмена в ней, бюджет — в валюте сети. None —
+/// бюджета или курса нет: чаевых от прибыли не будет. Ошибок нет.
+fn tips(core: &Core, deal: &str, v: &VenueId, cash: &Cash) -> Option<ProfitBudget> {
+    let budget = tip_budget::current()?;
+    let Cash::Token(x) = cash else { return Some(budget) };
+    let one = lk(&core.inner.deals).get(deal)?.cash.as_ref()?.to_unit(v, &x.0, Decimal::ONE).ok()?;
+    (one > Decimal::ZERO).then(|| budget.sold_at(one))
 }
 
 /// Как trade, плюс по чему посчитана худшая цена последней попытки (решение 227: продажа пишет её в хронологию
@@ -108,11 +160,12 @@ pub async fn trade(
 /// заданная цена оценки (худшая цена отклонённого лимитного ордера), стакан заново не берётся.
 /// Ошибки: как trade; «стакан устарел» (worst.rs worst_order); покупка на бирже без худшего уровня плана.
 #[allow(clippy::too_many_arguments)]
-pub async fn trade_seen(
+pub async fn trade_as(
     core: &Core,
     deal: &str,
     v: &VenueId,
     a: &Asset,
+    cash: &Cash,
     side: Side,
     qty: Decimal,
     route: Option<DexRoute>,
@@ -139,8 +192,6 @@ pub async fn trade_seen(
         "Продажа"
     };
     let mut attempt = 0;
-    // Решение 770: валюта пары ордера — одна на все попытки (из сделки её возьмёт пакет П4.4).
-    let cash = crate::core::types::Cash::Base;
     // Решение 751: ордер по самому полному стакану — не дешевле цены порога на любой попытке; порога нет — решает человек.
     let floor = super::deep_book_rule::guard(book.as_ref(), plan_worst, remeasure.as_ref(), market)?;
     let plan_worst = plan_worst.or(floor);
@@ -177,7 +228,7 @@ pub async fn trade_seen(
                     (false, Some(p), None) if market => super::worst::of_plan(p),
                     (false, _, Some(b)) => super::worst::worst_of(v, &b, side, qty)?,
                     (false, _, None) => {
-                        let w = super::worst::worst_order(core, v, a, &cash, side, qty, avg).await;
+                        let w = super::worst::worst_order(core, v, a, cash, side, qty, avg).await;
                         // Решение 751: повтору обычного стакана не хватает — итог первой попытки, а не «глубины нет».
                         w.map_err(|e| refused.take().unwrap_or(e))?
                     }
@@ -235,6 +286,11 @@ pub async fn trade_seen(
                             } else {
                                 x.trade(req.clone())
                             };
+                            // Решение 770: продажа за валюту возврата — бюджет чаевых с её курсом.
+                            let job = match cash {
+                                Cash::Token(_) => Box::pin(tip_budget::scope(tips(core, deal, v, cash), job)),
+                                _ => job,
+                            };
                             crate::gateway::exit_scope::scope(Some(deal), job).await
                         } else {
                             super::cash_order::order(
@@ -249,8 +305,8 @@ pub async fn trade_seen(
                         // Решение 238 (ревью, п. 1): ордер биржи ушёл — снимок REST стакана пары и стороны больше не
                         // факт (IOC не исполнился или съел уровни снимка): следующая попытка — по свежему стакану.
                         if kind(core, v) == Ok(VenueKind::Cex) {
-                            super::exec_book::forget(core, v, a, &cash, side);
-                            super::deep_book::forget(core, v, a, &cash);
+                            super::exec_book::forget(core, v, a, cash, side);
+                            super::deep_book::forget(core, v, a, cash);
                         }
                         (Some(x), req, res)
                     }

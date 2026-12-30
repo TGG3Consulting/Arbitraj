@@ -291,8 +291,9 @@ fn final_budget(
                 reduced_buy = Some(reprice(expected, input)?);
             }
         }
-        (Side::Sell, Gross::Sell { proceeds }) => {
-            let delta = expected.checked_sub(proceeds)?;
+        (Side::Sell, Gross::Sell { proceeds, rate }) => {
+            // Решение 770: выход — в валюте продажи, бюджет — в валюте сети.
+            let delta = expected.checked_mul(rate)?.checked_sub(proceeds)?;
             budget.profit_usdt = budget.profit_usdt.checked_add(delta)?;
         }
         _ => return None,

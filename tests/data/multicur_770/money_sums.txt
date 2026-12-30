@@ -26,7 +26,7 @@ src/core/deal_cash/fact.rs | price_at | 2 | 0 | в D: перевод цены п
 src/core/deal_cash/fact.rs | sold_value | 1 | 0 | в D: перевод суммы исполнения
 src/core/drawdown_cash.rs | raw | 2 | 0 | сырое: выручка сделки на счёте в валюте пары; в D её переводит on_place, без K — остаётся сырой
 src/core/dust.rs | under_gas | 1 | 0 | не сумма: количество газовой монеты, а не деньги сделки
-src/core/executor.rs | run | 3 | 0 | текст: план, цена исполнения; опорная цена ордера — плана
+src/core/executor.rs | run | 1 | 0 | текст: цена исполнения
 src/core/fills.rs | charge | 0 | 2 | в D: деньги — по K входа, третья монета — живой ценой через K
 src/core/fills.rs | trade | 1 | 1 | в D: сумму продажи переводит proceeds_ledger.rs, комиссию в USDT — usdt_value
 src/core/gas_buy_plan.rs | plan | 3 | 0 | сырое: покупка газа: правила пары и лимит биржи
@@ -37,7 +37,6 @@ src/core/manual_price.rs | scenario_for | 2 | 0 | котировка: оценк
 src/core/manual_relay.rs | run | 1 | 0 | котировка: оценка продажи здесь, от двери
 src/core/manual_return.rs | return_locked | 0 | 2 | в D: доля вложенного и затрат прежней сделки
 src/core/precheck_dex_sell.rs | apply | 0 | 1 | не сумма: поле плана (Calc), а не сделки
-src/core/precheck_sell.rs | request | 1 | 0 | котировка: опорная цена проверки ордера
 src/core/prices.rs | compare_raw | 1 | 0 | котировка: цены сигнала: переводит prices.rs
 src/core/prices_math.rs | fee_usdt | 1 | 0 | котировка: цены сигнала
 src/core/prices_math.rs | quoted_prices | 4 | 0 | котировка: цены сигнала

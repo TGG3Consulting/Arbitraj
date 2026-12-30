@@ -11,13 +11,29 @@ mod t533_common;
 
 use arb::core::cash_return_hold::{held, held_except, spendable, suffix};
 use arb::core::deal::Step;
+use arb::core::precheck_balance::Read;
 use arb::core::types::*;
 use arb::core::{cash_holds, cash_return_hold_view, fund_book_core, limits, precheck_balance};
 use arb::storage::cex_funds::Bucket;
 use multicur_money_common::{accepted, core, d, deal, done, group, keep, lost, pending, retrying, way};
 use multicur_net_common::{BASE, Bot, ETHEREUM, big};
 use serde_json::json;
+use rust_decimal::Decimal;
 use t533_common::v;
+
+/// Валюта одна: свободно в валюте пары — то же число, и в запись прежней сборки оно не входит.
+fn one(free: Decimal, own: Decimal) -> Decimal {
+    assert_eq!(free, own);
+    free
+}
+
+/// Итог чтения баланса — видом прежней сборки.
+fn read(x: Result<Read, String>) -> String {
+    match x {
+        Ok(Read::Got { free, quote, own }) => format!("Ok(Got {{ free: {}, quote: {quote:?} }})", one(free, own)),
+        x => format!("{x:?}"),
+    }
+}
 
 fn same(name: &str, got: &[String]) {
     let got: String = got.iter().map(|l| l.clone() + "\n").collect();
@@ -52,8 +68,8 @@ fn run(name: &'static str, bot: Bot, new_base: bool, own: bool) {
                 let dir = to(at, "mexc");
                 let free = limits::buy_free(&core, &dir, acc).await;
                 out.push(format!("{what}: покупка {:?}", free.as_ref().map(|x| (&x.0, &x.1))));
-                out.push(format!("{what}: предел {:?}", limits::buy_cap(&core, &dir, d("700"), acc).await));
-                out.push(format!("{what}: предпроверка {:?}", precheck_balance::read(&core, &dir, acc).await));
+                out.push(format!("{what}: предел {:?}", limits::buy_cap(&core, &dir, d("700"), acc).await.map(|x| (x.cap, one(x.free, x.own), x.quote))));
+                out.push(format!("{what}: предпроверка {}", read(precheck_balance::read(&core, &dir, acc).await)));
                 for t in [cur, "XCOIN"] {
                     let s = fund_book_core::withdraw_scope(&core, "a1u", &v(at), acc, t);
                     out.push(format!("{what}: вывод {t} — чей {} чужое {}", s.relay, s.reserved));

@@ -213,3 +213,16 @@ relay.rs в разделе 12.3 стоит с пакетами П0.x, П8.1, П7
 | src/core/precheck.rs | `d71db5a775e8755e449d652cf4a266dfd5da48be830b5fd0f3be425466ebcf89` | `2653328408ac043685063c7cee64a42a3780dbcdb0f1083be35757043a1c248f` | предпроверка сторон и отдельный запрос удержаний — в области «чем платит покупка»; удержания сверяются со свободным в валюте пары |
 | src/core/precheck_balance.rs | `9ef91a8b3483b3d249e4a5610293125a7a1cf81ad35600a00bf20e9f2523dcd5` | `5ecd22937e0557480ae4074297e2afb1b78382212cce4919787dbfb2c268cf21` | Read::Got.own — свободное после резерва в валюте пары; нет K валюты пары — отказ |
 | src/core/precheck_withdraw.rs | `4d6d0f5f08cbbe87e7312fe599537608b76e1a338416c14cdc89a26b140bb421` | `a56448f99ff58742920f47798895ad6504c8fd04981304e76872fcee31e2009c` | удержания, свободное и сумма покупки — в валюте пары; полученное в другой валюте — отказ; удержание в другой монете — через K |
+
+## П4.4, часть 3 — ордер, предел, продажа до покупки и чаевые в валюте пары
+| Файл | Было | Стало | Почему |
+|---|---|---|---|
+| src/core/executor.rs | `056059ab1ea9300aa9ccf454c0ea5b453554cda36e2eadd8675896fbf0ae1b4b` | `ee44077c0d15af2599d7993178c17e755ccd73fed7f24bbb25ff8b1d3deda145` | покупка — через trade_ops.rs buy (валюта, цены и предел пары); строка о лимите — в валюте пары (limit_note); свободное в валюте пары — рядом с пределом |
+| src/core/trade_ops.rs | `559d87f4e7652650186b98c9f64b5bba0d1c7ab728af7f4c29b6c65eeafd8055` | `7f983ca11b9cdc19e0ef2f434e6ac7bf6cc9207f3c9bdf5a2cc3f4452b15dc21` | валюта пары — параметр trade и trade_as; trade_seen — обёртка с основной; buy — ордер по плану; бюджет чаевых при продаже за R получает курс входа |
+| src/core/costs_types.rs | `01e083db1de858a3808974913cc3b8fdcd801b344b5edb3f0980a8a5bee3bcb0` | `9f580914c6abe0ae8b6d00d02b3bd81852c99844cea3c3e417a8d2d0c2adfd66` | новые own_rate и own_order_cap; прежние поля и формулы не тронуты (разрешение судьи 30.12) |
+| src/core/precheck_sell.rs | `5ba8e3e4d3514ee045a39525b6937f3cef2ec2113721711375c662b92594a04b` | `15458a44704aa45b3333284d4657db4f3f436f4db077108fc73cef7986848072` | валюта и средняя цена запроса — пары, на DEX — маршрута плана |
+| src/core/precheck_dex_sell.rs | `8a35bf70312f272b5f992acbea2cd3b935164fee75328b6202ac109462172035` | `38315d558a286e7a500da0c89ad50588c908dc997faef83ead45ce2805834ec2` | выход симуляции за R переводится в валюту сети один раз |
+| src/core/precheck_dex_cut.rs | `8e5534bdaebdbfbfa929d3abfa31f87bb8c55aedad03ec546401c6e837b44e44` | `ddc6cf9740639d2e5f0a99b686f89a9169786870ced7fd5fef71094f8e276b15` | подпись прибыли — валюта сети плана |
+| src/core/precheck_hint.rs | `895e2eee924470a6fbde54161ca0e18fac826acefa60c14e33678932d5158fe7` | `e382f5ba2ee489850e8436fe0dd26d6cfb9b5de44ca412a0e579d40fe4eea90c` | строки стакана второй валюты — через K (ask.rs unit_rows) |
+| src/core/precheck_balance.rs | `5ecd22937e0557480ae4074297e2afb1b78382212cce4919787dbfb2c268cf21` | `007964f287b7b35663cc93be720921997f6345c5406a396d7edffb6fe3bc511c` | расчёт own — общей функцией limits.rs own_left |
+| src/core/precheck_withdraw.rs | `a56448f99ff58742920f47798895ad6504c8fd04981304e76872fcee31e2009c` | `6ec78e820f11935d5e0ad6a77c7f7c377a8d61754863cce4350adb0c06bdc28c` | покупка за вторую валюту без курсов: удержание в чужой монете — отказ (судья, С1) |

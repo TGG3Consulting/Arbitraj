@@ -12,12 +12,13 @@ mod multicur_two_common;
 use arb::core::costs::Calc;
 use arb::core::precheck_balance::{self, Bal, Cand, Read};
 use arb::core::precheck_fast::Opts;
-use arb::core::{precheck, precheck_withdraw};
+use arb::core::{executor, precheck, precheck_sell, precheck_withdraw, trade_ops};
 use arb::core::types::*;
 use deod_661_common::{COIN, d, v};
 use exec_range_common::alone;
 use multicur_guard_common::way;
 use multicur_two_common::{BASE, Two, until, usdc, ways};
+use rust_decimal::Decimal;
 use serde_json::json;
 
 /// Предпроверка: одновременные запросы, баланс — перед расчётом.
@@ -151,5 +152,106 @@ fn free_is_known_in_both_currencies() {
         let gone = || t.core().inner.cash_rates.all().get(&v("bingx")).is_none_or(|m| !m.contains_key("USDC"));
         until("K снят", gone).await;
         assert_eq!(precheck_balance::read(t.core(), &dir, None).await.unwrap_err(), "нет K для USDC на BingX");
+    });
+}
+
+/// Удержана третья монета, а курса валюты покупки нет: её цена в валюте сети к суммам в USDC не прибавляется — отказ (судья, С1). Проверка — та, что идёт
+/// и без чтения баланса перед расчётом. Удержание в самой валюте покупки курса не требует.
+#[test]
+fn held_coin_without_rate_is_refused() {
+    alone(async {
+        let t = Two::new("req-no-rate").await;
+        *t.d1.till.usdc.lock().unwrap() = d("250");
+        let dir = ways(usdc(), BASE);
+        let (c, _) = run(&t, &dir, fast(false, false)).await.unwrap();
+        let ask = async |asset: &str| {
+            hold(&t, asset, "1");
+            precheck_withdraw::check(t.core(), &dir, &c).await
+        };
+        assert_eq!((ask(COIN).await, ask("USDC").await), (Ok(()), Ok(())));
+        let set = async |name: &str, at: &str, x: serde_json::Value| t.d1.r.s.set(name, Some(at), x).await;
+        // K снят.
+        set("venue.quote_k", "bingx", json!([])).await;
+        until("K снят", || t.core().inner.cash_rates.all().get(&v("bingx")).is_none_or(|m| !m.contains_key("USDC"))).await;
+        let why = ask(COIN).await.unwrap_err();
+        assert!(why.contains("стоимость в USDC неизвестна (нет K для USDC на BingX)"), "{why}");
+        assert_eq!(ask("USDC").await, Ok(()));
+        // Курсов нет совсем: валюта сети не известна — у площадки DEX нет сети.
+        let core = t.core();
+        core.inner.deps.settings.set("dex.net_currency", arb::settings::scope::Scope::Venue("bsc_dex".into()), None, "тест").await.unwrap();
+        assert!(arb::core::net_cash::of_dir(core, &dir).is_err());
+        let why = ask(COIN).await.unwrap_err();
+        assert!(why.contains("курсов валют нет"), "{why}");
+        assert_eq!(ask("USDC").await, Ok(()));
+    });
+}
+
+/// Покупка плана `c` так, как её ставит исполнитель. Возвращает: запрос, дошедший до биржи, или текст отказа.
+async fn bought(t: &Two, dir: &Direction, c: &Calc, cap: &str, own: Option<Decimal>) -> Result<TradeRequest, String> {
+    let before = t.d1.till.buys.lock().unwrap().len();
+    let r = trade_ops::buy(t.core(), "770-BUY", dir, c, Some(c.own_buy_worst()), (d(cap), own), &mut vec![]).await;
+    let mut all = t.d1.till.buys.lock().unwrap().split_off(before);
+    match r {
+        Ok(_) => Ok(all.pop().expect("ордер")),
+        Err(e) => {
+            assert!(all.is_empty(), "отказ — без ордера");
+            Err(e.message)
+        }
+    }
+}
+
+/// Ордер покупки: пара — своя, лимит — худший уровень этой пары, а не он же в валюте сети. При K = 0,5 лимит в валюте сети был бы вдвое ниже рынка.
+#[test]
+fn order_limit_is_own_price() {
+    alone(async {
+        let t = Two::new("req-limit").await;
+        *t.d1.till.usdc.lock().unwrap() = d("250");
+        for (dir, note) in [(ways(usdc(), BASE), " USDC"), (way(), "")] {
+            let (c, _) = run(&t, &dir, fast(false, false)).await.unwrap();
+            let req = bought(&t, &dir, &c, "100", None).await.unwrap();
+            assert_eq!((&req.cash, req.worst_price.get(), req.qty), (&dir.buy_cash, d("0.0081"), c.qty));
+            // Хронология: обе цены — в валюте пары; тикер — только у пары не к валюте сети.
+            let avg = c.buy_quote.own_price();
+            assert!(avg.get() > d("0.0080") && avg.get() < d("0.0081"), "{avg}");
+            assert_eq!(executor::limit_note(&c), format!("Лимит покупки = худший уровень плана 0.0081{note} (план avg {avg}{note})"));
+        }
+    });
+}
+
+/// Предел ордера — в валюте пары: меньшее из бюджета по K плана и сырого свободного. 100 USDT — это 200 USDC.
+#[test]
+fn cap_is_checked_in_own() {
+    alone(async {
+        let t = Two::new("req-cap").await;
+        *t.d1.till.usdc.lock().unwrap() = d("250");
+        let dir = ways(usdc(), BASE);
+        let (c, _) = run(&t, &dir, fast(false, false)).await.unwrap();
+        assert!(c.own_spend_max() > d("190"));
+        assert_eq!(c.own_rate(), Some(("USDC", d("0.5"))));
+        let fee = |cap: &str| arb::core::costs_types::order_cap(d(cap), c.own_spend_max(), c.own_spend_fee());
+        for (cap, own, want) in [("100", None, "200"), ("100", Some(d("250")), "200"), ("100", Some(d("150")), "150"), ("90", Some(d("250")), "180")] {
+            assert_eq!(c.own_order_cap(d(cap), own), fee(want), "{cap} {own:?}");
+        }
+        bought(&t, &dir, &c, "100", Some(d("250"))).await.unwrap();
+        for (cap, own) in [("100", Some(d("150"))), ("90", Some(d("250")))] {
+            let why = bought(&t, &dir, &c, cap, own).await.unwrap_err();
+            assert!(why.contains("больше бюджета"), "{why}");
+        }
+        // Валюта одна — прежний предел, свободное в него уже вошло.
+        let (c, _) = run(&t, &way(), fast(false, false)).await.unwrap();
+        assert_eq!((c.own_rate(), c.own_order_cap(d("100"), Some(d("1")))), (None, c.order_cap(d("100"))));
+    });
+}
+
+/// Проверка ордера продажи на бирже: пара — направления, цена — её стакана.
+#[test]
+fn sale_request_is_for_its_pair() {
+    alone(async {
+        let t = Two::new("req-sale").await;
+        for dir in [ways(BASE, usdc()), way()] {
+            let c = t.calc(&dir, "9000").await;
+            let req = precheck_sell::request(t.core(), &dir, &c).unwrap();
+            assert_eq!((&req.cash, req.worst_price.get()), (&dir.sell_cash, d("0.0095")));
+        }
     });
 }

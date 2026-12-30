@@ -7,7 +7,9 @@ use std::time::Instant;
 #[derive(Debug, Clone, Copy)]
 pub enum Gross {
     Buy { cost: Decimal, min_pct: Decimal },
-    Sell { proceeds: Decimal },
+    /// Выручка плана — в валюте сети, как и весь бюджет; `rate` — сколько её стоит единица выхода обмена (решение 770: продажа на DEX за валюту
+    /// возврата R; за валюту сети — 1).
+    Sell { proceeds: Decimal, rate: Decimal },
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -30,6 +32,15 @@ impl ProfitBudget {
         self.profit_usdt = super::buy_bound::after_buy(self.profit_usdt, extra, paid)?;
         self.min_usdt = self.min_usdt.max(paid.checked_mul(min_pct)?.checked_div(Decimal::ONE_HUNDRED)?);
         Some(self)
+    }
+
+    /// Решение 770: выход обмена — в валюте, единица которой стоит `rate` валюты сети. Прочие суммы бюджета остаются в валюте сети: по ним считаются
+    /// ступени матрицы чаевых и цена газа. Покупка — без изменений. Ошибок нет.
+    pub fn sold_at(mut self, k: Decimal) -> Self {
+        if let Some(Gross::Sell { rate, .. }) = &mut self.planned_gross {
+            *rate = k;
+        }
+        self
     }
 
     pub fn deadline(received: chrono::DateTime<chrono::Utc>, limit: u64) -> Option<Instant> {

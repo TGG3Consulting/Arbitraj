@@ -25,7 +25,7 @@
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{CostKind, DexPresell, Direction, PresellOutcome, PresellShort};
+use crate::core::types::{Cash, CostKind, DexPresell, Direction, PresellOutcome, PresellShort};
 use crate::gateway::errors::ErrorCode;
 
 use super::costs::Calc;
@@ -152,6 +152,7 @@ async fn once(
             ));
         }
     };
+    let sold = in_net(&plan, &req.cash, &mut sim)?;
     // Решение 242: пороги — как у расчёта (площадка + тип направления, иначе вся система).
     let (min_usd, min_pct) = super::venue_dir::thresholds_dir(core, d)?;
     // Задача t179 (решение 394): идут сделки монеты, чьи монеты будут проданы в тот же пул раньше нас, — симуляция
@@ -167,6 +168,7 @@ async fn once(
     }
     let trace = link();
     let mut text = summary(&plan, &sim, tax);
+    text.push_str(&sold);
     if raw_out != sim.out {
         text.push_str(&format!(
             "; выход симуляции до ограничения по идущим сделкам {} USDT",
@@ -185,6 +187,19 @@ async fn once(
     .await;
     *receipt = Some(trace);
     Ok(Once::Done(c))
+}
+
+/// Что делает: решение 770 — продажа за валюту возврата: выход симуляции в ней, а план — в валюте сети. Суммы симуляции переводятся здесь один раз, по
+/// курсам плана (K — биржи покупки: своих курсов у кошелька нет). Принимает: расчёт, валюту запроса, итог симуляции (меняется). Возвращает: дописку в
+/// журнал; продажа за валюту сети — пусто, суммы прежние. Ошибки: нет K.
+fn in_net(plan: &Calc, cash: &Cash, sim: &mut DexPresell) -> Result<String, String> {
+    let (Cash::Token(x), Some(money)) = (cash, &plan.cash) else { return Ok(String::new()) };
+    let Some(k) = money.unit.ratio(&plan.direction.buy_on, cash).map_err(|e| e.to_string())? else { return Ok(String::new()) };
+    let raw = sim.out;
+    for sum in [&mut sim.out, &mut sim.expected].into_iter().chain(&mut sim.min_legs) {
+        *sum *= k;
+    }
+    Ok(format!("; продажа за {}: выход {} {}, курс {k}", x.0, raw.normalize(), x.0))
 }
 
 /// Что делает: пересчёт плана по выходу симуляции. Выручка = выход симуляции (после реального налога), средняя продажи =

@@ -63,17 +63,32 @@ pub async fn budget(core: &Core, cx: &DirCtx, mode: &super::dry::Mode) -> Result
 
 /// Предел списания покупки прямо перед ордером (решение 94): меньшее из бюджета плана и свободного баланса котируемой
 /// монеты на A, прочитанного сейчас одним запросом (решение 405 — за вычетом резерва возвратов USDT, cash_return_hold.rs).
-/// Принимает: ядро, направление, бюджет плана, счёт DEX сделки. Возвращает: (предел, свободно, тикер котируемой
-/// монеты). Ошибки: не задан venue.quote_asset у A, сбой балансов, свободно 0 (с резервом — сумма и сделки резерва).
+/// Принимает: ядро, направление, бюджет плана, счёт DEX сделки. Возвращает: Cap. Ошибки: не задан venue.quote_asset у A, сбой балансов, свободно 0 (с резервом — сумма и сделки резерва).
 pub async fn buy_cap(
     core: &Core,
     d: &crate::core::types::Direction,
     budget: Decimal,
     acc: Option<&crate::core::types::DexAccountId>,
-) -> Result<(Decimal, Decimal, String), String> {
+) -> Result<Cap, String> {
     let (free, quote, h) = buy_free(core, d, acc).await?;
     let budget = if free <= Decimal::ZERO { own_budget(core, d, budget) } else { budget };
-    cap_of(&d.buy_on, budget, (free, quote), &h)
+    let own = own_left(free, &h);
+    let (cap, free, quote) = cap_of(&d.buy_on, budget, (free, quote), &h)?;
+    Ok(Cap { cap, free, quote, own })
+}
+
+/// Предел списания покупки: он и свободно — в валюте сети, её тикер; `own` — то же свободно, как его держит биржа, в валюте пары (решение 770).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Cap {
+    pub cap: Decimal,
+    pub free: Decimal,
+    pub quote: String,
+    pub own: Decimal,
+}
+
+/// Свободное после резерва в валюте пары — по прочитанному buy_free. Принимает: его свободное, резерв. Ошибок нет.
+pub(super) fn own_left(free: Decimal, h: &super::cash_return_hold::Held) -> Decimal {
+    h.free.map_or(free, |raw| super::cash_return_hold::spendable(raw, h))
 }
 
 /// Множитель валюты пары покупки в валюту сети и её тикер. None — это она и есть или списка валют у биржи нет. Ошибки: текст — нет K, валюта

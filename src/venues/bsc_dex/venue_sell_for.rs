@@ -7,7 +7,8 @@
 //! - R — только из промежуточных монет сети (К9): её пулы читаются, налог проверен. Нет — причина «добавьте … в промежуточные».
 //! - Перед отправкой — те же проверки прежних ордеров и живых подписей, что у продажи за D (settled): одна монета дважды не продаётся.
 //! - Разбор исхода (resolve) от настроек не зависит.
-//! - Бюджета прибыли для чаевых нет: он в D. Канал получает свои постоянные чаевые (channel.tip_bnb) или обмен идёт без них.
+//! - Чаевые от прибыли — как у продажи за D: бюджет ядра остаётся в D, а курс R несёт сам (gateway/tip_budget.rs sold_at): выход обмена переводится
+//!   один раз (swap_send.rs, executor/trade.rs). Курса в ядре нет — бюджета нет, остаются постоянные чаевые канала.
 //! - Память котировок подбора и отпечаток сигнала — про D: для R их нет (venue.rs quote_for_size, signal_epoch).
 //! - Адрес R — сама D: обычная продажа (None). Покупка за R — отказ: на DEX бот покупает за валюту сети.
 //!
@@ -56,7 +57,6 @@ pub(super) async fn trade(p: &Parts, q: &Quoting, req: TradeRequest) -> GatewayR
     let asked = req.clone();
     let env = p.env();
     let run = async {
-        // Бюджет прибыли ядра — в D, а выход обмена — в R, и K адаптер не знает: чаевых от прибыли у такой продажи нет, остаются постоянные канала.
         let sell = async {
             if let Some(done) = settled(p, &req).await? {
                 return Ok(done);
@@ -64,8 +64,7 @@ pub(super) async fn trade(p: &Parts, q: &Quoting, req: TradeRequest) -> GatewayR
             own(p, &req)?;
             Box::pin(exec::trade::trade(q, &env, &p.nonces, req)).await
         };
-        let work = Box::pin(crate::gateway::tip_budget::scope(None, sell));
-        let r = super::send::legacy_tip::scope(&asked, work).await;
+        let r = super::send::legacy_tip::scope(&asked, Box::pin(sell)).await;
         exec::balance_fact::apply(&q.ctx, &q.tokens, r).await
     };
     let r = scope(Class::Trade, run).await.map_err(resolve::attach);

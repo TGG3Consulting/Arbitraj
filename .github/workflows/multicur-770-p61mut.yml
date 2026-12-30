@@ -1,0 +1,31 @@
+# Временная ветка test/multicur-snap-770 решения 770 (не вливать): два теста сети денег.
+name: Multicur 770 p61-mut
+on:
+  push:
+    branches: ["test/multicur-snap-770"]
+env:
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
+jobs:
+  guard:
+    name: ${{ matrix.m }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 30
+      matrix:
+        m: ["00-base", "lib-base", "01-swap-not-in-progress", "02-swap-finished", "03-hold-take-lost", "04-hold-without-expect", "05-hold-all-given", "06-human-swap-silent", "07-swap-offers-relay", "08-swap-frees-net", "09-sent-equal-by-kind", "10-put-by-venue", "11-put-loses-currency", "12-key-without-number", "13-parse-drops-number", "14-key-first-by-venue", "15-mark-first-part", "16-mark-wipes-venue", "17-attempt-wipes-venue", "18-finished-wipes-venue", "19-accepted-any-number", "20-accepted-any-currency", "21-accepted-unsigned", "22-hash-of-any-part", "23-input-from-each-part", "25-view-one-currency", "26-view-key-first-of-venue", "27-doubt-by-venue", "28-doubt-unsigned", "29-doubt-never-cleared", "30-unasked-may-be-sent", "31-restart-drops-number", "32-relay-id-without-number", "33-first-number-allowed", "34-zero-number-allowed", "35-swap-is-relay", "36-new-kind-first", "37-new-kinds-unknown", "38-withdraw-new-unknown", "39-withdraw-swap-known", "40-feed-forgets-swap", "41-busy-forgets-swap", "42-drawdown-swap-whole", "43-close-first-of-venue", "44-variant-outside", "45-any-arm-at-home", "46-mark-repeats", "47-kucoin-own-mark", "48-htx-own-mark", "49-order-takes-mark", "50-old-text", "51-old-field-written", "52-new-reason-any", "53-claim-ignores-count", "56-swap-at-home-is-own", "57-home-swap-costs-nothing", "58-snap-counts-coming", "59-input-filter-back", "60-old-holder", "61-any-part-marks-input", "62-any-part-ends-input", "63-no-retry-for-any-part", "64-human-swap-not-sent", "65-swap-doubt-marks-relay", "66-claim-by-venue", "67-book-resumes-first", "68-order-id-is-mark", "lib-54-mark-repeats", "lib-55-incident-any"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: multicur-770
+      - run: sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
+      - run: git apply mut/${{ matrix.m }}.patch
+      - if: ${{ !startsWith(matrix.m, 'lib') }}
+        run: cargo test --locked --no-fail-fast --test multicur_state_770 --test multicur_old_db_770 --test return_state_guard_770 --test multicur_money_770 --test multicur_money_single_770 --test multicur_order_id_770 --test multicur_order_bytes_770 --test multicur_json_770 --test multicur_ledger_770 --test multicur_ledger_single_770 --test multicur_drawdown_770 --test multicur_drawdown_single_770 --test cash_return_drift_770 --test core_piece_drift_770 --test core_coin_reentry_t179 --test core_transfer_doubt_611 --test core_transfer_refusal_611 --test core_return_press_624 --test core_return_restart_624 --test core_usdt_return_retry --test core_usdt_return_manual --test core_usdt_return_close --test core_sold_safe_587 --test core_sold_money_587 --test core_sold_fixes_587 --test core_deal_accounting_236 --test core_usdt_return_split --test binance_withdraw_after_sale --test telegram_second_ask_613 --test cash_base_guard_770 --test money_sums_guard_770 --test cash_tag_guard_770 --test sell_band_guard_521 --test settings_before_send_guard
+      - if: ${{ startsWith(matrix.m, 'lib') }}
+        run: cargo test --locked --lib -- cash_ attempt_ms duty relay_ deal_ proceeds withdraw cex_funds order_rules

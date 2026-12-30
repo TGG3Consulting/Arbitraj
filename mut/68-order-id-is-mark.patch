@@ -1,0 +1,12 @@
+--- a/src/venues/binance/order_rules.rs
++++ b/src/venues/binance/order_rules.rs
+@@ -205,8 +205,7 @@
+ /// Свой ID ордера (решение 114): метка попытки (мс, 9 цифр) в начале, номер сделки — для поиска. Принимает: покупка
+ /// ли, ID сделки. Возвращает: буквы, цифры и «_», не длиннее MAX_CLIENT_ID. Ошибок нет.
+ pub fn client_id(buy: bool, deal_id: &str) -> String {
+-    let attempt = chrono::Utc::now()
+-        .timestamp_millis()
++    let attempt = crate::gateway::attempt_ms::next()
+         .rem_euclid(1_000_000_000);
+     format!("{}{attempt:09}_{deal_id}", if buy { "b" } else { "s" })
+         .chars()

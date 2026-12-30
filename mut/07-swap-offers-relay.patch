@@ -1,0 +1,14 @@
+--- a/src/core/cash_return_state/converting.rs
++++ b/src/core/cash_return_state/converting.rs
+@@ -302,9 +302,9 @@
+     /// Доступна ли кнопка. Ошибок нет.
+     pub fn can_press(&self, b: Button) -> bool {
+         match self {
+-            Self::NotReturned { .. } => b == Button::Return,
++            Self::NotReturned { .. } | Self::Converting { .. } => b == Button::Return,
+             Self::Retrying { .. } => b == Button::Retry,
+-            Self::Pending { .. } | Self::Converting { .. } | Self::Done { .. } | Self::Manual { .. } => false,
++            Self::Pending { .. } | Self::Done { .. } | Self::Manual { .. } => false,
+         }
+     }
+ 

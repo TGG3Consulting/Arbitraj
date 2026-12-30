@@ -1,0 +1,11 @@
+--- a/src/core/cash_accepted.rs
++++ b/src/core/cash_accepted.rs
+@@ -88,7 +88,7 @@
+         };
+         // Ревью 6, Н1: запись части ЗАМЕНЯЕТСЯ (у части на площадке — одна текущая попытка): прежние записи этой
+         // площадки — от прошлых попыток или законченных кусков — снимаются.
+-        d.usdt_accepted.retain(|a| a.spot() != spot);
++        d.usdt_accepted.retain(|a| a.from != *from);
+         d.usdt_accepted.push(Accepted {
+             relay: relay.to_string(),
+             from: from.clone(),

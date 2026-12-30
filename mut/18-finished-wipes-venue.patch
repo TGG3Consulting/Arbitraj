@@ -1,0 +1,11 @@
+--- a/src/core/cash_accepted.rs
++++ b/src/core/cash_accepted.rs
+@@ -159,7 +159,7 @@
+ /// Что делает: часть закончена («вернулись», «перегнано вручную») — записи этой площадки не нужны (вызывается под
+ /// замком учёта в cash_return_state::set, перед сохранением). Принимает: сделку, место части. Ошибок нет.
+ pub fn forget_finished(d: &mut Deal, spot: &Spot) {
+-    d.usdt_accepted.retain(|a| a.spot() != *spot);
++    d.usdt_accepted.retain(|a| a.from != spot.at);
+ }
+ 
+ /// Что делает: сколько уже списано площадкой по части сделки (принятые выводы её перегонов при той же

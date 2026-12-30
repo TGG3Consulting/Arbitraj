@@ -1,0 +1,11 @@
+--- a/src/core/manual_own/human_hold.rs
++++ b/src/core/manual_own/human_hold.rs
+@@ -164,7 +164,7 @@
+     let (v, main) = (&spot.at, main_of(core, &spot.at));
+     let mut deals = lk(&core.inner.deals);
+     let d = deals.get_mut(deal)?;
+-    if !holder(d, spot, &main) || sum_at(d, v) <= Decimal::ZERO || d.human_sales.iter().any(|h| h.venue == *v && h.seen) {
++    if (!holder(d, spot, &main) && main.is_empty()) || sum_at(d, v) <= Decimal::ZERO || d.human_sales.iter().any(|h| h.venue == *v && h.seen) {
+         return None;
+     }
+     mark(d, v, false, Some(false));

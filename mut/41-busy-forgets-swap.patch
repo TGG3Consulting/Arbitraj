@@ -1,0 +1,11 @@
+--- a/src/core/deposit_warm_busy.rs
++++ b/src/core/deposit_warm_busy.rs
+@@ -65,7 +65,7 @@
+                     b.add(to);
+                 }
+                 if let Label::Swaps { at, .. } = p.label() {
+-                    b.add(at);
++                    let _ = at;
+                 }
+             }
+         }

@@ -1,0 +1,11 @@
+--- a/src/core/drawdown_pending.rs
++++ b/src/core/drawdown_pending.rs
+@@ -116,7 +116,7 @@
+     if !matches!(d.step, Step::Closed | Step::TakenOver) {
+         return Decimal::ZERO;
+     }
+-    let left = left(d, true);
++    let left = left(d, false);
+     let total = wait(d)
+         + super::cash_return_parts::all(d)
+             .into_iter()

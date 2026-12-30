@@ -1,0 +1,11 @@
+--- a/src/core/cash_return_hold_view.rs
++++ b/src/core/cash_return_hold_view.rs
+@@ -76,7 +76,7 @@
+ fn not_returned_key(core: &Core, deal: &str, spot: Option<&Spot>) -> Option<String> {
+     let deals = lk(&core.inner.deals);
+     let d = deals.get(deal)?;
+-    let p = super::cash_return_parts::part(d, spot?).filter(|p| p.can_press(Button::Return))?;
++    let p = super::cash_return_parts::get(d, Some(&spot?.at)).filter(|p| p.can_press(Button::Return))?;
+     Some(super::cash_return_parts::key(d, p.spot()))
+ }
+ 

@@ -1,0 +1,11 @@
+--- a/src/core/cash_return_deal.rs
++++ b/src/core/cash_return_deal.rs
+@@ -126,7 +126,7 @@
+         };
+         let unit = cur.clone().unwrap_or_else(|| super::quote_unit::of(core, &from));
+         // Валюта части не важна: её сумма уже включает ввод человека (cash_return_parts.rs amount_at), и сомнение о нём ведёт к человеку, а не к отправке.
+-        let doubt = || super::manual_own::human_sale::block(deal, &from, amount, &unit);
++        let doubt = || super::manual_own::human_sale::block(deal, &from, amount, &unit).filter(|_| cur.as_ref().is_none_or(|c| *c == super::manual_own::human_sale::main_of(core, &from)));
+         if let Some(why) = return_block(core, deal, &from, &to).or_else(doubt) {
+             not_returned_in(core, deal, (amount, cur), &from, st::Why::unsent(&why)).await;
+             continue;

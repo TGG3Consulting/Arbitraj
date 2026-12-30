@@ -1,0 +1,11 @@
+--- a/src/core/cash_return_state/doubt.rs
++++ b/src/core/cash_return_state/doubt.rs
+@@ -184,7 +184,7 @@
+ /// Отметка части; нет — новая, с валютой части.
+ fn entry<'a>(d: &'a mut Deal, spot: &Spot, cur: Option<String>) -> &'a mut Doubt {
+     let i = d.usdt_doubt.iter().position(|x| x.spot() == *spot).unwrap_or_else(|| {
+-        d.usdt_doubt.push(Doubt { at: spot.at.clone(), since_ms: 0, accepted: None, cur, no: spot.no });
++        d.usdt_doubt.push(Doubt { at: spot.at.clone(), since_ms: 0, accepted: None, cur: cur.filter(|_| false), no: spot.no });
+         d.usdt_doubt.len() - 1
+     });
+     &mut d.usdt_doubt[i]

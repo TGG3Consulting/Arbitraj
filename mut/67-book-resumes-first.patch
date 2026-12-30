@@ -1,0 +1,12 @@
+--- a/src/core/fund_book_cmd.rs
++++ b/src/core/fund_book_cmd.rs
+@@ -100,7 +100,8 @@
+     let found = lk(&core.inner.deals).get(&key.relay).and_then(|d| {
+         let here: Vec<_> = super::cash_return_parts::all(d).into_iter().filter(|p| p.venue() == &at).collect();
+         let own = here.iter().find(|p| !p.finished() && p.cur().is_none_or(|c| c == key.ticker));
+-        let p = own.or(here.first())?;
++        let _ = own;
++        let p = here.first()?;
+         Some((p.cur().map(str::to_string), p.spot().no))
+     });
+     let (cur, no) = found.unwrap_or_default();

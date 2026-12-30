@@ -1,0 +1,11 @@
+--- a/src/core/manual_own/human_sale.rs
++++ b/src/core/manual_own/human_sale.rs
+@@ -69,7 +69,7 @@
+     let here: Vec<_> = crate::core::cash_return_parts::all(d).into_iter().filter(|p| *p.venue() == spot.at).collect();
+     let first = |all: &[&crate::core::cash_return_state::UsdtReturn]| all.iter().map(|p| p.spot().no).min();
+     let main: Vec<_> = here.iter().copied().filter(|p| p.cur().is_none_or(|c| c == main)).collect();
+-    first(&main).or_else(|| first(&here)).unwrap_or_default() == spot.no
++    if here.is_empty() { spot.no.is_none() } else { first(&main) == Some(spot.no) }
+ }
+ 
+ /// Основная валюта площадки, в которой ввод: у биржи со списком валют — закреплённая, иначе нынешняя. Ошибок нет.

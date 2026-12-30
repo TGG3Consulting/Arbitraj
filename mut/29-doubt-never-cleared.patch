@@ -1,0 +1,11 @@
+--- a/src/core/cash_return_state/doubt.rs
++++ b/src/core/cash_return_state/doubt.rs
+@@ -165,7 +165,7 @@
+ pub fn track(d: &mut Deal, state: &mut UsdtReturn) {
+     let (spot, cur) = (state.spot(), state.cur().map(str::to_string));
+     if state.finished() {
+-        return d.usdt_doubt.retain(|x| x.spot() != spot);
++        return d.usdt_doubt.retain(|x| x.spot() != spot || x.no.is_some());
+     }
+     let before = found(d, &spot).is_some() || part(d, &spot).is_some_and(relay_maybe_sent);
+     if let UsdtReturn::NotReturned { maybe_sent, .. } = state {

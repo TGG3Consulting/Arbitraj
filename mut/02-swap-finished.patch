@@ -1,0 +1,13 @@
+--- a/src/core/cash_return_state/converting.rs
++++ b/src/core/cash_return_state/converting.rs
+@@ -237,8 +237,8 @@
+     /// Часть закончена: вернулись или перегнано вручную. Ошибок нет.
+     pub fn finished(&self) -> bool {
+         match self {
+-            Self::Done { .. } | Self::Manual { .. } => true,
+-            Self::Pending { .. } | Self::Retrying { .. } | Self::Converting { .. } | Self::NotReturned { .. } => false,
++            Self::Done { .. } | Self::Manual { .. } | Self::Converting { .. } => true,
++            Self::Pending { .. } | Self::Retrying { .. } | Self::NotReturned { .. } => false,
+         }
+     }
+ 

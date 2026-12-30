@@ -1,0 +1,11 @@
+--- a/src/core/cash_return_hold.rs
++++ b/src/core/cash_return_hold.rs
+@@ -173,7 +173,7 @@
+             if sent {
+                 let (gone, ids) = super::cash_accepted::sent_of(d, p);
+                 // Решение 770: ввод человека — у одной части (human_sale.rs holder).
+-                let human = if human_sale::holder(d, &spot, money.main) { human_sale::unproven(d, venue) } else { Decimal::ZERO };
++                let human = if human_sale::holder(d, &spot, money.main) || !spot.at.0.is_empty() { human_sale::unproven(d, venue) } else { Decimal::ZERO };
+                 l.amount = (l.amount - gone - human).max(Decimal::ZERO);
+                 l.accepted = ids;
+             }

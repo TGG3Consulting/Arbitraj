@@ -1,0 +1,11 @@
+--- a/src/core/manual_cash.rs
++++ b/src/core/manual_cash.rs
+@@ -157,7 +157,7 @@
+         let Some(d) = deals.get(deal) else {
+             return Ok(None);
+         };
+-        let Some(p) = super::cash_return_parts::by_key(d, part.as_ref()) else {
++        let Some(p) = part.as_ref().map_or(d.usdt_return.as_ref(), |x| super::cash_return_parts::get(d, Some(&x.at))) else {
+             return Ok(None);
+         };
+         p.spot()

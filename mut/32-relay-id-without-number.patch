@@ -1,0 +1,11 @@
+--- a/src/core/relay_owner.rs
++++ b/src/core/relay_owner.rs
+@@ -45,7 +45,7 @@
+ pub fn relay_id(deal: &str, no: Option<u32>, tag: &str) -> String {
+     match no {
+         None => format!("{deal}{tag}"),
+-        Some(n) => format!("{deal}v{n}{tag}"),
++        Some(_) => format!("{deal}{tag}"),
+     }
+ }
+ 

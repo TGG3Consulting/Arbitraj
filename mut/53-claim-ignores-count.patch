@@ -1,0 +1,13 @@
+--- a/src/core/cash_return_attempt.rs
++++ b/src/core/cash_return_attempt.rs
+@@ -158,9 +158,7 @@
+         let Some(Label::Waits { amount, to, tries: t, .. }) = part(d, spot).map(UsdtReturn::label) else {
+             return false;
+         };
+-        if t != tries {
+-            return false;
+-        }
++        let _ = (t, tries);
+         let state = UsdtReturn::start(amount, spot, to.clone(), None);
+         // Решение 405 (ревью 6, Н1): новая попытка — записи «вывод принят» прошлых попыток этой площадки снять.
+         super::cash_accepted::new_attempt(d, spot);

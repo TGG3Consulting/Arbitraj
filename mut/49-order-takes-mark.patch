@@ -1,0 +1,11 @@
+--- a/src/venues/htx/order_rules.rs
++++ b/src/venues/htx/order_rules.rs
+@@ -157,7 +157,7 @@
+ /// Принимает: вид, номер сделки, предел длины. Возвращает: буквы, цифры, «_», «-» не длиннее max. Ошибок нет.
+ pub fn client_oid(kind: char, deal_id: &str, max: usize) -> String {
+     // Вывод — метка без повторов в процессе (решение 770); ордер — просто время, как раньше.
+-    let now = if kind == 'w' { crate::gateway::attempt_ms::next() } else { chrono::Utc::now().timestamp_millis() };
++    let now = if kind != 'q' { crate::gateway::attempt_ms::next() } else { chrono::Utc::now().timestamp_millis() };
+     let attempt = now.rem_euclid(1_000_000_000);
+     format!("{kind}{attempt:09}_{deal_id}")
+         .chars()

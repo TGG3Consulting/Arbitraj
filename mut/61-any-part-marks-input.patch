@@ -1,0 +1,11 @@
+--- a/src/core/manual_own/human_hold.rs
++++ b/src/core/manual_own/human_hold.rs
+@@ -47,7 +47,7 @@
+ fn put(core: &Core, deal: &str, spot: &Spot, seen: bool, hold: Option<bool>) {
+     let main = main_of(core, &spot.at);
+     if let Some(d) = lk(&core.inner.deals).get_mut(deal)
+-        && holder(d, spot, &main)
++        && (holder(d, spot, &main) || !main.is_empty())
+     {
+         mark(d, &spot.at, seen, hold);
+     }

@@ -1,0 +1,12 @@
+--- a/src/core/cash_return_state/converting.rs
++++ b/src/core/cash_return_state/converting.rs
+@@ -278,7 +278,8 @@
+                     Swap::Sent { expect, .. } => *expect,
+                     Swap::Ready { .. } | Swap::Refused { .. } | Swap::Human { .. } => Decimal::ZERO,
+                 };
+-                let give = Money { at, cur: Some(give), amount: (*amount - *given).max(Decimal::ZERO), coming: Decimal::ZERO };
++                let _ = given;
++                let give = Money { at, cur: Some(give), amount: *amount, coming: Decimal::ZERO };
+                 vec![give, Money { at, cur: Some(take), amount: *got + expect, coming: expect }]
+             }
+             Self::Done { .. } | Self::Manual { .. } => vec![],

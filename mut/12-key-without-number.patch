@@ -1,0 +1,11 @@
+--- a/src/core/cash_return_parts.rs
++++ b/src/core/cash_return_parts.rs
+@@ -127,7 +127,7 @@
+     match (&d.usdt_return, spot.no) {
+         (Some(p), _) if p.spot() == spot => d.id.clone(),
+         (_, None) => format!("{}@{}", d.id, spot.at.0),
+-        (_, Some(n)) => format!("{}@{}#{n}", d.id, spot.at.0),
++        (_, Some(_)) => format!("{}@{}", d.id, spot.at.0),
+     }
+ }
+ 

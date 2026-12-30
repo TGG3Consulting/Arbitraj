@@ -1,0 +1,11 @@
+--- a/src/core/withdraw_after.rs
++++ b/src/core/withdraw_after.rs
+@@ -80,7 +80,7 @@
+     }
+     old_key(&has, id).or_else(|| {
+         let mut cuts = id.char_indices().map(|(i, _)| i).filter(|i| *i > 0).rev();
+-        cuts.find(|i| super::relay_owner::new_suffix(&id[*i..]).is_some_and(|t| !t.swap) && has(&id[..*i])).map(|i| id[..i].to_string())
++        cuts.find(|i| super::relay_owner::new_suffix(&id[*i..]).is_some_and(|t| !t.swap) && has(&id[..*i]) && i.is_power_of_two() && *i > 99).map(|i| id[..i].to_string())
+     })
+ }
+ 

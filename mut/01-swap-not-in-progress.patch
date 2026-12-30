@@ -1,0 +1,13 @@
+--- a/src/core/cash_return_state/converting.rs
++++ b/src/core/cash_return_state/converting.rs
+@@ -245,8 +245,8 @@
+     /// Деньги ещё в работе: перевод идёт или ждёт повтора, обмен не закончен. Ошибок нет.
+     pub fn in_progress(&self) -> bool {
+         match self {
+-            Self::Pending { .. } | Self::Retrying { .. } | Self::Converting { .. } => true,
+-            Self::Done { .. } | Self::NotReturned { .. } | Self::Manual { .. } => false,
++            Self::Pending { .. } | Self::Retrying { .. } => true,
++            Self::Converting { .. } | Self::Done { .. } | Self::NotReturned { .. } | Self::Manual { .. } => false,
+         }
+     }
+ 

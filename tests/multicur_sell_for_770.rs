@@ -12,7 +12,7 @@ mod stack_depth;
 
 use alloy::consensus::{Transaction, TxEnvelope};
 use alloy::eips::eip2718::Decodable2718;
-use alloy_primitives::{U256, hex};
+use alloy_primitives::{Address, U256, hex};
 use arb::core::types::{Cash, Pair, PresellOutcome, Side, TradeRequest};
 use arb::gateway::contract::Venue;
 use arb::gateway::errors::ErrorCode;
@@ -109,8 +109,11 @@ async fn sold_through_net(way: Way) {
     assert_eq!((done.avg_price * done.filled_qty).round_dp(12), out.round_dp(12), "{way:?}: выручка — в BTCB");
     let sent = node.sent.lock().unwrap().clone();
     assert_eq!(sent.len(), 1, "{way:?}");
-    let to = TxEnvelope::decode_2718(&mut sent[0].as_slice()).unwrap().to();
-    assert_eq!(to == Some(EXECUTOR), way == Way::Executor);
+    let tx = TxEnvelope::decode_2718(&mut sent[0].as_slice()).unwrap();
+    assert_eq!(tx.to() == Some(EXECUTOR), way == Way::Executor);
+    let data = hex::encode(tx.input());
+    let first = |a: Address| data.find(&hex::encode(a)).expect("монета пути — в подписанной сделке");
+    assert!(first(CAKE) < first(BTCB), "{way:?}: продаётся монета, а не R");
 }
 
 /// Пул «монета — R» записан стороной R: продаётся всё равно монета, а не R.

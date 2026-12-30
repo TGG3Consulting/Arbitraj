@@ -175,6 +175,7 @@ fn find(code: &str) -> Option<(&'static str, &'static str)> {
         "usdt.relay_failed" => (STOP, "Перегон USDT не состоялся"),
         "fund.step_unknown" => (STOP, "Деньги сделки: итог перевода неизвестен"),
         "usdt.not_returned" => (WARN, "Выручка не вернулась на площадку покупки"),
+        "usdt.swap_waits" => (WARN, "Обмен выручки ждёт вас"),
         "wallet.added" => (INFO, "Кошелёк DEX добавлен"),
         "wallet.mapping_changed" => (INFO, "Привязка кошельков изменена"),
         "wallet.executor_deployed" => (OK, "Исполнитель кошелька развёрнут"),

@@ -34,6 +34,9 @@ pub enum Op {
 /// Ошибка по полю code ответа. Принимает: код, msg, операцию, сырой ответ. Возвращает: GatewayError.
 pub fn from_code(code: i64, msg: &str, op: Op, raw: &str) -> GatewayError {
     let unified = match code {
+        // Решение 770: «Duplicate order sent.» — ордер с этим newClientOrderId открыт (https://github.com/binance/binance-spot-api-docs/blob/master/errors.md).
+        // Узнаём по тексту: у −2010 причина только в msg.
+        _ if op == Op::Trade && msg.contains("Duplicate order sent") => ErrorCode::DuplicateOrderId,
         -1022 | -2014 => ErrorCode::InvalidCredentials,
         // −2015 «Invalid API-key, IP, or permissions for action»: ключ, IP или права — точная причина в msg.
         -2015 | -1002 => ErrorCode::InsufficientPermissions,

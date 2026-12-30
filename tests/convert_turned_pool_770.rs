@@ -62,6 +62,12 @@ fn pool_recorded_on_the_currency_side() {
     on_worker(converts(Way::EvenTurned, 1));
 }
 
+/// Газ обмена переводится в валюту обмена и по пулу, записанному ею.
+#[test]
+fn gas_by_pool_recorded_on_the_currency_side() {
+    on_worker(converts(Way::EvenGas, 1));
+}
+
 #[test]
 fn two_pools_with_the_last_on_the_currency_side() {
     on_worker(converts(Way::EvenTwo, 2));

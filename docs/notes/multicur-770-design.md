@@ -1350,6 +1350,17 @@ cash_order_prepare.rs, fund_book_core.rs (`close` с тикером), fund_book_
 exec/presell.rs, exec/verify_gate.rs, exec/dry_swap.rs, exec/swap_send.rs; core: tip_budget.rs, tip_reprice.rs, channel_cost_rate.rs, remeasure.rs. Тест `tests/multicur_dex_out_770.rs`: `quote_for_r_is_not_cached_as_d`,
 `minimum_is_in_r`, `foreign_sources_are_skipped_with_reason`, `sale_for_d_unchanged`. Чаевые: `k_once: row_18_tips` — tip_budget.rs:78 и channel_cost_rate.rs:72 сейчас берут только биржи с V = D; выход: `row_20_floor` (remeasure.rs:68).
 
+**Уточнено в П4.3.**
+- **Подпись валюты продажи** меняется там, где она попадает в расчёт, проверку или текст: quote/mod.rs, exec/{trade, presell, verify_gate, dry_paths, dry_swap}.rs, exec/executor/trade.rs. Проверки «валюта — нативная монета сети» (exec/market_plan.rs, trade_direct.rs, dry_build_once.rs,
+  executor/trade.rs, quote/pick.rs) сверяют подпись **и** адрес: у R они дают «нет» и с прежней подписью, поэтому не тронуты.
+- **Глубина, граф и газ путей — в D** (`Tokens::home`): иначе общая книга глубин и граф пересчитывались бы при каждой смене валюты котировки, и продажа за D тоже бы их ждала.
+- Прямой режим маршрута (без графа) путь «монета — D — R» не находит: пулы пары в реестре записаны одной стороной. Цена за R тогда — по прямым пулам, не лучше настоящей.
+- **Бюджет прибыли для чаевых** при продаже за R не передаётся (exec/swap_send.rs `router_budget`): выход в R, бюджет в D, K адаптер не знает; чаевые — по настройкам канала.
+- **Верх курса** (`rate_bound`), отпечаток сигнала и память подбора у продажи за R не действуют: они посчитаны в D.
+- **Выбор валюты продажи** стоит перед финальной котировкой (cash_route_final.rs), на каждой её попытке — на своём объёме. Пока стоит замок (П7.5) и есть прямой возврат, других валют продажи нет.
+- tip_reprice.rs не менялся: он считает покупку на DEX за D, выход — на бирже, а его маршрут и K уже из контекста плана (П4.2).
+- Тест `row_18_tips` проверяет tip_budget.rs `admitted` и gas_cash.rs `price` (её зовёт channel_cost_rate.rs).
+
 **П2.4. Свой ID от ядра.**
 - gateway/contract.rs: `prepare_order` (по умолчанию `NotApplicable`; CoinEx остаётся с ним — маршрута с обменом на ней нет), `order_proof()` (по умолчанию `None` → человек); gateway/errors.rs: `DuplicateOrderId`.
 - У 13 бирж: order_rules.rs и trade.rs — взять `req.client_id`; errors.rs — код дубля (семь бирж из 6.6); mod.rs — `order_proof()` по таблице 6.6 со ссылкой на страницу в шапке файла.

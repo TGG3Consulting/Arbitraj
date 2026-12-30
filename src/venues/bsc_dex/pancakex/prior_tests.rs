@@ -304,43 +304,48 @@ async fn filled_order_is_given_in_its_own_currency() {
     let profiles: Value = serde_json::from_str(include_str!("../../../../tests/data/first_run_dex_2026-11-26/pancakex_profiles.json")).unwrap();
     let domain = profiles["base"]["permit_domain"].clone();
     let time = t.deadline - 60;
+    let one = move |q: &Value| {
+        let p = &q["params"];
+        let result = match q["method"].as_str().unwrap() {
+            "eth_chainId" => json!("0x2105"),
+            "eth_blockNumber" => json!("0x6e"),
+            "eth_getBlockByNumber" => {
+                let n = p[0].as_str().and_then(|s| u64::from_str_radix(s.trim_start_matches("0x"), 16).ok()).unwrap_or(110);
+                json!({"hash": id(n), "number": format!("{n:#x}"), "timestamp": format!("{time:#x}"), "parentHash": id(n - 1), "transactions": [hash]})
+            }
+            "eth_getCode" => json!("0x60"),
+            "eth_getStorageAt" if p[0] == json!(router) => json!(implementation.into_word()),
+            "eth_getStorageAt" => json!(B256::ZERO),
+            // Роли роутера и Permit2 — по первым байтам вызова.
+            "eth_call" => {
+                let data = p[0]["data"].as_str().unwrap().to_string();
+                let is = |name: &str| data.starts_with(&alloy_primitives::hex::encode_prefixed(&keccak256(name)[..4]));
+                if is("DOMAIN_SEPARATOR()") {
+                    domain.clone()
+                } else if is("permit2()") {
+                    json!(permit.into_word())
+                } else if is("exclusiveDutchReactor()") {
+                    json!(v1.into_word())
+                } else {
+                    panic!("лишний вызов {data}")
+                }
+            }
+            "eth_getLogs" if p[0]["topics"][0] == json!(Fill::SIGNATURE_HASH) => json!([logs[0]]),
+            "eth_getLogs" => json!([]),
+            "eth_getTransactionByHash" => json!({"hash": hash, "from": filler, "blockHash": id(block), "nonce": "0x1"}),
+            "eth_getTransactionReceipt" => json!({"transactionHash": hash, "blockHash": id(block), "blockNumber": format!("{block:#x}"), "transactionIndex": "0x0",
+                "status": "0x1", "from": filler, "to": router, "gasUsed": "0x1", "effectiveGasPrice": "0x1", "l1Fee": "0x0", "logs": logs}),
+            x => panic!("лишний запрос {x}"),
+        };
+        json!({"jsonrpc": "2.0", "id": q["id"], "result": result})
+    };
+    // Узел бота спрашивает и по одному, и пакетом.
     let answer = move |Json(q): Json<Value>| {
-        let (logs, domain) = (logs.clone(), domain.clone());
-        async move {
-            let p = &q["params"];
-            let result = match q["method"].as_str().unwrap() {
-                "eth_chainId" => json!("0x2105"),
-                "eth_blockNumber" => json!("0x6e"),
-                "eth_getBlockByNumber" => {
-                    let n = p[0].as_str().and_then(|s| u64::from_str_radix(s.trim_start_matches("0x"), 16).ok()).unwrap_or(110);
-                    json!({"hash": id(n), "number": format!("{n:#x}"), "timestamp": format!("{time:#x}"), "parentHash": id(n - 1), "transactions": [hash]})
-                }
-                "eth_getCode" => json!("0x60"),
-                "eth_getStorageAt" if p[0] == json!(router) => json!(implementation.into_word()),
-                "eth_getStorageAt" => json!(B256::ZERO),
-                // Роли роутера и Permit2 — по первым байтам вызова.
-                "eth_call" => {
-                    let data = p[0]["data"].as_str().unwrap().to_string();
-                    let is = |name: &str| data.starts_with(&alloy_primitives::hex::encode_prefixed(&keccak256(name)[..4]));
-                    if is("DOMAIN_SEPARATOR()") {
-                        domain
-                    } else if is("permit2()") {
-                        json!(permit.into_word())
-                    } else if is("exclusiveDutchReactor()") {
-                        json!(v1.into_word())
-                    } else {
-                        panic!("лишний вызов {data}")
-                    }
-                }
-                "eth_getLogs" if p[0]["topics"][0] == json!(Fill::SIGNATURE_HASH) => json!([logs[0]]),
-                "eth_getLogs" => json!([]),
-                "eth_getTransactionByHash" => json!({"hash": hash, "from": filler, "blockHash": id(block), "nonce": "0x1"}),
-                "eth_getTransactionReceipt" => json!({"transactionHash": hash, "blockHash": id(block), "blockNumber": format!("{block:#x}"), "transactionIndex": "0x0",
-                    "status": "0x1", "from": filler, "to": router, "gasUsed": "0x1", "effectiveGasPrice": "0x1", "l1Fee": "0x0", "logs": logs}),
-                x => panic!("лишний запрос {x}"),
-            };
-            Json(json!({"jsonrpc": "2.0", "id": q["id"], "result": result}))
-        }
+        let out = match &q {
+            Value::Array(all) => all.iter().map(&one).collect(),
+            q => one(q),
+        };
+        async move { Json(out) }
     };
     let sock = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/", sock.local_addr().unwrap());

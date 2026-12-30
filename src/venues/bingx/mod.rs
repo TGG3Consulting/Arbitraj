@@ -345,18 +345,6 @@ impl Venue for Bingx {
         market_sell::sell(&self.ctx, &self.symbols, req, top).await
     }
 
-    /// Решение 770: recvWindow — не больше 5000 мс; поиск по своему ID — 2 часа: https://github.com/bingx-api/api-ai-skills/blob/main/skills/spot-trade/api-reference.md
-    fn order_proof(&self) -> Option<crate::gateway::order_proof::OrderProof> {
-        Some(crate::gateway::order_proof::OrderProof::new(5, 5, 2))
-    }
-
-    /// Решение 770: ордер обмена до отправки — trade.rs prepare.
-    async fn prepare_order(&self, req: TradeRequest) -> GatewayResult<(TradeRequest, crate::gateway::pending::PendingRef)> {
-        self.symbols.quote.sure(ctx::ID, &req.cash)?;
-        self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
-        trade::prepare(&self.ctx, &self.symbols, req)
-    }
-
     /// Решение 134: те же правила, что у настоящего ордера (order_rules::ready). Пробного ордера у спота BingX нет.
     async fn check_order(&self, req: &TradeRequest) -> GatewayResult<()> {
         self.symbols.quote.sure(ctx::ID, &req.cash)?;

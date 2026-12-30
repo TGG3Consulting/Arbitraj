@@ -1,5 +1,5 @@
-# Временная ветка test/multicur-snap-770 решения 770 (не вливать): тесты П4.2.
-name: Multicur 770 p24
+# Временная ветка test/multicur-snap-770 решения 770 (не вливать): снимки обычного ордера до П2.4.
+name: Multicur 770 p24base
 on:
   push:
     branches: ["test/multicur-snap-770"]
@@ -18,4 +18,4 @@ jobs:
         with:
           shared-key: multicur-770
       - run: sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
-      - run: cargo test --locked --no-fail-fast --test multicur_order_id_770 --test multicur_adapters_770 --test band_venues_688 --test band_sell_688 --test own_order_619 --test convert_turned_pool_770
+      - run: MULTICUR_770_WRITE=1 cargo test --locked --no-fail-fast --test multicur_order_bytes_770 -- --nocapture --test-threads=1

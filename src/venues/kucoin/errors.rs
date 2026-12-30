@@ -66,8 +66,6 @@ pub fn from_code(code: &str, msg: &str, op: Op, raw: &str) -> GatewayError {
         // Сервер (500000 «Internal server error», 230005 «System busy»): у денег итог неизвестен.
         "500000" | "230005" if op != Op::Other => ErrorCode::Timeout,
         "500000" | "230005" => ErrorCode::Unreachable,
-        // Решение 770: 102426 «Duplicate user-defined unique order ID» (https://www.kucoin.com/docs-new/error-code/spot).
-        "102426" if op == Op::Trade => ErrorCode::DuplicateOrderId,
         _ => rejected(op),
     };
     let msg = if msg.is_empty() { "(без msg)" } else { msg };

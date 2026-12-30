@@ -1,0 +1,11 @@
+--- a/src/venues/kraken/order_rules.rs
++++ b/src/venues/kraken/order_rules.rs
+@@ -115,7 +115,7 @@
+     ];
+     // Решение 770: у подписи Kraken срока нет, поэтому у ордера обмена — свой: позже него движок ордер отклонит (AddOrder, deadline: RFC 3339, от 2 до 60 с,
+     // https://docs.kraken.com/api/docs/rest-api/add-order). Обычный ордер — без него, как раньше.
+-    if crate::venues::own_id::fixed(req) {
++    if crate::venues::own_id::fixed(req) && req.deal_id.is_empty() {
+         let until = chrono::Utc::now() + chrono::Duration::seconds(DEADLINE_S);
+         form.push(p("deadline", until.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)));
+     }

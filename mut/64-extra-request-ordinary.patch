@@ -1,0 +1,12 @@
+--- a/src/venues/okx/trade.rs
++++ b/src/venues/okx/trade.rs
+@@ -39,6 +39,9 @@
+     crate::venues::own_id::unchanged(&req, p.qty).map_err(|e| ctx.tag(e))?;
+     // Решение 231 (264): «чем найти» — к любому «итог неизвестен» ниже (ядро выяснит исход само, resolve.rs).
+     let pending = found(&p, &req);
++    if !crate::venues::own_id::fixed(&req) {
++        let _ = order_state::query(ctx, &p.symbol, order_state::Id::Client(&p.cl_ord_id)).await;
++    }
+     let placed = rest::post(ctx, "/api/v5/trade/order", p.body, Op::Trade).await;
+     let placed = placed.and_then(|d| {
+         let row = rest::first(&d, "trade/order").ok();

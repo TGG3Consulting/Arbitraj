@@ -1,0 +1,11 @@
+--- a/src/venues/gate/trade.rs
++++ b/src/venues/gate/trade.rs
+@@ -57,7 +57,7 @@
+     );
+     // Решение 770: ордер обмена — со сроком, обычный — прежним запросом.
+     let placed = if crate::venues::own_id::fixed(&req) {
+-        let until = chrono::Utc::now().timestamp_millis() + EXPIRE_MS;
++        let until = chrono::Utc::now().timestamp() + EXPIRE_MS;
+         rest::until(until, post).await
+     } else {
+         post.await

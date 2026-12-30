@@ -1,0 +1,11 @@
+--- a/src/gateway/order_proof.rs
++++ b/src/gateway/order_proof.rs
+@@ -16,7 +16,7 @@
+ }
+ 
+ const S: u64 = 1000;
+-const H: u64 = 3600 * S;
++const H: u64 = 60 * S;
+ 
+ impl OrderProof {
+     /// Принимает: окно и опережение в секундах, память в часах. Ошибок нет.

@@ -1,0 +1,11 @@
+--- a/src/venues/binance/mod.rs
++++ b/src/venues/binance/mod.rs
+@@ -405,7 +405,7 @@
+ 
+     /// Решение 770: recvWindow — не больше 60 000 мс; ордер без исполнения — 90 дней: https://github.com/binance/binance-spot-api-docs/blob/master/rest-api.md#timing-security
+     fn order_proof(&self) -> Option<crate::gateway::order_proof::OrderProof> {
+-        Some(crate::gateway::order_proof::OrderProof::new(60, 60, 90 * 24))
++        Some(crate::gateway::order_proof::OrderProof::new(5, 60, 90 * 24))
+     }
+ 
+     /// Решение 770: ордер обмена до отправки — trade.rs prepare.

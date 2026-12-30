@@ -1,0 +1,29 @@
+--- a/src/venues/bingx/mod.rs
++++ b/src/venues/bingx/mod.rs
+@@ -319,7 +319,7 @@
+     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
+         self.symbols.quote.sure(ctx::ID, &req.cash)?;
+         // Решение 770: у ордера обмена справочник прочла prepare_order — между записью ID и ордером запроса нет.
+-        if !crate::venues::own_id::fixed(&req) {
++        if !req.deal_id.is_empty() {
+             self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
+         }
+         // Решение 688: отказ по нижнему пределу цены у продажи — новый ордер внутри предела (venues/band_sell.rs);
+@@ -339,7 +339,6 @@
+ 
+     /// Решение 268: рыночная продажа — market_sell.rs (POST /openApi/spot/v1/trade/order, type MARKET).
+     async fn trade_market_sell(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
+-        crate::venues::own_id::not_market(ctx::ID, &req)?;
+         self.symbols.quote.sure(ctx::ID, &req.cash)?;
+         self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
+         // Решение 662: лучшие цены стакана из памяти (без запроса) — для рыночного предела биржи.
+--- a/src/venues/bingx/trade.rs
++++ b/src/venues/bingx/trade.rs
+@@ -59,7 +59,6 @@
+         Some(p) => p,
+         None => order_rules::ready(ctx, symbols, &req)?,
+     };
+-    crate::venues::own_id::unchanged(&req, p.qty).map_err(|e| ctx.tag(e))?;
+     // Нет ответа на постановку — OutcomeUnknown (rest.rs, решение 64): ядро не повторяет. Решение 231: свой ID у каждой
+     // постановки свой (решение 114) — ошибка несёт «чем найти» (newClientOrderId), и ядро ищет ордер само
+     // (resolve.rs, Query Order details по clientOrderID); сразу здесь не ищем.

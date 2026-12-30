@@ -1,0 +1,29 @@
+--- a/src/venues/bybit/mod.rs
++++ b/src/venues/bybit/mod.rs
+@@ -298,7 +298,7 @@
+     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
+         self.symbols.quote.sure(ctx::ID, &req.cash)?;
+         // Решение 770: у ордера обмена справочник прочла prepare_order — между записью ID и ордером запроса нет.
+-        if !crate::venues::own_id::fixed(&req) {
++        if !req.deal_id.is_empty() {
+             self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
+         }
+         // Решение 688: отказ по нижнему пределу цены у продажи — новый ордер внутри предела (venues/band_sell.rs);
+@@ -319,7 +319,6 @@
+ 
+     /// Решение 268: рыночная продажа — market_sell.rs (POST /v5/order/create, orderType Market).
+     async fn trade_market_sell(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
+-        crate::venues::own_id::not_market(ctx::ID, &req)?;
+         self.symbols.quote.sure(ctx::ID, &req.cash)?;
+         self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
+         // Решение 662: лучшие цены стакана из памяти (без запроса) — для рыночного предела биржи.
+--- a/src/venues/bybit/trade.rs
++++ b/src/venues/bybit/trade.rs
+@@ -43,7 +43,6 @@
+         Some(p) => p,
+         None => order_rules::ready(ctx, symbols, &req).await?,
+     };
+-    crate::venues::own_id::unchanged(&req, p.qty).map_err(|e| ctx.tag(e))?;
+     // Решение 231: «чем найти» — отправленное (округлённое) количество p.qty (gateway/pending.rs: sent_qty) и время
+     // отправки. Расчётный круг Base: свой orderLinkId сохраняется ДО POST (settlement_intent::before_send; вне
+     // расчётного шага ничего не делает) — после потери ответа ордер сверяется только чтением (settlement.rs).

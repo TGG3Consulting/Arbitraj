@@ -1,0 +1,11 @@
+--- a/src/venues/xt/transfers.rs
++++ b/src/venues/xt/transfers.rs
+@@ -63,7 +63,7 @@
+     }
+     // Свой id — новый на каждую попытку (метка попытки в начале, решение 114).
+     let attempt = Utc::now().timestamp_millis().rem_euclid(1_000_000_000);
+-    let client_id: String = format!("w{attempt:09}_{}", req.deal_id)
++    let client_id: String = format!("w{}_{attempt:09}", req.deal_id)
+         .chars()
+         .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
+         .take(MAX_CLIENT_ID)

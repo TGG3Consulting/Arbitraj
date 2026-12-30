@@ -1,0 +1,29 @@
+--- a/src/venues/kucoin/mod.rs
++++ b/src/venues/kucoin/mod.rs
+@@ -348,7 +348,7 @@
+     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
+         self.symbols.quote.sure(ctx::ID, &req.cash)?;
+         // Решение 770: у ордера обмена справочник прочла prepare_order — между записью ID и ордером запроса нет.
+-        if !crate::venues::own_id::fixed(&req) {
++        if !req.deal_id.is_empty() {
+             self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
+         }
+         // Решение 688: отказ 102429 у продажи — новый ордер выше порога защиты (venues/band_sell.rs, band.rs).
+@@ -381,7 +381,6 @@
+ 
+     /// Решение 268: рыночная продажа — market_sell.rs (POST /api/v1/hf/orders/sync, type market).
+     async fn trade_market_sell(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
+-        crate::venues::own_id::not_market(ctx::ID, &req)?;
+         self.symbols.quote.sure(ctx::ID, &req.cash)?;
+         self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
+         market_sell::sell(&self.ctx, &self.symbols, req).await
+--- a/src/venues/kucoin/trade.rs
++++ b/src/venues/kucoin/trade.rs
+@@ -39,7 +39,6 @@
+         Some(p) => p,
+         None => order_rules::ready(ctx, symbols, &req).await?,
+     };
+-    crate::venues::own_id::unchanged(&req, p.qty).map_err(|e| ctx.tag(e))?;
+     let path = "/api/v1/hf/orders/sync";
+     let pending = found(&p, &req);
+     crate::gateway::settlement_intent::before_send(&pending).await?;

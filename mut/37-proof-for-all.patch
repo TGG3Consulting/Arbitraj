@@ -1,0 +1,11 @@
+--- a/src/gateway/contract.rs
++++ b/src/gateway/contract.rs
+@@ -522,7 +522,7 @@
+     /// Решение 770, проект 6.6: чем доказать после перезапуска, что ордера обмена не было (gateway/order_proof.rs). None — биржа сроков не подтвердила:
+     /// решает человек. Ошибок нет.
+     fn order_proof(&self) -> Option<super::order_proof::OrderProof> {
+-        None
++        Some(super::order_proof::OrderProof::new(60, 60, 24))
+     }
+ 
+     /// Проверка ордера без исполнения (решение 134): примет ли площадка ордер `req` (сторона, монета, количество,

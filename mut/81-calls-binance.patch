@@ -1,0 +1,29 @@
+--- a/src/venues/binance/mod.rs
++++ b/src/venues/binance/mod.rs
+@@ -361,7 +361,7 @@
+     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
+         self.symbols.quote.sure(ctx::ID, &req.cash)?;
+         // Решение 770: у ордера обмена справочник прочла prepare_order — между записью ID и ордером запроса нет.
+-        if !crate::venues::own_id::fixed(&req) {
++        if !req.deal_id.is_empty() {
+             self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
+         }
+         // Решение 688: отказ по нижнему пределу цены у продажи — новый ордер внутри предела (venues/band_sell.rs);
+@@ -390,7 +390,6 @@
+     /// Решение 268: рыночная продажа — market_sell.rs (POST /api/v3/order, type MARKET). Отметка своей сделки для
+     /// вывода (t89) — как у trade.
+     async fn trade_market_sell(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
+-        crate::venues::own_id::not_market(ctx::ID, &req)?;
+         self.symbols.quote.sure(ctx::ID, &req.cash)?;
+         self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
+         // Решение 662: лучшие цены стакана из памяти (без запроса) — для рыночного предела биржи.
+--- a/src/venues/binance/trade.rs
++++ b/src/venues/binance/trade.rs
+@@ -50,7 +50,6 @@
+         Some(p) => p,
+         None => order_rules::ready(ctx, symbols, &req).await?,
+     };
+-    crate::venues::own_id::unchanged(&req, p.qty).map_err(|e| ctx.tag(e))?;
+     // Решение 619: «чем найти» — к любому «итог неизвестен» ниже (resolve.rs).
+     let pending = found(&p, &req);
+     let market = p.params.iter().any(|(k, v)| *k == "type" && v == "MARKET");

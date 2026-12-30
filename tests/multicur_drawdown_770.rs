@@ -334,10 +334,12 @@ fn late_rate_adds_money_not_profit() {
         purse.put("bingx", "USDT", "400");
         assert!(snap(&core).await.missing.is_empty(), "денег без K нет — и говорить не о чем");
         purse.put("bingx", "USDC", "300");
-        // Из 300 USDC чужих 100.
-        let mut b = deal("b1", to("mexc", "bingx"), vec![retrying("bingx", "mexc", "100", Some("USDC"))]);
+        // Из 300 USDC чужих 100: 60 ждут возврата, 40 — выручка идущей сделки.
+        let mut b = deal("b1", to("mexc", "bingx"), vec![retrying("bingx", "mexc", "60", Some("USDC"))]);
         b.cash = entry("");
-        keep(&core, &[b]).await;
+        let mut c = moving("c1", to("mexc", "bingx"), Step::Selling, "45", "");
+        c.sells = vec![fill("bingx", &coin(Some(ETHEREUM.chain())), usdc(), Side::Sell, "40", "1", &[])];
+        keep(&core, &[b, c]).await;
         set(&core, "risk.drawdown_max_usd", Scope::Global, json!("10")).await;
         let s = snap(&core).await;
         assert_eq!((s.base_usd, s.missing), (d("400"), vec![("USDC".to_string(), d("200"))]));

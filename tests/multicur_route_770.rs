@@ -269,7 +269,7 @@ fn refusals_leave_room_for_other_size() {
         let cx = t.cx(&way);
         assert_eq!(routes(&cx), ["USDC→USDT на bingx | USDT | —", "— | USDC | USDC→USDT на bsc_dex"]);
         assert!(matches!(costs::evaluate(&t.core, &cx, d("400")).await, Err(Fail::TooSmall(_))));
-        t.edit("bingx", "USDC", |i| i.withdraw_fee = None);
+        t.edit("bingx", "USDC", |i| (i.withdraw_fee, i.withdraw_min) = (None, None));
         assert!(matches!(costs::evaluate(&t.core, &t.cx(&way), d("400")).await, Err(Fail::Stop(_))));
     });
 }

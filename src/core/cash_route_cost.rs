@@ -33,7 +33,18 @@ use super::size::Fail;
 
 /// Котировки обмена на кошельке одного расчёта: валюта → ответ на наибольший спрошенный объём.
 #[derive(Default)]
-pub(super) struct Wallet(tokio::sync::Mutex<HashMap<String, Quote>>);
+pub(super) struct Wallet {
+    seen: tokio::sync::Mutex<HashMap<String, Quote>>,
+    /// Подбор объёма: первая же котировка — на верхний объём (вся сумма сделки), дальше её цену берут все точки. Она не лучше цены меньшего объёма.
+    wide: bool,
+}
+
+impl Wallet {
+    /// Память подбора объёма. Ошибок нет.
+    pub fn wide() -> Wallet {
+        Wallet { wide: true, ..Default::default() }
+    }
+}
 
 /// Сумма возврата в валюте сети и доля от неё, которая придёт по худшей цене продажи (1 — подбор: сверяется обычная).
 #[derive(Clone, Copy)]
@@ -250,13 +261,30 @@ impl Purse<'_> {
         Ok(())
     }
 
+    /// Сколько валюты `give` вернёт сделка на весь её лимит — по ценам «Живого экрана». None — цен или лимита нет. Ошибок нет.
+    fn top(&self, give: &str) -> Option<Decimal> {
+        let d = &self.cx.dir;
+        let cap = super::limits_parts::parts(self.core, d, &super::dry::Mode::Live).ok()?.cap();
+        let (buy, sell) = super::engine::rd(&self.core.inner.spreads).get(d)?.prices.as_ref().map(|p| (p.buy, p.sell))?;
+        (cap * sell).checked_div(buy)?.checked_div(self.k(&d.sell_on, give).ok()?)
+    }
+
     /// Обмен на кошельке DEX за валюту сети: сколько получим. Газ и прочее, чего нет в цене, — своими строками. Ошибки: как у ret.
     async fn on_wallet(&mut self, x: &Swap, asset: &Asset) -> Result<Decimal, Fail> {
-        let mut seen = self.wallet.0.lock().await;
+        let mut seen = self.wallet.seen.lock().await;
         if seen.get(&asset.ticker).is_none_or(|q| q.qty < self.sum) {
             let venue = super::dex_account::venue_dir(&self.core.inner.deps, &self.cx.dir, &x.at).await?;
             let view = told(x, super::ask::Ask::of_coin(venue.as_ref(), asset.clone(), &Cash::Base, None).view(Side::Sell).await)?;
-            let q = told(x, view.price_own(self.sum).await)?;
+            let top = self.top(&x.give).filter(|top| self.wallet.wide && *top > self.sum);
+            let wide = match top {
+                Some(top) => view.price_own(top).await.ok(),
+                None => None,
+            };
+            // На верхний объём у пулов пути нет — цена этого.
+            let q = match wide.filter(|q| q.fillable_qty >= self.sum) {
+                Some(q) => q,
+                None => told(x, view.price_own(self.sum).await)?,
+            };
             seen.insert(asset.ticker.clone(), q);
         }
         let q = &seen[&asset.ticker];

@@ -104,11 +104,13 @@ async fn start(p: &Path) -> (Core, Store, Journal, String) {
         side: Side::Sell,
         qty: d(QTY),
         // Записанный bid bookTicker SHOPINX-USDT 15.11 (tests/data/bingx_minqty_2026-11-15).
-        worst_price: bingx_293_common::bid("SHOPINX-USDT"),
+        worst_price: arb::core::types::OwnPx::for_test(bingx_293_common::bid("SHOPINX-USDT")),
         deal_id: "t293".into(),
         route: None,
         exit_position: true,
         remeasure: None,
+        cash: arb::core::types::Cash::Base,
+        client_id: None,
     };
     let why = order_rules::ready(&ctx, &bx.symbols(), &req)
         .unwrap_err()
@@ -149,6 +151,8 @@ fn dex_to_bingx() -> Direction {
         asset: asset(),
         buy_on: VenueId("bsc_dex".into()),
         sell_on: VenueId("bingx".into()),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     }
 }
 
@@ -186,6 +190,7 @@ fn state(core: &Core, dir: &Direction) -> State {
         qty: sold,
         buy_at: Utc::now(),
         sell_at: Utc::now(),
+        own: None,
     };
     let par = Ok(Params {
         hold_ms: 0,
@@ -296,6 +301,8 @@ async fn yes_pauses_one_direction() {
         asset: asset(),
         buy_on: dir.sell_on.clone(),
         sell_on: dir.buy_on.clone(),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     };
     assert_eq!(state(&core, &back), State::Candidate);
 }

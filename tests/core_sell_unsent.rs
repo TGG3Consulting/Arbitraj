@@ -92,6 +92,8 @@ fn aster() -> Deal {
         },
         buy_on: VenueId("bingx".into()),
         sell_on: VenueId("bsc_dex".into()),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     };
     let mut x = Deal::new(
         "20261104120743802ASTER".into(),

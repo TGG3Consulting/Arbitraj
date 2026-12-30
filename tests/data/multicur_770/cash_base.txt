@@ -1,0 +1,155 @@
+src/core/ask.rs | dex_dex | 1 | постоянно: круги DEX ↔ DEX
+src/core/ask.rs | foreign | 1 | постоянно: подпись валюты в тексте отказа
+src/core/balance_sell_check.rs | request | 2 | заменит П7.3
+src/core/cash_route.rs | one | 1 | постоянно: продажа на DEX за валюту сети — на DEX она основная
+src/core/cash_route.rs | sold | 1 | постоянно: маршрутов нет — продажа за валюту сети, на DEX она основная
+src/core/cash_route_cost.rs | on_wallet | 1 | постоянно: обмен на кошельке — за валюту сети, на DEX она основная
+src/core/cash_route_sale.rs | homed | 1 | постоянно: направление плана — пара DEX к валюте сети, на DEX она основная
+src/core/cash_route_warm.rs | run | 1 | постоянно: обмен на кошельке — за валюту сети, на DEX она основная
+src/core/cash_unit.rs | name | 1 | постоянно: чтение подписи валюты
+src/core/convert.rs | quote_one | 1 | постоянно: пара газа к основной валюте биржи-источника, цена — через её K
+src/core/credit_expect.rs | units | 2 | постоянно: единицы монеты между площадками — от валюты пары не зависят
+src/core/credit_shortfall.rs | check | 2 | постоянно: единицы монеты между площадками — от валюты пары не зависят
+src/core/cycle_plan.rs | direction | 2 | постоянно: круги DEX ↔ DEX
+src/core/deal_cash.rs | name | 1 | постоянно: подпись основной валюты — по записи сделки
+src/core/deal_cash/fact.rs | pair_at | 1 | постоянно: площадка не из направления — основная пара
+src/core/deal_return_cost.rs | value | 1 | постоянно: возврат без названной валюты — в основной валюте отправителя
+src/core/deep_book_text.rs | unseen | 1 | заменит П7.2
+src/core/dust.rs | dex_reason | 1 | постоянно: пыль на DEX — котировка в валюте сети
+src/core/evaluate.rs | evaluate | 1 | постоянно: опорная цена — сначала пара к основной валюте, в валюте сети
+src/core/feed_hold.rs | cash_on | 1 | заменит П3.2
+src/core/gas_buy.rs | buy | 1 | постоянно: пара газа к основной валюте биржи
+src/core/gas_buy_plan.rs | plan | 2 | постоянно: пара газа к основной валюте биржи
+src/core/gas_cash.rs | pairs | 1 | постоянно: списка валют нет — пара газа к основной валюте биржи, и только если она — валюта сети
+src/core/gas_low.rs | price | 1 | постоянно: пара газа к основной валюте биржи
+src/core/manual_gas.rs | probe | 1 | постоянно: газ продажи на DEX — котировка в валюте сети
+src/core/manual_own/left.rs | line | 1 | заменит П7.3
+src/core/manual_own/sold.rs | sold_manually | 1 | заменит П7.3: ввод человека — в монете площадки
+src/core/manual_price.rs | scenario_for | 3 | заменит П7.3
+src/core/deal_cash/fact.rs | value | 1 | постоянно: без снимка валют сумма берётся как есть только у основной
+src/core/manual_price/near.rs | book | 1 | заменит П7.3
+src/core/manual_relay_targets.rs | targets_for | 1 | заменит П7.2
+src/core/market_state.rs | apply | 1 | постоянно: список tickers события — пары к основной валюте
+src/core/native.rs | minus_sell_gas | 1 | постоянно: газ продажи на DEX — котировка в валюте сети
+src/core/precheck_withdraw.rs | current | 1 | постоянно: валюта покупки не названа — основная
+src/core/precheck_withdraw.rs | held | 1 | заменит П7.3
+src/core/presence.rs | cex | 1 | заменит П3.1
+src/core/prices.rs | for_books | 2 | постоянно: единицы монеты двух площадок, от валюты пары не зависят
+src/core/proceeds_deal.rs | run | 3 | постоянно: выручка кругов DEX ↔ DEX
+src/core/quote_unit.rs | own | 1 | постоянно: валюта пары не названа — подпись прежняя
+src/core/quotes.rs | from | 1 | постоянно: биржа без списка — одна основная валюта
+src/core/registry.rs | - | 1 | постоянно: основная пара — первой
+src/core/relay.rs | paused_target | 1 | заменит П7.2
+src/core/relay.rs | targets_for | 1 | заменит П7.2
+src/core/relay_part.rs | here_in | 3 | заменит П7.2
+src/core/relay_part_target.rs | depth | 2 | заменит П7.2
+src/core/relay_reserve.rs | params_at | 2 | заменит П7.2
+src/core/relay_value.rs | value_in | 2 | заменит П7.2
+src/core/return_depth.rs | cex | 2 | заменит П7.2
+src/core/return_depth.rs | dex | 2 | постоянно: котировка DEX в валюте сети
+src/core/return_depth.rs | units | 2 | заменит П7.2
+src/core/sale_preview.rs | rest_book | 2 | заменит П7.3
+src/core/sell_band.rs | read | 2 | заменит П7.3
+src/core/sell_fresh.rs | worst_now | 1 | заменит П7.2
+src/core/sell_rest.rs | cost | 2 | заменит П7.2
+src/core/sell_split.rs | part | 2 | заменит П7.2
+src/core/subscribe.rs | cex_pair | 1 | заменит П3.1
+src/core/subscribe_pairs.rs | base | 1 | постоянно: прежний список монет — пары к основной валюте
+src/core/subscribe_pairs.rs | dex | 1 | постоянно: порядок загрузки — сначала монеты с парой к основной валюте
+src/core/subscribe_pairs.rs | others | 1 | постоянно: сначала монеты без пары к основной валюте
+src/core/subscribe_pairs.rs | wrong_seats | 1 | постоянно: вторая пара монеты — та, у которой есть пара к основной валюте
+src/core/trade_ops.rs | deal_quote | 1 | заменит П7.2
+src/core/trade_ops.rs | sell_quote | 1 | заменит П7.2
+src/core/trade_ops.rs | trade_seen | 1 | заменит П7.2
+src/core/trade_ops.rs | unwritten | 1 | постоянно: основной валюте курс не нужен
+src/core/types/cash.rs | deserialize | 1 | постоянно: определение типа
+src/core/types/cash.rs | fmt | 1 | постоянно: определение типа
+src/core/types/cash.rs | for_test_coin | 1 | постоянно: пара для тестов
+src/core/types/cash.rs | is_base | 1 | постоянно: определение типа
+src/core/types/cash.rs | serialize | 1 | постоянно: определение типа
+src/core/window_at.rs | pick | 1 | заменит П8.3
+src/core/window_tap.rs | tap | 1 | заменит П8.3
+src/core/window_tap.rs | untap | 1 | заменит П8.3
+src/core/withdraw_recovery/proof.rs | gather | 1 | заменит П7.2
+src/gateway/by_pair.rs | from | 1 | постоянно: справочник одной валюты — пары к основной
+src/gateway/delist_ann.rs | items | 1 | заменит П3.3
+src/gateway/pair_cash.rs | refused | 1 | постоянно: имя валюты в тексте отказа
+src/gateway/rest_book.rs | book | 1 | постоянно: стакан пары к основной валюте; зовёт CoinEx, у остальных — book_of своей пары
+src/replay/book_state.rs | pick | 1 | заменит П8.3
+src/replay/feed_window.rs | of_window | 4 | заменит П8.3
+src/replay/raw_run.rs | run | 1 | заменит П8.3
+src/replay/raw_signal.rs | prices | 1 | заменит П8.3
+src/replay/raw_signal.rs | quote | 1 | заменит П8.3
+src/replay/raw_venue.rs | book | 1 | заменит П8.3
+src/replay/win_ck.rs | moment | 2 | заменит П8.3
+src/report/cap_limits.rs | rows | 2 | заменит П8.3
+src/report/snap_price.rs | price | 1 | заменит П8.3
+src/settings/venue_quotes.rs | label | 1 | постоянно: основная валюта биржи подписи не имеет
+src/settings/venue_quotes.rs | name | 1 | постоянно: чтение подписи — основная валюта биржи
+src/venues/binance/pairs.rs | build | 1 | заменит П8.3
+src/venues/binance/symbols.rs | get | 1 | постоянно: правила пары к основной валюте по тикеру (проверки решения 542)
+src/venues/bingx/pairs.rs | build | 1 | заменит П8.3
+src/venues/bingx/symbols.rs | get | 1 | постоянно: правила пары к основной валюте по тикеру (проверки решения 542)
+src/venues/bitget/classic_catalog.rs | from | 1 | постоянно: каталог одной валюты (тесты, загрузка без списка валют)
+src/venues/bitget/delist.rs | parse | 1 | постоянно: разбор справочника по основной валюте
+src/venues/bitget/pairs.rs | build | 1 | заменит П8.3
+src/venues/bitget/symbols.rs | all | 1 | постоянно: пары к основной валюте одной картой (тесты)
+src/venues/bitget/symbols.rs | get | 1 | постоянно: правила пары к основной валюте по тикеру (проверки решения 542)
+src/venues/bsc_dex/airswap/indicative.rs | priced | 1 | постоянно: котировка DEX в валюте сети
+src/venues/bsc_dex/dexalot/automatic.rs | evaluate | 1 | постоянно: котировка DEX в валюте сети
+src/venues/bsc_dex/epsilon/ocean_route.rs | route | 1 | постоянно: котировка DEX в валюте сети
+src/venues/bsc_dex/epsilon/routing.rs | quote | 1 | постоянно: котировка DEX в валюте сети
+src/venues/bsc_dex/exec/cycle_steps.rs | trade_request | 1 | постоянно: круги DEX ↔ DEX
+src/venues/bsc_dex/exec/dry_swap.rs | fill | 1 | заменит П4.3
+src/venues/bsc_dex/exec/verify_gate.rs | plan_quote | 1 | заменит П4.3
+src/venues/bsc_dex/fermi/indicative.rs | candidate | 1 | постоянно: котировка DEX в валюте сети
+src/venues/bsc_dex/gladius/routing.rs | candidate | 1 | постоянно: котировка DEX в валюте сети
+src/venues/bsc_dex/hanji/routing.rs | candidate_in | 1 | постоянно: котировка DEX в валюте сети
+src/venues/bsc_dex/hashflow/routing.rs | indicative | 1 | постоянно: котировка DEX в валюте сети
+src/venues/bsc_dex/native_rfq/routing.rs | candidate | 1 | постоянно: котировка DEX в валюте сети
+src/venues/bsc_dex/pancakex/market.rs | price | 1 | постоянно: котировка DEX в валюте сети
+src/venues/bsc_dex/pools/invalidated.rs | send | 1 | постоянно: DEX — валюты пары нет
+src/venues/bsc_dex/quote/costs.rs | quote | 1 | заменит П4.3
+src/venues/bsc_dex/quote/wallet_rfq.rs | quote | 1 | постоянно: котировка DEX в валюте сети
+src/venues/bsc_dex/raindex/routing.rs | candidate | 1 | постоянно: котировка DEX в валюте сети
+src/venues/bsc_dex/ryze/routing.rs | quote | 1 | постоянно: котировка DEX в валюте сети
+src/venues/bsc_dex/tokenlon/routing.rs | candidate | 1 | постоянно: котировка DEX в валюте сети
+src/venues/bsc_dex/tristero/market.rs | price | 1 | постоянно: котировка DEX в валюте сети
+src/venues/bybit/delist.rs | parse | 1 | постоянно: разбор справочника по основной валюте
+src/venues/bybit/pairs.rs | build | 1 | заменит П8.3
+src/venues/bybit/symbols.rs | get | 1 | постоянно: правила пары к основной валюте по тикеру (проверки решения 542)
+src/venues/coinex/delist.rs | parse | 1 | постоянно: CoinEx исключена из решения 770
+src/venues/coinex/symbols.rs | state | 1 | постоянно: CoinEx исключена из решения 770
+src/venues/coinex/ws.rs | invalidate | 1 | постоянно: CoinEx — одна валюта
+src/venues/coinex/ws.rs | run | 1 | постоянно: CoinEx — одна валюта
+src/venues/coinex/ws_conn.rs | session | 4 | постоянно: CoinEx исключена из решения 770
+src/venues/gate/delist.rs | parse | 1 | постоянно: разбор справочника по основной валюте
+src/venues/gate/pairs.rs | build | 1 | заменит П8.3
+src/venues/gate/symbols.rs | get | 1 | постоянно: правила пары к основной валюте по тикеру (проверки решения 542)
+src/venues/gate/symbols.rs | precision_of | 1 | постоянно: точность монеты — сначала из пары к основной валюте
+src/venues/htx/delist.rs | parse | 1 | постоянно: разбор справочника по основной валюте
+src/venues/htx/pairs.rs | build | 1 | заменит П8.3
+src/venues/htx/symbols.rs | get | 1 | постоянно: правила пары к основной валюте по тикеру (проверки решения 542)
+src/venues/kraken/pairs.rs | build | 1 | заменит П8.3
+src/venues/kraken/symbols.rs | get | 1 | постоянно: правила пары к основной валюте по тикеру (проверки решения 542)
+src/venues/kucoin/delist.rs | parse | 1 | постоянно: разбор справочника по основной валюте
+src/venues/kucoin/pairs.rs | build | 1 | заменит П8.3
+src/venues/kucoin/symbols.rs | get | 1 | постоянно: правила пары к основной валюте по тикеру (проверки решения 542)
+src/venues/kyberswap/market.rs | cycle | 1 | постоянно: DEX — валюты пары нет
+src/venues/kyberswap/quote.rs | quote | 1 | заменит П4.3
+src/venues/kyberswap/trade_prep.rs | view | 1 | заменит П4.3
+src/venues/mexc/delist.rs | parse | 1 | постоянно: разбор справочника по основной валюте
+src/venues/mexc/pairs.rs | build | 1 | заменит П8.3
+src/venues/mexc/symbols.rs | get | 1 | постоянно: правила пары к основной валюте по тикеру (проверки решения 542)
+src/venues/mexc/symbols.rs | precision_of | 1 | постоянно: точность монеты — сначала из пары к основной валюте
+src/venues/okx/delist.rs | parse | 1 | постоянно: разбор справочника по основной валюте
+src/venues/okx/pairs.rs | build | 1 | заменит П8.3
+src/venues/okx/symbols.rs | get | 1 | постоянно: правила пары к основной валюте по тикеру (проверки решения 542)
+src/venues/phemex/delist.rs | parse | 1 | постоянно: разбор справочника по основной валюте
+src/venues/phemex/fees.rs | refresh_loop | 1 | постоянно: запрос ставок на каждую валюту, основная — первой
+src/venues/phemex/pairs.rs | build | 1 | заменит П8.3
+src/venues/phemex/symbols.rs | get | 1 | постоянно: правила пары к основной валюте по тикеру (проверки решения 542)
+src/venues/poloniex/pairs.rs | build | 1 | заменит П8.3
+src/venues/poloniex/symbols.rs | get | 1 | постоянно: правила пары к основной валюте по тикеру (проверки решения 542)
+src/venues/xt/pairs.rs | build | 1 | заменит П8.3
+src/venues/xt/symbols.rs | get | 1 | постоянно: правила пары к основной валюте по тикеру (проверки решения 542)

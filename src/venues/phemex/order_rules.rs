@@ -131,7 +131,7 @@ pub fn check_rules(
 /// Ошибки: OrderRejected (правила), NotConfigured (настройки; venue.order_test_first = да), BadResponse (пары нет),
 /// Internal (нет источника случайных чисел для своего ID).
 pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayResult<Prepared> {
-    let r = symbols.get(ctx, &req.asset.ticker)?;
+    let r = symbols.rules(ctx, &req.asset.ticker, &req.cash)?;
     if ctx.flag("venue.order_test_first").unwrap_or(false) {
         return Err(ctx.tag(GatewayError::new(
             ErrorCode::NotConfigured,
@@ -140,11 +140,14 @@ pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayR
         )));
     }
     let tif = ctx.text("venue.order_time_in_force")?;
-    let x = check_rules(&r, req.side, req.qty, req.worst_price, &tif)
+    let x = check_rules(&r, req.side, req.qty, req.worst_price.get(), &tif)
         .map_err(|m| ctx.tag(GatewayError::new(ErrorCode::OrderRejected, None, m)))?;
     order_state::times(ctx)?;
     let buy = req.side == Side::Buy;
-    let cl_ord_id = uuid4().map_err(|e| ctx.tag(e))?;
+    let cl_ord_id = match &req.client_id {
+        Some(own) => own.clone(),
+        None => uuid4().map_err(|e| ctx.tag(e))?,
+    };
     let query: Params = vec![
         ("symbol", r.symbol.clone()),
         ("clOrdID", cl_ord_id.clone()),

@@ -1,0 +1,5 @@
+поток: Ok(false)
+REST: {"asset":{"bsc_contract":"0x6666666666666666666666666666666666666666","ticker":"DEOD"},"avg_price":"0.0080142857142857142857142857","costs":[{"amount":"0.0561000","asset":"USDT","in_price":false,"kind":"TradeFee","step":null}],"fillable_qty":"7000","pick":null,"qty":"7000","route":null,"side":"Buy","signal_route":null,"venue":"bingx"}
+ещё раз: Ok(true), запросов 1
+забыт: Ok(true), запросов 2
+срок <n> мс: Ok(true), запросов 3

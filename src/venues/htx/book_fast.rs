@@ -9,7 +9,7 @@
 use std::sync::Arc;
 use std::sync::atomic::AtomicI64;
 
-use crate::core::types::{OrderBook, PriceLevel};
+use crate::core::types::{OrderBook, Pair, PriceLevel};
 
 use super::book::{Alive, Books};
 
@@ -20,21 +20,22 @@ impl Books {
         let mut m = self.map.write().unwrap_or_else(|p| p.into_inner());
         let seen: Alive = Arc::new(AtomicI64::new(seen_ms));
         let until: Alive = Arc::new(AtomicI64::new(0));
-        m.insert(book.asset.ticker.clone(), (book, alive, seen, until));
+        let (ticker, cash) = (book.asset.ticker.clone(), book.cash.clone());
+        m.insert(&ticker, &cash, (book, alive, seen, until));
     }
 
     /// Совпадают ли первые n уровней каждой стороны стакана пары в памяти с данными (сторона короче n — сравнивается
-    /// целиком). Принимает: тикер, уровни bids и asks от лучшей цены, n. Возвращает: false — стакана нет или другой.
+    /// целиком). Принимает: пару, уровни bids и asks от лучшей цены, n. Возвращает: false — стакана нет или другой.
     /// Ошибок нет.
     pub fn same_top(
         &self,
-        ticker: &str,
+        on: &Pair,
         bids: &[PriceLevel],
         asks: &[PriceLevel],
         n: usize,
     ) -> bool {
         let m = self.map.read().unwrap_or_else(|p| p.into_inner());
-        let Some((b, ..)) = m.get(ticker) else {
+        let Some((b, ..)) = m.get(&on.ticker, on.cash()) else {
             return false;
         };
         let head = |s: &[PriceLevel]| s.len().min(n);

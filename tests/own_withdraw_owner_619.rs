@@ -154,7 +154,7 @@ fn id_confirmed_for_another_withdrawal_sends_the_first_one_to_a_human() {
 #[tokio::test]
 async fn after_restart_ids_from_the_base_are_taken() {
     let sent = |id: &str| -> Transfer { created(VenueId("phemex".into()), request("phemex", 7), id.into()) };
-    let way = Direction { asset: request("phemex", 7).asset, buy_on: VenueId("phemex".into()), sell_on: VenueId("kraken".into()) };
+    let way = Direction { asset: request("phemex", 7).asset, buy_on: VenueId("phemex".into()), sell_on: VenueId("kraken".into()), buy_cash: arb::core::types::Cash::Base, sell_cash: arb::core::types::Cash::Base };
     let mut deal = Deal::new("d1".into(), way, json!({}), Decimal::ZERO);
     deal.transfers.push(Transfer { status: TransferStatus::Sent, ..sent("40") });
     deal.transfers.push(Transfer { status: TransferStatus::Credited, ..sent("42") });

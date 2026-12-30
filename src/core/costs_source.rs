@@ -9,6 +9,7 @@
 //!   биржа-сторона — по контексту направления, снятому в тот же момент (его передаёт вызывающий): живого нет;
 //! - пересчёт старых записей «без потолка» по окнам (решение 218, core/uncapped_replay.rs) — стаканы окна и план сделки.
 //!
+//! Решение 770: источник отдаёт цены как есть, в валюте пары; в валюту сети их переводит costs.rs. Курсы затрат — уже в ней (DirCtx.unit).
 //! Методы возвращают `impl Future + Send` (статическая отправка, без упаковки на пути боя).
 //! Решение 250: fillable — исполнимое количество без цены (проверка доли глубины h); по умолчанию — из quote.
 //! Кто вызывает: core/costs.rs (evaluate_on → Live), core/uncapped_replay.rs (свой источник), size_curve.rs.
@@ -16,14 +17,15 @@
 //! свежесть данных), возврат USDT докупки без фиксированной части (costs_withdraw.rs top_up_return).
 //! Решение 464 (t238): исход нашей продажи монеты на площадке продажи неизвестен — котировки продажи нет
 //! (ride_settled::unsure).
-//! От чего зависит: costs_quote.rs, ride_quote.rs, ride_settled.rs, costs_withdraw.rs, plan_costs.rs, convert.rs, dirctx.rs, frozen.rs, engine.rs.
+//! Решение 770: у контекста есть маршруты возврата (DirCtx.cash) — цену даёт cash_route_cost.rs, и докупке тоже.
+//! От чего зависит: costs_quote.rs, ride_quote.rs, ride_settled.rs, costs_withdraw.rs, cash_route_cost.rs, plan_costs.rs, convert.rs, dirctx.rs, frozen.rs, engine.rs.
 //! Настройки: нет (у источника Live — через costs_quote.rs и convert.rs).
 
 use std::future::Future;
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Cost, Direction, Quote, Side};
+use crate::core::types::{Cost, Direction, OwnPx, Quote, Side};
 
 use super::convert::Rates;
 use super::dirctx::DirCtx;
@@ -56,9 +58,9 @@ pub trait Source: Sync {
     }
 
     /// Что делает: худшая цена ордера, как её поставит исполнение. Принимает: направление, сторону, количество, среднюю
-    /// цену котировки. Возвращает: цену. Ошибки: Stop — нет стакана, глубины или допуска.
-    fn worst(&self, d: &Direction, sell: bool, qty: Decimal, avg: Decimal)
-    -> Result<Decimal, Fail>;
+    /// цену котировки. Возвращает: цену в валюте пары (решение 770; в валюту сети её переводит costs.rs, один раз). Ошибки: Stop — нет стакана,
+    /// глубины или допуска.
+    fn worst(&self, d: &Direction, sell: bool, qty: Decimal, avg: Decimal) -> Result<OwnPx, Fail>;
 
     /// Что делает: стоимость вывода монеты с A. Принимает: контекст, сумму вывода. Возвращает: затраты.
     /// Ошибки: Stop — комиссия неизвестна, сбой шлюза.
@@ -99,6 +101,11 @@ impl Live<'_> {
     /// Решение 394: применять ли котировки докупки — живой расчёт (без снимка) и не теневой замер 267. Ошибок нет.
     fn rides(&self) -> bool {
         self.src.is_none() && !super::busy_budget::in_shadow()
+    }
+
+    /// Докупка: группа того же направления уже идёт, и фиксированную часть возврата заплатит её первая сделка (решение 394). Ошибок нет.
+    pub(super) fn shared(&self, d: &Direction) -> bool {
+        self.rides() && !super::ride_quote::idle(self.core, d) && super::coin_ride::group_running(self.core, d).is_some()
     }
 
     /// Решение 237: затраты плана снимка (входы момента решения); None — живой расчёт или входы не сняты.
@@ -159,18 +166,18 @@ impl Source for Live<'_> {
         sell: bool,
         qty: Decimal,
         avg: Decimal,
-    ) -> Result<Decimal, Fail> {
-        let (v, side) = if sell {
-            (&d.sell_on, Side::Sell)
+    ) -> Result<OwnPx, Fail> {
+        let (v, cash, side) = if sell {
+            (&d.sell_on, &d.sell_cash, Side::Sell)
         } else {
-            (&d.buy_on, Side::Buy)
+            (&d.buy_on, &d.buy_cash, Side::Buy)
         };
         let off = if sell && self.rides() && !super::ride_quote::idle(self.core, d) {
             super::ride_quote::sell_ahead(self.core, d).map_err(Fail::Stop)?
         } else {
             Decimal::ZERO
         };
-        super::costs_quote::worst(self.core, v, &d.asset, side, qty + off, avg, self.src)
+        super::costs_quote::worst(self.core, v, &d.asset, cash, side, qty + off, avg, self.src)
     }
 
     /// Справочник сетей ядра (из контекста) или шлюз DEX (costs_withdraw.rs withdraw_a); решение 237 — DEX на A со
@@ -197,10 +204,12 @@ impl Source for Live<'_> {
         // Решение 394 (записка 269, п. 5): докупка (идёт группа того же направления) — фиксированная часть возврата USDT
         // одна на группу (в плане первой сделки), здесь — только процентная часть по данным площадки; решение 738 — со своей
         // фиксированной, если у биржи продажи включена exec.top_up_own_return.
-        if self.rides()
-            && !super::ride_quote::idle(self.core, &cx.dir)
-            && super::coin_ride::group_running(self.core, &cx.dir).is_some()
-        {
+        let shared = self.shared(&cx.dir);
+        // Решение 770: возврат по маршруту — с обменами валют; продажа на DEX со входами момента решения — затраты плана, как ниже.
+        if let Some(routes) = cx.cash.as_ref().filter(|_| cx.b.info.is_some() || self.plan().is_none()) {
+            return Box::pin(super::cash_route_cost::ret(self.core, cx, routes, amount, shared)).await;
+        }
+        if shared {
             return super::costs_withdraw::top_up_return(&self.core.inner.deps, cx, amount);
         }
         if let (Some(p), None) = (self.plan(), &cx.b.info) {
@@ -222,7 +231,7 @@ impl Source for Live<'_> {
             return p.rates(cx, coin, coin_price, must);
         }
         let deps = &self.core.inner.deps;
-        super::convert::rates(deps, &cx.cex, cx.quote.clone(), coin, coin_price, must)
+        super::convert::rates(deps, &cx.cex, cx.quote.clone(), coin, coin_price, must, cx.unit.as_ref())
             .await
             .map_err(Fail::Stop)
     }

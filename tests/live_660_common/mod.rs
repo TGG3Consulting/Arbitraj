@@ -117,6 +117,7 @@ pub fn pair(core: &Core) {
         max_qty: None,
         order_block: None,
         price_band: None,
+        cash: arb::core::types::Cash::Base,
     };
     pairs(core, vec![state]);
 }
@@ -128,6 +129,7 @@ pub fn pairs(core: &Core, pairs: Vec<SpotPairState>) {
         tickers: pairs.iter().map(|p| p.ticker.clone()).collect(),
         pairs,
         loaded_at: chrono::Utc::now(),
+        cut: vec![],
     };
     core.inner.market.write().unwrap().apply(event);
 }
@@ -141,11 +143,13 @@ pub fn bought(mut x: Deal, price: &str) -> Deal {
             asset: x.direction.asset.clone(),
             side: Side::Buy,
             qty: x.qty,
-            worst_price: price,
+            worst_price: arb::core::types::OwnPx::for_test(price),
             deal_id: x.id.clone(),
             route: None,
             exit_position: false,
             remeasure: None,
+            cash: arb::core::types::Cash::Base,
+            client_id: None,
         },
         status: TradeStatus::Filled,
         filled_qty: x.qty,

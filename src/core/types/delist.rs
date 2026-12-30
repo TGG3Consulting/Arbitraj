@@ -15,6 +15,8 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use super::cash::Cash;
+
 /// Одна пара в делистинге.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DelistItem {
@@ -33,6 +35,9 @@ pub struct DelistItem {
     /// торгуется (Тигран: «на супер волатильных монетах и появляются нормальные спреды»).
     #[serde(default)]
     pub st: bool,
+    /// Решение 770: валюта пары.
+    #[serde(default, skip_serializing_if = "Cash::is_base")]
+    pub cash: Cash,
 }
 
 /// Делистинги площадки сейчас. Пусто и unknown = None — площадка по своему API сообщила, что делистингов нет.
@@ -74,13 +79,21 @@ impl Delistings {
     }
 
     /// Запись монеты по тикеру площадки. Принимает: тикер, учитывать ли метки ST (delist.st_block площадки).
+    /// Решение 770: `cash` — валюта пары направления: снятие X/USDC не закрывает X/USDT.
     /// None — монеты в делистинге нет (или есть только метка ST, а st_block = нет). Несколько записей одной монеты
     /// (разные источники, решение 226) — строже та, где время не сообщено (такая блокирует всегда), иначе — самое
     /// раннее прекращение торгов. Ошибок нет.
-    pub fn find(&self, ticker: &str, st_block: bool) -> Option<&DelistItem> {
+    pub fn find(&self, ticker: &str, cash: &Cash, st_block: bool) -> Option<&DelistItem> {
         self.items
             .iter()
-            .filter(|i| i.ticker == ticker && (st_block || !i.st))
+            .filter(|i| i.ticker == ticker && i.cash == *cash && (st_block || !i.st))
             .min_by_key(|i| i.trading_end.map(|t| (1, t.timestamp())).unwrap_or((0, 0)))
+    }
+
+    /// Решение 770: закрытие вывода, о котором биржа сообщила у другой пары этой монеты, — монета на бирже одна. Принимает: тикер, валюту
+    /// своей пары. Возвращает: запись с самым ранним закрытием вывода. Ошибок нет.
+    pub fn withdraw_of_other(&self, ticker: &str, cash: &Cash) -> Option<&DelistItem> {
+        let other = self.items.iter().filter(|i| i.ticker == ticker && i.cash != *cash && i.withdraw_end.is_some());
+        other.min_by_key(|i| i.withdraw_end)
     }
 }

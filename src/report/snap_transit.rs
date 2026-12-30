@@ -18,7 +18,7 @@ use tokio::time::Instant;
 
 use crate::core::Core;
 use crate::core::balance_sell_check::quote_of;
-use crate::core::cash_return_state::UsdtReturn;
+use crate::core::cash_return_state::Label;
 use crate::core::deal::Deal;
 use crate::notify::human::venue as name;
 
@@ -28,7 +28,7 @@ use super::snap_price::price;
 
 /// Почему строка «В пути» — под вопросом (факт кода): шаг «перевод» ставится до отправки вывода (core/executor.rs,
 /// relay.rs, manual_relay.rs), а вывод записывается в сделку (Deal.transfers) только при зачислении (core/fills.rs
-/// transfer); у части возврата «идёт» (UsdtReturn::Pending) id вывода нет.
+/// transfer); у части возврата «идёт» (Pending) id вывода нет.
 const UNKNOWN: &str =
     "в учёте сделки нет признака, ушёл ли вывод: в итог не входит, сумма «под вопросом»";
 
@@ -104,11 +104,11 @@ pub(crate) async fn transit_with_price(
     }
     for d in all {
         for part in crate::core::cash_return_parts::all(d) {
-            match part {
-                UsdtReturn::Pending { amount, from, to } => p.lines.push(Line {
+            match part.label() {
+                Label::Going { amount, from, to } => p.lines.push(Line {
                     account: "возврат USDT".into(),
                     asset: "USDT".into(),
-                    qty: Ok(f(*amount)),
+                    qty: Ok(f(amount)),
                     price: Ok(1.0),
                     note: format!(
                         "сделка {}: возврат {} → {} идёт; возможно, сумма ещё в балансе {} — {UNKNOWN}",
@@ -119,11 +119,15 @@ pub(crate) async fn transit_with_price(
                     ),
                     doubt: true,
                 }),
-                UsdtReturn::Retrying { amount, from, .. } => p.deals.push(format!(
+                Label::Waits { amount, from, .. } => p.deals.push(format!(
                     "Сделка {}: возврат USDT {} ждёт повтора — прежний вывод не ушёл, сумма в балансе {} (здесь не прибавляется)",
-                    d.id, f(*amount), name(&from.0)
+                    d.id, f(amount), name(&from.0)
                 )),
-                _ => {}
+                Label::Swaps { left, give, got, take, at, step, .. } => p.deals.push(format!(
+                    "Сделка {}: обмен выручки на {} — осталось {} {give}, получено {} {take}, {}; суммы в балансе площадки (здесь не прибавляются)",
+                    d.id, name(&at.0), f(left), f(got), step.words()
+                )),
+                Label::Back { .. } | Label::Lost { .. } | Label::ByHand { .. } => {}
             }
         }
     }

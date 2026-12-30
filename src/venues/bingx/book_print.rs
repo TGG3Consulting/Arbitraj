@@ -7,7 +7,9 @@
 //! REST номера нет (bids, asks, ts) — связать нечем.
 //! Решение 238: тот же запрос и разбор — снимок стакана пары для ордера (snapshot, контракт quote_rest), когда стакан
 //! потока устарел: все уровни ответа.
-//! Кто вызывает: mod.rs (book_version, quote_rest).
+//! Решение 751: snapshot_rows — тот же запрос и разбор на `n` строк: самый полный стакан для продажи, которой обычного не
+//! хватило (контракт quote_deep).
+//! Кто вызывает: mod.rs (book_version, quote_rest, quote_deep).
 //! От чего зависит: rest.rs (public — паузы и коды BingX там), ctx.rs (символ пары, настройки), depth.rs (levels —
 //! разбор уровней, как у кадра), book.rs (Books::print), gateway/feed_health.rs.
 //! Настройки: venue.depth_levels [bingx] (N), venue.quote_asset [bingx] (символ пары), адрес REST и прочее — rest.rs.
@@ -31,23 +33,25 @@ use super::{depth, rest};
 
 /// Путь стакана REST.
 const PATH: &str = "/openApi/spot/v1/market/depth";
+/// Решение 751: самый полный стакан — официально «default 20, max 1000» (раздел в шапке).
+pub const DEEP_LEVELS: &[u32] = &[1000];
 
-/// Отпечатки стакана пары для сторожа ядра. Принимает: окружение, стаканы в памяти, тикер BingX (решение 211).
+/// Отпечатки стакана пары для сторожа ядра. Принимает: окружение, стаканы в памяти, пару (тикер BingX, решение 211; валюта, решение 770).
 /// Возвращает: BookVersion с print (id, changed_ms, server_ms — None). Ошибки: NotConfigured (venue.depth_levels,
 /// venue.quote_asset, адрес REST), связь, RateLimited, коды BingX (rest.rs), BadResponse — вид ответа.
-pub async fn book_version(ctx: &Ctx, books: &Books, ticker: &str) -> GatewayResult<BookVersion> {
+pub async fn book_version(ctx: &Ctx, books: &Books, on: &crate::core::types::Pair) -> GatewayResult<BookVersion> {
     let n = ctx.int("venue.depth_levels")?;
-    let p = vec![("symbol", ctx.symbol(ticker)?), ("limit", n.to_string())];
+    let p = vec![("symbol", ctx.symbol(on)?), ("limit", n.to_string())];
     let data = rest::public(ctx, PATH, p).await?;
     let rest = parse(&data, n as usize).map_err(|why| {
         ctx.tag(GatewayError::new(
             ErrorCode::BadResponse,
             None,
-            format!("BingX {PATH} {ticker}: {why}"),
+            format!("BingX {PATH} {on}: {why}"),
         ))
     })?;
     // Свой стакан — ПОСЛЕ ответа: кадр, пришедший во время запроса, ядро увидит в свежем снимке feed_health.
-    let ours = books.print(ticker, n as usize);
+    let ours = books.print(on, n as usize);
     Ok(BookVersion {
         print: Some(BookPrints {
             levels: n as usize,
@@ -59,14 +63,22 @@ pub async fn book_version(ctx: &Ctx, books: &Books, ticker: &str) -> GatewayResu
 }
 
 /// Решение 238: снимок стакана пары по REST для ордера — GET /openApi/spot/v1/market/depth (symbol, limit = venue.depth_levels; раздел и лимит — в шапке файла). Принимает: окружение,
-/// монету (тикер площадки). Возвращает: стакан (все уровни ответа, от лучшей цены). Ошибки: как у отпечатка.
+/// пару (тикер площадки). Возвращает: стакан (все уровни ответа, от лучшей цены). Ошибки: как у отпечатка.
 pub async fn snapshot(
     ctx: &Ctx,
-    asset: &crate::core::types::Asset,
+    asset: &crate::core::types::Pair,
 ) -> GatewayResult<crate::core::types::OrderBook> {
-    let n = ctx.int("venue.depth_levels")?;
+    snapshot_rows(ctx, asset, ctx.int("venue.depth_levels")?).await
+}
+
+/// Решение 751: как snapshot, на `n` строк (limit). Ошибки: как snapshot, кроме venue.depth_levels.
+pub async fn snapshot_rows(
+    ctx: &Ctx,
+    asset: &crate::core::types::Pair,
+    n: u64,
+) -> GatewayResult<crate::core::types::OrderBook> {
     let p = vec![
-        ("symbol", ctx.symbol(&asset.ticker)?),
+        ("symbol", ctx.symbol(asset)?),
         ("limit", n.to_string()),
     ];
     let data = rest::public(ctx, PATH, p).await?;
@@ -74,15 +86,14 @@ pub async fn snapshot(
         ctx.tag(GatewayError::new(
             ErrorCode::BadResponse,
             None,
-            format!("BingX {PATH} {}: {why}", asset.ticker),
+            format!("BingX {PATH} {asset}: {why}"),
         ))
     };
     let bids = depth::levels(&data, "bids").map_err(bad)?;
     let asks = depth::levels(&data, "asks").map_err(bad)?;
     let ts = None;
-    let (venue, asset) = (ctx.venue(), asset.clone());
-    Ok(crate::gateway::rest_book::book(
-        venue, asset, bids, asks, ts,
+    Ok(crate::gateway::rest_book::pair_book(
+        ctx.venue(), asset, bids, asks, ts,
     ))
 }
 

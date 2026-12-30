@@ -18,6 +18,8 @@
 //!
 //! Исполнитель при этом режиме баланс не читает и объём под остаток не подбирает (executor.rs): предел списания ордера —
 //! min(бюджет плана, свободно) по прочитанному здесь.
+//! Решение 770: расчёт идёт в валюте сети, поэтому `free` — в ней; `own` — то же свободное, как его держит биржа, в валюте пары покупки: с ним сверяются
+//! удержания вывода и предел ордера. Нет K валюты пары — отказ сразу, а не «баланс не получен»: без K ордер не посчитать.
 //! Кто вызывает: core/precheck.rs (steps), core/precheck_par.rs (чтение одновременно с запросами сторон),
 //! core/executor.rs (Bal — заметки хронологии и предел списания).
 //! От чего зависит: core/limits.rs (buy_free, none_free), trade_ops.rs (вид площадки), cash_return_hold.rs (резерв общего возврата в тексте отказа, решение 405).
@@ -62,8 +64,8 @@ impl Cand {
 /// Итог чтения баланса в предпроверке.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Read {
-    /// Баланс получен: свободно (> 0), тикер котируемой монеты A.
-    Got { free: Decimal, quote: String },
+    /// Баланс получен: свободно (> 0) в валюте сети и её тикер, то же — в валюте пары покупки (валюта одна — то же число).
+    Got { free: Decimal, quote: String, own: Decimal },
     /// Биржа A баланс не отдала (причина) — ордер пойдёт на посчитанный объём без проверки баланса.
     Missed(String),
 }
@@ -73,6 +75,14 @@ impl Read {
     pub fn free(&self) -> Option<Decimal> {
         match self {
             Read::Got { free, .. } => Some(*free),
+            Read::Missed(_) => None,
+        }
+    }
+
+    /// Свободный баланс в валюте пары покупки, если получен. Ошибок нет.
+    pub fn own(&self) -> Option<Decimal> {
+        match self {
+            Read::Got { own, .. } => Some(*own),
             Read::Missed(_) => None,
         }
     }
@@ -91,14 +101,18 @@ pub struct Bal {
 
 /// Что делает: читает свободный баланс котируемой монеты A тем же кодом, что buy_cap. Принимает: ядро, направление,
 /// счёт DEX сделки. Возвращает: Read. Ошибки (отказ предпроверки): свободно 0 (текст buy_cap); A — DEX и баланс не
-/// получен (причина чтения).
+/// получен (причина чтения); у валюты пары нет K.
 pub async fn read(core: &Core, d: &Direction, acc: Option<&DexAccountId>) -> Result<Read, String> {
     match super::limits::buy_free(core, d, acc).await {
         // Решение 405: свободное съел резерв возвратов USDT — в тексте та же сумма, что вычтена (cash_return_hold.rs).
         Ok((free, quote, h)) if free <= Decimal::ZERO => {
             Err(super::limits::zero_text(&d.buy_on, &quote, &h, None))
         }
-        Ok((free, quote, _)) => Ok(Read::Got { free, quote }),
+        Ok((free, quote, h)) => {
+            let own = super::limits::own_left(free, &h);
+            Ok(Read::Got { free, quote, own })
+        }
+        Err(why) if super::limits::no_rate(core, d) => Err(why),
         Err(why) if super::trade_ops::kind(core, &d.buy_on) == Ok(VenueKind::Cex) => {
             Ok(Read::Missed(why))
         }

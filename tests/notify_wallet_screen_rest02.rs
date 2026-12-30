@@ -23,6 +23,7 @@ fn view(venue: &str, gas: Option<&str>, quote: &str, g: i64, q: i64) -> WalletVi
         bnb: Some(Decimal::new(g, 3)),
         usdt: Some(Decimal::new(q, 0)),
         quote: Some(quote.into()),
+        deals: vec![],
         error: None,
     }
 }

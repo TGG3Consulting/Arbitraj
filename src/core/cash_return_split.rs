@@ -28,7 +28,13 @@ pub async fn parts(core: &Core, deal: &mut Deal) -> Vec<(VenueId, Decimal)> {
             .map(|v| parts::sold_at(deal, v))
             .sum();
         // Сырая выручка в монетах площадок (решение арбитра 29.11.2026, proceeds_ledger.rs): bot — тоже сырая.
-        let human = super::proceeds_ledger::cash(deal) - bot;
+        let human = match super::proceeds_ledger::cash(deal) {
+            Ok(all) => all - bot,
+            Err(why) => {
+                super::cash_return_deal::unsummed(core, deal, &why).await;
+                return vec![];
+            }
+        };
         if out.is_empty() {
             if human > Decimal::ZERO {
                 let at = deal.at.clone();

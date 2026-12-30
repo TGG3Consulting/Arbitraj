@@ -35,7 +35,7 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::core::types::Asset;
+use crate::core::types::Pair;
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
 
@@ -69,7 +69,7 @@ pub fn unsub_message(symbol: &str) -> String {
 pub async fn session(
     ctx: &Ctx,
     name: &str,
-    assets: &[(Asset, String)],
+    assets: &[(Pair, String)],
     books: &Books,
     out: &mpsc::Sender<MarketEvent>,
     cfg: Cfg,
@@ -121,15 +121,15 @@ pub async fn session(
             }
             Some(c) = w.cmd.recv() => match c {
                 Cmd::Reconnect => return End::Broken("сторож пар: переподключение соединения (решение 202)".into()),
-                Cmd::Resub(ticker) => {
-                    let Some((_, s)) = assets.iter().find(|(a, _)| a.ticker == ticker) else { continue };
+                Cmd::Resub(on) => {
+                    let Some((_, s)) = assets.iter().find(|(p, _)| *p == on) else { continue };
                     // Очередь берёт с конца: сначала отписки, затем подписки обоих каналов.
                     pending.push(lv2::sub_message(s));
                     pending.push(sub_message(s, cfg.depth));
                     pending.push(lv2::unsub_message(s));
                     pending.push(unsub_message(s));
                     bc.forget(s);
-                    w.feed.resubscribed(&ticker);
+                    w.feed.resubscribed(&on.ticker, on.cash());
                 }
             },
             _ = ping.tick() => {

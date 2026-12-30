@@ -95,14 +95,14 @@ impl Venue for Dex {
     fn for_account(&self, _: &DexAccountId) -> GatewayResult<Arc<dyn Venue>> {
         Ok(Arc::new(self.clone()))
     }
-    async fn quote(&self, a: &Asset, side: Side, qty: Decimal) -> GatewayResult<Quote> {
+    async fn quote(&self, a: &crate::core::types::Pair, side: Side, qty: Decimal) -> GatewayResult<Quote> {
         stack_depth::spot("котировка"); let (avg_price, depth) = {
             let s = self.0.lock().unwrap();
             (s.price, s.depth)
         };
         Ok(Quote {
             venue: self.id(),
-            asset: a.clone(),
+            asset: a.asset().clone(),
             side,
             qty,
             fillable_qty: depth.map_or(qty, |d| d.min(qty)),
@@ -112,6 +112,8 @@ impl Venue for Dex {
             signal_route: None,
             pick: None,
             at: chrono::Utc::now(),
+            cash: crate::core::types::Cash::Base,
+            raw: None,
         })
     }
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
@@ -173,7 +175,7 @@ impl Venue for Dex {
     async fn coin_networks(&self) -> GatewayResult<Vec<CoinNetworkInfo>> {
         unused()
     }
-    async fn subscribe_market(&self, _: Vec<Asset>, _: mpsc::Sender<MarketEvent>) -> GatewayResult<()> {
+    async fn subscribe_market(&self, _: Vec<crate::core::types::Pair>, _loaded: Vec<String>, _: mpsc::Sender<MarketEvent>) -> GatewayResult<()> {
         unused()
     }
     async fn deposit_address(&self, _: &Asset, _: &str) -> GatewayResult<String> {

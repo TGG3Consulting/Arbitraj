@@ -15,7 +15,7 @@
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Quote, Side};
+use crate::core::types::{OwnPx, Quote, Side};
 
 /// Кто исполняет своп.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,10 +64,10 @@ pub fn usable_own(q: &Quote) -> Result<(), String> {
 }
 
 /// Не хуже ли средняя цена худшей цены ядра: покупка — не выше, продажа — не ниже. Ошибки: текст причины.
-pub fn within_worst(q: &Quote, worst: Decimal) -> Result<(), String> {
+pub fn within_worst(q: &Quote, worst: OwnPx) -> Result<(), String> {
     let bad = match q.side {
-        Side::Buy => q.avg_price > worst,
-        Side::Sell => q.avg_price < worst,
+        Side::Buy => q.avg_price > worst.get(),
+        Side::Sell => q.avg_price < worst.get(),
     };
     if bad {
         return Err(format!(
@@ -82,11 +82,11 @@ pub fn within_worst(q: &Quote, worst: Decimal) -> Result<(), String> {
 /// текст ошибки). Возвращает: Choice. Ошибки: текст — обе стороны не годятся («KyberSwap: …; свой: …»).
 pub fn choose(
     side: Side,
-    worst: Option<Decimal>,
+    worst: Option<OwnPx>,
     kyber: Result<Offer<'_>, String>,
     own: Result<Offer<'_>, String>,
 ) -> Result<Choice, String> {
-    fn price_ok(worst: Option<Decimal>, o: Offer<'_>) -> Result<Offer<'_>, String> {
+    fn price_ok(worst: Option<OwnPx>, o: Offer<'_>) -> Result<Offer<'_>, String> {
         match worst {
             Some(w) => within_worst(o.quote, w).map(|_| o),
             None => Ok(o),

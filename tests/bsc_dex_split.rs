@@ -99,6 +99,7 @@ fn single_buy_usdt(
 #[tokio::test]
 async fn small_buy_single_leg() {
     let p = route_common::parts().await;
+    route_common::mids_checked(&p); // решение 750
     let q = p.quoting();
     let t = zero();
     let quote = graph_route::quote(
@@ -125,6 +126,7 @@ async fn small_buy_single_leg() {
 #[tokio::test]
 async fn large_buy_splits_not_worse_than_single() {
     let p = route_common::parts().await;
+    route_common::mids_checked(&p); // решение 750
     let q = p.quoting();
     let t = zero();
     let qty = Decimal::from(50_000u32);
@@ -172,6 +174,7 @@ async fn large_buy_splits_not_worse_than_single() {
 #[tokio::test]
 async fn sell_quote_works() {
     let p = route_common::parts().await;
+    route_common::mids_checked(&p); // решение 750
     let q = p.quoting();
     let t = zero();
     let quote = graph_route::quote(
@@ -198,6 +201,7 @@ async fn sell_quote_works() {
 async fn two_and_three_hop_paths_evaluate() {
     // Пути глубины 2 (через WBNB) и 3 (через BTCB и WBNB) из записи оцениваются нашей математикой.
     let p = route_common::parts().await;
+    route_common::mids_checked(&p); // решение 750
     let q = p.quoting();
     let g = graph::build(&q.ctx, &q.reg, &q.tokens, 18).expect("граф");
     let allowed: HashSet<Address> = [WBNB, BTCB].into_iter().collect();

@@ -16,11 +16,11 @@
 //! «не старее уже отданного» (как решение 109) сравнивается по ts: кадр с ts меньше отданного ядру не отдаётся, равный
 //! — отдаётся (то же время построения книги из другого канала). Кадр без ts — сравнить нечем, отдаётся.
 
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use crate::core::types::OrderBook;
+use crate::core::types::{OrderBook, Pair as On};
+use crate::gateway::by_pair::ByPair;
 use crate::gateway::log_clock::Clock;
 
 use super::book::Alive;
@@ -55,7 +55,7 @@ pub struct Snap {
     pub seen_ms: i64,
 }
 
-/// Состояние пары.
+/// Состояние пары (монета и валюта — решение 770).
 #[derive(Default)]
 struct Pair {
     mode: Mode,
@@ -82,6 +82,8 @@ pub struct Counts {
 }
 
 /// Чем закончилась потеря быстрого стакана.
+// Решение 770: стакан вырос на валюту пары; короб — лишнее выделение памяти на каждом кадре, поэтому вариант по значению.
+#[allow(clippy::large_enum_variant)]
 pub enum Lost {
     /// Отдать ядру этот снимок.
     Serve(Snap),
@@ -94,7 +96,7 @@ pub enum Lost {
 /// Страховка всех пар площадки. Дешёво клонируется.
 #[derive(Clone, Default)]
 pub struct Backup {
-    pairs: Arc<Mutex<HashMap<String, Pair>>>,
+    pairs: Arc<Mutex<ByPair<Pair>>>,
     pub counts: Arc<Counts>,
     /// Часы записи журнала (failover.rs).
     pub clock: Arc<Mutex<Clock>>,
@@ -138,7 +140,7 @@ fn inc(c: &AtomicU64) {
 
 impl Backup {
     /// Замок карты пар (отравленный — берётся как есть). Ошибок нет.
-    fn lock(&self) -> MutexGuard<'_, HashMap<String, Pair>> {
+    fn lock(&self) -> MutexGuard<'_, ByPair<Pair>> {
         self.pairs.lock().unwrap_or_else(|p| p.into_inner())
     }
 
@@ -153,27 +155,23 @@ impl Backup {
     }
 
     /// Что сейчас отдано ядру по паре. Ошибок нет.
-    pub fn mode(&self, ticker: &str) -> Mode {
-        self.lock().get(ticker).map_or(Mode::None, |p| p.mode)
+    pub fn mode(&self, on: &On) -> Mode {
+        self.lock().get(&on.ticker, on.cash()).map_or(Mode::None, |p| p.mode)
     }
 
-    /// Кадр основного соединения изменил стакан пары. Принимает: тикер, ts кадра (мс). Возвращает: (отдать ядру —
+    /// Кадр основного соединения изменил стакан пары. Принимает: пару, ts кадра (мс). Возвращает: (отдать ядру —
     /// не старее отданного; переключение снимки/ничего → быстрый). Ошибок нет.
-    pub fn fast(&self, ticker: &str, t: Option<i64>) -> (bool, bool) {
+    pub fn fast(&self, on: &On, t: Option<i64>) -> (bool, bool) {
         let mut m = self.lock();
         // Без выделения строки на каждом кадре: вставка — только на первом кадре пары.
-        if let Some(p) = m.get_mut(ticker) {
-            return fast_in(p, &self.counts, t);
-        }
-        let p = m.entry(ticker.to_string()).or_default();
-        fast_in(p, &self.counts, t)
+        fast_in(m.slot(&on.ticker, on.cash()), &self.counts, t)
     }
 
-    /// Быстрый стакан пары потерял синхронизацию. Принимает: тикер, срок свежести снимка (мс; None — не задан: снимок
+    /// Быстрый стакан пары потерял синхронизацию. Принимает: пару, срок свежести снимка (мс; None — не задан: снимок
     /// не отдаётся), сейчас (unix мс). Возвращает: Lost. Ошибок нет.
-    pub fn fast_lost(&self, ticker: &str, max_age_ms: Option<i64>, now_ms: i64) -> Lost {
+    pub fn fast_lost(&self, on: &On, max_age_ms: Option<i64>, now_ms: i64) -> Lost {
         let mut m = self.lock();
-        let p = m.entry(ticker.to_string()).or_default();
+        let p = m.slot(&on.ticker, on.cash());
         match p.mode {
             Mode::Snap => return Lost::Keep,
             Mode::Fast => inc(&self.counts.lost),
@@ -207,7 +205,7 @@ impl Backup {
     /// Ошибок нет.
     pub fn snap(&self, book: OrderBook, alive: Alive, now_ms: i64) -> Option<OrderBook> {
         let mut m = self.lock();
-        let p = m.entry(book.asset.ticker.clone()).or_default();
+        let p = m.slot(&book.asset.ticker, &book.cash);
         let t = ts(&book);
         let serve = p.mode != Mode::Fast && not_older(p.served_ms, t);
         let out = serve.then(|| book.clone());
@@ -230,9 +228,9 @@ impl Backup {
 
     /// Страховочное соединение потеряло пару (обрыв, отказ подписки, неразборчивый кадр). Принимает: тикер.
     /// Возвращает: true — ядро считало по снимку, пару объявить недостоверной. Ошибок нет.
-    pub fn snap_lost(&self, ticker: &str) -> bool {
+    pub fn snap_lost(&self, on: &On) -> bool {
         let mut m = self.lock();
-        let Some(p) = m.get_mut(ticker) else {
+        let Some(p) = m.get_mut(&on.ticker, on.cash()) else {
             return false;
         };
         p.snap = None;

@@ -333,6 +333,8 @@ async fn candidate(
         signal_route: None,
         at: Utc::now(),
         pick: Some(LABEL.into()),
+        cash: crate::core::types::Cash::Base,
+        raw: None,
     };
     let total = hashflow::routing::total(p, &q).await?;
     if let Some(t) = &mut ticket {

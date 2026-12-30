@@ -329,6 +329,8 @@ fn indicative(p: &Parts, asset: &Asset, side: Side, qty: Decimal) -> Option<Indi
         signal_route: None,
         at: Utc::now(),
         pick: Some("Индикативные уровни Hashflow с полным резервом газа".into()),
+        cash: crate::core::types::Cash::Base,
+        raw: None,
     };
     Some(Indicative {
         quote: result,

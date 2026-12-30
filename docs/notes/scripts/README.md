@@ -7,4 +7,5 @@ REST бота (GET) и узла BSC, ничего в бота не пишут.
 | --- | --- | --- |
 | `reserve_analysis/` | Запас на движение цены против реального движения: упущенные биржа → DEX по цене пулов, DEX → биржа по сделкам, перебор настроек запаса (решение 240) | `docs/notes/reserve-analysis-2026-11-09.md` |
 | `sigma_series/` | «Было / стало» оценки σ запаса на движение цены по записанным окнам стакана и сделкам (критерий решения 360); работает на файлах tests/data/sigma_windows_2026-11-16, не на сервере | `docs/notes/t177-sigma-series-2026-11-17.md` |
+| `multicur_770_cases.py` | Ожидаемые числа случаев Д1–Д13 решения 770 — отдельный расчёт по движению денег для tests/multicur_cases_770.rs; только счёт, без сервера | `docs/notes/multicur-770-design.md` |
 | `reflection-tax-facts.md` | Промпт для ИИ на сервере: факты по налогу reflection-монет PIG и SMARS (Swap против Transfer, исключения SafeMoon, опыт eth_simulateV1) — только чтение | `docs/notes/reflection-tax-2026-11-10.md` |

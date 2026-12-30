@@ -4,7 +4,8 @@
 //! venue.quote_asset площадки). Решение 176: Telegram (чат «Управление») берёт балансы отсюда, а
 //! не новым запросом к бирже на каждое обновление экрана: запрос — только если ответу больше ui.balances_refresh_ms
 //! (интервал панели, который задал Тигран); панель интерфейса (⟳ и своё автообновление) по-прежнему спрашивает сразу и
-//! кладёт ответ сюда. Только чтение: на торговлю не влияет.
+//! кладёт ответ сюда. Только чтение: на торговлю не влияет; решение 770: у биржи со списком валют ответ обновляет и память свободных денег
+//! (free_cash.rs) — порядок пар и паузу «ждёт пополнения».
 //! Кто вызывает: api/balances.rs, api/wallets_dex.rs (панель — свежим запросом), core/cash_sources.rs, notify/ctl/*.
 //! Типы ответа — core/balances_view.rs.
 //! От чего зависит: gateway (контракт account_balances, account_role, balance), balance_sell_check.rs (кнопка
@@ -49,6 +50,24 @@ async fn read_one(gw: &dyn Venue, ticker: &str, errs: &mut Vec<String>) -> Optio
 /// Свежий ли ответ. Принимает: когда получен, допустимый возраст (None — нужен новый). Ошибок нет.
 fn fresh(got: Instant, max_age: Option<Duration>) -> bool {
     max_age.is_some_and(|m| got.elapsed() <= m)
+}
+
+/// Решение 770: свободные деньги торгового счёта — в память free_cash.rs. Списка валют у биржи нет или счёт не прочитан — ничего. Ошибок нет.
+fn note_cash(core: &Core, venue: &VenueId, v: &VenueView) {
+    let trading: Vec<_> = v.accounts.iter().filter(|a| a.trading).collect();
+    if trading.is_empty() || trading.iter().any(|a| a.error.is_some()) {
+        return;
+    }
+    super::free_cash::snapshot(core, venue, |cur| trading.iter().flat_map(|a| &a.rows).filter(|r| r.asset == cur).map(|r| r.free).sum());
+}
+
+/// Решение 770: деньги незаконченных сделок на кошельке в другой валюте (выручка, ждущая обмена или возврата) — по учёту, без запроса к узлу.
+/// Валюта у всех сделок одна — пусто. Ошибок нет.
+fn deals_cash(core: &Core, dex: &VenueId, wallet: &str) -> Vec<(String, Decimal)> {
+    let acc = DexAccountId(wallet.to_string());
+    let of = |cur: &str| super::cash_return_hold::held(core, dex, Some(&acc), cur).amount;
+    let all = super::feed_hold::currencies(core, dex).into_iter().map(|cur| (of(&cur), cur));
+    all.filter(|(x, _)| !x.is_zero()).map(|(x, cur)| (cur, x)).collect()
 }
 
 impl Core {
@@ -135,6 +154,7 @@ impl Core {
             error,
         };
         lk(&self.inner.bal_cache.venues).insert(venue.0.clone(), v.clone());
+        note_cash(self, venue, &v);
         Ok(v)
     }
 
@@ -177,13 +197,11 @@ impl Core {
             venue: Some(&dex.0),
             coin: None,
         };
-        let quote = self.inner.deps.settings.text("venue.quote_asset", at).ok();
+        let quote = crate::settings::venue_quotes::base(&self.inner.deps.settings, at).ok();
         let key = (dex.clone(), wallet.to_string());
-        if let Some(w) = lk(&self.inner.bal_cache.wallets)
-            .get(&key)
-            .filter(|w| fresh(w.got, max_age) && w.quote == quote)
-        {
-            return Ok(w.clone());
+        let had = lk(&self.inner.bal_cache.wallets).get(&key).cloned();
+        if let Some(w) = had.filter(|w| fresh(w.got, max_age) && w.quote == quote) {
+            return Ok(WalletView { deals: deals_cash(self, dex, wallet), ..w });
         }
         if self.inner.deps.settings.accounts().wallet(wallet).is_none() {
             return Err(format!("кошелька {wallet} нет"));
@@ -216,6 +234,7 @@ impl Core {
         };
         let error = (!errs.is_empty()).then(|| errs.join("; "));
         let w = WalletView {
+            deals: deals_cash(self, &dex, wallet),
             wallet: wallet.into(),
             venue: dex.0.clone(),
             gas,

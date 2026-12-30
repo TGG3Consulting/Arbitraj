@@ -93,8 +93,8 @@ pub fn set_leg_mins<'a>(
         .fold(U256::ZERO, |a, (_, u)| a.saturating_add(*u));
     // Граница сделки: продажа — Σ монет × worst (как qty × worst exec/order.rs), покупка — Σ USDT / worst.
     let b = match req.side {
-        Side::Sell => coins * req.worst_price,
-        Side::Buy => paid / req.worst_price,
+        Side::Sell => coins * req.worst_price.get(),
+        Side::Buy => paid / req.worst_price.get(),
     };
     let b = match bound {
         Some(m) => m
@@ -107,7 +107,7 @@ pub fn set_leg_mins<'a>(
     if b_units > e_units || e_units.is_zero() {
         let why = format!(
             "граница сделки {b} по худшей цене {} выше ожидаемого выхода {e_sum} — сделки нет",
-            req.worst_price
+            req.worst_price.get()
         );
         return Err(buy_bound::moved(
             req,

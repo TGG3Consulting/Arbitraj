@@ -7,7 +7,7 @@
 /// Настройки, от которых зависит справочник: их изменение — всегда толчок пересборки.
 /// Имена своих сетей биржи (venue.bsc_network и gateway/own_nets.rs OTHER — Arbitrum, Base, Ethereum; решения 431, 585
 /// п. 431 (з)) — не здесь, а в retry_on через own_nets::affects: новая сеть = одна правка в own_nets.rs.
-const REGISTRY: [&str; 12] = [
+const REGISTRY: [&str; 14] = [
     "coin.",
     "cex_cex.",
     "tax.",
@@ -16,6 +16,10 @@ const REGISTRY: [&str; 12] = [
     // Решение 214: биржа ↔ биржа у площадки.
     "venue.cex_cex",
     "venue.quote_asset",
+    // Решение 770: список валют биржи — пары справочника. K пересборки не требует.
+    "venue.quote_list",
+    // И валюта сети: у биржи со списком она деньги, а не монета (quotes.rs).
+    "dex.net_currency",
     "venue.symbols_stale_s",
     "dex.intermediate_",
     "dex.settlement_contract",

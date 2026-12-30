@@ -74,7 +74,7 @@ async fn failed_refresh_keeps_pairs_and_old_rules_until_the_deadline() {
     e.srv.on(path, Some((500, json!({}))));
     assert!(s.exec.refresh(&c).await.is_err());
     assert_eq!(s.exec.get(&c, FAR).unwrap().sell_down, Some(d("0.9")), "прежнее правило живо");
-    assert!(s.state("FAR").is_some(), "справочник пар цел");
+    assert!(s.state(&arb::core::types::Pair::for_test_coin("FAR")).is_some(), "справочник пар цел");
     // Возраст — от начала запроса: правило, запрошенное 61 с назад, старше срока.
     let old = Instant::now().checked_sub(Duration::from_secs(61)).unwrap();
     s.exec.load(exec_rules::parse(&rules()).unwrap(), old);
@@ -109,7 +109,7 @@ async fn button_is_stopped_only_when_the_best_buyer_is_outside_the_range() {
     e.srv.on("GET /api/v3/avgPrice?", Some((200, json!({"mins": 5, "price": "2", "closeTime": 1}))));
     let top = |bid: &str| Top { bid: Some(d(bid)), ask: None };
     let read = async |bid: &str| {
-        let b = sell_band::read(&c, &s, "FAR", top(bid)).await.unwrap().unwrap();
+        let b = sell_band::read(&c, &s, &arb::core::types::Pair::for_test_coin("FAR"), top(bid)).await.unwrap().unwrap();
         (b.limit_min, b.market_min)
     };
     // Правил ещё нет — границы прежние: только фильтр, 0,2 × 1.
@@ -121,5 +121,5 @@ async fn button_is_stopped_only_when_the_best_buyer_is_outside_the_range() {
     // Референсной цены нет — правило не действует, фильтр считается от средней: 0,2 × 2.
     e.srv.on("GET /api/v3/referencePrice?", Some((200, json!({"symbol": FAR, "referencePrice": null, "timestamp": 1}))));
     assert_eq!(read("0.85").await, (Some(d("0.4")), None));
-    assert_eq!(price_band::read(&c, &s, "FAR", Some(d("0.85"))).await.unwrap().unwrap().sell_min, Some(d("0.4")));
+    assert_eq!(price_band::read(&c, &s, &arb::core::types::Pair::for_test_coin("FAR"), Some(d("0.85"))).await.unwrap().unwrap().sell_min, Some(d("0.4")));
 }

@@ -72,6 +72,9 @@ async fn day_matches_bot_and_book_builds() {
         amount,
         from: mx.clone(),
         to: dx.clone(),
+        cur: None,
+        no: None,
+        unasked: false,
     });
     arb::core::ledger::finish(&core, &mut r, Step::Closed, "тест: продано").await;
     let done = UsdtReturn::Done {
@@ -81,6 +84,11 @@ async fn day_matches_bot_and_book_builds() {
         to: dx,
         sent: Some(d("27.6")),
         fee_usd: None,
+        cur: None,
+        no: None,
+        cost: None,
+        swaps: vec![],
+        rest: None,
     };
     arb::core::cash_return_state::set(&core, &r.id, done, "вернулись").await;
     let mut o = deal(4, "x");
@@ -103,6 +111,9 @@ async fn day_matches_bot_and_book_builds() {
         amount,
         from: VenueId("mexc".into()),
         to: VenueId("bsc_dex".into()),
+        cur: None,
+        no: None,
+        unasked: false,
     });
     arb::core::ledger::finish(&core, &mut q, Step::Closed, "тест: возврат идёт").await;
     let mut ms = deal(7, "ms");

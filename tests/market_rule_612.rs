@@ -91,6 +91,8 @@ async fn brownfi_after_a_restart_and_after_settings() {
         signal_route: None,
         pick: None,
         at: chrono::Utc::now(),
+        cash: arb::core::types::Cash::Base,
+        raw: None,
     };
     let was = c.0.node.asked();
     let Err(e) = verify::run(&v, &names, &plan, U256::from(100_000_000u64), Decimal::TWO).await else { panic!("сделка по непрочитанному пулу") };

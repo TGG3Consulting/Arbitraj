@@ -7,7 +7,9 @@
 //! нет (решение «202/213 (MEXC)»).
 //! Решение 238: тот же запрос и разбор уровней — снимок стакана пары для ордера (snapshot, контракт quote_rest), когда
 //! стакан потока устарел: все уровни ответа (limit = venue.depth_levels — столько, сколько даёт кадр потока).
-//! Кто вызывает: mod.rs (book_version, quote_rest).
+//! Решение 751: snapshot_rows — тот же запрос и разбор на `n` строк: самый полный стакан для продажи, которой обычного не
+//! хватило (контракт quote_deep).
+//! Кто вызывает: mod.rs (book_version, quote_rest, quote_deep).
 //! От чего зависит: rest.rs (public — пауза после 418/429 соблюдается там, reply.rs), ctx.rs (символ пары, настройки),
 //! book.rs (Books::print), gateway/feed_health.rs.
 //! Настройки: venue.depth_levels [mexc] (N), venue.quote_asset [mexc] (символ пары), адрес REST и прочее — rest.rs.
@@ -27,7 +29,7 @@ use std::str::FromStr;
 use rust_decimal::Decimal;
 use serde_json::Value;
 
-use crate::core::types::{Asset, OrderBook, PriceLevel};
+use crate::core::types::{OrderBook, Pair, PriceLevel};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::feed_health::{BookPrint, BookPrints, BookVersion};
 
@@ -37,23 +39,28 @@ use super::rest;
 
 /// Путь стакана REST.
 const PATH: &str = "/api/v3/depth";
+/// Решение 751: самый полный стакан — официально «default 100; max 5000» (раздел в шапке). Вес от limit не зависит (3).
+pub const DEEP_LEVELS: &[u32] = &[5000];
+/// Сколько строк стороны MEXC отдаёт на деле: в записях 28.12.2026 (tests/data/wkc_mexc_2026-12-28, deep_books_2026-12-28) на
+/// limit = 5000 дважды пришло ровно 2000 продавцов. В документации этого нет: 2000 строк и больше — не «стакан весь».
+pub const DEEP_SEEN: u32 = 2000;
 
-/// Отпечатки стакана пары для сторожа ядра. Принимает: окружение, стаканы в памяти, тикер MEXC (решение 211).
+/// Отпечатки стакана пары для сторожа ядра. Принимает: окружение, стаканы в памяти, пару (тикер MEXC, решение 211; валюта, решение 770).
 /// Возвращает: BookVersion с print (id, changed_ms, server_ms — None). Ошибки: NotConfigured (venue.depth_levels,
 /// venue.quote_asset, адрес REST), связь, RateLimited, коды MEXC (rest.rs), BadResponse — вид ответа.
-pub async fn book_version(ctx: &Ctx, books: &Books, ticker: &str) -> GatewayResult<BookVersion> {
+pub async fn book_version(ctx: &Ctx, books: &Books, on: &Pair) -> GatewayResult<BookVersion> {
     let n = ctx.int("venue.depth_levels")?;
-    let p = vec![("symbol", ctx.symbol(ticker)?), ("limit", n.to_string())];
+    let p = vec![("symbol", ctx.symbol(on)?), ("limit", n.to_string())];
     let v = rest::public(ctx, PATH, p).await?;
     let rest = parse(&v, n as usize).map_err(|why| {
         ctx.tag(GatewayError::new(
             ErrorCode::BadResponse,
             None,
-            format!("MEXC {PATH} {ticker}: {why}"),
+            format!("MEXC {PATH} {on}: {why}"),
         ))
     })?;
     // Свой стакан — ПОСЛЕ ответа: кадр, пришедший во время запроса, ядро увидит в свежем снимке feed_health.
-    let ours = books.print(ticker, n as usize);
+    let ours = books.print(on, n as usize);
     Ok(BookVersion {
         print: Some(BookPrints {
             levels: n as usize,
@@ -65,12 +72,16 @@ pub async fn book_version(ctx: &Ctx, books: &Books, ticker: &str) -> GatewayResu
 }
 
 /// Решение 238: снимок стакана пары по REST для ордера — GET /api/v3/depth (symbol, limit = venue.depth_levels;
-/// раздел и лимит — в шапке файла). Принимает: окружение, монету (тикер MEXC). Возвращает: стакан (все уровни ответа,
+/// раздел и лимит — в шапке файла). Принимает: окружение, пару (тикер MEXC). Возвращает: стакан (все уровни ответа,
 /// от лучшей цены; времени биржи в ответе нет). Ошибки: как book_version.
-pub async fn snapshot(ctx: &Ctx, asset: &Asset) -> GatewayResult<OrderBook> {
-    let n = ctx.int("venue.depth_levels")?;
+pub async fn snapshot(ctx: &Ctx, asset: &Pair) -> GatewayResult<OrderBook> {
+    snapshot_rows(ctx, asset, ctx.int("venue.depth_levels")?).await
+}
+
+/// Решение 751: как snapshot, на `n` строк (limit). Ошибки: как snapshot, кроме venue.depth_levels.
+pub async fn snapshot_rows(ctx: &Ctx, asset: &Pair, n: u64) -> GatewayResult<OrderBook> {
     let p = vec![
-        ("symbol", ctx.symbol(&asset.ticker)?),
+        ("symbol", ctx.symbol(asset)?),
         ("limit", n.to_string()),
     ];
     let v = rest::public(ctx, PATH, p).await?;
@@ -78,12 +89,12 @@ pub async fn snapshot(ctx: &Ctx, asset: &Asset) -> GatewayResult<OrderBook> {
         ctx.tag(GatewayError::new(
             ErrorCode::BadResponse,
             None,
-            format!("MEXC {PATH} {}: {why}", asset.ticker),
+            format!("MEXC {PATH} {asset}: {why}"),
         ))
     })?;
-    Ok(crate::gateway::rest_book::book(
+    Ok(crate::gateway::rest_book::pair_book(
         ctx.venue(),
-        asset.clone(),
+        asset,
         bids,
         asks,
         None,

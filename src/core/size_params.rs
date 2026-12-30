@@ -15,7 +15,7 @@
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{OrderBook, PriceLevel};
+use crate::core::types::{OwnBook, PriceLevel, Side};
 use crate::settings::read::At;
 use crate::settings::store::Store;
 
@@ -44,8 +44,8 @@ pub fn params(
     let d = &cx.dir;
     // Решение 211: стаканы — по тикеру площадки (Presence::ticker стороны направления).
     let (ta, tb) = (&cx.a.ticker, &cx.b.ticker);
-    let cum = |b: Option<&OrderBook>, buy: bool| -> Vec<Decimal> {
-        b.map(|b| cumulative(if buy { &b.asks } else { &b.bids }))
+    let cum = |b: Option<OwnBook<'_>>, buy: bool| -> Vec<Decimal> {
+        b.map(|b| cumulative(b.rows(if buy { Side::Buy } else { Side::Sell })))
             .unwrap_or_default()
     };
     // Решение 239: у снимка со входами момента решения — настройки на тот момент.
@@ -53,22 +53,23 @@ pub fn params(
         .and_then(|f| f.decided.as_deref())
         .map_or(&core.inner.deps.settings, |x| &x.settings);
     // Решение 343 (в логике, ревью t159 Б3): участки допустимости продажи по minNotional / maxNotional стакана B.
-    let regions = |b: Option<&OrderBook>| -> Vec<super::size_scan::Run> {
-        b.map(|b| super::size_scan::regions(&b.bids, cx.pair_b.as_ref()))
+    // Решение 770: уровни и правила — в валюте пары, как у окончательной проверки (costs_exit.rs): перебор не разрешит того, что откажет биржа.
+    let regions = |b: Option<OwnBook<'_>>| -> Vec<super::size_scan::Run> {
+        b.map(|b| super::size_scan::regions(b.rows(Side::Sell), cx.pair_b.as_ref()))
             .unwrap_or_default()
     };
     let (buy_breaks, sell_breaks, sell_regions) = {
         let market = crate::market_rd!(core.inner.market);
         match src {
             Some(f) => (
-                cum(f.book(false), true),
-                cum(f.book(true), false),
-                regions(f.book(true)),
+                cum(f.side(false).own(), true),
+                cum(f.side(true).own(), false),
+                regions(f.side(true).own()),
             ),
             None => (
-                cum(market.book(&d.buy_on, ta), true),
-                cum(market.book(&d.sell_on, tb), false),
-                regions(market.book(&d.sell_on, tb)),
+                cum(super::ask::own_book(&market, &d.buy_on, ta, &d.buy_cash), true),
+                cum(super::ask::own_book(&market, &d.sell_on, tb, &d.sell_cash), false),
+                regions(super::ask::own_book(&market, &d.sell_on, tb, &d.sell_cash)),
             ),
         }
     };

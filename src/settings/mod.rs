@@ -36,5 +36,6 @@ pub mod value;
 pub mod venue_dir;
 pub mod venue_for;
 pub mod venue_kinds;
+pub mod venue_quotes;
 pub mod venue_tips;
 pub mod wait;

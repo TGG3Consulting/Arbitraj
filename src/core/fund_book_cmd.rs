@@ -5,7 +5,7 @@
 //! (часть возврата — «Перегнать», которая делает только вывод); не найден — «средства не найдены» и снова тревога с
 //! той же кнопкой. «Сверено: …» — человек сам сверил на бирже (запись OnWithdrawAcc или снята). POST не повторяется.
 //! Кто вызывает: core/commands.rs.
-//! От чего зависит: gateway/fund_book*.rs, fund_lookup.rs, fund_book_alert.rs (raise), manual_cash.rs (UsdtRetry).
+//! От чего зависит: gateway/fund_book*.rs, fund_lookup.rs, fund_book_alert.rs (raise), manual_cash.rs (UsdtRetry), cash_return_parts.rs (валюта части).
 //! Настройки: нет.
 
 use crate::core::types::{ManualAction, VenueId};
@@ -13,7 +13,7 @@ use crate::gateway::fund_book::{self, Key, Step};
 use crate::gateway::fund_lookup::{Found, TransferQuery};
 use crate::storage::journal::Level;
 
-use super::engine::Core;
+use super::engine::{Core, lk};
 
 /// Команда кнопок книги. Принимает: ядро, действие, кто нажал. Возвращает: None — действие не отсюда; Some(итог).
 pub async fn command(core: &Core, a: &ManualAction, who: &str) -> Option<Result<String, String>> {
@@ -94,7 +94,24 @@ async fn resume(core: &Core, key: &Key, who: &str) -> String {
     if !matches!(fund_book::step(key), Ok(Some(Step::OnWithdrawAcc { .. }))) {
         return String::new();
     }
-    for deal_id in [format!("{}@{}", key.relay, key.venue), key.relay.clone()] {
+    // Решение 770: кнопка «Перегнать» ведёт часть этой площадки — она должна быть в валюте записи.
+    let at = VenueId(key.venue.clone());
+    // Частей на площадке бывает несколько: берётся часть в валюте записи (или без валюты), иначе — первая, и она отказывает.
+    let found = lk(&core.inner.deals).get(&key.relay).and_then(|d| {
+        let here: Vec<_> = super::cash_return_parts::all(d).into_iter().filter(|p| p.venue() == &at).collect();
+        let own = here.iter().find(|p| !p.finished() && p.cur().is_none_or(|c| c == key.ticker));
+        let p = own.or(here.first())?;
+        Some((p.cur().map(str::to_string), p.spot().no))
+    });
+    let (cur, no) = found.unwrap_or_default();
+    if let Some(cur) = cur.filter(|c| *c != key.ticker) {
+        return format!("; возврат на {} — в {cur}, а запись — в {}: деньги не отправлены, нажмите «Перегнать» сами", key.venue, key.ticker);
+    }
+    let ids = match no {
+        None => vec![format!("{}@{}", key.relay, key.venue), key.relay.clone()],
+        Some(n) => vec![format!("{}@{}#{n}", key.relay, key.venue)],
+    };
+    for deal_id in ids {
         // Решение 611: итог вывода выяснен книгой по бирже (деньги на счёте вывода) — второе подтверждение не нужно.
         let not_sent = super::manual_cash_credit::token_of(core, &deal_id);
         let a = ManualAction::UsdtRetry { deal_id, not_sent };

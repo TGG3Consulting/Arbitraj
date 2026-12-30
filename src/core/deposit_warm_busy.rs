@@ -6,7 +6,7 @@
 //! КАЖДЫМ запросом (deposit_warm_pass.rs) — для всех бирж одинаково, ядро о площадках не знает.
 //! Биржа занята, если по готовым признакам ядра (новых глобальных состояний нет):
 //! - открытая сделка (Inner::deals, Deal::is_open) — её площадки покупки и продажи;
-//! - идёт возврат USDT закрытой сделки (часть «идёт» — UsdtReturn::Pending) — площадки «откуда» и «куда»;
+//! - идёт возврат USDT закрытой сделки (часть «идёт») — площадки «откуда» и «куда»; решение 770: обмен валют — площадка обмена;
 //! - монета занята (Inner::active, решение 118 Я-2: замок ставится ДО предпроверки — executor.rs accepted — и держится
 //!   до конца сделки; так же ручные действия) — все площадки торгуемых направлений этой монеты по справочнику (замок
 //!   знает монету, а не направление, поэтому с запасом);
@@ -23,7 +23,7 @@ use std::collections::HashSet;
 
 use crate::core::types::{Direction, VenueId};
 
-use super::cash_return_state::UsdtReturn;
+use super::cash_return_state::Label;
 use super::coin_key::CoinKey;
 use super::engine::{Core, lk};
 
@@ -60,9 +60,12 @@ pub fn snapshot(core: &Core) -> Busy {
                 b.add_direction(&d.direction);
             }
             for p in super::cash_return_parts::all(d) {
-                if let UsdtReturn::Pending { from, to, .. } = p {
+                if let Some((from, to)) = p.moving() {
                     b.add(from);
                     b.add(to);
+                }
+                if let Label::Swaps { at, .. } = p.label() {
+                    b.add(at);
                 }
             }
         }

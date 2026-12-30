@@ -20,10 +20,12 @@
 //! 1 data has snapshot message only». Что равный seq у двух глубин — одно и то же состояние книги, документация прямо
 //! не пишет (только «меньше — раньше»): сверка идёт только при равном seq, проверка на живых кадрах — docs/TASKS.md.
 
-use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
+
+use crate::core::types::Pair;
+use crate::gateway::by_pair::ByPair;
 
 pub use super::backup_kind::{BackupAct, Held, Lost, Main, MainAct, Print, print};
 
@@ -49,7 +51,8 @@ pub struct Hub {
     on: bool,
     /// K для сверки — меньшая из двух глубин.
     cmp: usize,
-    pairs: Mutex<HashMap<String, Slot>>,
+    /// Состояние — по паре (монета, валюта; решение 770).
+    pairs: Mutex<ByPair<Slot>>,
     /// Сколько сверок состоялось (равный seq, та же K) — для журнала (backup_log.rs).
     pub(super) compares: AtomicU64,
 }
@@ -65,7 +68,7 @@ impl Hub {
         Self {
             on,
             cmp: main_levels.min(backup_levels) as usize,
-            pairs: Mutex::new(HashMap::new()),
+            pairs: Default::default(),
             compares: AtomicU64::new(0),
         }
     }
@@ -81,25 +84,22 @@ impl Hub {
     }
 
     /// Работа с состоянием пары под замком. Ошибок нет.
-    pub(super) fn with<R>(&self, ticker: &str, f: impl FnOnce(&mut Slot) -> R) -> R {
+    pub(super) fn with<R>(&self, on: &Pair, f: impl FnOnce(&mut Slot) -> R) -> R {
         let mut m = self.pairs.lock().unwrap_or_else(|p| p.into_inner());
-        if !m.contains_key(ticker) {
-            m.insert(ticker.to_string(), Slot::default());
-        }
-        f(m.get_mut(ticker).expect("вставлено выше"))
+        f(m.slot(&on.ticker, on.cash()))
     }
 
     /// Начало сессии основного соединения: пара ждёт снимок, имя соединения запомнено. Ошибок нет.
-    pub fn main_session(&self, ticker: &str, conn: &str) {
+    pub fn main_session(&self, on: &Pair, conn: &str) {
         if self.on {
-            self.with(ticker, |s| {
+            self.with(on, |s| {
                 s.main = Main::Off;
                 s.conn = Some(conn.to_string());
             });
         }
     }
 
-    /// Кадр основного применён (стакан изменился). Принимает: тикер, снимок ли, seq кадра (None — нет в кадре: без
+    /// Кадр основного применён (стакан изменился). Принимает: пару, снимок ли, seq кадра (None — нет в кадре: без
     /// сверки; пока стакан ядра из страховки — не отдаётся), отпечаток, отдачу ядру (вызывается под замком пары при
     /// Give — порядок отдачи двух соединений не перемешивается). Правило «не старее отданного» — при смене источника
     /// (стакан ядра из страховки): внутри непрерывного потока основного порядок держит u (local_book.rs), и кадр
@@ -107,7 +107,7 @@ impl Hub {
     /// 428). Возвращает: MainAct. Ошибок нет.
     pub fn main_frame(
         &self,
-        ticker: &str,
+        on: &Pair,
         snapshot: bool,
         seq: Option<i64>,
         p: Print,
@@ -117,7 +117,7 @@ impl Hub {
             give();
             return MainAct::Give;
         }
-        self.with(ticker, |s| {
+        self.with(on, |s| {
             if s.main != Main::Synced {
                 if !snapshot {
                     return MainAct::Skip;
@@ -153,11 +153,11 @@ impl Hub {
     }
 
     /// Основной потерян (разрыв u — Resync; обрыв соединения или отказ подписки — Off; расхождение — Resync). Принимает:
-    /// тикер, новое состояние, срок свежести кадра страховки (venue.book_stale_ms), действие под замком пары
+    /// пару, новое состояние, срок свежести кадра страховки (venue.book_stale_ms), действие под замком пары
     /// (Some — отдать этот стакан страховки ядру, None — стакан пары недостоверен). Возвращает: Lost. Ошибок нет.
     pub fn main_lost(
         &self,
-        ticker: &str,
+        on: &Pair,
         state: Main,
         fresh: Duration,
         act: impl FnOnce(Option<&Held>),
@@ -166,7 +166,7 @@ impl Hub {
             act(None);
             return Lost::Invalidate;
         }
-        self.with(ticker, |s| {
+        self.with(on, |s| {
             s.main = state;
             s.main_at = None;
             if s.from_backup {
@@ -193,7 +193,7 @@ impl Hub {
     }
 
     /// Источник стакана ядра — основной поток (страховка выключена — всегда да). Ошибок нет.
-    pub fn main_is_source(&self, ticker: &str) -> bool {
-        !self.on || self.with(ticker, |s| !s.from_backup && s.main == Main::Synced)
+    pub fn main_is_source(&self, on: &Pair) -> bool {
+        !self.on || self.with(on, |s| !s.from_backup && s.main == Main::Synced)
     }
 }

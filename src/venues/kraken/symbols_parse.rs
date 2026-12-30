@@ -47,6 +47,12 @@ pub fn parse_list(
     Ok((map, skipped))
 }
 
+/// Имя пары → wsname всех пар ответа, в любой валюте (решение 770). Пара без wsname — пропуск. Ошибок нет.
+pub fn names(result: &Value) -> HashMap<String, String> {
+    let all = result.as_object().into_iter().flatten();
+    all.filter_map(|(name, s)| Some((name.clone(), num::text_opt(s, "wsname")?))).collect()
+}
+
 /// Разбор одной пары. Принимает: имя пары (ключ result), описание. Возвращает: (актив base, правила).
 /// Ошибка BadResponse — нет обязательного поля.
 pub fn parse(name: &str, s: &Value) -> GatewayResult<(String, SymbolRules)> {

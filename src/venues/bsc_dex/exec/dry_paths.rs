@@ -90,7 +90,7 @@ pub async fn verified(
         .wei(ctx, &q.heads)
         .await?
         .max(send::planned_floor(ctx)?);
-    let usdt_ticker = ctx.text("venue.quote_asset")?;
+    let usdt_ticker = q.tokens.cash_label(ctx)?;
     let v = Via {
         q,
         coin,
@@ -108,6 +108,6 @@ pub async fn verified(
         mids: &q.mids,
         gas: &gas_ticker,
     };
-    let verdict = verify::run(&v, &names, &plan, gas, req.worst_price).await?;
+    let verdict = verify::run(&v, &names, &plan, gas, req.worst_price.get()).await?;
     Ok(verify_gate::outcome(ctx, verdict)?.amount_out_min)
 }

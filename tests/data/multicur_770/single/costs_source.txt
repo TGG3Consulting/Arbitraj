@@ -1,0 +1,40 @@
+{"asset":{"bsc_contract":"0x0e09fabb73bd3ade0a17ecc321fd13a19e81ce82","ticker":"CAKE"},"avg_price":"2.189","costs":[{"amount":"0.000001","asset":"CAKE","in_price":false,"kind":"TradeFee","step":null}],"fillable_qty":"0.001","pick":null,"qty":"0.001","route":null,"side":"Buy","signal_route":null,"venue":"bingx"}
+исполнимо Ok(0.001)
+худшая Ok(2.189)
+{"asset":{"bsc_contract":"0x0e09fabb73bd3ade0a17ecc321fd13a19e81ce82","ticker":"CAKE"},"avg_price":"2.189","costs":[{"amount":"0.003","asset":"CAKE","in_price":false,"kind":"TradeFee","step":null}],"fillable_qty":"3","pick":null,"qty":"3","route":null,"side":"Buy","signal_route":null,"venue":"bingx"}
+исполнимо Ok(3)
+худшая Ok(2.189)
+{"asset":{"bsc_contract":"0x0e09fabb73bd3ade0a17ecc321fd13a19e81ce82","ticker":"CAKE"},"avg_price":"2.189708","costs":[{"amount":"0.04000","asset":"CAKE","in_price":false,"kind":"TradeFee","step":null}],"fillable_qty":"40.00","pick":null,"qty":"40","route":null,"side":"Buy","signal_route":null,"venue":"bingx"}
+исполнимо Ok(40.00)
+худшая Ok(2.19)
+{"asset":{"bsc_contract":"0x0e09fabb73bd3ade0a17ecc321fd13a19e81ce82","ticker":"CAKE"},"avg_price":"2.1900241842857142857142857143","costs":[{"amount":"0.700000","asset":"CAKE","in_price":false,"kind":"TradeFee","step":null}],"fillable_qty":"700.000","pick":null,"qty":"700","route":null,"side":"Buy","signal_route":null,"venue":"bingx"}
+исполнимо Ok(700.000)
+худшая Ok(2.191)
+{"asset":{"bsc_contract":"0x0e09fabb73bd3ade0a17ecc321fd13a19e81ce82","ticker":"CAKE"},"avg_price":"2.1919661862","costs":[{"amount":"5.000000","asset":"CAKE","in_price":false,"kind":"TradeFee","step":null}],"fillable_qty":"5000.000","pick":null,"qty":"5000","route":null,"side":"Buy","signal_route":null,"venue":"bingx"}
+исполнимо Ok(5000.000)
+худшая Ok(2.194)
+{"asset":{"bsc_contract":"0x0e09fabb73bd3ade0a17ecc321fd13a19e81ce82","ticker":"CAKE"},"avg_price":"2.1981144379721800666516908135","costs":[{"amount":"19.685022","asset":"CAKE","in_price":false,"kind":"TradeFee","step":null}],"fillable_qty":"19685.022","pick":null,"qty":"90000000","route":null,"side":"Buy","signal_route":null,"venue":"bingx"}
+исполнимо Ok(19685.022)
+худшая Err(Stop("bingx: глубины стакана снимка не хватает на 90000000"))
+{"asset":{"bsc_contract":"0x0e09fabb73bd3ade0a17ecc321fd13a19e81ce82","ticker":"CAKE"},"avg_price":"2.188","costs":[{"amount":"0.000002188","asset":"USDT","in_price":false,"kind":"TradeFee","step":null}],"fillable_qty":"0.001","pick":null,"qty":"0.001","route":null,"side":"Sell","signal_route":null,"venue":"bingx"}
+исполнимо Ok(0.001)
+худшая Ok(2.188)
+{"asset":{"bsc_contract":"0x0e09fabb73bd3ade0a17ecc321fd13a19e81ce82","ticker":"CAKE"},"avg_price":"2.188","costs":[{"amount":"0.006564","asset":"USDT","in_price":false,"kind":"TradeFee","step":null}],"fillable_qty":"3","pick":null,"qty":"3","route":null,"side":"Sell","signal_route":null,"venue":"bingx"}
+исполнимо Ok(3)
+худшая Ok(2.188)
+{"asset":{"bsc_contract":"0x0e09fabb73bd3ade0a17ecc321fd13a19e81ce82","ticker":"CAKE"},"avg_price":"2.187322575","costs":[{"amount":"0.087492903","asset":"USDT","in_price":false,"kind":"TradeFee","step":null}],"fillable_qty":"40.000","pick":null,"qty":"40","route":null,"side":"Sell","signal_route":null,"venue":"bingx"}
+исполнимо Ok(40.000)
+худшая Ok(2.187)
+{"asset":{"bsc_contract":"0x0e09fabb73bd3ade0a17ecc321fd13a19e81ce82","ticker":"CAKE"},"avg_price":"2.1870184328571428571428571429","costs":[{"amount":"1.530912903","asset":"USDT","in_price":false,"kind":"TradeFee","step":null}],"fillable_qty":"700.000","pick":null,"qty":"700","route":null,"side":"Sell","signal_route":null,"venue":"bingx"}
+исполнимо Ok(700.000)
+худшая Ok(2.187)
+{"asset":{"bsc_contract":"0x0e09fabb73bd3ade0a17ecc321fd13a19e81ce82","ticker":"CAKE"},"avg_price":"2.1852147486","costs":[{"amount":"10.926073743","asset":"USDT","in_price":false,"kind":"TradeFee","step":null}],"fillable_qty":"5000.000","pick":null,"qty":"5000","route":null,"side":"Sell","signal_route":null,"venue":"bingx"}
+исполнимо Ok(5000.000)
+худшая Ok(2.184)
+{"asset":{"bsc_contract":"0x0e09fabb73bd3ade0a17ecc321fd13a19e81ce82","ticker":"CAKE"},"avg_price":"2.1753114357154426676934685893","costs":[{"amount":"80.741443518","asset":"USDT","in_price":false,"kind":"TradeFee","step":null}],"fillable_qty":"37117.188","pick":null,"qty":"90000000","route":null,"side":"Sell","signal_route":null,"venue":"bingx"}
+исполнимо Ok(37117.188)
+худшая Err(Stop("bingx: глубины стакана снимка не хватает на 90000000"))
+вывод Ok([Cost { kind: WithdrawFee, amount: 0.2, asset: "CAKE", in_price: false, step: None, paid_in: None }, Cost { kind: TransferTax, amount: 0, asset: "CAKE", in_price: false, step: None, paid_in: None }])
+возврат Err(Stop("bingx: сети BEP20 у USDT нет в справочнике — стоимость возврата неизвестна"))
+вывод Ok([Cost { kind: WithdrawFee, amount: 0.2, asset: "CAKE", in_price: false, step: None, paid_in: None }, Cost { kind: TransferTax, amount: 0, asset: "CAKE", in_price: false, step: None, paid_in: None }])
+возврат Err(Stop("bingx: сети BEP20 у USDT нет в справочнике — стоимость возврата неизвестна"))

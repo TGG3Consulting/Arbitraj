@@ -84,6 +84,8 @@ pub fn quote(
         signal_route: None,
         pick: None,
         at: Utc::now(),
+        cash: crate::core::types::Cash::Base,
+        raw: None,
     })
 }
 

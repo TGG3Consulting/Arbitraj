@@ -30,6 +30,8 @@ fn dir(ticker: &str) -> Direction {
         },
         buy_on: VenueId("bsc_dex".into()),
         sell_on: VenueId("bingx".into()),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     }
 }
 
@@ -53,6 +55,7 @@ fn prices(buy: &str, sell: &str) -> Result<Prices, arb::core::no_price::NoPriceR
         qty: d("1000"),
         buy_at: Utc::now(),
         sell_at: Utc::now(),
+        own: None,
     })
 }
 

@@ -2,7 +2,7 @@
 //! См. docs/notes/bitget-classic-reality-2026-11-22.md. Сбой поля воспроизводится его удалением.
 
 use super::{classic_list, parse_list};
-use crate::core::types::{Asset, Side, TradeRequest};
+use crate::core::types::{Asset, Cash, Pair, Side, TradeRequest};
 use crate::gateway::contract::Venue;
 use crate::settings::{scope::Scope, store::Store};
 use crate::storage::{db::Db, journal::Journal, raw_log::RawLog};
@@ -27,6 +27,11 @@ fn assets() -> [Asset; 4] {
         ticker: ticker.into(),
         contract: None,
     })
+}
+
+/// Пары к основной валюте.
+fn pairs() -> [Pair; 4] {
+    assets().map(|a| Pair::for_test(&a, Cash::Base))
 }
 
 #[test]
@@ -129,11 +134,11 @@ async fn reclassified_pair_is_revoked_despite_another_missing_class_and_recovers
     let _connection = bot
         .books
         .feed
-        .register("market-1", &assets.each_ref().map(|a| a.ticker.clone()));
+        .register("market-1", &assets.each_ref().map(|a| crate::core::types::Pair::for_test_coin(&a.ticker)));
     let _reality_only = bot
         .books
         .feed
-        .register("market-2", std::slice::from_ref(&assets[1].ticker));
+        .register("market-2", &[crate::core::types::Pair::for_test_coin(&assets[1].ticker)]);
     let mut partial = v3.clone();
     let rwa = partial
         .as_array_mut()
@@ -156,12 +161,12 @@ async fn reclassified_pair_is_revoked_despite_another_missing_class_and_recovers
         ["CAKE", "RENDER"]
     );
     let health = bot.feed_health().unwrap();
-    let one = bot.feed_health_for(Some(("market-1", "CAKE"))).unwrap();
+    let one = bot.feed_health_for(Some(("market-1", &crate::core::types::Pair::for_test_coin("CAKE")))).unwrap();
     assert_eq!(one.conns.len(), 1);
     assert_eq!(one.conns[0].pairs.len(), 1);
-    assert_eq!(one.conns[0].pairs[0].ticker, "CAKE");
+    assert_eq!(one.conns[0].pairs[0].pair.ticker, "CAKE");
     let excluded = bot
-        .feed_health_for(Some(("market-1", &assets[1].ticker)))
+        .feed_health_for(Some(("market-1", &crate::core::types::Pair::for_test_coin(&assets[1].ticker))))
         .unwrap();
     assert!(excluded.conns.is_empty());
     assert_eq!(health.conns.len(), 1);
@@ -169,7 +174,7 @@ async fn reclassified_pair_is_revoked_despite_another_missing_class_and_recovers
         health.conns[0]
             .pairs
             .iter()
-            .map(|p| p.ticker.as_str())
+            .map(|p| p.pair.ticker.as_str())
             .collect::<Vec<_>>(),
         ["CAKE", "RENDER"]
     );
@@ -179,11 +184,13 @@ async fn reclassified_pair_is_revoked_despite_another_missing_class_and_recovers
             asset: asset.clone(),
             side: Side::Buy,
             qty: 1.into(),
-            worst_price: 1.into(),
+            worst_price: crate::core::types::OwnPx::for_test(1.into()),
             deal_id: "catalog-regression".into(),
             route: None,
             exit_position: false,
             remeasure: None,
+            cash: crate::core::types::Cash::Base,
+            client_id: None,
         };
         let reason = bot
             .symbols
@@ -191,9 +198,9 @@ async fn reclassified_pair_is_revoked_despite_another_missing_class_and_recovers
             .unwrap_err()
             .message;
         if asset.ticker == "RWA" {
-            assert!(bot.symbols.symbol_of("RWA").is_none());
+            assert!(bot.symbols.symbol_of(&Pair::for_test_coin("RWA")).is_none());
             assert_eq!(
-                bot.symbols.state("RWA").unwrap().order_block.as_deref(),
+                bot.symbols.state(&Pair::for_test_coin("RWA")).unwrap().order_block.as_deref(),
                 Some(reason.as_str())
             );
         }
@@ -202,7 +209,7 @@ async fn reclassified_pair_is_revoked_despite_another_missing_class_and_recovers
         if asset.ticker == "rROL" {
             // Восстановление старого ордера всё ещё доходит до опроса по сохранённым symbol/orderId.
             // В окружении не задан интервал опроса, так что приватного сетевого вызова здесь нет.
-            let pending = crate::gateway::pending::PendingRef::order("RROLUSDT", "old", req.qty)
+            let pending = crate::gateway::pending::PendingRef::order("RROLUSDT", "old", req.qty, &crate::core::types::Cash::Base)
                 .received_coin("rROL")
                 .with_ref("prior-order");
             assert!(
@@ -214,11 +221,11 @@ async fn reclassified_pair_is_revoked_despite_another_missing_class_and_recovers
             );
         }
         assert_eq!(
-            bot.book_version(&asset.ticker).await.unwrap_err().message,
+            bot.book_version(&crate::core::types::Pair::for_test_coin(&asset.ticker)).await.unwrap_err().message,
             reason
         );
         assert_eq!(
-            bot.quote_rest(asset, Side::Buy)
+            bot.quote_rest(&crate::core::types::Pair::for_test(asset, crate::core::types::Cash::Base), Side::Buy)
                 .await
                 .err()
                 .unwrap()
@@ -279,9 +286,9 @@ fn individual_class_lifetime_survives_partial_refresh_and_expires_without_delist
     );
     let (catalog, at) = directory.dated_catalog().unwrap();
     assert_eq!(at, make_stamp(8).utc);
-    assert!(catalog.rule("rROL", make_stamp(8).instant).is_none());
-    let before = Snapshot::at(&catalog, &assets(), make_stamp(9).instant);
-    let after = Snapshot::at(&catalog, &assets(), make_stamp(10).instant);
+    assert!(catalog.rule("rROL", &Cash::Base, make_stamp(8).instant).is_none());
+    let before = Snapshot::at(&catalog, &pairs(), make_stamp(9).instant);
+    let after = Snapshot::at(&catalog, &pairs(), make_stamp(10).instant);
     assert_eq!(before.tickers, ["CAKE", "RENDER", "RWA"]);
     assert_eq!(after.tickers, ["CAKE", "RENDER"]);
     assert!(after.missing.is_empty());
@@ -298,7 +305,7 @@ fn individual_class_lifetime_survives_partial_refresh_and_expires_without_delist
         catalog.expiry(make_stamp(9).instant),
         Some(make_stamp(10).instant)
     );
-    assert!(catalog.rule("RENDER", make_stamp(11).instant).is_some());
+    assert!(catalog.rule("RENDER", &Cash::Base, make_stamp(11).instant).is_some());
 
     for invalid in [
         json!(true),
@@ -335,10 +342,10 @@ fn individual_class_lifetime_survives_partial_refresh_and_expires_without_delist
         limit,
     );
     let (still_blocked, _) = directory.dated_catalog().unwrap();
-    assert!(still_blocked.rule("rROL", make_stamp(9).instant).is_none());
+    assert!(still_blocked.rule("rROL", &Cash::Base, make_stamp(9).instant).is_none());
     assert!(
         still_blocked
-            .state("rROL", make_stamp(9).instant)
+            .state(&Pair::for_test_coin("rROL"), make_stamp(9).instant)
             .unwrap()
             .order_block
             .is_some()
@@ -363,7 +370,7 @@ fn individual_class_lifetime_survives_partial_refresh_and_expires_without_delist
             .dated_catalog()
             .unwrap()
             .0
-            .rule("RWA", make_stamp(9).instant)
+            .rule("RWA", &Cash::Base, make_stamp(9).instant)
             .is_none()
     );
 
@@ -377,7 +384,7 @@ fn individual_class_lifetime_survives_partial_refresh_and_expires_without_delist
             .dated_catalog()
             .unwrap()
             .0
-            .rule("RWA", make_stamp(15).instant)
+            .rule("RWA", &Cash::Base, make_stamp(15).instant)
             .is_some()
     );
     directory.publish_at(
@@ -390,7 +397,7 @@ fn individual_class_lifetime_survives_partial_refresh_and_expires_without_delist
             .dated_catalog()
             .unwrap()
             .0
-            .rule("RWA", make_stamp(16).instant)
+            .rule("RWA", &Cash::Base, make_stamp(16).instant)
             .is_none()
     );
 }

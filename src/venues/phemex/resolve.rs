@@ -37,12 +37,12 @@ struct Scales {
     quote: u32,
 }
 
-/// Что делает: «чем найти» ордер. Принимает: подготовленный ордер, время отправки (Unix, с). Ошибок нет.
-pub fn pending(p: &Prepared, sent_s: i64) -> PendingRef {
+/// Что делает: «чем найти» ордер. Принимает: подготовленный ордер, время отправки (Unix, с), валюту пары. Ошибок нет.
+pub fn pending(p: &Prepared, sent_s: i64, cash: &crate::core::types::Cash) -> PendingRef {
     PendingRef {
         sent_at_s: Some(sent_s),
         parse: serde_json::to_value(Scales { base: p.base_scale, quote: p.quote_scale }).ok(),
-        ..PendingRef::order(&p.symbol, &p.cl_ord_id, p.qty).received_coin(&p.received)
+        ..PendingRef::order(&p.symbol, &p.cl_ord_id, p.qty, cash).received_coin(&p.received)
     }
 }
 

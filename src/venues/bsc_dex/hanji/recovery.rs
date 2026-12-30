@@ -122,6 +122,8 @@ pub(in crate::venues::bsc_dex) async fn reconcile(
     {
         return Err(unknown());
     }
+    // Решение 770: факт — в валюте, которой заплатил записанный ордер, а не в валюте нового запроса.
+    let req = req.paid_as(original);
     let network: U64 = rpc::call(ctx, "eth_chainId", json!([])).await?;
     if network.to::<u64>() != BASE_MAINNET {
         return Err(unknown());

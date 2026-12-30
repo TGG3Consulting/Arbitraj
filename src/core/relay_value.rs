@@ -19,7 +19,7 @@
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Asset, Cost, CostKind, DexAccountId, VenueId};
+use crate::core::types::{Asset, Cost, CostKind, DexAccountId, Unit, VenueId};
 use crate::gateway::contract::VenueKind;
 use crate::settings::read::At;
 
@@ -177,6 +177,23 @@ pub async fn value_parts_s(
     sell: Option<Decimal>,
     ahead: Option<&super::return_depth::Ahead>,
 ) -> Result<(Parts, Option<Decimal>), String> {
+    value_in(core, from, to, a, qty, acc_to, sell, ahead, None).await
+}
+
+/// Решение 770: то же в валюте сети сделки — `unit`, курсы её входа; None — валюта одна, прежний счёт. Глубина после соседей (`ahead`) при
+/// второй валюте — пакет П7.2, до него отказ. Ошибки: как у value_parts; нет K.
+#[allow(clippy::too_many_arguments)]
+pub async fn value_in(
+    core: &Core,
+    from: &VenueId,
+    to: &VenueId,
+    a: &Asset,
+    qty: Decimal,
+    acc_to: Option<&DexAccountId>,
+    sell: Option<Decimal>,
+    ahead: Option<&super::return_depth::Ahead>,
+    unit: Option<&Unit>,
+) -> Result<(Parts, Option<Decimal>), String> {
     let (arrive, costs, units) = arrival(core, from, to, a, qty, None).await?;
     // Продаётся min(приход, S в единицах цели): затраты перевода в монете уже вычтены из прихода всего qty.
     let arrive = match sell {
@@ -185,6 +202,13 @@ pub async fn value_parts_s(
     };
     let full = arrive;
     let (v, q, arrive) = match ahead {
+        None if unit.is_some() => {
+            let base = crate::core::types::Cash::Base;
+            let got = super::trade_ops::sell_quote_unit(core, acc_to, to, a, &base, arrive, None, None, unit).await;
+            let (_, (v, q, _)) = got.map_err(|e| e.message)?;
+            (v, q, arrive)
+        }
+        Some(_) if unit.is_some() => return Err(format!("{}: глубина после соседей в другой валюте ещё не считается", to.0)),
         None => {
             let (v, q) = super::trade_ops::sell_value(core, acc_to, to, a, arrive).await?;
             (v, q, arrive)
@@ -199,23 +223,16 @@ pub async fn value_parts_s(
     // Решение 222: приход меньше шага / minQty / minNotional пары цели (dust.rs, решение 66) — продать там нельзя,
     // выручка 0 (остаются только затраты перевода — перегон не окупается).
     let on_to = super::venue_ticker::ticker_on(core, a, to);
-    let (v, proceeds) = if super::dust::is_dust(core, to, &on_to, arrive, q.avg_price) {
+    let (v, proceeds) = if super::dust::is_dust(core, to, &on_to, &crate::core::types::Cash::Base, arrive, q.own_price().get()) {
         (Decimal::ZERO, Decimal::ZERO)
     } else {
         (v, arrive * q.avg_price)
     };
-    let quote = core
-        .inner
-        .deps
-        .settings
-        .text(
-            "venue.quote_asset",
-            At {
-                venue: Some(&from.0),
-                coin: None,
-            },
-        )
-        .map_err(|e| e.message)?;
+    let quote = match unit {
+        Some(u) => u.d().to_string(),
+        None => crate::settings::venue_quotes::base(&core.inner.deps.settings, At { venue: Some(&from.0), coin: None })
+            .map_err(|e| e.message)?,
+    };
     let cex: Vec<VenueId> = rd(&core.inner.kinds)
         .iter()
         .filter(|(_, k)| *k == VenueKind::Cex)
@@ -228,6 +245,7 @@ pub async fn value_parts_s(
         &a.ticker,
         units.to_sell(q.avg_price)?,
         &costs,
+        unit,
     )
     .await?;
     // Аудит Base/Ethereum (28.11.2026): «здесь против цели» — в единице учёта (ledger_rate.rs). v (sell_value) уже в

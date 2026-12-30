@@ -106,7 +106,7 @@ async fn side_of(
     s: Side,
 ) -> (Option<Box<PriceBand>>, Option<String>) {
     let ticker = super::venue_ticker::ticker_on(core, &d.asset, v);
-    match super::dirctx_venue::pair_rules(core, v, &ticker) {
+    match super::dirctx_venue::pair_rules(core, v, &ticker, super::ask::cash_of(d, s == Side::Sell)) {
         Ok(pair) => side(core, d, v, s, wanted(pair.as_ref())).await,
         Err(e) => (None, Some(format!("коридор цены {} не прочитан: {e}", v.0))),
     }
@@ -126,7 +126,7 @@ async fn side(
     }
     let on = super::venue_ticker::on_venue(core, &d.asset, v);
     let got = match core.inner.deps.gw.get(v).await {
-        Ok(gw) => gw.price_band(&on).await,
+        Ok(gw) => super::ask::Ask::of(gw.as_ref(), on, d, s == Side::Sell).band_of().await,
         Err(e) => Err(e),
     };
     match got {

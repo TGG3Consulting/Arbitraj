@@ -11,10 +11,10 @@
 use std::collections::HashSet;
 use std::sync::{LazyLock, Mutex};
 
+use super::cash_return_parts::Spot;
 use super::engine::lk;
-use super::types::VenueId;
 
-/// Занятые части: «<сделка>@<площадка>».
+/// Занятые части: «<сделка>@<площадка>», у второй и дальше на той же площадке — ещё «#<номер>» (решение 770).
 static BUSY: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
 
 /// Занятость части; снимается при выходе из команды.
@@ -26,10 +26,11 @@ impl Drop for Claim {
     }
 }
 
-/// Что делает: занять часть возврата. Принимает: id сделки, площадку части. Возвращает: занятость.
+/// Что делает: занять часть возврата. Принимает: id сделки, место части. Возвращает: занятость.
 /// Ошибки: часть уже занята другой командой.
-pub(super) fn claim(deal: &str, at: &VenueId) -> Result<Claim, String> {
-    let key = format!("{deal}@{}", at.0);
+pub(super) fn claim(deal: &str, spot: &Spot) -> Result<Claim, String> {
+    let no = spot.no.map(|n| format!("#{n}")).unwrap_or_default();
+    let key = format!("{deal}@{}{no}", spot.at.0);
     if lk(&BUSY).insert(key.clone()) {
         Ok(Claim(key))
     } else {

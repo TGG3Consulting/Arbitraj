@@ -135,6 +135,8 @@ fn dir_of(buy: &str, sell: &str) -> Direction {
         },
         buy_on: v(buy),
         sell_on: v(sell),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     }
 }
 
@@ -198,7 +200,9 @@ async fn tigran_example_1000_pause_at_35_reset_965() {
 
 #[tokio::test]
 async fn ledger_snapshot_own_in_flight_minus_foreign_on_same_account() {
-    let (core, _st) = core_at(&dir("dd-ledger"), "5", "30").await;
+    let (core, st) = core_at(&dir("dd-ledger"), "5", "30").await;
+    // Решение 770: возврат без валюты в записи — в основной валюте биржи; без неё слепок в живом боте не снимается (drawdown_fact.rs quote).
+    st.set("venue.quote_asset", Scope::Venue("mexc".into()), Some(json!("USDT")), "тест").await.unwrap();
     // Своё: идущая сделка MEXC → DEX, вложено 500 (пример Тиграна), монеты на продаже.
     let mut own = deal(359, "own");
     own.invested = d("500");
@@ -215,6 +219,9 @@ async fn ledger_snapshot_own_in_flight_minus_foreign_on_same_account() {
         amount: f.proceeds,
         from: v("mexc"),
         to: v("bsc_dex"),
+        cur: None,
+        no: None,
+        unasked: false,
     });
     arb::core::ledger::save(&core, &f).await;
     // На MEXC по факту теперь 500 + выручка чужой сделки; слепок — снова 1000.
@@ -380,6 +387,7 @@ fn new_day_carries_balance_and_keeps_draw_pause() {
             place: "MEXC".into(),
             own: vec![],
             foreign: vec![],
+            missing: vec![],
         },
         Decimal::ZERO,
         chrono::Utc::now().date_naive() - chrono::Duration::days(1),
@@ -419,6 +427,7 @@ fn limit_is_min_of_pct_and_usd() {
             place: "MEXC".into(),
             own: vec![],
             foreign: vec![],
+            missing: vec![],
         },
         Decimal::ZERO,
         chrono::Utc::now().date_naive(),

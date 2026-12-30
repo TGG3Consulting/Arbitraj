@@ -57,20 +57,20 @@ fn side_by_live_flags() {
     let m = market(at);
     let now = at + Duration::seconds(60);
     let ok = Ok(120);
-    let buy_tag = side(&m, &bingx(), "TAG", true, &ok, now).unwrap_err();
+    let buy_tag = side(&m, &bingx(), "TAG", &arb::core::types::Cash::Base, true, &ok, now).unwrap_err();
     assert!(buy_tag.contains("apiStateBuy"), "{buy_tag}");
-    let sell_tag = side(&m, &bingx(), "TAG", false, &ok, now).unwrap_err();
+    let sell_tag = side(&m, &bingx(), "TAG", &arb::core::types::Cash::Base, false, &ok, now).unwrap_err();
     assert!(sell_tag.contains("apiStateSell"), "{sell_tag}");
-    assert!(side(&m, &bingx(), "CAKE", true, &ok, now).is_ok());
-    assert!(side(&m, &bingx(), "CAKE", false, &ok, now).is_ok());
-    let sea = side(&m, &bingx(), "SEA", true, &ok, now).unwrap_err();
+    assert!(side(&m, &bingx(), "CAKE", &arb::core::types::Cash::Base, true, &ok, now).is_ok());
+    assert!(side(&m, &bingx(), "CAKE", &arb::core::types::Cash::Base, false, &ok, now).is_ok());
+    let sea = side(&m, &bingx(), "SEA", &arb::core::types::Cash::Base, true, &ok, now).unwrap_err();
     assert!(sea.contains("status 10"), "{sea}");
     // Справочник старше порога (обновление не проходит) — сделки нет даже по открытой паре.
-    let old = side(&m, &bingx(), "CAKE", true, &Ok(30), now).unwrap_err();
+    let old = side(&m, &bingx(), "CAKE", &arb::core::types::Cash::Base, true, &Ok(30), now).unwrap_err();
     assert!(old.contains("устарел"), "{old}");
     // Порог не задан — сделки нет.
     let unset = Err("не задана настройка venue.symbols_stale_s".to_string());
-    assert!(side(&m, &bingx(), "CAKE", true, &unset, now).is_err());
+    assert!(side(&m, &bingx(), "CAKE", &arb::core::types::Cash::Base, true, &unset, now).is_err());
 }
 
 #[test]

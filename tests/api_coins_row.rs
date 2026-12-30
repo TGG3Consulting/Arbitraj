@@ -132,7 +132,7 @@ fn book() -> CoinBook {
         .collect();
     let quote = kinds
         .iter()
-        .map(|(k, _)| (k.clone(), "USDT".to_string()))
+        .map(|(k, _)| (k.clone(), "USDT".to_string().into()))
         .collect();
     let bsc = HashMap::from([
         (v("bingx"), "BEP20".to_string()),

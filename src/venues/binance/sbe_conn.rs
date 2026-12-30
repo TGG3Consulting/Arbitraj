@@ -25,7 +25,7 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::core::types::Asset;
+use crate::core::types::Pair;
 use crate::storage::journal::Level;
 
 use super::book::Alive;
@@ -37,12 +37,12 @@ use super::sbe_pair::Pairs;
 use super::sbe_run::{SbeCfg, connect};
 use super::ws::End;
 
-/// Сессия: работает до обрыва. Принимает: окружение, имя, монеты (монета, символ), арбитр, настройки.
+/// Сессия: работает до обрыва. Принимает: окружение, имя, пары (пара, символ), арбитр, настройки.
 /// Возвращает: причину окончания.
 pub async fn session(
     ctx: &Ctx,
     name: &str,
-    assets: &[(Asset, String)],
+    assets: &[(Pair, String)],
     fast: &Fast,
     cfg: SbeCfg,
 ) -> End {
@@ -84,7 +84,7 @@ pub async fn session(
                     return End::Done;
                 }
             }
-            Some((ticker, paused)) = resync_rx.recv() => pairs.resync(&ticker, paused),
+            Some((on, paused)) = resync_rx.recv() => pairs.resync(&on, paused),
             _ = sub_tick.tick(), if !batches.is_empty() => {
                 let Some(params) = batches.pop() else { continue };
                 next_id += 1;

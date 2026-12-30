@@ -13,7 +13,6 @@ use crate::core::types::{ManualAction as A, ManualHolding, ManualRecord, RecordK
 
 use crate::notify::human::{Msg, STOP, usd};
 
-use super::cash_return_state::UsdtReturn;
 use super::deal::Deal;
 use super::engine::{Core, lk};
 use super::manual_own::sold_text::Ask;
@@ -45,8 +44,16 @@ pub fn halted_record_ask(d: &Deal, ask: &Ask) -> ManualRecord {
     // Решение 413 (шестое ревью, Б-1, С-2): остаток «не присвоено» — отдельной строкой; с ним «Продать сейчас» доступна
     // (решит его по факту), «Продано вручную» — за количество с остатком (остаток к человеку).
     let rest = super::credit_fact::rest(d).unwrap_or_default();
+    // Решение 770 (критик П8.1, О1): продано, а K валюты нет — выручка уже записана, ждёт перевода в валюту сети.
+    let wait = super::proceeds_wait::sums(d);
     let empty = (d.qty <= Decimal::ZERO && rest <= Decimal::ZERO)
-        .then(|| "монет в сделке нет — закройте её «Продано вручную»".to_string())
+        .then(|| match &wait {
+            Some(_) => match &ask.advice {
+                Some(a) => format!("монеты проданы, но K сам не придёт: {a} — тогда сделка закроется сама"),
+                None => "монеты проданы — сделка закроется сама, когда появится K".to_string(),
+            },
+            None => "монет в сделке нет — закройте её «Продано вручную»".to_string(),
+        })
         .or_else(|| super::manual_own::stop_book::blocked(&d.id));
     let full = last_note(d);
     // Решение 236: выручка продаж бота — видна в записи (ввод «Продано вручную» к ней прибавляется).
@@ -57,6 +64,13 @@ pub fn halted_record_ask(d: &Deal, ask: &Ask) -> ManualRecord {
     text = super::manual_rows::problem_figures(text, d.invested, d.provisional_usd, None);
     if d.proceeds > Decimal::ZERO {
         text = text.kv("Выручка бота", usd(d.proceeds));
+    }
+    if let Some(sums) = &wait {
+        text = text.kv("Выручка записана, ждём K", sums);
+    }
+    // Критик правок П8.1, Н2, и П5.2, М2: список валют убран, K взять неоткуда — без человека итога не будет.
+    if let Some(a) = &ask.advice {
+        text = text.kv("K сам не придёт", a);
     }
     if rest > Decimal::ZERO {
         text = text.kv(
@@ -158,7 +172,7 @@ impl Core {
             .filter(|d| {
                 super::cash_return_parts::all(d)
                     .iter()
-                    .any(|p| matches!(p, UsdtReturn::NotReturned { .. }))
+                    .any(|p| p.human().is_some())
             })
             .cloned()
             .collect();

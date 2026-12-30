@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
-use crate::core::types::{Asset, VenueId};
+use crate::core::types::{Pair, VenueId};
 use crate::gateway::core_out_book::BookOut;
 use crate::gateway::events::MarketEvent;
 use crate::gateway::feed_reg::ConnHandle;
@@ -42,7 +42,7 @@ pub struct Step {
 pub struct St<'a> {
     pub ctx: &'a Ctx,
     pub name: &'a str,
-    pub assets: &'a [(Asset, String)],
+    pub assets: &'a [(Pair, String)],
     pub books: &'a Books,
     pub out: &'a mpsc::Sender<MarketEvent>,
     pub cfg: &'a Cfg,
@@ -51,7 +51,7 @@ pub struct St<'a> {
     pub backup: bool,
     /// Учёт свежести для сторожа ядра (решение 202) — только у основного потока.
     pub feed: Option<&'a ConnHandle>,
-    pub by_symbol: HashMap<&'a str, &'a Asset>,
+    pub by_symbol: HashMap<&'a str, &'a Pair>,
     pub topics: Vec<String>,
     /// req_id → темы пачки подписки (чтобы снять их стаканы при отказе).
     pub sent: HashMap<String, Vec<String>>,
@@ -71,7 +71,7 @@ impl<'a> St<'a> {
     pub fn new(
         ctx: &'a Ctx,
         name: &'a str,
-        assets: &'a [(Asset, String)],
+        assets: &'a [(Pair, String)],
         books: &'a Books,
         out: &'a mpsc::Sender<MarketEvent>,
         cfg: &'a Cfg,
@@ -118,7 +118,8 @@ impl<'a> St<'a> {
                 if matches!(self.ctx.flag("raw.book_frames"), Ok(true)) {
                     self.ctx.raw.write(ID, self.name, t);
                 }
-                if !self.backup {
+                // Запись окна — по тикеру: кадры пары к другой валюте в неё не идут (решение 770, П8.3).
+                if !self.backup && asset.cash().is_base() {
                     self.ctx.taps.push(
                         ID,
                         &asset.ticker,
@@ -176,14 +177,14 @@ impl<'a> St<'a> {
             self.local.remove(s);
             let why = format!("отказ подписки: {msg}");
             if self.backup {
-                ws_give::backup_lost(self.ctx, self.books, self.out, self.ins, &a.ticker, &why);
+                ws_give::backup_lost(self.ctx, self.books, self.out, self.ins, a, &why);
             } else {
                 ws_give::main_lost(
                     self.ctx,
                     self.books,
                     self.out,
                     self.ins,
-                    &a.ticker,
+                    a,
                     Main::Off,
                     &why,
                 );

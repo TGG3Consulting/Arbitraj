@@ -12,6 +12,8 @@
 //! сначала отложенные), затем прочие отложенные, затем остальные; без отложенных — побайтно прежний pool_first.
 //! Решение по направлению зависит только от его цен и Track (signal.rs) — порядок меняет «когда», не «что». Граница:
 //! направление всегда дольше срока — проход 1 его режет, проход 2 считает остальные первыми, его пропускает (жива).
+//! Решение 770: пары одной монеты и тех же двух площадок меняются местами между собой (pairs): раньше та, у которой спред прошлого
+//! прохода больше; у кого-то его нет — основная; пара без денег в своей валюте (free_cash.rs short) — после пары с деньгами. Отложенные и прочие направления места не меняют; пара одна — менять нечего.
 //! Кто вызывает: core/evaluate.rs, core/signal_timeout_log.rs (Pass, store), tests/core_signal_deadline_582.rs.
 //! От чего зависит: core/{engine, prices, signal_deadline, vol}.rs, core/types, settings.
 //! Настройки: profit.calc_timeout_ms (срок прохода), profit.sigma_window_min (через evaluate::window_min).
@@ -25,11 +27,12 @@ use chrono::Utc;
 use rust_decimal::Decimal;
 use tokio::time::Instant;
 
-use crate::core::types::{Asset, Direction, Side, VenueId};
+use crate::core::types::{Asset, Cash, Direction, Side, VenueId};
 use crate::settings::read::At;
 
-use super::engine::{Core, lk};
+use super::engine::{Core, lk, rd};
 use super::no_price::NoPriceReason;
+use super::pass_quote::Round;
 use super::signal::Prices;
 use super::signal_deadline::{self, Cut};
 
@@ -92,15 +95,16 @@ pub async fn step<F: Future>(owner: usize, dir: &Direction, deadline: Option<Ins
 }
 
 /// Цены направления на тике под сроком прохода (prices.rs for_books). Принимает: ядро, направление, опорные стаканы,
-/// срок. Возвращает: итог шага. Ошибок нет.
+/// курсы и котировки DEX прохода (решение 770; пусто — валюта одна), срок. Возвращает: итог шага. Ошибок нет.
 pub(super) async fn prices(
     core: &Core,
     dir: &Direction,
     books: &[(VenueId, Decimal)],
+    round: Round<'_>,
     deadline: Option<Instant>,
 ) -> Step<Result<Prices, NoPriceReason>> {
     let owner = signal_deadline::owner(core);
-    step(owner, dir, deadline, super::prices::for_books(core, dir, books)).await
+    step(owner, dir, deadline, super::prices::for_books(core, dir, books, round)).await
 }
 
 /// Порядок прохода (Н18): площадки события пула (сначала отложенные), прочие отложенные, остальные. Отложенные, которых
@@ -120,7 +124,8 @@ pub fn merge(left: Left, all: &[Direction], mut dirs: Vec<Direction>, first: &Ha
     out
 }
 
-/// Порядок прохода монеты: берёт (и стирает) её отложенные и сливает (merge). Ошибок нет.
+/// Порядок прохода монеты: берёт (и стирает) её отложенные, сливает (merge) и ставит пары по прошлому спреду (pairs). Звать без замков
+/// справочника и рынка. Ошибок нет.
 pub(super) fn order(
     core: &Core,
     asset: &Asset,
@@ -129,7 +134,50 @@ pub(super) fn order(
     first: &HashSet<VenueId>,
 ) -> Vec<Direction> {
     let stored = take(signal_deadline::owner(core), asset);
-    merge(stored, all, dirs, first)
+    // Решение 770: у всех направлений основная валюта — пар одной монеты на тех же площадках не бывает.
+    if dirs.iter().all(|d| d.buy_cash.is_base() && d.sell_cash.is_base()) {
+        return merge(stored, all, dirs, first);
+    }
+    let late: Vec<Direction> = stored.iter().map(|(d, _)| d.clone()).collect();
+    let dirs = merge(stored, all, dirs, first);
+    // До замка строк экрана: short берёт свои. Один раз на биржу и валюту (критик П5.1, М5).
+    let mut poor: HashMap<(VenueId, Cash), bool> = HashMap::new();
+    for d in &dirs {
+        poor.entry((d.buy_on.clone(), d.buy_cash.clone())).or_insert_with(|| super::free_cash::short(core, d));
+    }
+    let seen = rd(&core.inner.spreads);
+    pairs(dirs, &late, |d| seen.get(d).and_then(|v| v.spread_pct), |d| poor.get(&(d.buy_on.clone(), d.buy_cash.clone())) == Some(&true))
+}
+
+/// Решение 770 (5.2 проекта): направления одной монеты на тех же двух площадках — сначала те, у кого есть деньги (критик П3.3, О1); среди равных —
+/// по спреду прошлого прохода, больший раньше; хоть у одного его нет — раньше основная валюта. Места меняют только они между собой. Принимает: порядок, отложенные (стоят на месте), прошлый спред, нет ли денег.
+/// Ошибок нет.
+pub fn pairs(
+    mut dirs: Vec<Direction>,
+    late: &[Direction],
+    spread: impl Fn(&Direction) -> Option<Decimal>,
+    poor: impl Fn(&Direction) -> bool,
+) -> Vec<Direction> {
+    let mut done = vec![false; dirs.len()];
+    for i in 0..dirs.len() {
+        if done[i] || late.contains(&dirs[i]) {
+            continue;
+        }
+        let same = |d: &Direction| d.buy_on == dirs[i].buy_on && d.sell_on == dirs[i].sell_on && !late.contains(d);
+        let seats: Vec<usize> = (i..dirs.len()).filter(|j| same(&dirs[*j])).collect();
+        let mut group: Vec<(Direction, Option<Decimal>)> = seats.iter().map(|j| (dirs[*j].clone(), spread(&dirs[*j]))).collect();
+        if group.iter().all(|(_, s)| s.is_some()) {
+            group.sort_by_key(|(_, s)| std::cmp::Reverse(*s));
+        } else {
+            group.sort_by_key(|(d, _)| !(d.buy_cash.is_base() && d.sell_cash.is_base()));
+        }
+        group.sort_by_key(|(d, _)| poor(d));
+        for (j, (d, _)) in seats.into_iter().zip(group) {
+            dirs[j] = d;
+            done[j] = true;
+        }
+    }
+    dirs
 }
 
 /// Взять и стереть отложенные монеты. Принимает: ключ ядра, монету. Ошибок нет.
@@ -188,12 +236,13 @@ pub fn pool_first(dirs: &mut [Direction], first: &HashSet<VenueId>) {
 /// ряды, у каждого направления свои (решение 118: ключ — со площадкой-напарником). Продажа — в единицах B
 /// (Prices.venue_sale), иначе Prices.sell. У денежного круга (найдено в живом боте 28.11.2026) цены сигнала считаются
 /// без σ (settlement_model::signal), поэтому ряд копится с первого тика. Принимает: ядро, направление, цены, время.
-/// Ошибок нет.
+/// Решение 770: в ряд идёт цена пары (Prices.own), а не переведённая: доля изменения та же, а смена K — не движение цены. Ошибок нет.
 pub(super) fn sample(core: &Core, dir: &Direction, p: &Prices, now: chrono::DateTime<Utc>) {
     let w = super::evaluate::window_min(core);
     let (a, b) = (&dir.buy_on, &dir.sell_on);
     let mut vol = lk(&core.inner.vol);
-    vol.sample(a, &dir.asset, Side::Buy, b, p.buy, now, w);
-    let sell_price = p.venue_sale.as_ref().map_or(p.sell, |s| s.price);
-    vol.sample(b, &dir.asset, Side::Sell, a, sell_price, now, w);
+    let given = || (p.buy, p.venue_sale.as_ref().map_or(p.sell, |s| s.price));
+    let (buy_price, sell_price) = p.own.unwrap_or_else(given);
+    vol.sample(a, &dir.asset, &dir.buy_cash, Side::Buy, b, buy_price, now, w);
+    vol.sample(b, &dir.asset, &dir.sell_cash, Side::Sell, a, sell_price, now, w);
 }

@@ -140,11 +140,13 @@ async fn three_hop_steps_chain_on_router() {
         },
         side: Side::Buy,
         qty: Decimal::ONE,
-        worst_price: path.usdt * Decimal::TWO,
+        worst_price: arb::core::types::OwnPx::for_test(path.usdt * Decimal::TWO),
         deal_id: "t".into(),
         route: None,
         exit_position: false,
         remeasure: None,
+        cash: arb::core::types::Cash::Base,
+        client_id: None,
     };
     let steps = chain::steps(&q.ctx, &req, &path, Decimal::ONE, (18, 18)).expect("шаги");
     assert_eq!(steps.len(), 3);
@@ -265,6 +267,7 @@ async fn taxed_coin_multihop_v3_not_executable_in_quote() {
     use arb::venues::bsc_dex::quote::graph_route;
     use arb::venues::bsc_dex::quote::steps::Names;
     let p = route_common::parts().await;
+    route_common::mids_checked(&p); // решение 750
     // Решение 146: налог покупки 1 % — у пулов монеты (налог пула шага), как раньше у монеты целиком.
     for a in [
         route_common::CAKE_USDT_PCS,

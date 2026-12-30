@@ -40,6 +40,8 @@ pub fn index(core: &Core) {
         excluded: vec![],
         info: None,
         via: None,
+        more: vec![],
+        base_off: vec![],
     };
     let c = CoinEntry {
         asset: mcrt(),
@@ -62,6 +64,8 @@ pub fn deal(id: &str) -> Deal {
         asset: mcrt(),
         buy_on: VenueId("bsc_dex".into()),
         sell_on: VenueId("htx".into()),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     };
     let record = d("37875.9717");
     let mut x = Deal::new(id.into(), dir, json!({}), d("0"));

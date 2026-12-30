@@ -8,7 +8,9 @@
 //! REST сравнить не с чем.
 //! Решение 238: тот же запрос и разбор — снимок стакана пары для ордера (snapshot, контракт quote_rest), когда стакан
 //! потока устарел: все уровни ответа level2_{size} (size — как у отпечатка, не меньше venue.depth_levels).
-//! Кто вызывает: mod.rs (book_version, quote_rest).
+//! Решение 751: snapshot_size — тот же запрос и разбор на данный size: самый полный публичный стакан (100) для продажи, которой
+//! обычного не хватило (контракт quote_deep). Весь стакан KuCoin — только подписанный запрос (full_book.rs, docs/TASKS.md).
+//! Кто вызывает: mod.rs (book_version, quote_rest, quote_deep).
 //! От чего зависит: rest.rs (public, пул Public — пауза после 429000 соблюдается там, reply.rs), depth.rs (levels —
 //! разбор уровней, как у кадра), feed.rs (SNAPSHOT_SIZES), book.rs (Books::print), gateway/feed_health.rs.
 //! Настройки: venue.depth_levels [kucoin] (N), адрес REST и прочее — rest.rs.
@@ -33,15 +35,18 @@ use super::feed::SNAPSHOT_SIZES;
 use super::reply::Pool;
 use super::{depth, rest};
 
-/// Отпечатки стакана пары для сторожа ядра. Принимает: окружение, стаканы в памяти, символ KuCoin пары, тикер KuCoin
-/// (решение 211). Возвращает: BookVersion с print (id, changed_ms, server_ms — None). Ошибки: NotConfigured
+/// Решение 751: самый полный публичный стакан — официально size «20, 100» (раздел в шапке).
+pub const DEEP_LEVELS: &[u32] = &[100];
+
+/// Отпечатки стакана пары для сторожа ядра. Принимает: окружение, стаканы в памяти, символ KuCoin пары, пару
+/// (тикер KuCoin, решение 211; валюта, решение 770). Возвращает: BookVersion с print (id, changed_ms, server_ms — None). Ошибки: NotConfigured
 /// (venue.depth_levels не задана или больше наибольшего size REST), связь, RateLimited, коды KuCoin (rest.rs),
 /// BadResponse — вид ответа.
 pub async fn book_version(
     ctx: &Ctx,
     books: &Books,
     symbol: &str,
-    ticker: &str,
+    on: &crate::core::types::Pair,
 ) -> GatewayResult<BookVersion> {
     let n = ctx.int("venue.depth_levels")?;
     let size = size_for(n).ok_or_else(|| {
@@ -60,11 +65,11 @@ pub async fn book_version(
         ctx.tag(GatewayError::new(
             ErrorCode::BadResponse,
             None,
-            format!("KuCoin {path} {ticker}: {why}"),
+            format!("KuCoin {path} {on}: {why}"),
         ))
     })?;
     // Свой стакан — ПОСЛЕ ответа: кадр, пришедший во время запроса, ядро увидит в свежем снимке feed_health.
-    let ours = books.print(ticker, n as usize);
+    let ours = books.print(on, n as usize);
     Ok(BookVersion {
         print: Some(BookPrints {
             levels: n as usize,
@@ -76,12 +81,12 @@ pub async fn book_version(
 }
 
 /// Решение 238: снимок стакана пары по REST для ордера — Get Part OrderBook level2_{size} (size — наименьший из 20, 100,
-/// не меньший venue.depth_levels; раздел, пул и вес — в шапке файла). Принимает: окружение, символ KuCoin пары, монету
+/// не меньший venue.depth_levels; раздел, пул и вес — в шапке файла). Принимает: окружение, символ KuCoin пары, пару
 /// (тикер KuCoin). Возвращает: стакан (все уровни ответа, от лучшей цены). Ошибки: как book_version.
 pub async fn snapshot(
     ctx: &Ctx,
     symbol: &str,
-    asset: &crate::core::types::Asset,
+    asset: &crate::core::types::Pair,
 ) -> GatewayResult<crate::core::types::OrderBook> {
     let n = ctx.int("venue.depth_levels")?;
     let size = size_for(n).ok_or_else(|| {
@@ -93,6 +98,16 @@ pub async fn snapshot(
             ),
         ))
     })?;
+    snapshot_size(ctx, symbol, asset, size).await
+}
+
+/// Решение 751: как snapshot, на данный size (20 или 100). Ошибки: как snapshot, кроме venue.depth_levels.
+pub async fn snapshot_size(
+    ctx: &Ctx,
+    symbol: &str,
+    asset: &crate::core::types::Pair,
+    size: u64,
+) -> GatewayResult<crate::core::types::OrderBook> {
     let path = format!("/api/v1/market/orderbook/level2_{size}");
     let q = vec![("symbol", symbol.to_string())];
     let data = rest::public(ctx, &path, q, Pool::Public).await?;
@@ -100,14 +115,13 @@ pub async fn snapshot(
         ctx.tag(GatewayError::new(
             ErrorCode::BadResponse,
             None,
-            format!("KuCoin {path} {}: {why}", asset.ticker),
+            format!("KuCoin {path} {asset}: {why}"),
         ))
     };
     let bids = depth::levels(&data, "bids").map_err(bad)?;
     let asks = depth::levels(&data, "asks").map_err(bad)?;
-    let (venue, asset) = (ctx.venue(), asset.clone());
-    Ok(crate::gateway::rest_book::book(
-        venue, asset, bids, asks, None,
+    Ok(crate::gateway::rest_book::pair_book(
+        ctx.venue(), asset, bids, asks, None,
     ))
 }
 

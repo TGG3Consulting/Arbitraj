@@ -40,7 +40,7 @@ pub(super) const MAX_WITHDRAW_ORDER_ID: usize = 32;
 pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer> {
     // Решение 118, А-🟠5 (как решение 114 у ордеров): метка попытки — миллисекунды (9 цифр) в начале, чтобы обрезка
     // по длине её не съела; номер сделки — для поиска. Правил уникальности withdrawOrderId в документации нет.
-    let attempt = Utc::now().timestamp_millis().rem_euclid(1_000_000_000);
+    let attempt = crate::gateway::attempt_ms::next().rem_euclid(1_000_000_000);
     let order_id: String = format!("w{attempt:09}{}", req.deal_id)
         .chars()
         .filter(char::is_ascii_alphanumeric)

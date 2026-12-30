@@ -199,12 +199,16 @@ pub fn list(core: &Core) -> Vec<ManualWait> {
 /// Что делает: снять ожидание (пауза новых сделок монеты снимается). Принимает: ядро, ключ, ID. Возвращает: снятое
 /// (None — его уже нет или ID другой). Ошибок нет.
 pub(super) fn remove(core: &Core, key: &CoinKey, id: &str) -> Option<ManualWait> {
-    let mut m = lk(&core.inner.manual_waits);
-    if m.get(key).is_some_and(|w| w.id == id) {
+    let gone = {
+        let mut m = lk(&core.inner.manual_waits);
+        if m.get(key).is_none_or(|w| w.id != id) {
+            return None;
+        }
         core.inner.manual_waits_live.fetch_sub(1, Ordering::AcqRel);
-        return m.remove(key);
-    }
-    None
+        m.remove(key)
+    };
+    super::withdraw_recovery::freed(core, key); // Решение 695: сверка после отказа вывода уступала этому действию.
+    gone
 }
 
 /// Запись в журнал core.manual_wait. Ошибок нет.

@@ -112,11 +112,13 @@ fn req() -> TradeRequest {
         },
         side: Side::Sell,
         qty: Decimal::new(400, 0),
-        worst_price: Decimal::new(1, 2),
+        worst_price: arb::core::types::OwnPx::for_test(Decimal::new(1, 2)),
         deal_id: "20261108120000000COIN".into(),
         route: None,
         exit_position: false,
         remeasure: None,
+        cash: arb::core::types::Cash::Base,
+        client_id: None,
     }
 }
 

@@ -4,7 +4,8 @@
 //! ИМЕННО в этой области (без подстановки из других), и сравнивает с советом по виду настройки: число 1 и 1.0, регистр
 //! адреса и хеша 0x…, лишние пробелы, косая черта в конце адреса сайта — не отличие. Порядок списка — отдельный признак
 //! Diff::Order: для большинства списков он не важен, но есть позиционные (ryze.pools, dex.proxy_implementations), поэтому
-//! он виден, а не скрыт. Вид и модуль, записанные ботом после размещения (решения 704, 705), — не отличие (placed). Деньги и риск (money.*, risk.*) не показываются — признак hidden. Имени нет в каталоге — строку
+//! он виден, а не скрыт. Вид и модуль, записанные ботом после размещения (решения 704, 705), — не отличие (placed); основная валюта биржи,
+//! у которой был список валют (решение 770), — тоже: изменить её уже нельзя. Деньги и риск (money.*, risk.*) не показываются — признак hidden. Имени нет в каталоге — строку
 //! не предзаполнить. Адрес сайта или узла, который отличается от совета, показывается без пути и
 //! параметров: в них бывает ключ провайдера; совпал с советом — целиком. Узел не читает, ничего не пишет.
 //! Кто вызывает: api/first_run.rs (table). От чего зависит: settings/{catalog, recommendations, schema, scope, store, value}.rs.
@@ -41,7 +42,7 @@ pub fn fill(store: &Store, sections: &mut [Section]) {
         if hidden(&r.name) {
             r.hidden = true;
         } else if let Some(now) = store.get_exact(&r.name, &scope) {
-            r.diff = if placed(store, &scope, &r.name) { None } else { diff(def, &scope, &now, advice) };
+            r.diff = if placed(store, &scope, &r.name) || fixed_currency(store, &scope, &r.name, &now) { None } else { diff(def, &scope, &now, advice) };
             r.current = Some(shown(&now, r.diff == Some(Diff::Value)));
         }
     }
@@ -54,6 +55,12 @@ pub const PLACED: [(&str, &str); 2] = [("ethervista_native", "ethervista_v5"), (
 fn placed(store: &Store, scope: &Scope, name: &str) -> bool {
     matches!((name, scope), ("dex.kind" | "dex.router", Scope::Dex(_)))
         && store.get_exact("dex.kind", scope).is_some_and(|k| PLACED.iter().any(|(_, after)| k == *after))
+}
+
+/// Решение 770: основная валюта биржи, у которой был список, — менять её уже нельзя. Разошлась с отметкой — это отличие. Ошибок нет.
+fn fixed_currency(store: &Store, scope: &Scope, name: &str, now: &Value) -> bool {
+    matches!(scope, Scope::Venue(id) if name == super::venue_quotes::KEY
+        && super::venue_quotes::fixed(store, id).as_deref() == now.as_str() && now.is_string())
 }
 
 /// Деньги и риск: значение подбирает владелец, на экране советов текущее не показывается. Ошибок нет.

@@ -116,7 +116,7 @@ fn figures(id: &str, net: &str, stored: &Value, d: Deal) -> Value {
         "return_unknown_parts": rc::unknown_parts(&d),
         "return_apply_delta": dec(return_delta),
         "result_after_return": after.result_usd.map(dec),
-        "cash": dec(pl::cash(&d)),
+        "cash": pl::cash(&d).map_or(Value::Null, dec),
         "cash_unpriced": pl::has_unpriced(&d),
         "cycle_rate": dec(cycle_ledger::of_deal(&d)),
         "estimate_no_price": dec(est.amount),

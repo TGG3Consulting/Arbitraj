@@ -30,21 +30,12 @@ pub fn holds_net(d: &Deal, v: &VenueId) -> bool {
     super::feed_hold::holds(d, v) || returning(d, v) || group_wait(d, v)
 }
 
-/// Возврат USDT сделки идёт (часть «идёт» или «ждёт повтора») с площадки `v` или на неё. Ошибок нет.
+/// Возврат USDT сделки идёт (часть «идёт», «ждёт повтора» или обмен валют, решение 770) с площадки `v` или на неё. Ошибок нет.
 fn returning(d: &Deal, v: &VenueId) -> bool {
     super::cash_return_parts::all(d)
         .into_iter()
-        .filter_map(way)
+        .filter_map(UsdtReturn::way)
         .any(|(from, to)| from == v || to == v)
-}
-
-/// Откуда и куда части возврата, которая ещё идёт («идёт», «ждёт повтора»); иначе None. Ошибок нет.
-fn way(p: &UsdtReturn) -> Option<(&VenueId, &VenueId)> {
-    match p {
-        UsdtReturn::Pending { from, to, .. } => Some((from, to)),
-        UsdtReturn::Retrying { from, to, .. } => Some((from, to)),
-        _ => None,
-    }
 }
 
 /// Выручка сделки группы ждёт общего возврата группы с площадки `v` (DealGroup.wait, любая сделка группы). Ошибок нет.
@@ -62,7 +53,7 @@ fn venues_of(d: &Deal) -> Vec<VenueId> {
         d.at.clone(),
     ];
     let parts = super::cash_return_parts::all(d);
-    for (from, to) in parts.into_iter().filter_map(way) {
+    for (from, to) in parts.into_iter().filter_map(UsdtReturn::way) {
         out.push(from.clone());
         out.push(to.clone());
     }

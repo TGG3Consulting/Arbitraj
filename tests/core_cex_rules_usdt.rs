@@ -144,6 +144,8 @@ async fn manual_retry_rechecks_rule() {
         result_at_failure: None,
         maybe_sent: None,
         why: "перегон не состоялся".into(),
+        cur: None,
+        no: None,
     });
     arb::core::ledger::save(&core, &x).await;
     cex(&core, "mexc", Some(false)).await;

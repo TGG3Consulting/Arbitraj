@@ -54,6 +54,7 @@ pub(super) async fn report(core: &Core, p: &str, s: &Snap, lifted: Option<&str>,
         " = {}. Пик = слепок (решение 414)",
         usd(s.base_usd)
     ));
+    text.push_str(&missing(s));
     if let Some(k) = lifted {
         text.push_str(&format!("; пауза {k} снята — направление снова торгует"));
     }
@@ -74,6 +75,16 @@ pub(super) async fn report(core: &Core, p: &str, s: &Snap, lifted: Option<&str>,
         deps.notify("risk.daily_limit_reset", v.as_deref(), &tg)
             .await;
     }
+}
+
+/// Решение 770: деньги, которых в слепке нет: «; не вошли 300 USDC — нет K, прибавятся, когда он появится». Вошли все — пусто. Ошибок нет.
+pub fn missing(s: &Snap) -> String {
+    // Меньше нуля — по учёту чужих денег в этой валюте больше, чем лежит: своих там нет, показывать нечего (критик П5.2, Н2).
+    let all: Vec<String> = s.missing.iter().filter(|(_, x)| *x > Decimal::ZERO).map(|(cur, x)| format!("{} {cur}", x.normalize())).collect();
+    if all.is_empty() {
+        return String::new();
+    }
+    format!("; не вошли {} — нет K, прибавятся, когда он появится", all.join(", "))
 }
 
 /// Слепок не снят: причина в запросе (экран) и журнал (только при смене причины). Ошибок нет.

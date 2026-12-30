@@ -40,7 +40,13 @@ fn book(ts: i64) -> OrderBook {
         asks: depth::levels(&d, "asks").unwrap(),
         exchange_time: Utc.timestamp_millis_opt(ts).single(),
         received_at: Utc::now(),
+        cash: arb::core::types::Cash::Base,
     }
+}
+
+/// Пара BTC к основной валюте.
+fn btc() -> arb::core::types::Pair {
+    arb::core::types::Pair::for_test_coin("BTC")
 }
 
 /// Значение счётчика. Ошибок нет.
@@ -55,13 +61,13 @@ fn switch_to_snapshot_and_back() {
     let now = 1_000_000;
     // Старт: быстрого стакана ещё нет — снимок books5 сразу ядру (не переключение: быстрого не было).
     assert!(b.snap(book(TS), alive.clone(), now).is_some());
-    assert_eq!(b.mode("BTC"), Mode::Snap);
+    assert_eq!(b.mode(&btc()), Mode::Snap);
     assert_eq!(n(&b.counts.to_snap), 0);
     // Быстрый синхронизирован: тот же ts — отдаётся (то же время построения книги), снимки дальше не отдаются.
-    assert_eq!(b.fast("BTC", Some(TS)), (true, false));
+    assert_eq!(b.fast(&btc(), Some(TS)), (true, false));
     assert!(b.snap(book(TS), alive.clone(), now).is_none());
     // Разрыв prevSeqId / обрыв: снимок свежий и не старее — ядру сразу снимок.
-    match b.fast_lost("BTC", Some(500), now + 100) {
+    match b.fast_lost(&btc(), Some(500), now + 100) {
         Lost::Serve(s) => assert_eq!(
             s.book.asks[0].price,
             "41006.8".parse::<rust_decimal::Decimal>().unwrap()
@@ -71,19 +77,19 @@ fn switch_to_snapshot_and_back() {
     assert_eq!((n(&b.counts.lost), n(&b.counts.to_snap)), (1, 1));
     // Обрыв соединения после разрыва этой же пары — ядро уже на снимке.
     assert!(matches!(
-        b.fast_lost("BTC", Some(500), now + 100),
+        b.fast_lost(&btc(), Some(500), now + 100),
         Lost::Keep
     ));
     // Быстрый снова синхронизирован — возврат.
-    assert_eq!(b.fast("BTC", Some(TS + 1)), (true, true));
+    assert_eq!(b.fast(&btc(), Some(TS + 1)), (true, true));
     assert_eq!(n(&b.counts.to_fast), 1);
     // Снимок старее отданного (ts меньше) — не отдаётся, пара недостоверна.
     assert!(matches!(
-        b.fast_lost("BTC", Some(500), now + 100),
+        b.fast_lost(&btc(), Some(500), now + 100),
         Lost::Drop
     ));
     assert_eq!(n(&b.counts.no_snap), 1);
-    assert_eq!(b.mode("BTC"), Mode::None);
+    assert_eq!(b.mode(&btc()), Mode::None);
 }
 
 #[test]
@@ -91,20 +97,20 @@ fn stale_or_unset_snapshot_not_served() {
     let b = Backup::default();
     let alive = Arc::new(AtomicI64::new(0));
     assert!(b.snap(book(TS), alive.clone(), 1_000).is_some());
-    assert_eq!(b.fast("BTC", Some(TS)), (true, false));
+    assert_eq!(b.fast(&btc(), Some(TS)), (true, false));
     // Снимок пришёл 2000 мс назад, срок 1000 — устарел.
-    assert!(matches!(b.fast_lost("BTC", Some(1_000), 3_000), Lost::Drop));
+    assert!(matches!(b.fast_lost(&btc(), Some(1_000), 3_000), Lost::Drop));
     // venue.book_stale_ms не задана — снимок не отдаётся.
-    assert_eq!(b.fast("BTC", Some(TS)), (true, true));
-    assert!(matches!(b.fast_lost("BTC", None, 1_000), Lost::Drop));
+    assert_eq!(b.fast(&btc(), Some(TS)), (true, true));
+    assert!(matches!(b.fast_lost(&btc(), None, 1_000), Lost::Drop));
     // Пара недостоверна, страховка жива: следующий снимок books5 — сразу ядру (переключение).
     assert!(b.snap(book(TS), alive.clone(), 4_000).is_some());
     assert_eq!(n(&b.counts.to_snap), 1);
     // Страховка оборвалась, пока ядро считало по снимку, — пара недостоверна.
-    assert!(b.snap_lost("BTC"));
+    assert!(b.snap_lost(&btc()));
     assert_eq!(n(&b.counts.snap_gone), 1);
     // Ядро считает по быстрому — обрыв страховки его не трогает.
-    assert_eq!(b.fast("BTC", Some(TS)), (true, true));
+    assert_eq!(b.fast(&btc(), Some(TS)), (true, true));
     assert!(b.snap(book(TS), alive, 5_000).is_none());
-    assert!(!b.snap_lost("BTC"));
+    assert!(!b.snap_lost(&btc()));
 }

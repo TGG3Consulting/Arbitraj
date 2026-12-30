@@ -48,7 +48,7 @@ impl Bingx {
                 let Some(data) = rest_data(&l.msg) else {
                     return vec![Decoded::Skip];
                 };
-                let Ok(quote) = s.text("venue.quote_asset", at_v) else {
+                let Ok(quote) = crate::settings::venue_quotes::base(s, at_v) else {
                     return vec![Decoded::NoInput(
                         "bingx: venue.quote_asset не задана — справочник пар не разобран".into(),
                     )];

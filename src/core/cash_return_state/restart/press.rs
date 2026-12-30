@@ -13,10 +13,10 @@
 //! Правки части — под одним замком учёта; сбой базы при закрытии части в памяти её не открывает (журнал — ledger_now.rs).
 //! Кто вызывает: core/manual_cash.rs (command). От чего зависит: search.rs, restart.rs (lost), close.rs, told.rs. Настройки: нет.
 
-use crate::core::cash_return_parts::{get, parse};
+use crate::core::cash_return_parts::{by_key, parse};
 use crate::core::engine::{Core, lk};
 
-use super::super::UsdtReturn;
+use super::super::Button;
 use super::super::search::{Found, ask};
 use super::told::Told;
 use super::{close, lost};
@@ -28,10 +28,8 @@ pub async fn past(core: &Core, key: &str) -> Result<Option<String>, String> {
     let known = {
         let deals = lk(&core.inner.deals);
         deals.get(deal).and_then(|d| {
-            let Some(UsdtReturn::NotReturned { amount, at, .. }) = get(d, at.as_ref()) else {
-                return None;
-            };
-            let a = d.usdt_accepted.iter().find(|a| a.from == *at && a.part == *amount)?;
+            let p = by_key(d, at.as_ref()).filter(|p| p.can_press(Button::Return))?;
+            let a = d.usdt_accepted.iter().find(|a| a.is_of(p))?;
             Some(lost(core, d, a, &d.direction.buy_on))
         })
     };

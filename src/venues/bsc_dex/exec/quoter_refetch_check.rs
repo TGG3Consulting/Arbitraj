@@ -55,7 +55,7 @@ pub fn plan_gap(ctx: &Ctx, req: &TradeRequest, coins: Decimal, usdt: Decimal) ->
         ));
     }
     // Решение 591: граница по порогу прибыли — точная цена плана из признака.
-    let plan = buy_bound::plan_price(req).unwrap_or(req.worst_price / denom);
+    let plan = buy_bound::plan_price(req).unwrap_or(req.worst_price.get() / denom);
     if plan.is_zero() {
         return Ok(());
     }

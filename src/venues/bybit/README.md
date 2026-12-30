@@ -31,7 +31,7 @@
 | `errors.rs` | retCode / HTTP → единые коды; «итог неизвестен» у ордера, вывода, перевода. Отказы вывода (решение 253, дополнение t82): 131083/131093/131066/131098 → InvalidAddress; 131065/131084/131086…131089/131094 → AccountRestricted; дополнение t85: 131095 (24 ч) → WithdrawLimit, у вывода 131004/131090…131092 → AccountRestricted; решение 263: 170035 «Submitted to the system for processing!» у ордера → «итог неизвестен» (поиск по orderLinkId) |
 | `errors_fail.rs` | Сбои HTTP-обмена (`from_fail`, `fail_for`) — вынесены из `errors.rs` без изменения логики (решение 263); снаружи — `errors::from_fail` / `errors::fail_for` |
 | `num.rs` | Числа из строк и чисел JSON без потери точности |
-| `symbols.rs`, `symbols_parse.rs` | Спот-пары instruments-info: basePrecision, tickSize, minOrderAmt, maxLimitOrderQty, status; maxMarketOrderQty — только для рыночной продажи (решение 662) |
+| `symbols.rs`, `symbols_parse.rs` | Ключ — монета и валюта пары (решение 770). Спот-пары instruments-info: basePrecision, tickSize, minOrderAmt, maxLimitOrderQty, status; maxMarketOrderQty — только для рыночной продажи (решение 662) |
 | `pairs.rs`, `pairs_watch.rs`, `subs.rs` | Снимок пар (SpotPairs), фоновое обновление, подписка (как MEXC) |
 | `fees.rs` | Ставки taker/maker по паре (`/v5/account/fee-rate`, 5/s) фоном |
 | `market.rs`, `ws.rs`, `ws_conn.rs` | WebSocket стаканов `orderbook.{N}.{SYM}`: пачки ≤10 args, ≤100 на соединение, ping, переподключение; решение 202 — учёт свежести для сторожа ядра (gateway/feed_reg.rs), переподписка одной пары (`unsubscribe` + `subscribe`) и переподключение одного соединения по команде сторожа |

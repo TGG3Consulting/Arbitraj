@@ -53,7 +53,7 @@ async fn incident_disabled_arb_dex_strips_arbitrum() {
         .market
         .read()
         .unwrap()
-        .spot_pair(&v("bingx"), "MAGIC");
+        .spot_pair(&v("bingx"), "MAGIC", &arb::core::types::Cash::Base);
     assert!(magic, "MAGIC торгуется — на базе ушла бы в bsc_dex");
     assert_eq!(chain_play::active_dexes(&core), vec![v("bsc_dex")]);
     let groups = registry_chains::groups(&core, &chain::dexes(&core));

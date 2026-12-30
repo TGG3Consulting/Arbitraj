@@ -20,7 +20,7 @@ use std::collections::{HashMap, VecDeque};
 use chrono::{DateTime, Duration, Utc};
 use rust_decimal::{Decimal, MathematicalOps};
 
-use crate::core::types::{Asset, Side, VenueId};
+use crate::core::types::{Asset, Cash, Side, VenueId};
 
 /// Шаг ряда: время замера, лог-доходность ln pᵢ/pᵢ₋₁ со знаком (решение 358), Δt с прошлого замера в секундах.
 pub type Step = (DateTime<Utc>, Decimal, Decimal);
@@ -42,8 +42,8 @@ impl Series {
 }
 
 /// Ключ ряда: площадка, монета, продажа (true) или покупка (false) — у Side нет Hash в стыке, площадка-напарник
-/// направления (решение 118).
-pub type Key = (VenueId, Asset, bool, VenueId);
+/// направления (решение 118), валюта пары на площадке ряда (решение 770: ряд — в её цене, пары одной монеты не смешиваются).
+pub type Key = (VenueId, Asset, bool, VenueId, Cash);
 
 /// Решение 403 (ревью t188): почему σ не измерена — без текста, текст собирает вызывающий вне замка рядов (text).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,13 +80,14 @@ pub struct Volatility {
 }
 
 impl Volatility {
-    /// Добавляет замер цены. Принимает: площадку, монету, сторону, площадку-напарника направления, цену, время, окно в
-    /// минутах (None — не задано: шаги не копятся). Ошибок нет: неположительная цена или время не вперёд — пропуск.
+    /// Добавляет замер цены. Принимает: площадку, монету, валюту пары, сторону, площадку-напарника направления, цену, время,
+    /// окно в минутах (None — не задано: шаги не копятся). Ошибок нет: неположительная цена или время не вперёд — пропуск.
     #[allow(clippy::too_many_arguments)]
     pub fn sample(
         &mut self,
         venue: &VenueId,
         asset: &Asset,
+        cash: &Cash,
         side: Side,
         partner: &VenueId,
         p: Decimal,
@@ -98,12 +99,7 @@ impl Volatility {
         }
         let s = self
             .map
-            .entry((
-                venue.clone(),
-                asset.clone(),
-                side == Side::Sell,
-                partner.clone(),
-            ))
+            .entry(Volatility::key(venue, asset, cash, side, partner))
             .or_default();
         match (s.last, window_min) {
             (Some((_, t)), _) if at <= t => return,
@@ -119,46 +115,51 @@ impl Volatility {
         s.last = Some((p, at));
     }
 
-    /// σ за секунду (доля, не %) по окну последних window_min минут. Принимает: площадку, монету, сторону,
-    /// площадку-напарника направления, окно, сейчас.
+    /// σ за секунду (доля, не %) по окну последних window_min минут. Принимает: площадку, монету, валюту пары,
+    /// сторону, площадку-напарника направления, окно, сейчас.
     /// Ошибка — текст: замеров в окне нет (меньше двух цен с разным временем).
+    #[allow(clippy::too_many_arguments)]
     pub fn sigma(
         &mut self,
         venue: &VenueId,
         asset: &Asset,
+        cash: &Cash,
         side: Side,
         partner: &VenueId,
         window_min: u64,
         now: DateTime<Utc>,
     ) -> Result<Decimal, String> {
-        self.measure(venue, asset, side, partner, window_min, now)
+        self.measure(venue, asset, cash, side, partner, window_min, now)
             .map(|(sigma, _)| sigma)
     }
 
     /// Решение 240: то же, что sigma, и число шагов окна с ненулевым изменением цены (ln pᵢ/pᵢ₋₁ ≠ 0).
     /// Принимает: как sigma. Возвращает: (σ за секунду, число ненулевых изменений). Ошибки: как у sigma.
+    #[allow(clippy::too_many_arguments)]
     pub fn measure(
         &mut self,
         venue: &VenueId,
         asset: &Asset,
+        cash: &Cash,
         side: Side,
         partner: &VenueId,
         window_min: u64,
         now: DateTime<Utc>,
     ) -> Result<(Decimal, usize), String> {
-        let key = Volatility::key(venue, asset, side, partner);
+        let key = Volatility::key(venue, asset, cash, side, partner);
         self.measure_key(&key, window_min, now)
             .map_err(|m| m.text(venue, asset, partner, window_min))
     }
 
     /// Решение 403 (ревью t188): ключ ряда — собирается вызывающим ДО замка рядов (копии строк — вне замка).
-    /// Принимает: площадку, монету, сторону, напарника. Ошибок нет.
-    pub fn key(venue: &VenueId, asset: &Asset, side: Side, partner: &VenueId) -> Key {
+    /// Принимает: площадку, монету, валюту пары, сторону, напарника. Ошибок нет.
+    pub fn key(venue: &VenueId, asset: &Asset, cash: &Cash, side: Side, partner: &VenueId) -> Key {
         (
             venue.clone(),
             asset.clone(),
             side == Side::Sell,
             partner.clone(),
+            cash.clone(),
         )
     }
 
@@ -196,15 +197,11 @@ impl Volatility {
         &self,
         venue: &VenueId,
         asset: &Asset,
+        cash: &Cash,
         side: Side,
         partner: &VenueId,
     ) -> Volatility {
-        let key = (
-            venue.clone(),
-            asset.clone(),
-            side == Side::Sell,
-            partner.clone(),
-        );
+        let key = Volatility::key(venue, asset, cash, side, partner);
         let mut map = HashMap::new();
         if let Some(s) = self.map.get(&key) {
             map.insert(key, s.clone());
@@ -220,18 +217,14 @@ impl Volatility {
         &mut self,
         venue: &VenueId,
         asset: &Asset,
+        cash: &Cash,
         side: Side,
         partner: &VenueId,
         window_min: u64,
         now: DateTime<Utc>,
         horizon_s: Decimal,
     ) -> Option<super::vol_horizon::Horizon> {
-        let key = (
-            venue.clone(),
-            asset.clone(),
-            side == Side::Sell,
-            partner.clone(),
-        );
+        let key = Volatility::key(venue, asset, cash, side, partner);
         let s = self.map.get_mut(&key)?;
         s.prune(now - Duration::minutes(window_min as i64));
         Some(super::vol_horizon::of(&s.steps, now, horizon_s))

@@ -1,0 +1,11 @@
+направления: bingx → poloniex; bingx → bsc_dex; poloniex → bingx; poloniex → bsc_dex; bsc_dex → bingx; bsc_dex → poloniex
+тик ["bingx"], пул [] — 8: bingx Buy 12500; poloniex Sell 12500; bingx Buy 12500; bsc_dex Sell 12500; poloniex Buy 12500; bingx Sell 12500; bsc_dex Buy 12500; bingx Sell 12500
+тик ["bingx"], пул ["bsc_dex"] — 8: bingx Buy 12500; bsc_dex Sell 12500; bsc_dex Buy 12500; bingx Sell 12500; bingx Buy 12500; poloniex Sell 12500; poloniex Buy 12500; bingx Sell 12500
+тик ["poloniex"], пул [] — 4: bingx Buy 12500; poloniex Sell 12500; poloniex Buy 12500; bingx Sell 12500
+тик ["poloniex"], пул ["bsc_dex"] — 4: bingx Buy 12500; poloniex Sell 12500; poloniex Buy 12500; bingx Sell 12500
+тик ["bsc_dex"], пул [] — 4: bingx Buy 12500; bsc_dex Sell 12500; bsc_dex Buy 12500; bingx Sell 12500
+тик ["bsc_dex"], пул ["bsc_dex"] — 4: bingx Buy 12500; bsc_dex Sell 12500; bsc_dex Buy 12500; bingx Sell 12500
+тик ["bingx", "poloniex", "bsc_dex"], пул [] — 8: bingx Buy 12500; poloniex Sell 12500; bingx Buy 12500; bsc_dex Sell 12500; poloniex Buy 12500; bingx Sell 12500; bsc_dex Buy 12500; bingx Sell 12500
+тик ["bingx", "poloniex", "bsc_dex"], пул ["bsc_dex"] — 8: bingx Buy 12500; bsc_dex Sell 12500; bsc_dex Buy 12500; bingx Sell 12500; bingx Buy 12500; poloniex Sell 12500; poloniex Buy 12500; bingx Sell 12500
+кадр bingx — 8: bingx Buy 12500; poloniex Sell 12500; bingx Buy 12500; bsc_dex Sell 12500; poloniex Buy 12500; bingx Sell 12500; bsc_dex Buy 12500; bingx Sell 12500
+кадр poloniex — 4: bingx Buy 12500; poloniex Sell 12500; poloniex Buy 12500; bingx Sell 12500

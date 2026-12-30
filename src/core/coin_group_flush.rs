@@ -107,6 +107,7 @@ fn share(d: &mut Deal, bearer: &str, cur: &str) {
 /// Принимает: запись учёта (под замком), рабочую копию, сколько строк было у неё в начале, площадку части, остальных, был
 /// ли общий возврат раньше. Ошибок нет.
 fn bear(d: &mut Deal, work: &Deal, had: usize, from: &VenueId, others: &[&Part], was: bool) {
+    let part = super::cash_return_parts::part(work, &super::cash_return_parts::Spot::from(from));
     if let Some(x) = d.group.as_mut() {
         x.wait = None;
         x.shared_in = None;
@@ -116,10 +117,11 @@ fn bear(d: &mut Deal, work: &Deal, had: usize, from: &VenueId, others: &[&Part],
                 deals: others.iter().map(|p| p.deal.clone()).collect(),
                 others: others.iter().filter_map(|p| p.result).sum(),
                 usdt: others.iter().map(|p| p.amount).sum(),
+                cur: part.and_then(|p| p.cur()).map(str::to_string),
             });
         }
     }
-    if let Some(p) = super::cash_return_parts::get(work, Some(from)) {
+    if let Some(p) = part {
         super::cash_return_parts::put(d, p.clone());
     }
     for (_, t) in work.timeline.iter().skip(had) {
@@ -135,11 +137,11 @@ pub(super) async fn flush(core: &Core, g: &str, parts: Vec<Part>, was: bool) {
     let Some(bearer) = super::deal_closed_group::bearer(g, &parts).cloned() else { return };
     let others: Vec<&Part> = parts.iter().filter(|p| p.deal != bearer.deal).collect();
     let total: Decimal = parts.iter().map(|p| p.amount).sum();
-    // Решение 530: подписи возврата — валюта сети площадки возврата (раньше — зашитый USDT).
-    let cur = super::net_cash::label_venue(core, &bearer.from);
     // Решение 587: перегон готовится на рабочей копии, а в учёт идут только правки (bear) — копия стёрла бы чужие.
     let lead = lk(&core.inner.deals).get(&bearer.deal).cloned();
     let Some(mut lead) = lead else { return };
+    // Решения 530, 770: подписи возврата — валюта денег сделки на площадке возврата.
+    let cur = super::net_cash::label_deal(core, &lead, &bearer.from);
     let had = lead.timeline.len();
     let why = if was {
         format!("была частью группы {g}, общий возврат группы ушёл раньше — свой возврат")
@@ -151,12 +153,14 @@ pub(super) async fn flush(core: &Core, g: &str, parts: Vec<Part>, was: bool) {
         )
     };
     lead.note(format!("{why} (решение 394)"));
-    let own = super::cex_net::Own::Coin(lead.direction.asset.chain.as_ref());
+    let net = super::cex_net::of_deal(&core.inner.deps.settings, &lead).cloned();
+    let own = super::cex_net::Own::Coin(net.as_ref());
     let (max, split) = return_parts(core, &bearer.from, &lead.direction.buy_on, total, own);
     let mut jobs = Box::pin(super::cash_return_deal::start_parts(
         core,
         &mut lead,
         vec![(bearer.from.clone(), total)],
+        &others.iter().map(|p| p.deal.clone()).collect::<Vec<_>>(),
     ))
     .await;
     // Ревью 3, Б1: выше максимума вывода — куски по очереди в ОДНОЙ задаче и одной части учёта (cash_return_pieces.rs).

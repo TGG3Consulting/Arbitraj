@@ -18,7 +18,7 @@ use std::io::Read;
 use chrono::{DateTime, TimeZone, Utc};
 use serde_json::Value;
 
-use crate::core::types::{Asset, OrderBook, PriceLevel};
+use crate::core::types::{OrderBook, Pair, PriceLevel};
 
 use super::num;
 
@@ -109,20 +109,21 @@ pub fn parse(text: &str) -> Msg {
     Msg::Other
 }
 
-/// Собирает OrderBook ядра.
+/// Собирает OrderBook ядра. Принимает: пару (валюта пары — в стакане, решение 770), уровни, время биржи.
 pub fn to_book(
-    asset: Asset,
+    on: &Pair,
     bids: Vec<PriceLevel>,
     asks: Vec<PriceLevel>,
     exchange_time: Option<DateTime<Utc>>,
 ) -> OrderBook {
     OrderBook {
         venue: crate::core::types::VenueId(super::ctx::ID.to_string()),
-        asset,
+        asset: on.asset().clone(),
         bids,
         asks,
         exchange_time,
         received_at: Utc::now(),
+        cash: on.cash().clone(),
     }
 }
 

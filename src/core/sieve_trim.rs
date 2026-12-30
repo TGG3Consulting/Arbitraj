@@ -51,8 +51,9 @@ static ACC: LazyLock<Mutex<Decimal>> = LazyLock::new(|| Mutex::new(Decimal::ZERO
 pub(super) async fn bound(core: &Core, d: &Direction) -> Option<(&'static str, DexBound)> {
     let (sell, v) = super::size_live::dex_of(core, d)?;
     let s = if sell { Side::Sell } else { Side::Buy };
-    let was = side(core, d, &v, s).await;
-    let Ok(Got::Dex(now)) = without_empty(side(core, d, &v, s)).await else {
+    // Сторона DEX: её пара — к валюте сети, K не нужен.
+    let was = side(core, d, &v, s, None).await;
+    let Ok(Got::Dex(now)) = without_empty(side(core, d, &v, s, None)).await else {
         return None;
     };
     let was = match &was {

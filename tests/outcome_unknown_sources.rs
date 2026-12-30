@@ -90,7 +90,8 @@ fn retry_is_forbidden_for_outcome_unknown_and_withdraw_refusals() {
         assert_eq!(
             c.no_retry,
             // Решение 268: и для отказа «цена вне диапазона биржи» (PriceOutOfRange) — повтор тем же ордером бесполезен.
-            c.code == ErrorCode::OutcomeUnknown
+            // Решение 770: и для «ордер с этим своим ID уже есть» (DuplicateOrderId) — повтор дал бы второй ордер.
+            matches!(c.code, ErrorCode::OutcomeUnknown | ErrorCode::DuplicateOrderId)
                 || refusal
                 || arb::gateway::rules::price_range(c.code),
             "{:?}",

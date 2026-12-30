@@ -36,7 +36,7 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::core::types::{Asset, OrderBook};
+use crate::core::types::{OrderBook, Pair};
 use crate::gateway::core_out_book::{BookOut, Fed};
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
@@ -69,7 +69,7 @@ pub fn unsub_message(symbol: &str, levels: u64) -> String {
 pub async fn session(
     ctx: &Ctx,
     name: &str,
-    assets: &[(Asset, String)],
+    assets: &[(Pair, String)],
     books: &Books,
     out: &mpsc::Sender<MarketEvent>,
     cfg: Cfg,
@@ -88,7 +88,7 @@ pub async fn session(
     let (mut sink, mut stream) = ws.split();
     w.feed.session_started();
     let alive: Alive = Default::default();
-    let by_symbol: HashMap<&str, &Asset> = assets.iter().map(|(a, s)| (s.as_str(), a)).collect();
+    let by_symbol: HashMap<&str, &Pair> = assets.iter().map(|(a, s)| (s.as_str(), a)).collect();
     let mut pending: Vec<String> = assets
         .iter()
         .rev()
@@ -119,13 +119,13 @@ pub async fn session(
             }
             Some(c) = w.cmd.recv() => match c {
                 Cmd::Reconnect => return End::Broken("сторож пар: переподключение соединения (решение 202)".into()),
-                Cmd::Resub(ticker) => {
-                    let Some((_, s)) = assets.iter().find(|(a, _)| a.ticker == ticker) else { continue };
+                Cmd::Resub(on) => {
+                    let Some((_, s)) = assets.iter().find(|(p, _)| *p == on) else { continue };
                     // Очередь отправки берёт с конца: сначала уйдёт отписка, затем подписка.
                     pending.push(sub_message(s, cfg.levels));
                     pending.push(unsub_message(s, cfg.levels));
                     last_seq.remove(s);
-                    w.feed.resubscribed(&ticker);
+                    w.feed.resubscribed(&on.ticker, on.cash());
                 }
             },
             _ = tokio::time::sleep_until(last_rx + cfg.silence) => {
@@ -172,11 +172,11 @@ pub async fn session(
                     }
                     Msg::Depth { symbol, seq, bids, asks, exchange_time } => {
                         let Some(asset) = by_symbol.get(symbol.as_str()) else { continue };
-                        w.feed.frame(&asset.ticker);
+                        w.feed.frame(&asset.ticker, asset.cash());
                         if let Some(seq) = seq {
                             if last_seq.get(&symbol).is_some_and(|&s| seq <= s) {
                                 // Решение 422: при быстром стакане — сверка хранимого снимка (snap_out.rs).
-                                if !to.repeat(&asset.ticker).await {
+                                if !to.repeat(asset).await {
                                     return End::Done;
                                 }
                                 continue;
@@ -185,13 +185,14 @@ pub async fn session(
                         }
                         let book = OrderBook {
                             venue: ctx.venue(),
-                            asset: (*asset).clone(),
+                            asset: asset.asset().clone(),
                             bids,
                             asks,
                             exchange_time,
                             received_at: chrono::Utc::now(),
+                            cash: asset.cash().clone(),
                         };
-                        match to.give(book).await {
+                        match to.give(asset, book).await {
                             Fed::Sent | Fed::Kept => {}
                             Fed::Closed => return End::Done,
                             Fed::Lost => dropped += 1,
@@ -199,14 +200,14 @@ pub async fn session(
                     }
                     Msg::Bad { symbol, reason } => {
                         if let Some(a) = symbol.as_deref().and_then(|s| by_symbol.get(s)) {
-                            w.feed.frame(&a.ticker);
-                            invalidate_snap(ctx, books, out, &a.ticker);
+                            w.feed.frame(&a.ticker, a.cash());
+                            invalidate_snap(ctx, books, out, a);
                         }
                         ctx.log(Level::Error, "venue.ws", format!("WebSocket {name}: кадр не разобран: {reason}")).await;
                     }
                     Msg::Error { id, text } => {
                         if let Some(a) = id.as_deref().and_then(|s| by_symbol.get(s)) {
-                            invalidate_snap(ctx, books, out, &a.ticker);
+                            invalidate_snap(ctx, books, out, a);
                         }
                         ctx.log(Level::Error, "venue.ws", format!("WebSocket {name}: ошибка HTX: {text}")).await;
                     }

@@ -216,6 +216,9 @@ async fn capital_total_equals_results_and_edges() {
         amount,
         from: mx.clone(),
         to: dx.clone(),
+        cur: None,
+        no: None,
+        unasked: false,
     });
     arb::core::ledger::finish(&core, &mut u, Step::Closed, "тест: продано").await;
     let done = UsdtReturn::Done {
@@ -225,6 +228,11 @@ async fn capital_total_equals_results_and_edges() {
         to: dx.clone(),
         sent: Some(d("27.6")),
         fee_usd: None,
+        cur: None,
+        no: None,
+        cost: None,
+        swaps: vec![],
+        rest: None,
     };
     let note = format!("USDT вернулись: {amount} mexc → bsc_dex, зачислено 27.59");
     arb::core::cash_return_state::set(&core, &u.id, done, &note).await;
@@ -235,6 +243,9 @@ async fn capital_total_equals_results_and_edges() {
         amount,
         from: mx.clone(),
         to: dx.clone(),
+        cur: None,
+        no: None,
+        unasked: false,
     });
     arb::core::ledger::finish(&core, &mut q, Step::Closed, "тест: возврат идёт").await;
     // Закрыта без записи конца (запись учёта без конечной записи хронологии).
@@ -259,6 +270,9 @@ async fn capital_total_equals_results_and_edges() {
         amount,
         from: mx.clone(),
         to: dx.clone(),
+        cur: None,
+        no: None,
+        unasked: false,
     });
     let end = Utc::now() - Duration::days(1);
     y.timeline.push((
@@ -397,6 +411,8 @@ async fn capital_total_equals_results_and_edges() {
                 },
                 buy_on: a.clone(),
                 sell_on: bb.clone(),
+                buy_cash: arb::core::types::Cash::Base,
+                sell_cash: arb::core::types::Cash::Base,
             };
             let bot =
                 arb::core::limits_parts::parts(&core, &dd, &arb::core::dry::Mode::Live).unwrap();

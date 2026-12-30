@@ -2,7 +2,7 @@
 //! Что делает: сборка справочника монет (core/registry.rs) из сетей бирж, рынка и пулов DEX: присутствие на каждой
 //! бирже и — только для монет подписки DEX (core/subscribe.rs cex_pair) — на каждой DEX; адрес USDT в BSC по справочникам бирж.
 //! Кто вызывает: core/rebuild.rs, tests/core_dex_subscription.rs.
-//! От чего зависит: registry.rs (CoinEntry, Presence), presence.rs, market_state.rs, intermediate.rs, gateway/contract.
+//! От чего зависит: registry.rs (CoinEntry, Presence), quotes.rs (валюты биржи), presence.rs, market_state.rs, intermediate.rs, gateway/contract.
 //! Настройки: нет своих.
 
 use std::collections::{BTreeMap, HashMap};
@@ -13,6 +13,7 @@ use crate::core::types::{Asset, CoinNetworkInfo, Pool, VenueId};
 use crate::gateway::contract::VenueKind;
 
 use super::market_state::MarketState;
+use super::quotes::Quotes;
 use super::registry::{CoinEntry, Presence};
 
 /// Справочник сетей бирж: биржа → её сети. Списки за `Arc` (решение 129): снимок для пересборки справочника монет
@@ -27,8 +28,8 @@ pub struct Inputs<'a> {
     pub networks: &'a Networks,
     /// Адрес USDT в BSC (см. usdt_address).
     pub usdt: Option<Address>,
-    /// Котируемая монета каждой биржи (venue.quote_asset) — сама в справочник не входит.
-    pub quote: &'a HashMap<VenueId, String>,
+    /// Валюты каждой биржи (quotes.rs; без списка — одна venue.quote_asset): за них она торгует, сами в справочник не входят.
+    pub quote: &'a HashMap<VenueId, Quotes>,
     /// Название сети BSC у каждой биржи (venue.bsc_network): отличает «нет сети BSC» от «сеть BSC есть,
     /// адреса контракта нет» (presence.rs). Нет биржи в списке — различить нельзя, причина «нет сети BSC».
     pub bsc_network: &'a HashMap<VenueId, String>,
@@ -50,7 +51,7 @@ pub struct Inputs<'a> {
 /// валюту сети. Возвращает: адрес; Err — ни одна биржа его не дала или биржи расходятся (тогда DEX не торгуется).
 pub fn usdt_address(
     networks: &Networks,
-    quote: &HashMap<VenueId, String>,
+    quote: &HashMap<VenueId, Quotes>,
     cur: &str,
 ) -> Result<Address, String> {
     usdt_address_in(networks, quote, None, cur)
@@ -61,20 +62,20 @@ pub fn usdt_address(
 /// Ошибки: текст — ни одна биржа его не дала или биржи расходятся.
 pub fn usdt_address_in(
     networks: &Networks,
-    quote: &HashMap<VenueId, String>,
+    quote: &HashMap<VenueId, Quotes>,
     tag: Option<&crate::core::types::ChainId>,
     cur: &str,
 ) -> Result<Address, String> {
     let mut found: Vec<(VenueId, Address)> = vec![];
     for (v, list) in networks {
         let Some(q) = quote.get(v) else { continue };
-        // Решение 530: только биржи, торгующие за валюту сети `cur`.
-        if q != cur {
+        // Решение 530: только биржи, торгующие за валюту `cur` (решение 770: она в их списке).
+        if !q.trades(cur) {
             continue;
         }
         for i in list
             .iter()
-            .filter(|i| &i.asset.ticker == q && i.asset.chain.as_ref() == tag)
+            .filter(|i| i.asset.ticker == cur && i.asset.chain.as_ref() == tag)
         {
             if let Some(a) = i.asset.contract {
                 found.push((v.clone(), a));
@@ -127,7 +128,8 @@ pub fn build_part(inp: &Inputs, part: Part) -> Vec<CoinEntry> {
         };
         let quote = inp.quote.get(venue);
         let mut by_ticker: BTreeMap<&str, Vec<&CoinNetworkInfo>> = BTreeMap::new();
-        for i in list.iter().filter(|i| Some(&i.asset.ticker) != quote) {
+        // Решение 770: деньги биржи — весь её список и валюты сетей — монетами не торгуются.
+        for i in list.iter().filter(|i| quote.is_none_or(|q| !q.money.contains(&i.asset.ticker))) {
             by_ticker
                 .entry(i.asset.ticker.as_str())
                 .or_default()
@@ -145,7 +147,7 @@ pub fn build_part(inp: &Inputs, part: Part) -> Vec<CoinEntry> {
                     venue.0
                 ))
             });
-            let p = super::presence::cex(venue, ticker, &nets, bsc, &fresh, inp.market);
+            let p = super::presence::cex(venue, ticker, &nets, bsc, &fresh, quote, inp.market);
             let contract = p.info.as_ref().and_then(|i| i.asset.contract);
             // Решение 211: ключ — только адрес. Один адрес под разными тикерами у разных бирж — одна монета (у каждой
             // биржи свой тикер в Presence); один тикер с разными адресами — разные монеты.

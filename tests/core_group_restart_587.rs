@@ -163,7 +163,7 @@ async fn both_written_nothing_changes() {
     let first = returned(&path, None).await;
     // Носитель уже закончил общий возврат: сумма группы сделку включает — её деньги ушли с ним.
     let (at, to) = (v("bsc_dex"), v("mexc"));
-    let done = UsdtReturn::Manual { amount: own() + own(), at, to, by: "тест".into(), credited: None };
+    let done = UsdtReturn::Manual { amount: own() + own(), at, to, by: "тест".into(), credited: None, cur: None, no: None };
     set(&first, LEAD, done, "").await;
     let was = deal(&first, OTHER);
     let (core, j) = start(&path, None).await;

@@ -152,6 +152,8 @@ impl<S: Source> SourceCurve<'_, S> {
 /// Точка кривой из расчёта. Бюджет — по наибольшему списанию (худшая цена покупки), не по средней (решение 66).
 /// Ошибок нет.
 fn point(qty: Decimal, c: Calc) -> Point<Calc> {
+    // Решение 770: расчёт продажи на DEX за валюту возврата — с направлением сделки.
+    let c = super::cash_route_sale::homed(c);
     Point {
         qty,
         invested: c.spend_max,

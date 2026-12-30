@@ -2,6 +2,7 @@
 //! Что делает: пулы и выбор пути через промежуточную монету (решение 52): допуск промежуточной монеты (проверена, без
 //! налогов), пулы шагов P1 «промежуточная — USDT» и P2 «монета — промежуточная» (монета с налогом — только V2, решение
 //! 39; нативная монета сети (dex.native_ticker) со своей стороны — только V2/V3, решение 62), лучшая пара пулов по всем промежуточным монетам. Расчёт пути в паре — quote/via.rs.
+//! Решение 770: при продаже за валюту R и в обмене выручки кругов пулы шагов берутся в любом виде записи (step, admit, turned).
 //! Решение 295: обе ноги через промежуточную — пары одного многомонетного пула (одна площадка) — не путь.
 //! Кто вызывает: quote/direct_route.rs, quote/smart.rs, exec/live.rs.
 //! От чего зависит: quote/via.rs, quote/select.rs, check/state.rs, pools/registry.rs, pools/mids.rs.
@@ -15,6 +16,7 @@
 
 use std::sync::Arc;
 
+use alloy_primitives::Address;
 use rust_decimal::Decimal;
 
 use crate::core::types::{Asset, CheckState, Side};
@@ -23,7 +25,9 @@ use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use super::super::exec::native;
 use super::super::pools::mids::Mid;
 use super::super::pools::registry::Entry;
+use super::super::pools::v4_native_gate::Gate;
 use super::path::Path;
+use super::pool_role::Role;
 use super::quote_timing::{self, Count};
 use super::via::{Ok2, Via};
 use super::{pool_tax, select};
@@ -44,7 +48,7 @@ impl Via<'_> {
             let mut ok = Vec::new();
             for e in list.into_iter().filter(|e| keep(e)) {
                 // Решение 39 по налогу пула (решение 146): пул с налогом стороны > 0 — только V2.
-                match select::usable(self.q, &e, self.side, self.usdt_dec)
+                match self.admit(&e)
                     .and_then(|u| pool_tax::v2_only(&e, &u).map(|_| u))
                 {
                     Ok(u) => ok.push((Entry::clone(&e), u)),
@@ -53,7 +57,7 @@ impl Via<'_> {
             }
             ok
         };
-        let p1 = pick(self.q.reg.pair_arcs(m.address, self.usdt));
+        let p1 = pick(self.step(m.address, self.usdt));
         // Нативная монета сети (dex.native_ticker, решение 62): шаг с её стороны — только V2/V3 (exec/native.rs::pool_ok);
         // V4 (Uniswap V4, PancakeSwap Infinity) — мимо с причиной, и путь через m не собирается — котировка берёт прямой
         // маршрут (quote/direct_route.rs, smart_ways.rs). Исполнение нативной монеты через пул V4 нет ни на одной сети:
@@ -61,9 +65,7 @@ impl Via<'_> {
         // менеджера (singleton) — включать здесь нечего.
         let native = self.native();
         let (p2, off): (Vec<Arc<Entry>>, Vec<Arc<Entry>>) = self
-            .q
-            .reg
-            .pair_arcs(self.coin, m.address)
+            .step(self.coin, m.address)
             .into_iter()
             .partition(|e| !native || native::pool_ok(e.pool.kind));
         let p2 = pick(p2);
@@ -88,6 +90,43 @@ impl Via<'_> {
         Ok((p1, p2))
     }
 
+    /// Пулы пары шага. Решение 770: при продаже за валюту R пул «R — расчётная монета» (и любой, где обе монеты — промежуточные) лежит в реестре и другой
+    /// стороной; за расчётную монету — только прежний вид записи. Ошибок нет.
+    fn step(&self, a: Address, b: Address) -> Vec<Arc<Entry>> {
+        let mut all = self.q.reg.pair_arcs(a, b);
+        if self.q.any_side() {
+            all.extend(self.q.reg.pair_arcs(b, a));
+        }
+        all
+    }
+
+    /// Одиночные пулы «монета — R», записанные стороной R: прямую запись котирует классика (quote/mod.rs), эту — нет. Не за R и не обмен выручки — пусто. Причины — в why.
+    pub fn turned(&self, keep: &dyn Fn(&Entry) -> bool, why: &mut Vec<String>) -> Vec<Ok2> {
+        if !self.q.any_side() || self.side != Side::Sell {
+            return Vec::new();
+        }
+        let native = self.native();
+        let mut ok = Vec::new();
+        for e in self.q.reg.pair_arcs(self.usdt, self.coin).into_iter().filter(|e| keep(e) && (!native || native::pool_ok(e.pool.kind))) {
+            match self.admit(&e).and_then(|u| pool_tax::v2_only(&e, &u).map(|_| u)) {
+                Ok(u) => ok.push((Entry::clone(&e), u)),
+                Err(w) => why.push(format!("{} {}: {w}", e.family.title, e.ticker)),
+            }
+        }
+        ok
+    }
+
+    /// Допуск пула шага. Перевёрнутая запись (монета сделки или промежуточная — её встречный токен) — своей стороной пула и ролью в пути, как у
+    /// сборки (exec/live.rs). Ошибки (текст): причина.
+    fn admit(&self, e: &Entry) -> Result<select::Usable, String> {
+        // Прямой вид: «монета — m» или «m — валюта сделки».
+        if !self.q.any_side() || e.coin == self.coin || e.usdt == self.usdt {
+            return select::usable(self.q, e, self.side, self.usdt_dec);
+        }
+        let side = if self.side == Side::Sell { Side::Buy } else { Side::Sell };
+        select::usable_via_role(self.q, e, side, self.usdt_dec, Gate::Ur, Role::of(e, self.coin, self.side))
+    }
+
     /// Монета пути — нативная BNB (решение 62): тикер монеты из подписки и адрес = обёртка по настройкам. Ошибок нет.
     pub fn native(&self) -> bool {
         self.q.tokens.ticker_of(self.coin).is_some_and(|ticker| {
@@ -102,9 +141,9 @@ impl Via<'_> {
         })
     }
 
-    /// Промежуточная монета проверена и без налогов (см. шапку). Возвращает: Ok или причину.
+    /// Промежуточная монета проверена и без налогов (см. шапку) — по общей проверке (решение 750: и у продажи сделки). Возвращает: Ok или причину.
     pub fn mid_ok(&self, m: &Mid) -> Result<(), String> {
-        match self.q.checks.coin(&m.address).map(|c| c.taxes) {
+        match self.q.checks.coin_common(&m.address).map(|c| c.taxes) {
             Some(CheckState::Known(t))
                 if t.buy_pct.is_zero() && t.sell_pct.is_zero() && t.transfer_pct.is_zero() =>
             {
@@ -136,6 +175,13 @@ impl Via<'_> {
         // Решения 336, 363: в подборе объёма (короб с reuse, gateway/calc_share.rs) обмен пула монеты P2 — один раз на
         // P2 (route_first.rs), не на пару. Вне подбора — как до 336.
         let reuse = super::cpu_local::share().is_some_and(|s| s.reuse());
+        for one in self.turned(keep, &mut why) {
+            match self.single(&one, qty) {
+                Ok(p) if best.as_ref().is_none_or(|x| better(&p, x, self.side)) => best = Some(p),
+                Ok(_) => {}
+                Err(e) => why.push(format!("{}: {}", one.0.family.title, e.message)),
+            }
+        }
         for (m, dec) in mids {
             let (p1, p2) = match self.pools(m, keep) {
                 Ok(x) => x,

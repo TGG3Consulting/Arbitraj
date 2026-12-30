@@ -40,7 +40,7 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::core::types::Asset;
+use crate::core::types::Pair;
 use crate::gateway::events::MarketEvent;
 use crate::gateway::tap::{TapData, TapStream, now_ns};
 
@@ -73,7 +73,7 @@ pub fn fast_channel(interval: &str, symbol: &str) -> String {
 pub async fn session(
     ctx: &Ctx,
     name: &str,
-    assets: &[(Asset, String)],
+    assets: &[(Pair, String)],
     books: &Books,
     out: &mpsc::Sender<MarketEvent>,
     cfg: Cfg,
@@ -112,8 +112,8 @@ pub async fn session(
             }
             Some(c) = w.cmd.recv() => match c {
                 Cmd::Reconnect => return End::Broken("сторож пар: переподключение соединения (решение 202)".into()),
-                Cmd::Resub(ticker) => {
-                    let Some((_, sym)) = assets.iter().find(|(a, _)| a.ticker == ticker) else { continue };
+                Cmd::Resub(on) => {
+                    let Some((_, sym)) = assets.iter().find(|(p, _)| p.ticker == on.ticker && p.cash() == on.cash()) else { continue };
                     for ch in sess.channels(sym) {
                         for method in ["UNSUBSCRIPTION", "SUBSCRIPTION"] {
                             let m = json!({ "method": method, "params": [ch] });
@@ -124,10 +124,10 @@ pub async fn session(
                     }
                     // Первый снимок после переподписки — ядру, даже если такой же (решение 109); быстрый стакан —
                     // заново (решение 420).
-                    if !sess.resubscribed(&ticker) {
+                    if !sess.resubscribed(sym) {
                         return End::Done;
                     }
-                    w.feed.resubscribed(&ticker);
+                    w.feed.resubscribed(&on.ticker, on.cash());
                 }
             },
             Some(note) = snap_rx.recv() => {
@@ -161,8 +161,9 @@ pub async fn session(
                         }
                         let m = depth::parse_binary(&b);
                         if let Msg::Depth { symbol, .. } | Msg::Bad { symbol: Some(symbol), .. } = &m
-                            && let Some(a) = sess.asset(symbol)
+                            && let Some(a) = sess.asset(symbol).filter(|p| p.cash().is_base())
                         {
+                            // Запись окна — по тикеру: кадры пары к другой валюте в неё не идут (решение 770, П8.3).
                             ctx.taps.push(ID, &a.ticker, TapStream::Book, name, rx_ns, || TapData::Binary(b.to_vec()));
                         }
                         m

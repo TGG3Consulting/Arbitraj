@@ -40,7 +40,7 @@ fn lv(p: &str, q: &str) -> PriceLevel {
 /// Пара без номера кадра (Binance номер в учёт свежести не передаёт).
 fn pair() -> PairHealth {
     PairHealth {
-        ticker: "BNB".into(),
+        pair: arb::core::types::Pair::for_test_coin("BNB"),
         last_ms: Some(1_000),
         since_ms: 0,
         last_id: None,

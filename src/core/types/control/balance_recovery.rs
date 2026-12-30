@@ -1,7 +1,7 @@
 //! Файл: core/types/control/balance_recovery.rs
 //! Что делает: состояние алерта «не подтверждён доступный остаток после отказа вывода» (StuckAlert.balance_recovery):
 //! показан ли он человеку, начат ли перевод с фонда. Вынесено из types/control.rs дословно (решение 588, размер файла).
-//! Кто вызывает: core/types/control.rs (StuckAlert), core/withdraw_recovery.rs, core/manual.rs.
+//! Кто вызывает: core/types/control.rs (StuckAlert), core/withdraw_recovery.rs и withdraw_recovery/, core/manual.rs, core/reconcile_confirm.rs.
 //! От чего зависит: serde. Настройки: нет.
 
 use serde::{Deserialize, Serialize};

@@ -63,15 +63,13 @@ pub fn sum_at(d: &Deal, v: &VenueId) -> Decimal {
 }
 
 /// Чья это часть — та, в чьих деньгах ввод человека (решение 770): ввод — в основной валюте площадки `main`, поэтому первая часть площадки в ней, и
-/// законченная тоже: деньги ушли с ней. Попытка любой другой части ввода не касается. Частей на площадке ещё нет — первая. Принимает: сделку,
-/// место части, основную валюту. Ошибок нет.
+/// законченная тоже: деньги ушли с ней. Части в ней нет (основную валюту сменили) или частей ещё нет — первая: чей-то ввод быть обязан, иначе
+/// сомнение о нём не остановило бы отправку. Попытка любой другой части ввода не касается. Принимает: сделку, место части, основную валюту. Ошибок нет.
 pub fn holder(d: &Deal, spot: &Spot, main: &str) -> bool {
     let here: Vec<_> = crate::core::cash_return_parts::all(d).into_iter().filter(|p| *p.venue() == spot.at).collect();
-    if here.is_empty() {
-        return spot.no.is_none();
-    }
-    let own = here.iter().filter(|p| p.cur().is_none_or(|c| c == main)).map(|p| p.spot().no).min();
-    own == Some(spot.no)
+    let first = |all: &[&crate::core::cash_return_state::UsdtReturn]| all.iter().map(|p| p.spot().no).min();
+    let main: Vec<_> = here.iter().copied().filter(|p| p.cur().is_none_or(|c| c == main)).collect();
+    first(&main).or_else(|| first(&here)).unwrap_or_default() == spot.no
 }
 
 /// Основная валюта площадки, в которой ввод: у биржи со списком валют — закреплённая, иначе нынешняя. Ошибок нет.

@@ -16,12 +16,16 @@ mod sold_587_common;
 use std::time::Duration;
 
 use arb::core::Core;
+use arb::core::cash_return_hold::held;
+use arb::core::cash_return_parts::{Spot, put};
 use arb::core::cash_return_retry::resume;
 use arb::core::cash_return_state::{UsdtReturn, set};
 use arb::core::coin_group::hold_parts;
 use arb::core::deal::{Deal, Step};
 use arb::core::deal_group::{DealGroup, GroupSum};
 use arb::core::ledger::{finish, save};
+use arb::core::manual_own::human_hold as hold;
+use arb::core::manual_own::human_sale::HumanSale;
 use arb::core::types::ManualAction as A;
 use arb::settings::scope::Scope;
 use arb::settings::venue_quotes::{FIXED, KEY};
@@ -331,4 +335,41 @@ async fn manual_return_is_refused_with_reason() {
     until(&core, "r3DOGE", gone).await;
     quote(&core, "mexc", "USDC").await;
     press(&core, retry()).await.unwrap();
+}
+
+/// Критик П6.1, Н1: отметка биржи — USDT, основную сменили на USDC, и сделка шла в USDC; человек ввёл «Продано вручную» больше вложенного, ввод не проверен
+/// (hold = нет). Сомнение о вводе ведёт к человеку, а не к отправке, в какой бы валюте ни была часть: попытки нет, и ввод видят все проверки.
+#[tokio::test]
+async fn unproven_input_waits_for_human_in_any_currency() {
+    let (core, _j) = start(&dir("770-drift-input"), Some((1, 1))).await;
+    quote(&core, "mexc", "USDC").await;
+    mark(&core, "mexc", "USDT");
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    let mut x = sold("s1DOGE");
+    let input = |hold| HumanSale {
+        venue: v("mexc"), qty: Decimal::ONE, amount: Decimal::from(50), share: Decimal::from(10), hold, seen: false, saved: false, by: "человек".into(), at: chrono::Utc::now(),
+    };
+    x.human_sales = vec![input(false)];
+    let mut ok = sold("s2DOGE");
+    ok.human_sales = vec![input(true)];
+    finish(&core, &mut x, Step::Closed, "продано вручную").await;
+    let s = until(&core, "s1DOGE", gone).await;
+    lost(&s, &["ввод не проверен по рынку"]);
+    assert_eq!((s.cur(), s.amount()), (Some("USDC"), Decimal::from(350)));
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let gone_out = |id: &str| lines(&core, id).iter().any(|l| l.contains("возврат USDC 350") && l.contains("начат"));
+    assert!(!gone_out("s1DOGE") && !tried(&core, "s1DOGE"), "{:#?}", lines(&core, "s1DOGE"));
+    // Ввод виден всем проверкам этой части; в резерве — без него.
+    let at = Spot::from(&v("mexc"));
+    assert!(hold::at(&core, Some("s1DOGE"), &at) && hold::no_retry(&core, "s1DOGE", &at).is_some());
+    assert_eq!(held(&core, &v("mexc"), None, "USDC").amount, Decimal::from(300));
+    let s = &core.inner.deps.settings;
+    s.set("usdt.return_tolerance_usd", Scope::Venue("mexc".into()), Some(json!("2")), "тест").await.unwrap();
+    let going = |d: &mut Deal| put(d, UsdtReturn::start(Decimal::from(350), &at, v("bingx"), None));
+    going(core.inner.deals.lock().unwrap().get_mut("s1DOGE").unwrap());
+    assert_eq!(hold::slack(&core, Some("s1DOGE"), &at, Decimal::from(350)), Decimal::from(2));
+    // Проверенный ввод едет сам, как раньше.
+    finish(&core, &mut ok, Step::Closed, "продано вручную").await;
+    until(&core, "s2DOGE", gone).await;
+    assert!(gone_out("s2DOGE"), "{:#?}", lines(&core, "s2DOGE"));
 }

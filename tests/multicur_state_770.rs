@@ -167,8 +167,8 @@ fn not_closed_until_swapped() {
             assert_eq!((now.closed_notice.as_deref(), now.result_usd), (Some("продано"), Some(d("10"))));
             assert!(unsettled::keep(&now) && net_hold::holds_net(&now, &v("bingx")) && deal_card::now(&now).contains("обмен USDC → USDT"), "{}", deal_card::now(&now));
         }
-        let UsdtReturn::Done { amount, credited, from, to, no, .. } = done("mexc", "bingx", "300") else { unreachable!() };
-        let end = UsdtReturn::Done { amount, credited, from, to, sent: None, fee_usd: None, cur: Some("USDT".into()), no, cost: Some(d("1.5")), swaps: vec![], rest: None };
+        let UsdtReturn::Done { amount, from, to, no, .. } = done("mexc", "bingx", "300") else { unreachable!() };
+        let end = UsdtReturn::Done { amount, credited: d("298.5"), from, to, sent: None, fee_usd: None, cur: Some("USDT".into()), no, cost: None, swaps: vec![], rest: None };
         set(&core, "a1", end, "вернулись").await;
         let now = get();
         assert_eq!((now.closed_notice, now.result_usd, now.return_cost_usd), (None, Some(d("8.5")), Some(d("1.5"))));

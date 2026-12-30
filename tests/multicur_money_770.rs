@@ -17,10 +17,12 @@ use arb::core::types::*;
 use arb::core::{Core, cash_holds, cash_return_hold_view, free_cash, fund_book_core, limits, ledger, remain_others, route_funds};
 use arb::gateway::fund_book::{self, Key, Step};
 use arb::storage::cex_funds::Bucket;
-use multicur_money_common::{accepted, d, deal, done, group, keep, lost, pending, retrying, two, usdc, waits_k, way};
+use arb::settings::scope::Scope;
+use multicur_money_common::{accepted, core, d, deal, done, group, keep, lost, pending, retrying, two, usdc, waits_k, way};
 use multicur_net_common::{ETHEREUM, big};
 use rust_decimal::Decimal;
-use t533_common::v;
+use serde_json::json;
+use t533_common::{set, v};
 
 const DEX: &str = "ethereum_dex";
 
@@ -186,6 +188,34 @@ fn r_on_wallet_not_sold_as_coin() {
         let mut far = mine.clone();
         far.dex_account = Some(DexAccountId("w2".into()));
         assert_eq!(other(&far).qty, d("0"));
+    });
+}
+
+/// Список валют ядро знает с запуска задачи K, а не с первого расчёта монеты (С3 критика П4.4): ни одной монеты ещё не считали, а USDC чужого возврата —
+/// уже деньги, а не монета сделки, и остаток USDC переведён через K.
+#[test]
+fn list_is_known_before_the_first_pass() {
+    big(async {
+        let (core, purse) = core(&ETHEREUM, "770-money-early", true).await;
+        let chain = Some(ETHEREUM.chain());
+        let quote = [(v("bingx"), "USDC".to_string().into()), (v("mexc"), "USDC".to_string().into())].into();
+        let addr = arb::core::registry_build::usdt_address_in(&core.inner.networks.read().unwrap(), &quote, chain.as_ref(), "USDC").unwrap();
+        core.inner.cash_addr.write().unwrap().insert((chain, "USDC".into()), addr);
+        purse.put("bingx", "USDC", "300");
+        keep(&core, &[deal("a1", to("bingx", "mexc"), vec![lost("mexc", "300", Some("USDC"))])]).await;
+        for id in ["bingx", "mexc"] {
+            for (name, x) in [("venue.quote_list", json!(["USDT", "USDC"])), ("venue.quote_k_manual", json!(true)), ("venue.quote_k", json!(["USDC 0.5"]))] {
+                set(&core, name, Scope::Venue(id.into()), x).await;
+            }
+        }
+        let mine = deal("b1", Direction { asset: usdc(&core), ..to("bingx", "mexc") }, vec![]);
+        let others = || remain_others::on_account(&core, &mine, &v("mexc")).qty;
+        assert_eq!(others(), d("0"), "до запуска задачи K списка в памяти нет");
+        arb::core::cash_rate_job::start(&core).await;
+        // Между запуском и проверкой ожиданий нет: ни задача K, ни расчёт монеты ещё не шли.
+        assert_eq!(others(), d("300"));
+        let got = limits::buy_cap(&core, &for_usdc("bingx", "mexc"), d("700"), None).await.unwrap();
+        assert_eq!((got.cap, got.free, got.own), (d("150"), d("150"), d("300")));
     });
 }
 

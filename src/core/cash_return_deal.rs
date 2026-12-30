@@ -125,9 +125,8 @@ pub(super) async fn start_parts(
             }
         };
         let unit = cur.clone().unwrap_or_else(|| super::quote_unit::of(core, &from));
-        // Решение 770: ввод человека — в основной валюте площадки; часть в другой его денег не везёт.
-        let main = super::manual_own::human_sale::main_of(core, &from);
-        let doubt = || super::manual_own::human_sale::block(deal, &from, amount, &unit).filter(|_| cur.as_ref().is_none_or(|c| *c == main));
+        // Валюта части не важна: её сумма уже включает ввод человека (cash_return_parts.rs amount_at), и сомнение о нём ведёт к человеку, а не к отправке.
+        let doubt = || super::manual_own::human_sale::block(deal, &from, amount, &unit);
         if let Some(why) = return_block(core, deal, &from, &to).or_else(doubt) {
             not_returned_in(core, deal, (amount, cur), &from, st::Why::unsent(&why)).await;
             continue;

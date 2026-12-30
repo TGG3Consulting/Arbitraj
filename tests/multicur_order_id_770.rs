@@ -160,28 +160,35 @@ async fn prepare_failure_leaves_ready() {
     }
 }
 
-/// Между записью ID и ордером запросов нет: первый запрос trade — сам ордер. Предел цены Bybit спрашивает подготовка; обычный ордер спрашивает его сам, как
-/// раньше. Подписки нет, поэтому фоновых кругов (ставки, справочник) на стенде нет и любой лишний запрос — от trade.
+/// Между записью ID и ордером запросов нет: первый запрос trade — сам ордер, у пары обмена и у монеты. Предел цены Bybit спрашивает подготовка; обычный ордер
+/// спрашивает его сам, как раньше. Подписки нет, поэтому фоновых кругов (ставки, справочник) на стенде нет и любой лишний запрос — от trade. Без подписки
+/// адаптер держит только пары к основной валюте: у Poloniex пара обмена обратная, USDT_USDC, поэтому основная там USDC.
 #[tokio::test]
 async fn prepared_order_asks_nothing_more() {
     for v in MULTI {
         let s = shop("asks", v).await;
-        let ask = || s.ask(&pair(coin(v), BASE), Side::Buy);
+        let (from, to) = if v == "poloniex" { ("USDT", "USDC") } else { ("USDC", "USDT") };
+        s.set("venue.quote_asset", json!(to)).await;
         let limit = "GET /v5/market/price-limit";
         if v == "bybit" {
             s.set("venue.price_limit_check", json!(true)).await;
-            let edge = json!({"symbol": "ADAUSDT", "buyLmt": "9", "sellLmt": "0.1", "ts": "1"});
+            let edge = json!({"symbol": "USDCUSDT", "buyLmt": "9", "sellLmt": "0.1", "ts": "1"});
             s.e.srv.on(limit, Some((200, json!({"retCode": 0, "retMsg": "OK", "result": edge, "time": 1}))));
         }
-        let (req, _) = s.x.prepare_order(ask()).await.unwrap();
-        let from = s.e.srv.frames().len();
-        let _ = s.x.trade(req).await;
-        let first = format!("{} ", s.e.srv.frames()[from].0.lines().next().unwrap());
-        assert!(first.starts_with(bench::case(v).place), "{v}: до ордера — {first}");
-        if v == "bybit" {
-            assert_eq!(s.e.srv.hits(limit), 1);
-            let _ = s.x.trade(ask()).await;
-            assert_eq!(s.e.srv.hits(limit), 2);
+        for ticker in [from, coin(v)] {
+            let ask = || s.ask(&pair(ticker, BASE), Side::Buy);
+            let (req, _) = s.x.prepare_order(ask()).await.unwrap_or_else(|e| panic!("{v} {ticker}: {e:?}"));
+            let (seen, limits) = (s.e.srv.frames().len(), s.e.srv.hits(limit));
+            let _ = s.x.trade(req).await;
+            let (head, body) = s.e.srv.frames()[seen].clone();
+            let first = format!("{} {body}", head.lines().next().unwrap());
+            assert!(first.starts_with(bench::case(v).place), "{v} {ticker}: до ордера — {first}");
+            assert!(s.has(&first, ticker, to), "{v} {ticker}: {first}");
+            assert_eq!(s.e.srv.hits(limit), limits, "{v} {ticker}");
+            if v == "bybit" {
+                let _ = s.x.trade(ask()).await;
+                assert_eq!(s.e.srv.hits(limit), limits + 1, "{ticker}");
+            }
         }
     }
 }

@@ -99,9 +99,9 @@ pub fn check_rules(
 /// Принимает: окружение, справочник пар (свежесть — у вызывающего), запрос. Возвращает: Prepared.
 /// Ошибки: OrderRejected (правила), NotConfigured (настройки; включён пробный ордер), BadResponse (пары нет).
 pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayResult<Prepared> {
-    let rules = symbols.get(ctx, &req.asset.ticker)?;
+    let rules = symbols.rules(ctx, &req.asset.ticker, &req.cash)?;
     let ord_type = ctx.text("venue.order_type")?;
-    let (qty, price) = check_rules(&rules, req.side, req.qty, req.worst_price, &ord_type)
+    let (qty, price) = check_rules(&rules, req.side, req.qty, req.worst_price.get(), &ord_type)
         .map_err(|m| ctx.tag(GatewayError::new(ErrorCode::OrderRejected, None, m)))?;
     order_state::times(ctx)?;
     if ctx.flag("venue.order_test_first").unwrap_or(false) {
@@ -113,7 +113,7 @@ pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayR
         )));
     }
     let buy = req.side == Side::Buy;
-    let cl_ord_id = cl_ord_id(buy, &req.deal_id);
+    let cl_ord_id = crate::venues::own_id::of(req, || cl_ord_id(buy, &req.deal_id));
     let body = json!({
         "instId": rules.symbol,
         "tdMode": TD_MODE,

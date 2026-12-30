@@ -88,6 +88,8 @@ pub(super) fn candidate(
             b.config.builder.name(),
             b.frame.slot
         )),
+        cash: crate::core::types::Cash::Base,
+        raw: None,
     };
     Some(Candidate {
         book: b,

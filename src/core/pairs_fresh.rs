@@ -9,7 +9,7 @@
 
 use chrono::{DateTime, Utc};
 
-use crate::core::types::VenueId;
+use crate::core::types::{Cash, VenueId};
 use crate::settings::read::At;
 use crate::settings::store::Store;
 
@@ -51,18 +51,19 @@ pub fn check(
 /// Сторона сделки на бирже по справочнику пар (предпроверка, precheck.rs): пара есть и торгуется по статусу,
 /// справочник свежий, биржа примет наш тип ордера (решение 254), через API разрешена покупка (buy = true, площадка A)
 /// или продажа (площадка B).
-/// Принимает: рынок, биржу, тикер, сторону, порог, «сейчас». Ошибка — текст причины отказа.
+/// Принимает: рынок, биржу, тикер, валюту пары, сторону, порог, «сейчас». Ошибка — текст причины отказа.
 pub fn side(
     market: &MarketState,
     venue: &VenueId,
     ticker: &str,
+    cash: &Cash,
     buy: bool,
     limit: &Result<u64, String>,
     now: DateTime<Utc>,
 ) -> Result<(), String> {
     check(market, venue, limit, now)?;
     let p = market
-        .pair(venue, ticker)
+        .pair(venue, ticker, cash)
         .ok_or_else(|| format!("{}: пары {ticker} нет в справочнике пар", venue.0))?;
     if !p.online {
         return Err(format!(

@@ -14,7 +14,7 @@
 //! «Продать по рынку» после подтверждения запускает ту же исходную кнопку с пропуском проверки (bypass — одно
 //! нажатие, под замком).
 //! Кто вызывает: manual.rs, manual_halted.rs, balance_sell.rs, sale_price.rs (только они), sell_band_cmd.rs.
-//! От чего зависит: gateway/sell_band.rs (контракт sell_band), exec_book.rs, sell_band_walk.rs, trade_ops.rs (kind).
+//! От чего зависит: gateway/sell_band.rs (контракт sell_band), deep_book.rs (решение 751), exec_book.rs, sell_band_walk.rs, trade_ops.rs (kind).
 //! Настройки: нет своих.
 
 use std::collections::{HashMap, HashSet};
@@ -125,7 +125,7 @@ pub async fn check(
     if super::trade_ops::kind(core, v) != Ok(VenueKind::Cex) || qty <= Decimal::ZERO {
         return Ok(());
     }
-    let (band, book) = match read(core, v, a).await {
+    let (band, book) = match read(core, v, a, qty).await {
         Ok(Some(x)) => x,
         Ok(None) => return Ok(()),
         Err(e) => {
@@ -168,16 +168,18 @@ pub async fn check(
 /// Коридор продажи и свежие bids (от лучшей цены к худшей).
 pub type Read = (SellBand, Vec<crate::core::types::PriceLevel>);
 
-/// Что делает: коридор продажи и свежие bids. Возвращает: None — коридор не действует. Ошибки: текст (коридор или
+/// Что делает: коридор продажи и свежие bids; решение 751 — на `qty` монет: обычного стакана не хватило — самый полный (иначе
+/// «нужная цена» — последняя видимая строка, а не последняя нужная). Возвращает: None — коридор не действует. Ошибки: текст (коридор или
 /// стакан не прочитаны).
-pub async fn read(core: &Core, v: &VenueId, a: &Asset) -> Result<Option<Read>, String> {
+pub async fn read(core: &Core, v: &VenueId, a: &Asset, qty: Decimal) -> Result<Option<Read>, String> {
     let gw = core.inner.deps.gw.get(v).await.map_err(|e| e.message)?;
     let on = super::venue_ticker::on_venue(core, a, v);
-    let Some(band) = gw.sell_band(&on).await.map_err(|e| e.message)? else {
+    let ask = super::ask::Ask::of_coin(gw.as_ref(), on, &crate::core::types::Cash::Base, None);
+    let Some(band) = ask.floor_of().await.map_err(|e| e.message)? else {
         return Ok(None);
     };
-    let book = super::exec_book::book(core, v, a, Side::Sell).await.map_err(|e| e.to_string())?;
-    let bids = book.snap.book().map(|b| b.bids.clone()).unwrap_or_default();
+    let book = super::deep_book::book(core, v, a, &crate::core::types::Cash::Base, qty).await.map_err(|e| e.to_string())?;
+    let bids = book.snap.own().map(|b| b.rows(Side::Sell).to_vec()).unwrap_or_default();
     Ok(Some((band, bids)))
 }
 

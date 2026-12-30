@@ -106,7 +106,7 @@ async fn yes_then_no_returns_limits_and_journal_text() {
     );
     // «Да → нет» — пределы вернулись.
     set(&c.settings, symbols_qty::SETTING, Some(json!(false))).await;
-    let r = s.get_for(&c, &a).unwrap();
+    let r = s.get_for(&c, &a, &arb::core::types::Cash::Base).unwrap();
     assert_eq!(
         (r.min_qty, r.max_qty),
         (Some(d("57505")), Some(d("575043128.24")))

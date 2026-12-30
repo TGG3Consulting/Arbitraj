@@ -40,6 +40,11 @@ pub trait FrozenQuote: Send + Sync {
     /// Что снято — для текста записи («стакан bybit MCRT, 40 уровней», «пулы bsc_dex: 12, блок N»). Ошибок нет.
     fn describe(&self) -> String;
 
+    /// Решение 751: самый полный стакан биржи — сколько строк просили и весь ли он (gateway/deep_book.rs). None — обычный.
+    fn asked(&self) -> Option<super::deep_book::Asked> {
+        None
+    }
+
     /// Решение 602: прямая верха прибыли стороны DEX по снимку (rate_bound.rs). У биржи — метод не действует.
     async fn upper(&self, _ask: &UpperAsk) -> UpperReply {
         Err(("book", "у снимка биржи прямой нет".into()))
@@ -128,6 +133,8 @@ impl FrozenBook {
             signal_route: None,
             pick: None,
             at: self.book.received_at,
+            cash: self.book.cash.clone(),
+            raw: None,
         }
     }
 }

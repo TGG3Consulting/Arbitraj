@@ -11,13 +11,36 @@
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 
-use crate::core::types::{Asset, OrderBook, PriceLevel, VenueId};
+use crate::core::types::{Asset, Cash, OrderBook, Pair, PriceLevel, VenueId};
 
 /// Стакан из уровней ответа REST. Принимает: площадку, монету (тикер площадки), уровни покупателей и продавцов (в любом
 /// порядке, с нулевыми), время биржи из ответа (None — в ответе нет). Возвращает: OrderBook. Ошибок нет.
+/// Пара — к основной валюте: так зовут адаптеры, которые держат одну валюту (решение 770).
 pub fn book(
     venue: VenueId,
     asset: Asset,
+    bids: Vec<PriceLevel>,
+    asks: Vec<PriceLevel>,
+    exchange_time: Option<DateTime<Utc>>,
+) -> OrderBook {
+    build(venue, (asset, Cash::Base), bids, asks, exchange_time)
+}
+
+/// Решение 770: то же для пары со своей валютой. Ошибок нет.
+pub fn pair_book(
+    venue: VenueId,
+    on: &Pair,
+    bids: Vec<PriceLevel>,
+    asks: Vec<PriceLevel>,
+    exchange_time: Option<DateTime<Utc>>,
+) -> OrderBook {
+    build(venue, (on.asset().clone(), on.cash().clone()), bids, asks, exchange_time)
+}
+
+/// Стакан: нулевые уровни убраны, стороны — от лучшей цены. Ошибок нет.
+fn build(
+    venue: VenueId,
+    (asset, cash): (Asset, Cash),
     bids: Vec<PriceLevel>,
     asks: Vec<PriceLevel>,
     exchange_time: Option<DateTime<Utc>>,
@@ -36,6 +59,7 @@ pub fn book(
         asks,
         exchange_time,
         received_at: Utc::now(),
+        cash,
     }
 }
 
@@ -43,10 +67,10 @@ pub fn book(
 /// «книга не менялась с переподписки» (core/feed_rest_ref.rs RestBook; контракт book_from_rest). Уровни — как дал
 /// отпечаток ответа (первые N от лучшей цены, нулевых нет — book_print.rs адаптера), received_at — получение ответа
 /// (recv_ms, часы бота), а не момент постановки: свежесть стакана считается от ответа. Времени биржи нет (None).
-/// Принимает: площадку, монету адаптера, уровни, время получения ответа (unix мс). Ошибка — текст: время вне диапазона.
+/// Принимает: площадку, пару адаптера, уровни, время получения ответа (unix мс). Ошибка — текст: время вне диапазона.
 pub fn from_print(
     venue: VenueId,
-    asset: Asset,
+    on: &Pair,
     levels: &crate::gateway::feed_health::BookPrint,
     recv_ms: i64,
 ) -> Result<OrderBook, String> {
@@ -54,11 +78,12 @@ pub fn from_print(
         .ok_or_else(|| format!("время ответа REST {recv_ms} мс вне диапазона"))?;
     Ok(OrderBook {
         venue,
-        asset,
+        asset: on.asset().clone(),
         bids: levels.bids.clone(),
         asks: levels.asks.clone(),
         exchange_time: None,
         received_at,
+        cash: on.cash().clone(),
     })
 }
 

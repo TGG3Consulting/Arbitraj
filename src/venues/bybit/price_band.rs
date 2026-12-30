@@ -13,6 +13,7 @@
 
 use serde_json::Value;
 
+use crate::core::types::Pair;
 use crate::gateway::errors::GatewayResult;
 use crate::gateway::price_band::{PriceBand, PriceBandRule};
 
@@ -32,10 +33,10 @@ pub fn rule() -> PriceBandRule {
     }
 }
 
-/// Что делает: границы цены пары сейчас. Принимает: окружение, справочник пар, тикер. Возвращает: Some — границы
+/// Что делает: границы цены пары сейчас. Принимает: окружение, справочник пар, пару. Возвращает: Some — границы
 /// (пустое поле — без границы с этой стороны). Ошибки: BadResponse — пары нет или ответ не разобран; сбои — rest.rs.
-pub async fn read(ctx: &Ctx, symbols: &Symbols, ticker: &str) -> GatewayResult<Option<PriceBand>> {
-    let r = symbols.get(ctx, ticker)?;
+pub async fn read(ctx: &Ctx, symbols: &Symbols, on: &Pair) -> GatewayResult<Option<PriceBand>> {
+    let r = symbols.rules(ctx, &on.ticker, on.cash())?;
     let q = vec![
         ("category", "spot".to_string()),
         ("symbol", r.symbol.clone()),

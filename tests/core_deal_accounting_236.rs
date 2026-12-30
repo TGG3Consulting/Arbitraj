@@ -48,11 +48,13 @@ fn dex_sell(qty: &str, avg: &str, gas_bnb: &str) -> TradeResult {
             asset: doge("x").direction.asset,
             side: Side::Sell,
             qty: d(qty),
-            worst_price: d(avg),
+            worst_price: arb::core::types::OwnPx::for_test(d(avg)),
             deal_id: "x".into(),
             route: None,
             exit_position: true,
             remeasure: None,
+            cash: arb::core::types::Cash::Base,
+            client_id: None,
         },
         status: TradeStatus::PartiallyFilled,
         filled_qty: d(qty),
@@ -188,6 +190,11 @@ fn hello_cost_is_fee_not_rounding_rest() {
         to: v("bsc_dex"),
         sent: None,
         fee_usd: None,
+        cur: None,
+        no: None,
+        cost: None,
+        swaps: vec![],
+        rest: None,
     };
     assert_eq!(rc::part_cost(&old), Some(amount - d("27.59")));
     // Газ кошелька DEX (в USDT) — добавляется.
@@ -207,6 +214,8 @@ fn hello_cost_is_fee_not_rounding_rest() {
         at: v("mexc"),
         result_at_failure: None, maybe_sent: None,
         why: "x".into(),
+        cur: None,
+        no: None,
     };
     assert_eq!(rc::part_cost(&nr), None);
 }
@@ -280,6 +289,11 @@ async fn old_record_fixed_in_memory_on_load() {
             to: v("bingx"),
             sent: None,
             fee_usd: None,
+            cur: None,
+            no: None,
+            cost: None,
+            swaps: vec![],
+            rest: None,
         });
         arb::core::ledger::save(&core, &x).await;
     }
@@ -298,17 +312,17 @@ async fn fee_in_quote_is_inside_difference_bnb_needs_price() {
     let (core, _) = start(&dir("a236fee"), None).await;
     let usdt = Cost::new(CostKind::WithdrawFee, d("0.15"), "USDT", false);
     assert_eq!(
-        rc::fee_usd(&core, &v("bingx"), "USDT", Some(&usdt)).await,
+        rc::fee_usd(&core, "", &v("bingx"), "USDT", Some(&usdt)).await,
         Ok(None)
     );
     assert_eq!(
-        rc::fee_usd(&core, &v("bingx"), "USDT", None).await,
+        rc::fee_usd(&core, "", &v("bingx"), "USDT", None).await,
         Ok(None)
     );
     // Газ BNB кошелька: живой цены BNB нет (площадок нет) — ошибка, в итог не входит (Relayed.fee_note).
     let gas = Cost::new(CostKind::TransferGas, d("0.000003"), "BNB", false);
     assert!(
-        rc::fee_usd(&core, &v("bsc_dex"), "USDT", Some(&gas))
+        rc::fee_usd(&core, "", &v("bsc_dex"), "USDT", Some(&gas))
             .await
             .is_err()
     );

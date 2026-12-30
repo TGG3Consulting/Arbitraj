@@ -106,6 +106,14 @@ impl Checks {
             .or_else(|| super::state_peer::coin(self, token))
     }
 
+    /// Решение 750: общая проверка монеты — без итога кошелька сделки поверх. Для промежуточной: перепроверка после отката продажи
+    /// (check/recheck.rs sale) меряет кошельком сделки пулы и такой монеты, но её вердикт для сделки остаётся общим — иначе одна
+    /// неудачная проба закрыла бы продаже все пути через неё. None — не было. Ошибок нет.
+    pub fn coin_common(&self, token: &Address) -> Option<CoinCheck> {
+        let own = self.coins.read().unwrap_or_else(|p| p.into_inner()).get(token).cloned();
+        own.or_else(|| super::state_peer::coin(self, token))
+    }
+
     /// Проверка монеты ядра (по её адресу; монета без адреса — None). Ошибок нет.
     pub fn coin_of(&self, asset: &crate::core::types::Asset) -> Option<CoinCheck> {
         asset.contract.and_then(|a| self.coin(&a))

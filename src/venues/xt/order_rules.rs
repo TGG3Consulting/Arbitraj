@@ -141,7 +141,7 @@ pub fn check_rules(
 /// исполнения. Принимает: окружение, справочник пар (свежесть — у вызывающего), запрос.
 /// Возвращает: Prepared. Ошибки: OrderRejected (правила), NotConfigured, BadResponse (пары нет).
 pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayResult<Prepared> {
-    let rules = symbols.get(ctx, &req.asset.ticker)?;
+    let rules = symbols.rules(ctx, &req.asset.ticker, &req.cash)?;
     let tif = ctx.text("venue.order_time_in_force")?;
     if ctx.flag("venue.order_test_first").unwrap_or(false) {
         return Err(ctx.tag(GatewayError::not_set(
@@ -150,11 +150,11 @@ pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayR
             "venue.order_test_first = да, но пробного ордера у XT нет (документация, SDK pyxt) — поставьте «нет»",
         )));
     }
-    let (qty, price) = check_rules(&rules, req.side, req.qty, req.worst_price, &tif)
+    let (qty, price) = check_rules(&rules, req.side, req.qty, req.worst_price.get(), &tif)
         .map_err(|m| ctx.tag(GatewayError::new(ErrorCode::OrderRejected, None, m)))?;
     order_state::times(ctx)?;
     let buy = req.side == Side::Buy;
-    let client_id = client_id(buy);
+    let client_id = crate::venues::own_id::of(req, || client_id(buy));
     let body = json!({
         "symbol": rules.symbol,
         "side": if buy { "BUY" } else { "SELL" },

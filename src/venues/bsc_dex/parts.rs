@@ -83,6 +83,7 @@ impl Parts {
     /// Пустое состояние. Ошибок нет.
     pub fn new(ctx: Ctx) -> Self {
         let registry = Registry::for_venue(ctx.place.id);
+        let wake = super::check::recheck::Recheck::over(registry.clone()); // решение 750
         Self {
             ctx,
             rfqs: Default::default(),
@@ -112,7 +113,7 @@ impl Parts {
             gas: GasPrice::default(),
             stats: Stats::default(),
             allow: Default::default(),
-            wake: Default::default(),
+            wake,
             lag: Default::default(),
             wallets: Default::default(),
             universe: Default::default(),

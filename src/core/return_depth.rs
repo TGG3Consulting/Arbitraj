@@ -22,7 +22,7 @@ use std::sync::Arc;
 use rust_decimal::Decimal;
 use tokio::sync::OnceCell;
 
-use crate::core::types::{Asset, DexAccountId, Direction, Quote, Side, VenueId};
+use crate::core::types::{Asset, Cash, DexAccountId, Direction, Quote, Side, VenueId};
 use crate::gateway::contract::VenueKind;
 
 use super::deal::{Deal, Step};
@@ -70,7 +70,7 @@ pub(super) fn units(core: &Core, r: &Rider, to: &VenueId) -> Result<Decimal, Str
     if r.at == *to {
         return Ok(r.qty);
     }
-    let way = Direction { asset: r.asset.clone(), buy_on: r.at.clone(), sell_on: to.clone() };
+    let way = Direction { asset: r.asset.clone(), buy_on: r.at.clone(), sell_on: to.clone(), buy_cash: crate::core::types::Cash::Base, sell_cash: crate::core::types::Cash::Base };
     super::credit_expect::units(core, &r.at, to, &r.asset)
         .or_else(|_| super::settlement_unit::ratio(core, &way))
         .and_then(|u| u.to_sell(r.qty))
@@ -128,15 +128,15 @@ impl Ahead {
 
     /// Биржа: обе котировки по одному снимку, комиссия — прежним кодом trade_ops.rs.
     async fn cex(&self, core: &Core, acc: Option<&DexAccountId>, to: &VenueId, a: &Asset, n: Decimal) -> Result<Sold, String> {
-        let take = || super::exec_book::book(core, to, a, Side::Sell);
+        let take = || super::deep_book::book(core, to, a, &Cash::Base, self.off + n); // Решение 751: сразу на соседей и нас.
         let b = self.book.get_or_try_init(take).await.map_err(|e| e.message)?;
-        let ours = super::return_depth_book::after(b, self.off);
-        let q = ours.snap.quote(n).await.map_err(|e| format!("{}: {}", to.0, e.message))?;
+        let ours = super::return_depth_book::after(b, self.off)?;
+        let q = ours.snap.price(n).await.map_err(|e| format!("{}: {}", to.0, e.message))?;
         let left = q.fillable_qty;
         if left.is_zero() {
             return Ok((left, q, left));
         }
-        let got = trade_ops::sell_quote_source(core, acc, to, a, left, None, Some(ours)).await;
+        let got = trade_ops::sell_quote_source(core, acc, to, a, &Cash::Base, left, None, Some(ours)).await;
         got.map(|(_, (v, q, _))| (v, q, left)).map_err(|e| e.message)
     }
 
@@ -144,12 +144,13 @@ impl Ahead {
     async fn dex(&self, core: &Core, acc: Option<&DexAccountId>, to: &VenueId, a: &Asset, n: Decimal) -> Result<Sold, String> {
         let gw = core.inner.deps.gw.get_as(to, acc).await.map_err(|e| e.message)?;
         let on = super::venue_ticker::on_venue(core, a, to);
-        let local = gw.quote_local(&on, Side::Sell);
+        let ask = super::ask::Ask::of_coin(gw.as_ref(), on, &Cash::Base, None);
+        let local = ask.local_view(Side::Sell);
         let why = match self.pair(core, acc, to, a, n, local).await {
             Err(e) => e,
             ok => return ok,
         };
-        let fills = gw.quote_fills(&on, Side::Sell, self.off + n).await.map_err(|e| e.message)?;
+        let fills = ask.fillable(Side::Sell, self.off + n).await.map_err(|e| e.message)?;
         if fills >= self.off + n {
             return Err(why);
         }
@@ -159,7 +160,7 @@ impl Ahead {
             return self.pair(core, acc, to, a, left, local).await;
         }
         let (venue, asset, side, at) = (to.clone(), a.clone(), Side::Sell, chrono::Utc::now());
-        let q = Quote { venue, asset, side, qty: n, fillable_qty: zero, avg_price: zero, costs: vec![], route: None, signal_route: None, pick: None, at };
+        let q = Quote { venue, asset, side, qty: n, fillable_qty: zero, avg_price: zero, costs: vec![], route: None, signal_route: None, pick: None, at, cash: crate::core::types::Cash::Base, raw: None };
         Ok((zero, q, zero))
     }
 

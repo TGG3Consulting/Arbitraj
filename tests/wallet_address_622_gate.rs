@@ -56,7 +56,7 @@ async fn dead_node_of_one_network_does_not_hold_the_other() {
     let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", socket.local_addr().unwrap());
     settings(&st, "base_dex", ("base", 8453), &url, 5000).await;
-    let stuck = tokio::spawn(async move { dex.subscribe_market(usdt(), sink()).await });
+    let stuck = tokio::spawn(async move { dex.subscribe_market(usdt(), vec![], sink()).await });
     let _silent = tokio::time::timeout(Duration::from_secs(10), socket.accept()).await.expect("Base не спросила узел");
     st.vault.unlock(pw()).await.unwrap();
     wallet_address::spawn(&st);

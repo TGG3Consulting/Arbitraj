@@ -61,7 +61,7 @@ pub fn loss() -> Deal {
 /// Сделка loss(), купленная на bingx ради продажи на poloniex: вывода у неё ещё не было.
 pub fn first_leg() -> Deal {
     let mut x = loss();
-    x.direction = Direction { asset: asset(), buy_on: v("bingx"), sell_on: v("poloniex") };
+    x.direction = Direction { asset: asset(), buy_on: v("bingx"), sell_on: v("poloniex"), buy_cash: arb::core::types::Cash::Base, sell_cash: arb::core::types::Cash::Base };
     x.buy.as_mut().unwrap().request.venue = v("bingx");
     x
 }

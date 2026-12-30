@@ -14,23 +14,25 @@
 use std::sync::atomic::Ordering;
 use std::time::Instant;
 
+use crate::core::types::Pair;
+
 use super::backup::{Hub, newer};
 use super::backup_kind::{BackupAct, Held, Main, Print};
 
 impl Hub {
-    /// Кадр страховки применён. Принимает: тикер, стакан страховки, отпечаток, отдачу ядру (под замком пары, при Give и
+    /// Кадр страховки применён. Принимает: пару, стакан страховки, отпечаток, отдачу ядру (под замком пары, при Give и
     /// Mismatch). Стакан ядра уже из страховки — отдаётся каждый её кадр (порядок внутри её потока держит u,
     /// local_book.rs), даже если основной уже синхронизирован, но ещё не новее отданного: иначе стакан ядра замер бы до
     /// кадра основного (ревью 428). Переход на страховку — только кадром новее отданного. Возвращает: BackupAct.
     /// Ошибок нет.
     pub fn backup_frame(
         &self,
-        ticker: &str,
+        on: &Pair,
         held: Held,
         p: Print,
         give: impl FnOnce(&Held),
     ) -> BackupAct {
-        self.with(ticker, |s| {
+        self.with(on, |s| {
             let seq = held.seq;
             s.backup = Some(held);
             s.backup_print = Some(p);
@@ -66,8 +68,8 @@ impl Hub {
 
     /// Кадр страховки без изменений (повтор снимка с тем же u): время кадра. Возвращает: стакан ядра из страховки.
     /// Ошибок нет.
-    pub fn backup_touch(&self, ticker: &str) -> bool {
-        self.with(ticker, |s| {
+    pub fn backup_touch(&self, on: &Pair) -> bool {
+        self.with(on, |s| {
             if let Some(b) = s.backup.as_mut() {
                 b.at = Instant::now();
             }
@@ -75,10 +77,10 @@ impl Hub {
         })
     }
 
-    /// Страховка пары потеряна (разрыв, обрыв, отказ подписки). Принимает: тикер, снятие стакана пары (вызывается под
+    /// Страховка пары потеряна (разрыв, обрыв, отказ подписки). Принимает: пару, снятие стакана пары (вызывается под
     /// замком, если стакан ядра был из страховки — он недостоверен). Возвращает: был ли снят. Ошибок нет.
-    pub fn backup_lost(&self, ticker: &str, invalidate: impl FnOnce()) -> bool {
-        self.with(ticker, |s| {
+    pub fn backup_lost(&self, on: &Pair, invalidate: impl FnOnce()) -> bool {
+        self.with(on, |s| {
             s.backup = None;
             s.backup_print = None;
             let was = std::mem::take(&mut s.from_backup);

@@ -175,7 +175,17 @@ pub async fn run_one(
         let bad = matches!(now.side(s), Some(Err(_))) || now.paused(s);
         m | if ok { bit(s) } else { 0 } | if bad { fail(s) } else { 0 }
     });
-    p.checks.update_pool(r, |f| f.quoter = now);
+    // Решение 750: пока шла сверка, запись сняли или перевернули (pools/market_sides.rs) — это итог других сторон, не пишется.
+    let wrote = p.checks.update_pool_if(r, |f| {
+        let same = p.reg.entry(r).is_some_and(|x| x.coin == e.coin);
+        if same {
+            f.quoter = now;
+        }
+        same
+    });
+    if !wrote {
+        return None;
+    }
     // Решение 583 (Н8): новый бит fail — в счётчик всплеска (check/tax_progress.rs, сводка dex.check_progress).
     if verified & !p.reg.verified().get(r) & (fail(Side::Buy) | fail(Side::Sell)) != 0 {
         p.checks.progress().fail_new();

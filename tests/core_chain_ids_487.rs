@@ -115,6 +115,8 @@ fn ids_carry_chain_only_for_other_network() {
         asset: a,
         buy_on: VenueId("gate".into()),
         sell_on: VenueId("bsc_dex".into()),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     };
     let wb = window_run::new_id(&d(bsc.clone()), now);
     let wa = window_run::new_id(&d(arb.clone()), now);

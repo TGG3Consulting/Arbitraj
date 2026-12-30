@@ -30,10 +30,10 @@ impl Venue for Shop {
     fn for_account(&self, _: &DexAccountId) -> GatewayResult<Arc<dyn Venue>> {
         Ok(Arc::new(self.clone()))
     }
-    async fn quote(&self, a: &Asset, side: Side, qty: Decimal) -> GatewayResult<Quote> {
+    async fn quote(&self, a: &arb::core::types::Pair, side: Side, qty: Decimal) -> GatewayResult<Quote> {
         Ok(self.frozen(a, side).price(qty))
     }
-    async fn quote_snapshot(&self, a: &Asset, side: Side) -> GatewayResult<QuoteSnapshot> {
+    async fn quote_snapshot(&self, a: &arb::core::types::Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
         let snap = Arc::new(self.frozen(a, side));
         *self.0.quotes.lock().unwrap() += 1;
         if let Some(b) = self.0.after_quote.lock().unwrap().pop_front() {
@@ -41,8 +41,14 @@ impl Venue for Shop {
         }
         Ok(snap)
     }
-    async fn quote_rest(&self, a: &Asset, side: Side) -> GatewayResult<QuoteSnapshot> {
+    async fn quote_rest(&self, a: &arb::core::types::Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
         Ok(Arc::new(self.frozen(a, side)))
+    }
+    fn deeper(&self, seen: usize, rest: bool) -> arb::gateway::deep_book::Deeper {
+        self.0.deep.deeper(seen, rest)
+    }
+    async fn quote_deep(&self, a: &arb::core::types::Pair, side: Side, rows: u32) -> GatewayResult<QuoteSnapshot> {
+        super::deep::quote(self, a, side, rows).await
     }
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         self.order(req, false)
@@ -76,7 +82,7 @@ impl Venue for Shop {
     async fn coin_networks(&self) -> GatewayResult<Vec<CoinNetworkInfo>> {
         unused()
     }
-    async fn subscribe_market(&self, _: Vec<Asset>, _: mpsc::Sender<MarketEvent>) -> GatewayResult<()> {
+    async fn subscribe_market(&self, _: Vec<arb::core::types::Pair>, _loaded: Vec<String>, _: mpsc::Sender<MarketEvent>) -> GatewayResult<()> {
         unused()
     }
     async fn deposit_address(&self, _: &Asset, _: &str) -> GatewayResult<String> {

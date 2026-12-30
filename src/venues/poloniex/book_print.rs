@@ -8,7 +8,9 @@
 //! (поля time, scale, asks, bids, ts) — сравнивать нечего.
 //! Решение 238: тот же запрос и разбор — снимок стакана пары для ордера (snapshot, контракт quote_rest), когда стакан
 //! потока устарел: все уровни ответа (levels_of).
-//! Кто вызывает: mod.rs (book_version, quote_rest).
+//! Решение 751: snapshot_rows — тот же запрос и разбор на `n` строк: самый полный стакан для продажи, которой обычного не
+//! хватило (контракт quote_deep).
+//! Кто вызывает: mod.rs (book_version, quote_rest, quote_deep).
 //! От чего зависит: rest.rs (public — паузы и коды Poloniex там), ctx.rs (настройки), book.rs (Books::print),
 //! gateway/feed_health.rs.
 //! Настройки: venue.depth_levels [poloniex] (N; у канала book 5, 10 или 20 — ws.rs), адрес REST и прочее — rest.rs.
@@ -30,7 +32,7 @@ use std::str::FromStr;
 use rust_decimal::Decimal;
 use serde_json::Value;
 
-use crate::core::types::{Asset, OrderBook, PriceLevel};
+use crate::core::types::{OrderBook, Pair, PriceLevel};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::feed_health::{BookPrint, BookPrints, BookVersion};
 
@@ -38,14 +40,17 @@ use super::book::Books;
 use super::ctx::Ctx;
 use super::rest;
 
-/// Отпечатки стакана пары для сторожа ядра. Принимает: окружение, стаканы в памяти, символ Poloniex, тикер (решение
-/// 211). Возвращает: BookVersion с print (id, changed_ms, server_ms — None). Ошибки: NotConfigured
+/// Решение 751: самый полный стакан — официально «Valid limit values are: 5, 10, 20, 50, 100, 150» (раздел в шапке).
+pub const DEEP_LEVELS: &[u32] = &[150];
+
+/// Отпечатки стакана пары для сторожа ядра. Принимает: окружение, стаканы в памяти, символ Poloniex, пару (решения
+/// 211, 770). Возвращает: BookVersion с print (id, changed_ms, server_ms — None). Ошибки: NotConfigured
 /// (venue.depth_levels, адрес REST), связь, RateLimited, коды Poloniex (rest.rs), BadResponse — вид ответа.
 pub async fn book_version(
     ctx: &Ctx,
     books: &Books,
     symbol: &str,
-    ticker: &str,
+    on: &Pair,
 ) -> GatewayResult<BookVersion> {
     let n = ctx.int("venue.depth_levels")?;
     let path = format!("/markets/{symbol}/orderBook");
@@ -58,7 +63,7 @@ pub async fn book_version(
         ))
     })?;
     // Свой стакан — ПОСЛЕ ответа: кадр, пришедший во время запроса, ядро увидит в свежем снимке feed_health.
-    let ours = books.print(ticker, n as usize);
+    let ours = books.print(on, n as usize);
     Ok(BookVersion {
         print: Some(BookPrints {
             levels: n as usize,
@@ -87,10 +92,19 @@ pub fn levels_of(body: &Value) -> Result<(Vec<PriceLevel>, Vec<PriceLevel>), Str
 }
 
 /// Решение 238: снимок стакана пары по REST для ордера — тот же GET /markets/{symbol}/orderBook (limit =
-/// venue.depth_levels). Принимает: окружение, символ Poloniex, монету (тикер Poloniex). Возвращает: стакан (все уровни;
+/// venue.depth_levels). Принимает: окружение, символ Poloniex, пару. Возвращает: стакан (все уровни;
 /// время биржи — time ответа). Ошибки: как book_version.
-pub async fn snapshot(ctx: &Ctx, symbol: &str, asset: &Asset) -> GatewayResult<OrderBook> {
-    let n = ctx.int("venue.depth_levels")?;
+pub async fn snapshot(ctx: &Ctx, symbol: &str, asset: &Pair) -> GatewayResult<OrderBook> {
+    snapshot_rows(ctx, symbol, asset, ctx.int("venue.depth_levels")?).await
+}
+
+/// Решение 751: как snapshot, на `n` строк (limit). Ошибки: как snapshot, кроме venue.depth_levels.
+pub async fn snapshot_rows(
+    ctx: &Ctx,
+    symbol: &str,
+    asset: &Pair,
+    n: u64,
+) -> GatewayResult<OrderBook> {
     let path = format!("/markets/{symbol}/orderBook");
     let body = rest::public(ctx, &path, vec![("limit", n.to_string())]).await?;
     let (bids, asks) = levels_of(&body).map_err(|why| {
@@ -101,10 +115,7 @@ pub async fn snapshot(ctx: &Ctx, symbol: &str, asset: &Asset) -> GatewayResult<O
         ))
     })?;
     let ts = crate::gateway::rest_book::ms(body.get("time").and_then(Value::as_i64));
-    let (venue, asset) = (ctx.venue(), asset.clone());
-    Ok(crate::gateway::rest_book::book(
-        venue, asset, bids, asks, ts,
-    ))
+    Ok(crate::gateway::rest_book::pair_book(ctx.venue(), asset, bids, asks, ts))
 }
 
 /// Плоский список строк [цена, количество, цена, количество, …] → уровни. Ошибка — текст причины.

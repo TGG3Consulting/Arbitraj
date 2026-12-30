@@ -146,6 +146,7 @@ fn pick(v: &VenueId, asset: &Asset, s: Venue) -> Result<BookAt, String> {
             asks,
             exchange_time: None,
             received_at: ns_time(ns),
+            cash: crate::core::types::Cash::Base,
         },
         full_depth,
         recv_ns: ns,

@@ -40,6 +40,8 @@ fn withdraw_refusal_codes_have_no_retry_and_no_stop() {
 fn other_codes_unchanged() {
     assert!(inactive_reason(C::OutcomeUnknown, "Retry").is_some());
     assert_eq!(inactive_reason(C::OutcomeUnknown, "StopVenue"), None);
+    // Решение 770: ордер с этим своим ID уже на бирже.
+    assert!(inactive_reason(C::DuplicateOrderId, "Retry").is_some());
     for kind in [
         "Retry",
         "StopVenue",

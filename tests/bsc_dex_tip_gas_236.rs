@@ -170,11 +170,13 @@ async fn tip_gas_reaches_deal_timeline() {
             },
             side: Side::Sell,
             qty: Decimal::ONE,
-            worst_price: Decimal::ONE,
+            worst_price: arb::core::types::OwnPx::for_test(Decimal::ONE),
             deal_id: "g6DOGE".into(),
             route: None,
             exit_position: false,
             remeasure: None,
+            cash: arb::core::types::Cash::Base,
+            client_id: None,
         },
     };
     let mut list = dg::of_filled(&res);

@@ -53,6 +53,8 @@ fn gd() -> Direction {
         asset: cake(),
         buy_on: v("bsc_dex"),
         sell_on: v("gate"),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     }
 }
 
@@ -115,6 +117,7 @@ fn series(frames: &[(DateTime<Utc>, Decimal)]) -> Volatility {
         vol.sample(
             &v("gate"),
             &cake(),
+            &arb::core::types::Cash::Base,
             Side::Sell,
             &v("bsc_dex"),
             *p,

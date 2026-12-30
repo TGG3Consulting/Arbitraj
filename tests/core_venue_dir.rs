@@ -54,6 +54,8 @@ fn dir(a: &str, b: &str) -> Direction {
         },
         buy_on: v(a),
         sell_on: v(b),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     }
 }
 

@@ -93,7 +93,7 @@ fn xt_rule_from_recorded_symbols() {
     // Ревью t180, Б3: опорная цена XT документацией не подтверждена — правило ядру не отдаётся (как до решения 392).
     let syms = arb::venues::xt::symbols::Symbols::default();
     syms.load(map, chrono::Utc::now());
-    let state = syms.state("BTC", None).expect("пара BTC");
+    let state = syms.state(&arb::core::types::Pair::for_test_coin("BTC"), None).expect("пара BTC");
     assert!(state.price_band.is_none());
 }
 
@@ -245,6 +245,7 @@ fn deep_buy_beyond_band_shrinks_not_kills() {
         asks: lv("asks"),
         exchange_time: None,
         received_at: chrono::Utc::now(),
+        cash: arb::core::types::Cash::Base,
     };
     let info = file("tests/data/mexc_2026-11-02/exchange_info.json");
     let cake = &info["symbols"][0];

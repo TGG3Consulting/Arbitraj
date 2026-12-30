@@ -112,6 +112,7 @@ pub async fn subscribe(
             || (is_mid(&e.usdt) && (coins.contains_key(&e.coin) || bridges.0.contains_key(&e.coin) && bridges.1.iter().any(|m|m.address==e.usdt)) && e.coin != e.usdt))
             && multi_pair::entry_fits(&p.ctx, e, &known)
     });
+    super::market_sides::flipped(p, &found); // решение 750
     // Ревью t153 (Н6, решение 339): отметки неудач чтения пулов, которых больше нет среди найденных (и тех, что так
     // и не прочитались — записи в реестре у них нет), — долой.
     p.reg.fails().keep_only(&known);

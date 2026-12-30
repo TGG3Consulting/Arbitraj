@@ -16,7 +16,7 @@ use alloy_primitives::{Address, U256};
 use rust_decimal::Decimal;
 use serde_json::json;
 
-use arb::core::types::{Asset, Quote, Side, TokenTaxes};
+use arb::core::types::{Asset, PoolRef, PoolState, Quote, Side, TokenTaxes};
 use arb::gateway::errors::ErrorCode;
 use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::num;
@@ -97,6 +97,7 @@ fn gas_of(p: &Parts, quote: &Quote, gas: u64) -> Decimal {
 #[tokio::test]
 async fn path_gas_is_sold_into_wbnb_pool() {
     let p = route_common::parts().await;
+    route_common::mids_checked(&p); // решение 750
     set(&p, "dex.native_wrapped", json!(WBNB.to_string())).await;
     let q = p.quoting();
     let g = graph::build(&q.ctx, &q.reg, &q.tokens, 18).expect("граф");
@@ -122,9 +123,45 @@ async fn path_gas_is_sold_into_wbnb_pool() {
     );
 }
 
+/// Выход пула V2 с комиссией 0,25 % — формула Uniswap V2, отдельно от кода бота.
+fn v2_out(amount: U256, reserve_in: U256, reserve_out: U256) -> U256 {
+    let paid = amount * U256::from(9975u64);
+    paid * reserve_out / (reserve_in * U256::from(10_000u64) + paid)
+}
+
+/// Решение 770: у валюты продажи R пулов с обёрткой нет — газ переводится через расчётную монету: WBNB → USDT → R. Резервы пула USDT–R составлены:
+/// 2 USDT за R, поэтому газ в R вдвое меньше, чем в USDT.
+#[tokio::test]
+async fn gas_in_sale_currency_goes_through_net_currency() {
+    let p = route_common::parts().await;
+    route_common::mids_checked(&p);
+    set(&p, "dex.native_wrapped", json!(WBNB.to_string())).await;
+    let r = Address::repeat_byte(0xee);
+    let mut pool = p.registry.get(&PoolRef::Contract(route_common::WBNB_USDT_V2)).unwrap();
+    let PoolState::V2 { reserve0, reserve1 } = pool.pool.state else { panic!("пул записи — V2") };
+    let (usdt, wbnb) = if pool.pool.token0 == USDT { (reserve0, reserve1) } else { (reserve1, reserve0) };
+    let e24 = U256::from(10).pow(U256::from(24));
+    (pool.coin, pool.ticker, pool.pool.reference) = (r, "R".into(), PoolRef::Contract(Address::repeat_byte(0x5b)));
+    (pool.pool.token0, pool.pool.token1) = (USDT, r);
+    pool.pool.state = PoolState::V2 { reserve0: e24 * U256::from(2), reserve1: e24 };
+    p.registry.put(pool);
+    let q = p.quoting();
+    let g = graph::build(&q.ctx, &q.reg, &q.tokens, 18).expect("граф");
+    let paths = route_paths::enumerate(&g, USDT, CAKE, &[WBNB, BTCB].into_iter().collect(), 3, 50);
+    let two = paths.iter().find(|p| p.hops() == 2).expect("путь глубины 2");
+    let dec: HashMap<Address, u8> = [CAKE, USDT, WBNB, BTCB].into_iter().map(|t| (t, 18)).collect();
+    let legs = graph_legs::legs_for(&q, two, Side::Buy, 18, &dec).expect("ноги");
+    let conv = GasUsdt::new(&q.ctx, &q.reg, (r, 18), U256::from(GAS)).expect("WBNB задан").through(&q.tokens);
+    let in_usdt = v2_out(U256::from(240_000u64 * GAS), wbnb, usdt);
+    let want = v2_out(in_usdt, e24 * U256::from(2), e24);
+    assert_eq!(conv.path(&legs).expect("газ пути в R"), num::to_decimal(want, 18).unwrap());
+    assert!(want * U256::from(2) < in_usdt && want * U256::from(201) > in_usdt * U256::from(100), "{want} R за {in_usdt} USDT");
+}
+
 #[tokio::test]
 async fn unset_and_off_are_the_same_route() {
     let p = route_common::parts().await;
+    route_common::mids_checked(&p); // решение 750
     let a = quote(&p, 50_000, GAS_HIGH).await;
     set(&p, "dex.route_gas_aware", json!(false)).await;
     let b = quote(&p, 50_000, GAS_HIGH).await;
@@ -137,6 +174,7 @@ async fn unset_and_off_are_the_same_route() {
 #[tokio::test]
 async fn gas_aware_split_not_worse_net() {
     let p = route_common::parts().await;
+    route_common::mids_checked(&p); // решение 750
     set(&p, "dex.native_wrapped", json!(WBNB.to_string())).await;
     let plain = quote(&p, 50_000, GAS_HIGH).await;
     set(&p, "dex.route_gas_aware", json!(true)).await;
@@ -162,6 +200,7 @@ async fn gas_aware_split_not_worse_net() {
 #[tokio::test]
 async fn gas_aware_needs_wbnb() {
     let p = route_common::parts().await;
+    route_common::mids_checked(&p); // решение 750
     set(&p, "dex.route_gas_aware", json!(true)).await;
     let q = p.quoting();
     let t = zero();
@@ -199,6 +238,7 @@ async fn gas_aware_needs_wbnb() {
 #[tokio::test]
 async fn gas_aware_fills_whole_volume() {
     let p = route_common::parts().await;
+    route_common::mids_checked(&p); // решение 750
     set(&p, "dex.native_wrapped", json!(WBNB.to_string())).await;
     const GAS_EXTREME: u64 = 10_000_000_000_000_000;
     let mut plain = Vec::new();

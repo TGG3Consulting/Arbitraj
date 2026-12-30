@@ -144,7 +144,7 @@ fn cake_book() -> arb::core::types::OrderBook {
         } = depth::parse(m["m"].as_str().unwrap())
             && symbol == "CAKE-USDT"
         {
-            return depth::to_book(cake(), bids, asks, exchange_time);
+            return depth::to_book(&arb::core::types::Pair::for_test(&cake(), arb::core::types::Cash::Base), bids, asks, exchange_time);
         }
     }
     panic!("в записи нет стакана CAKE-USDT")
@@ -285,6 +285,8 @@ async fn coin_in_deal_is_refused() {
             asset: cake(),
             buy_on: VenueId("bsc_dex".into()),
             sell_on: bingx(),
+            buy_cash: arb::core::types::Cash::Base,
+            sell_cash: arb::core::types::Cash::Base,
         },
         json!(null),
         Decimal::ZERO,

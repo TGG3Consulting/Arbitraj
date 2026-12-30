@@ -11,6 +11,7 @@
 //! от сверки (и по расхождению монет) ставится и снимается в reconcile_pause.rs.
 //! Решение 413 (t198, ревью): сделка, чьё зачисление ждёт доли (credit_fact.rs), входит в учёт площадки нижней оценкой
 //! запись × (1 − ожидаемое удержание) (deposit_hold_calc.rs).
+//! Решение 695: монеты сделки, которую сверяют после отказа вывода, в учёт площадки не входят (withdraw_recovery.rs).
 //! Кто вызывает: core/reconcile.rs.
 //! От чего зависит: engine.rs (сделки), deal.rs, credit_fact.rs, deposit_hold_calc.rs.
 //! Настройки: ledger.reconcile_confirm_rounds.
@@ -41,9 +42,17 @@ pub fn expected(
     acc: Option<&crate::core::types::DexAccountId>,
 ) -> Expected {
     let mut out: Expected = HashMap::new();
+    // Решение 695: после отказа вывода монеты сделки могут лежать на Funding, а здесь виден только Spot. Их ищет withdraw_recovery.rs:
+    // пауза биржи из-за них закрыла бы сделке выбор другой площадки (relay.rs possible).
+    let sought: HashSet<String> = lk(&core.inner.alerts)
+        .values()
+        .filter(|(a, _)| a.balance_recovery.is_some())
+        .map(|(a, _)| a.deal_id.clone())
+        .collect();
     let deals: Vec<_> = lk(&core.inner.deals)
         .values()
         .filter(|d| d.is_open() && d.step != Step::Transfer && d.step != Step::Buying)
+        .filter(|d| !sought.contains(&d.id))
         .filter(|d| &d.at == venue)
         .cloned()
         .collect();

@@ -12,9 +12,15 @@ mod balance;
 pub use balance::{Balance, Booked, Funding, Holds};
 
 pub(crate) const HOLD_FILTER: &str = include_str!("cex_funds_held.sql");
+/// Имя индекса незаконченных обязательств. Сменилось условие (cex_funds_held.sql) — меняется и имя: SQLite прежний индекс с тем же именем
+/// оставил бы со старым условием, и чтение брони отказало бы (решение 770, 7.1). Имена прошлых сборок: cex_funds_held_deals.
+pub(crate) const HOLD_INDEX: &str = "cex_funds_held_deals_v2";
+/// Сначала новый индекс, потом снимается прежний. Сами брони — в таблице cex_funds, индекс их не хранит; прежняя сборка после отката создаёт
+/// свой индекс сама.
 pub(super) fn index_holds(c: &Connection) -> rusqlite::Result<()> {
     c.execute_batch(&format!(
-        "CREATE INDEX IF NOT EXISTS cex_funds_held_deals ON core_state(id) WHERE {HOLD_FILTER}"
+        "CREATE INDEX IF NOT EXISTS {HOLD_INDEX} ON core_state(id) WHERE {HOLD_FILTER};
+         DROP INDEX IF EXISTS cex_funds_held_deals"
     ))
 }
 

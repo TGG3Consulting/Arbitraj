@@ -13,6 +13,7 @@
 //! core/blacklist.rs manual), другие области (площадка, событие, канал, «площадка + тип» — без сети) и вся старая
 //! база — как раньше, байт в байт.
 //! dex.venues файла старой базы (fmt::File.new_base = нет) в новой базе — api/settings_io_venues.rs.
+//! Валюты биржи (решение 770: venue.quote_asset, venue.quote_list, venue.quote_k) — api/settings_io_quotes.rs.
 //! Секреты (секция [secrets]) сюда не приходят — их ставит api/settings_io.rs; значения в причины не попадают.
 //! Кто вызывает: api/settings_io.rs (import), тесты tests/settings_import_537.rs.
 //! От чего зависит: api/settings_io.rs (Report), api/settings_io_fmt.rs (Entry, toml_to_json), settings (Store, Scope,
@@ -31,6 +32,7 @@ use crate::venues::bsc_dex::dex_venues::SETTING as VENUES;
 
 use super::settings_io::Report;
 use super::settings_io_fmt::{Entry, toml_to_json};
+use super::settings_io_quotes::{self as quotes, Take};
 use super::settings_io_venues::{venues_absent, venues_in};
 
 /// Кто меняет настройки при импорте (в журнал изменений). Отличает импорт от правок через форму.
@@ -127,11 +129,13 @@ fn owner_chain(s: &Store, file: &HashMap<String, String>) -> Option<String> {
 /// Возвращает: Ok — все записи пройдены. Ошибки: сбой базы при записи — останавливает импорт (не вина записи).
 pub async fn apply(
     s: &Store,
-    entries: Vec<Entry>,
+    mut entries: Vec<Entry>,
     from_new: bool,
     report: &mut Report,
 ) -> Result<(), DbError> {
     let file = chains(&entries);
+    quotes::order(&mut entries);
+    let lists = quotes::listed(&entries);
     let old_file = !s.legacy_base() && !from_new;
     let global = Scope::Global.to_key();
     let listed = entries
@@ -153,10 +157,18 @@ pub async fn apply(
             }
         };
         let (value, note) = venues_in(&e.name, &scope, value, old_file);
+        let (name, value, note) = match quotes::take(s, &e.name, &scope, &value, lists.contains(&e.scope)) {
+            Take::Same => (e.name.as_str(), value, note),
+            Take::Other(name, value, note) => (name, value, Some(note)),
+            Take::Skip(note) => {
+                report.notes.push(note);
+                continue;
+            }
+        };
         let written = scope.to_key();
-        match s.set(&e.name, scope, Some(value), AUTHOR).await {
+        match s.set(name, scope, Some(value), AUTHOR).await {
             Ok(_) => {
-                report.ok(&e.name, &written);
+                report.ok(name, &written);
                 report.notes.extend(note);
             }
             Err(SetError::Db(err)) => return Err(err),

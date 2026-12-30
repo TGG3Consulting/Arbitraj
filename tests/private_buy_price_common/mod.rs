@@ -103,7 +103,7 @@ pub fn build(env: &Env, p: &Parts, r: &TradeRequest, m: &Model, weights: &[u32])
     Built {
         min: legs.iter().map(|l| l.last().unwrap().order.min_out).collect(),
         mid: legs[0][0].order.min_out,
-        worst: r.worst_price,
+        worst: r.worst_price.get(),
         marked: buy_bound::of(r).is_some(),
     }
 }

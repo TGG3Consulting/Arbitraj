@@ -2,8 +2,12 @@
 //! Что делает: налог монеты в котировке — ИМЕННО того пула, через который она идёт (решение 146; живой случай FLOKI
 //! 04.11: налог только при обмене через зарегистрированные пулы, разный по пулам). Допуск пула по налогу стороны
 //! (usable: измерен пробой и не больше порога), доля keep налога на шаге монеты маршрута (coin_keep) и налог шага для
-//! затрат (step_pct), правило решения 39 по пулу (v2_only). Налог монеты из проверки (CoinCheck, наименьший по пулам) — только запасной: если монета сделки
-//! в пуле шага — встречный токен (USDT / промежуточная), а не монета пула, налог именно этого пула для неё не мерился.
+//! затрат (step_pct), правило решения 39 по пулу (v2_only). Налог монеты из проверки (CoinCheck, наименьший по пулам) — только запасной:
+//! монеты сделки в пуле шага нет.
+//! Решение 750: проба меряет обмен целиком (квотер − пришло), то есть оба конца пула: налог стороны пула годен и тогда, когда монета
+//! сделки — встречный токен его записи (MARSCOIN — SPCXB 28.12: 3 % в пуле, а план брал 0 % — наименьший по другим пулам).
+//! Налог промежуточной на этом шаге тоже внутри этого числа. На выходе перевёрнутого пула при продаже он списывается со входа:
+//! план чуть лучше сети (на записи — 0,004 %), при покупке — чуть осторожнее; минимум выхода это покрывает.
 //! Кто вызывает: quote/select.rs (usable), quote/via.rs, quote/graph_route.rs, quote/graph_split.rs,
 //! quote/verify_decide.rs, exec/live_hops.rs (coin_keep), quote/steps.rs (step_pct), quote/via_pools.rs,
 //! quote/smart_ways.rs, exec/live.rs, exec/live_hops.rs (v2_only), exec/dry_swap.rs (max_buy).
@@ -19,18 +23,17 @@ use crate::settings::read::At;
 use super::super::check::state::PoolFacts;
 use super::super::ctx::Ctx;
 use super::super::pools::registry::Entry;
+use super::pool_role::Role;
 use super::route_calc::{Leg, keep};
 use super::select::Usable;
 
 /// Налог монеты пула на сторону в этом пуле (решение 146) для допуска пула (quote/select.rs). Налог не измерен пробой —
 /// пул по этой стороне не используется; больше порога tax.max_buy_pct / tax.max_sell_pct (то же сравнение «больше»,
 /// что у ядра, core/blacklist.rs) — тоже. Порог не задан — причина «не задана настройка» (как у ядра: монета на DEX не
-/// торгуется). Принимает: окружение, факты пула, сторону. Возвращает: налог, % (не меньше 0); Err — причина.
-pub fn usable(ctx: &Ctx, facts: &PoolFacts, side: Side) -> Result<Decimal, String> {
-    let (what, limit_name) = match side {
-        Side::Buy => ("покупки", "tax.max_buy_pct"),
-        Side::Sell => ("продажи", "tax.max_sell_pct"),
-    };
+/// торгуется). Решение 750: у пула шага монеты сделки — и порог стороны сделки, если сторона пула другая (pool_role.rs).
+/// Принимает: окружение, факты пула, сторону пула, роль в сделке. Возвращает: налог, % (не меньше 0); Err — причина.
+pub fn usable(ctx: &Ctx, facts: &PoolFacts, side: Side, role: Role) -> Result<Decimal, String> {
+    let (what, _) = limit_of(side);
     let pct = facts
         .taxes
         .as_ref()
@@ -38,9 +41,29 @@ pub fn usable(ctx: &Ctx, facts: &PoolFacts, side: Side) -> Result<Decimal, Strin
         .ok_or_else(|| format!("налог {what} монеты в этом пуле не измерен пробным обменом"))?;
     // Решение 247, п. В: продажа выхода (монета уже куплена) — порог входа не применяется, налог идёт в модель как
     // измерен; реальный выход проверяет проба перед отправкой (и пере-замер при откате по minOut).
-    if side == Side::Sell && crate::gateway::exit_scope::is_exit() {
+    if role.free(side) {
         return Ok(pct.max(Decimal::ZERO));
     }
+    under(ctx, pct, side)?;
+    if let Role::Coin(trade) = role
+        && trade != side
+    {
+        under(ctx, pct, trade)?;
+    }
+    Ok(pct.max(Decimal::ZERO))
+}
+
+/// Название стороны и её порог. Ошибок нет.
+fn limit_of(side: Side) -> (&'static str, &'static str) {
+    match side {
+        Side::Buy => ("покупки", "tax.max_buy_pct"),
+        Side::Sell => ("продажи", "tax.max_sell_pct"),
+    }
+}
+
+/// Налог не больше порога стороны. Принимает: окружение, налог, %, сторону порога. Ошибки: причина (порог не задан, больше порога).
+fn under(ctx: &Ctx, pct: Decimal, side: Side) -> Result<(), String> {
+    let (what, limit_name) = limit_of(side);
     let limit = ctx
         .settings
         .decimal(limit_name, At::default())
@@ -51,14 +74,14 @@ pub fn usable(ctx: &Ctx, facts: &PoolFacts, side: Side) -> Result<Decimal, Strin
             pct.round_dp(4).normalize()
         ));
     }
-    Ok(pct.max(Decimal::ZERO))
+    Ok(())
 }
 
-/// Налог монеты сделки на шаге пула, %: монета сделки — монета пула (Entry.coin) — налог этого пула на стороне
-/// (Usable.tax_pct); иначе (монета сделки — встречный токен пула) — налог монеты из проверки (CoinCheck).
+/// Налог монеты сделки на шаге пула, %: монета сделки — любой конец пула — измеренный налог этого пула на стороне его шага
+/// (Usable.tax_pct; решение 750 — и у перевёрнутой записи, см. шапку); её в пуле нет — налог монеты из проверки (CoinCheck).
 /// Принимает: пул шага, его допуск, монету сделки, сторону, налоги монеты из проверки. Ошибок нет.
 pub fn step_pct(e: &Entry, u: &Usable, coin: Address, side: Side, t: &TokenTaxes) -> Decimal {
-    if e.coin == coin {
+    if e.coin == coin || e.usdt == coin {
         u.tax_pct
     } else if side == Side::Buy {
         t.buy_pct

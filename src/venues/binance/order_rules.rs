@@ -138,14 +138,14 @@ pub fn check_rules(
 /// (свежесть — у вызывающего), запрос. Возвращает: Prepared. Ошибки: OrderRejected (правила), NotConfigured,
 /// BadResponse (пары нет).
 pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayResult<Prepared> {
-    let rules = symbols.get(ctx, &req.asset.ticker)?;
+    let rules = symbols.rules(ctx, &req.asset.ticker, &req.cash)?;
     let tif = ctx.text("venue.order_time_in_force")?;
-    let (qty, price) = check_rules(&rules, req.side, req.qty, req.worst_price, &tif)
+    let (qty, price) = check_rules(&rules, req.side, req.qty, req.worst_price.get(), &tif)
         .map_err(|m| ctx.tag(GatewayError::new(ErrorCode::OrderRejected, None, m)))?;
     order_state::times(ctx)?;
     super::fills::limit(ctx)?;
     let buy = req.side == Side::Buy;
-    let client_id = client_id(buy, &req.deal_id);
+    let client_id = crate::venues::own_id::of(req, || client_id(buy, &req.deal_id));
     let params = vec![
         ("symbol", rules.symbol.clone()),
         ("side", (if buy { "BUY" } else { "SELL" }).to_string()),

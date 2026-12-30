@@ -77,12 +77,7 @@ pub async fn load(core: &Core) {
             let (a, h) = (a.into_iter().flatten().collect(), h.into_iter().flatten().collect());
             let interrupted = super::manual_own::load::apply(core, a, h).await;
             for id in interrupted {
-                super::withdraw_recovery::announce(
-                    core,
-                    &id,
-                    "проверка прервана перезапуском; ждём события баланса",
-                )
-                .await;
+                super::withdraw_recovery::announce(core, &id).await;
             }
         }
         (Err(e), _) | (_, Err(e)) => {
@@ -153,12 +148,26 @@ pub fn raise_alert_with(
 /// Алерт по котировке: уже учтённую в решении чистую выручку сохраняем как итог в USDT и процент.
 pub fn raise_quoted(
     core: &Core,
-    mut deal: Deal,
+    deal: Deal,
     net: Option<Decimal>,
     reason: String,
     error: Option<String>,
 ) -> impl std::future::Future<Output = ()> + '_ {
-    let pct = net.map(|v| deal.loss_pct_if(v));
+    raise_part(core, deal, net, reason, error, false)
+}
+
+/// Что делает: raise_quoted; решение 751 — `unseen`: выручка только видимой части, а стакан биржи пришёл не весь. Процента убытка у
+/// записи тогда нет («не известен»), сумма остаётся — это худший случай для порогов дежурного (notify/duty/incident.rs).
+/// Принимает: как raise_quoted и признак. Ошибок нет.
+pub fn raise_part(
+    core: &Core,
+    mut deal: Deal,
+    net: Option<Decimal>,
+    reason: String,
+    error: Option<String>,
+    unseen: bool,
+) -> impl std::future::Future<Output = ()> + '_ {
+    let pct = net.filter(|_| !unseen).map(|v| deal.loss_pct_if(v));
     let usd = net.map(|v| -deal.result_if(v));
     // Решение 661: остаток после частичной продажи — сколько он стоил и сколько дают здесь, отдельной строкой причины.
     let reason = match super::sell_rest::line(core, &deal, net) {
@@ -229,7 +238,7 @@ async fn raise(
         balance_recovery,
     };
     // Решение 247, п. Е: подпись по знаку (прибыль / убыток), пометка «по модели», если продажа по ней откатилась.
-    let (loss_k, loss) = hu::sale_now_alert(loss_pct, alert.error.as_deref());
+    let (loss_k, loss) = hu::sale_now_record(loss_pct, loss_usdt, alert.error.as_deref());
     let head = hu::alert_head(loss_pct, alert.error.is_some());
     let hint = hu::min_out_hint(alert.error.as_deref());
     deal.step = Step::WaitingHuman;

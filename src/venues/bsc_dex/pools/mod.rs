@@ -481,6 +481,7 @@ pub mod loading;
 pub mod lost_events;
 pub mod market;
 pub mod market_mids;
+pub mod market_sides;
 // Решение 482: пулы Metric OMM перечислением фабрики (поиск по фабрикам).
 pub mod base_native_v3;
 pub mod direct_module;

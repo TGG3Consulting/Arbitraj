@@ -52,7 +52,8 @@ pub fn pools(q: &Quoting, entries: &[Entry], side: Side, usdt_dec: u8) -> (Vec<W
 /// Причины — в why.
 pub fn pairs(v: &Via<'_>, mids: &[(Mid, u8)], qty: Decimal, why: &mut Vec<String>) -> Vec<Way> {
     let pcs = |e: &Entry| smart_ok(&v.q.ctx, e.family);
-    let mut out = Vec::new();
+    // Решение 770: одиночный пул, записанный стороной R, — только при продаже за R.
+    let mut out: Vec<Way> = v.turned(&pcs, why).into_iter().map(|p| Way::One(Box::new(p))).collect();
     for (m, dec) in mids {
         let (p1, p2) = match v.pools(m, &pcs) {
             Ok(x) => x,
@@ -84,6 +85,7 @@ pub fn pairs(v: &Via<'_>, mids: &[(Mid, u8)], qty: Decimal, why: &mut Vec<String
 /// Расчёт кандидата на количество. Ошибки: как у direct::calc / via::calc.
 pub fn calc(v: &Via<'_>, w: &Way, qty: Decimal) -> GatewayResult<Path> {
     match w {
+        Way::One(x) if x.0.coin != v.coin => v.single(x, qty),
         Way::One(x) => {
             let (e, u) = (&x.0, &x.1);
             // Решение «335 (лесенка влияния)»: допуск с влиянием крючка, применённым на входе этого расчёта.

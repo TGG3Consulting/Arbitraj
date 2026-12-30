@@ -1,20 +1,20 @@
 //! Inputs for an exit-only reprice of a direct DEX buy. Every quote uses the
 //! same in-memory CEX book, including other group sales ahead of this order.
 use super::{
+    ask::View,
     convert::Rates,
     costs_source::Source,
     dirctx::DirCtx,
     engine::Core,
     plan_costs::PlanCosts,
     size::Fail,
-    types::{Cost, Direction, Quote, Side},
+    types::{Cost, Direction, OwnPx, Quote, Side},
 };
-use crate::gateway::frozen::{QuoteSnapshot, deepest};
 use rust_decimal::Decimal;
 
 pub(super) struct Exit<'a> {
     pub core: &'a Core,
-    pub book: &'a QuoteSnapshot,
+    pub book: &'a View,
     pub plan: &'a PlanCosts,
     pub ahead: Option<Quote>,
     pub shared_return: bool,
@@ -84,7 +84,7 @@ impl Source for Exit<'_> {
         }
         let quote = self
             .book
-            .quote(self.total(qty)?)
+            .price_own(self.total(qty)?)
             .await
             .map_err(|e| super::costs_quote::classify(&d.sell_on.0, &e))?;
         let quote = group_quote(quote, self.ahead.as_ref(), qty);
@@ -93,15 +93,15 @@ impl Source for Exit<'_> {
         ))
     }
 
-    fn worst(&self, _: &Direction, sell: bool, qty: Decimal, _: Decimal) -> Result<Decimal, Fail> {
+    fn worst(&self, _: &Direction, sell: bool, qty: Decimal, _: Decimal) -> Result<OwnPx, Fail> {
         let book = self
             .book
-            .book()
+            .own()
             .ok_or_else(|| Fail::Stop("CEX book missing".into()))?;
         if !sell {
             return Err(Fail::Stop("exit source only quotes a sale".into()));
         }
-        deepest(book, Side::Sell, self.total(qty)?)
+        book.deepest(Side::Sell, self.total(qty)?)
             .ok_or_else(|| Fail::TooLarge("CEX sell depth".into()))
     }
 
@@ -110,6 +110,10 @@ impl Source for Exit<'_> {
     }
 
     async fn ret(&self, cx: &DirCtx, amount: Decimal) -> Result<Vec<Cost>, Fail> {
+        // Решение 770: возврат по маршруту плана (frozen.rs), с обменами валют.
+        if let Some(routes) = &cx.cash {
+            return Box::pin(super::cash_route_cost::ret(self.core, cx, routes, amount, self.shared_return)).await;
+        }
         if self.shared_return {
             return super::costs_withdraw::top_up_return(&self.core.inner.deps, cx, amount);
         }
@@ -171,6 +175,7 @@ mod tests {
                 asks: vec![],
                 exchange_time: None,
                 received_at,
+                cash: crate::core::types::Cash::Base,
             },
             venue,
             asset,

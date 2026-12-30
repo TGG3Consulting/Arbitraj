@@ -74,6 +74,8 @@ fn dir_of(buy: &str, sell: &str) -> Direction {
         },
         buy_on: v(buy),
         sell_on: v(sell),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     }
 }
 
@@ -133,6 +135,8 @@ fn cx(rec: &Rec) -> DirCtx {
         excluded: vec![],
         info,
         via: None,
+        more: vec![],
+        base_off: vec![],
     };
     DirCtx {
         units_b_per_a: Default::default(),
@@ -158,11 +162,13 @@ fn cx(rec: &Rec) -> DirCtx {
         return_per_trade: false,
         pair_a: Some(rec.pair.clone()),
         pair_b: None,
+        cash: None,
         usdt_b: None,
         transfer_tax: Some(rust_decimal::Decimal::ZERO),
         sell_max: None,
         band_a: None,
         band_b: None,
+        unit: None,
     }
 }
 
@@ -449,6 +455,8 @@ async fn networks_memory_skips_request_while_fresh() {
         },
         buy_on: v("bingx"),
         sell_on: v("bsc_dex"),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     };
     let mem = Opts {
         networks_memory: true,
@@ -734,6 +742,8 @@ async fn pending_status_change_forces_request() {
         },
         buy_on: bingx.clone(),
         sell_on: v("bsc_dex"),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     };
     let mem = Opts {
         networks_memory: true,
@@ -911,6 +921,7 @@ async fn side_a_passes_side_b_refuses_same_in_both_modes() {
                 tickers: vec![ticker.clone()],
                 pairs: vec![rec.pair.clone()],
                 loaded_at: chrono::Utc::now(),
+                cut: vec![],
             });
     };
     put("bingx", true);
@@ -928,6 +939,8 @@ async fn side_a_passes_side_b_refuses_same_in_both_modes() {
             asset: asset.clone(),
             buy_on: v(buy),
             sell_on: v(sell),
+            buy_cash: arb::core::types::Cash::Base,
+            sell_cash: arb::core::types::Cash::Base,
         };
         let core = core.clone();
         async move {

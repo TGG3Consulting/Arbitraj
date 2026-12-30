@@ -12,7 +12,8 @@
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use crate::core::types::{Asset, VenueId};
+use crate::core::types::{Pair, VenueId};
+use crate::gateway::by_pair;
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
@@ -26,14 +27,14 @@ use super::ws;
 /// Наибольшее число каналов на соединение — «Max 1000 channel subscription/connection».
 const CHANNELS_PER_CONN: usize = 1000;
 
-/// Подписывается на стаканы монет. Монеты без торгуемой пары Bitget пропускаются с записью в журнал.
+/// Подписывается на стаканы пар (решение 770: монета и валюта), порядок — ядра: по нему же идёт круг ставок. Монеты без торгуемой пары Bitget пропускаются с записью в журнал.
 /// Возвращает: задачи соединений, снимок пар и символы подписанных пар (для обновления комиссий).
 /// Ошибки: NotConfigured (настройки), справочник пар.
 pub async fn subscribe(
     ctx: &Ctx,
     symbols: &Symbols,
     books: &Books,
-    assets: Vec<Asset>,
+    assets: Vec<Pair>,
     out: mpsc::Sender<MarketEvent>,
     snapshot: Option<(Snapshot, chrono::DateTime<chrono::Utc>)>,
 ) -> GatewayResult<(Vec<JoinHandle<()>>, Snapshot, Vec<String>)> {
@@ -53,14 +54,16 @@ pub async fn subscribe(
         Some(s) => s,
         None => {
             symbols.ensure_fresh(ctx).await?;
-            Snapshot::build(symbols, &assets)
+            Snapshot::of_pairs(symbols, &assets)
                 .ok_or_else(|| bad(ctx, "справочник пар Bitget не получен".to_string()))?
         }
     };
-    if let Some(first) = snap.missing.first() {
+    // Решение 770: пара обмена и пары к другой валюте — отдельными записями (gateway/by_pair.rs).
+    let missing = by_pair::missing_main(&ctx.journal, &ctx.settings, super::ctx::ID, &assets, &snap.missing).await;
+    if let Some(first) = missing.first() {
         let m = format!(
             "Bitget: нет торгуемой пары Classic для {} записей подписки, первая: {first}",
-            snap.missing.len(),
+            missing.len(),
         );
         ctx.log(Level::Warn, "venue.subscribe", m).await;
     }

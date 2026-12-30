@@ -1,7 +1,7 @@
 //! Денежный снимок проблемной записи. Единицы и знак берутся из учёта сделки, форматирование — только для вывода.
-use crate::core::cash_return_state as st;
+use crate::core::cash_return_state::{self as st, UsdtReturn};
 use crate::core::deal::Deal;
-use crate::core::types::{StuckAlert, VenueId};
+use crate::core::types::StuckAlert;
 use crate::notify::human;
 use crate::settings::{read::At, store::Store};
 use rust_decimal::Decimal;
@@ -21,6 +21,9 @@ pub(super) struct Incident {
     /// пороги не применяются, нужен только непустой telegram.duty_chat_ids.
     #[serde(default)]
     pub relay: bool,
+    /// Решение 751: убыток — худший случай: биржа показала не весь стакан, невидимое посчитано нулём.
+    #[serde(default)]
+    pub worst: bool,
 }
 
 fn percent(amount: Decimal, invested: Decimal) -> Option<Decimal> {
@@ -45,6 +48,7 @@ impl Incident {
             text,
             day: d.provisional_usd,
             relay: false,
+            worst: false,
         }
     }
 
@@ -59,6 +63,7 @@ impl Incident {
             text,
             day: None,
             relay: true,
+            worst: false,
         }
     }
 
@@ -70,7 +75,10 @@ impl Incident {
             a.reason.as_deref().unwrap_or("Ждёт решения"),
             a.loss_usdt,
         );
-        i.loss_pct = a.loss_pct;
+        // Решение 751: процента у записи нет, а сумма есть — биржа показала не весь стакан, сумма — худший случай (невидимое = 0):
+        // порог дежурного проверяется по ней, в тексте — «не хуже».
+        i.worst = a.loss_pct.is_none() && a.loss_usdt.is_some();
+        i.loss_pct = a.loss_pct.or(i.loss_pct.filter(|_| i.worst));
         i
     }
 
@@ -93,16 +101,20 @@ impl Incident {
         )
     }
 
-    pub fn usdt(d: &Deal, at: &VenueId, why: &str, amount: Decimal) -> Self {
-        let key = crate::core::cash_return_parts::key(d, at);
-        // Аудит USDT/USDC (29.11.2026): монета выручки части (USDC у base_dex), как в записи хронологии.
-        let unit = crate::core::proceeds_ledger::unit_of(d, at);
+    /// Часть возврата ждёт человека (UsdtReturn::human); закончена или справится бот — пустая причина. Ошибок нет.
+    pub fn usdt(d: &Deal, part: &UsdtReturn) -> Self {
+        let own = part.human();
+        let (at, why, amount) = own.map_or((part.venue(), "", part.amount()), |x| (x.at, x.why, x.amount));
+        let key = crate::core::cash_return_parts::key(d, part.spot());
+        // Аудит USDT/USDC (29.11.2026): монета выручки части (USDC у base_dex), как в записи хронологии. Решение 770: названа в части — она.
+        let named = own.and_then(|x| x.cur).map(str::to_string);
+        let unit = named.unwrap_or_else(|| crate::core::proceeds_ledger::unit_of(d, at));
         let reason = format!(
             "{} на {}. {why}",
             human::amount(amount, &unit),
             human::venue(&at.0)
         );
-        let maybe = crate::core::cash_return_parts::get(d, Some(at)).is_some_and(st::doubt::maybe_sent);
+        let maybe = st::doubt::maybe_sent(part);
         let marker = st::not_returned_text(&d.id, amount, at, st::Why { text: why, maybe }, &unit);
         let transition = d
             .timeline
@@ -116,13 +128,7 @@ impl Incident {
             format!("u.{key}@{transition}"),
             "Дежурному: выручка не вернулась",
             &reason,
-            crate::core::cash_return_parts::get(d, Some(at)).and_then(|p| match p {
-                st::UsdtReturn::NotReturned {
-                    result_at_failure,
-                    ..
-                } => result_at_failure.map(|pnl| -pnl),
-                _ => None,
-            }),
+            own.and_then(|x| x.result).map(|pnl| -pnl),
         )
     }
 
@@ -147,8 +153,9 @@ impl Incident {
                 .checked_mul(self.order)
         });
         if let Some(loss) = loss {
+            let head = if self.worst { "весь стакан не виден, не хуже " } else { "" };
             text.push_str(&format!(
-                "\nИтог на момент проблемы: {}",
+                "\nИтог на момент проблемы: {head}{}",
                 human::signed_usd(-loss)
             ));
             if let Some(pct) = self.loss_pct {

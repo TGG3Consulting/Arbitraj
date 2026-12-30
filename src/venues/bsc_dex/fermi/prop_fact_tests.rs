@@ -15,8 +15,10 @@ pub(super) fn checked_buy(
         venue: VenueId("eth_dex".into()),
         asset: Asset { ticker: "WETH".into(), contract: Some(proof.output), chain: Some(ChainId("ethereum".into())) },
         deal_id: proof.leg.to_string(), side: Side::Buy, qty: num::to_decimal(minimum, 18).unwrap(),
-        worst_price: num::to_decimal(paid, 6).unwrap() / num::to_decimal(minimum, 18).unwrap(),
+        worst_price: crate::core::types::OwnPx::for_test(num::to_decimal(paid, 6).unwrap() / num::to_decimal(minimum, 18).unwrap()),
         route: None, exit_position: false, remeasure: None,
+        cash: crate::core::types::Cash::Base,
+        client_id: None,
     };
     let (qty, gross) = recovery::amounts(proof, &req, (18, 6), raw).unwrap();
     assert_eq!(qty, num::to_decimal(received, 18).unwrap());
@@ -52,7 +54,9 @@ pub(super) async fn through_core(proof: &Proof, r: &send::receipt::Receipt, rout
         venue: VenueId("eth_dex".into()),
         asset: Asset { ticker:"USDT".into(), contract:Some(proof.output), chain:Some(ChainId("ethereum".into())) },
         deal_id: proof.leg.to_string(), side:Side::Buy, qty:minimum,
-        worst_price:num::to_decimal(raw.0,6).unwrap() / minimum, route:None, exit_position:false, remeasure:None,
+        worst_price:crate::core::types::OwnPx::for_test(num::to_decimal(raw.0,6).unwrap() / minimum), route:None, exit_position:false, remeasure:None,
+        cash: crate::core::types::Cash::Base,
+        client_id: None,
     };
     let (coins, gross) = recovery::amounts(proof, &req, (6,6), raw).unwrap();
     // Симуляция не даёт сетевого nonce или уплаченной цены газа. Эти поля модели нужны лишь

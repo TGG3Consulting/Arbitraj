@@ -18,11 +18,11 @@
 //! Настройки: нет своих.
 //! Порядок замков: pairs этого файла → стаканы Books (same_top, put) → набор канала ядра; обратного порядка нет.
 
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use crate::core::types::OrderBook;
+use crate::core::types::{OrderBook, Pair as On};
+use crate::gateway::by_pair::ByPair;
 
 use super::book::{Alive, Books};
 use super::book_rule::{Pair, diverged, leave, older, ts};
@@ -37,7 +37,8 @@ pub struct Mode {
 
 #[derive(Default)]
 struct Inner {
-    pairs: Mutex<HashMap<String, Pair>>,
+    /// По паре: монета и валюта (решение 770).
+    pairs: Mutex<ByPair<Pair>>,
     /// Каналы пересинхронизации соединений быстрого канала (fast_resync.rs).
     resync: Resync,
     /// Уровни быстрого канала; 0 — быстрой ветки нет (только снимки, как до решения 422).
@@ -59,6 +60,8 @@ pub enum Snap {
 }
 
 /// Что делать при уходе с быстрого стакана.
+// Решение 770: стакан вырос на валюту пары; короб — лишнее выделение памяти на каждом кадре, поэтому вариант по значению.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug)]
 pub enum Back {
     /// Пара уже на снимках.
@@ -103,20 +106,20 @@ impl Mode {
         &self.inner.resync
     }
 
-    /// Кадр снимков пары (только при enabled). Принимает: стаканы, тикер, новый снимок (None — тот же seqNum, решение
+    /// Кадр снимков пары (только при enabled). Принимает: стаканы, пару, новый снимок (None — тот же seqNum, решение
     /// 109: сравнивается хранимый, в счёт «подряд» не идёт), живость соединения снимков, venue.depth_levels, действие
     /// (выбор; при Diverged — что отдать) — выполняется под замком пар. Возвращает: выбор и итог действия. Ошибок нет.
     pub fn on_snapshot<R>(
         &self,
         books: &Books,
-        ticker: &str,
+        on: &On,
         frame: Option<&OrderBook>,
         alive: &Alive,
         depth_levels: usize,
         act: impl FnOnce(&Snap, Back) -> R,
     ) -> (Snap, R) {
         let mut m = self.inner.pairs.lock().unwrap_or_else(|p| p.into_inner());
-        let p = m.entry(ticker.to_string()).or_default();
+        let p = m.slot(&on.ticker, on.cash());
         if let Some(f) = frame {
             p.spare = Some((f.clone(), alive.clone()));
         }
@@ -136,7 +139,7 @@ impl Mode {
                 let same = p
                     .spare
                     .as_ref()
-                    .is_some_and(|(s, _)| books.same_top(ticker, &s.bids, &s.asks, n));
+                    .is_some_and(|(s, _)| books.same_top(on, &s.bids, &s.asks, n));
                 if same {
                     p.miss = None;
                     Snap::Touch
@@ -151,7 +154,7 @@ impl Mode {
             p.blocked = true;
             let b = leave(p);
             let why =
-                format!("{ticker}: два снимка mbp.refresh подряд не совпали с быстрым стаканом");
+                format!("{on}: два снимка mbp.refresh подряд не совпали с быстрым стаканом");
             self.inner.log.to_snap(&why);
             b
         } else {
@@ -161,12 +164,12 @@ impl Mode {
         (snap, r)
     }
 
-    /// Быстрый стакан пары изменился и синхронизирован. Принимает: тикер, время биржи последнего изменения, отдачу
+    /// Быстрый стакан пары изменился и синхронизирован. Принимает: пару, время биржи последнего изменения, отдачу
     /// ядру (выполняется под замком пар). Возвращает: Some — отдано (пара на быстром; возврат со снимков — только при
     /// известном времени, не старее отданного и без объявленного расхождения). Ошибок нет.
-    pub fn on_fast<R>(&self, ticker: &str, t: Option<i64>, give: impl FnOnce() -> R) -> Option<R> {
+    pub fn on_fast<R>(&self, on: &On, t: Option<i64>, give: impl FnOnce() -> R) -> Option<R> {
         let mut m = self.inner.pairs.lock().unwrap_or_else(|p| p.into_inner());
-        let p = m.entry(ticker.to_string()).or_default();
+        let p = m.slot(&on.ticker, on.cash());
         if !p.fast {
             if p.blocked || t.is_none() || older(t, p.last_ms) {
                 return None;
@@ -181,29 +184,29 @@ impl Mode {
     }
 
     /// Пришёл снимок req быстрого канала пары (после сброса): объявленное расхождение снято. Ошибок нет.
-    pub fn resynced(&self, ticker: &str) {
+    pub fn resynced(&self, on: &On) {
         let mut m = self.inner.pairs.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some(p) = m.get_mut(ticker) {
+        if let Some(p) = m.get_mut(&on.ticker, on.cash()) {
             p.blocked = false;
         }
     }
 
     /// Кадр быстрого потока пары без изменений (цепочка продолжена). Возвращает: true — пара на быстром (тронуть время
     /// кадра пары). Ошибок нет.
-    pub fn fast_alive(&self, ticker: &str) -> bool {
+    pub fn fast_alive(&self, on: &On) -> bool {
         let m = self.inner.pairs.lock().unwrap_or_else(|p| p.into_inner());
-        m.get(ticker).is_some_and(|p| p.fast)
+        m.get(&on.ticker, on.cash()).is_some_and(|p| p.fast)
     }
 
-    /// Уход пары с быстрого стакана (разрыв, ошибка, конец сессии). Принимает: тикер, причину, отдачу (выполняется под
+    /// Уход пары с быстрого стакана (разрыв, ошибка, конец сессии). Принимает: пару, причину, отдачу (выполняется под
     /// замком пар). Возвращает: итог отдачи. Ошибок нет.
-    pub fn fall_back<R>(&self, ticker: &str, why: &str, act: impl FnOnce(Back) -> R) -> R {
+    pub fn fall_back<R>(&self, on: &On, why: &str, act: impl FnOnce(Back) -> R) -> R {
         let mut m = self.inner.pairs.lock().unwrap_or_else(|p| p.into_inner());
-        let back = match m.get_mut(ticker).filter(|p| p.fast) {
+        let back = match m.get_mut(&on.ticker, on.cash()).filter(|p| p.fast) {
             None => Back::Nothing,
             Some(p) => {
                 let b = leave(p);
-                self.inner.log.to_snap(&format!("{ticker}: {why}"));
+                self.inner.log.to_snap(&format!("{on}: {why}"));
                 b
             }
         };
@@ -212,10 +215,10 @@ impl Mode {
 
     /// Соединение снимков пары оборвалось или кадр плохой: запасного снимка больше нет; пара не на быстром — действие
     /// «стакан недостоверен» под замком пар (быстрый канал не вернёт пару на быстрый между проверкой и снятием).
-    /// Принимает: тикер, действие. Ошибок нет.
-    pub fn snapshot_lost(&self, ticker: &str, drop_book: impl FnOnce()) {
+    /// Принимает: пару, действие. Ошибок нет.
+    pub fn snapshot_lost(&self, on: &On, drop_book: impl FnOnce()) {
         let mut m = self.inner.pairs.lock().unwrap_or_else(|p| p.into_inner());
-        let fast = m.get_mut(ticker).is_some_and(|p| {
+        let fast = m.get_mut(&on.ticker, on.cash()).is_some_and(|p| {
             p.spare = None;
             p.miss = None;
             p.fast

@@ -19,6 +19,7 @@ use crate::gateway::errors::{ErrorCode, GatewayResult};
 use super::super::check::quoter_amount;
 use super::super::pools::registry::Entry;
 use super::super::quote::path::Path;
+use super::super::quote::pool_role::Role;
 use super::super::quote::route_calc::{self, Leg};
 use super::super::quote::via::Via;
 use super::super::quote::{graph_legs, pool_tax, select};
@@ -85,7 +86,8 @@ async fn eval(v: &Via<'_>, found: &[Entry], qty: Decimal, th: &TradeHooks) -> Ga
         let hs = graph_legs::hop_side(&e, token_in)
             .ok_or_else(|| no("ребро не соединяет токены хопа".into()))?;
         // Решение 584: ворота исполнителя (как exec/live.rs).
-        let mut usable = select::usable_via(q, &e, hs, v.usdt_dec, super::super::pools::v4_native_gate::Gate::Exec)
+        let role = Role::of(&e, v.coin, v.side);
+        let mut usable = select::usable_via_role(q, &e, hs, v.usdt_dec, super::super::pools::v4_native_gate::Gate::Exec, role)
             .map_err(|why| no(format!("{}: {why}", e.family.title)))?;
         th.apply(
             &e.pool.reference,

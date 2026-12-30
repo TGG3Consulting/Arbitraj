@@ -4,7 +4,7 @@
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Cost, CostKind, Quote, Side};
+use crate::core::types::{Cost, CostKind, OwnPx, Quote, Side};
 
 use super::calc_timing::stage;
 use super::convert::{self, Rates};
@@ -26,6 +26,8 @@ pub(super) struct Sale {
     pub costs: Vec<CostLine>,
     pub costs_usdt: Decimal,
     pub rates: Rates,
+    /// Худшая цена продажи в валюте пары.
+    pub sell_worst: OwnPx,
 }
 
 /// Количество монет, удержанных вне цены, с исключением газа и чаевых сети.
@@ -43,6 +45,7 @@ pub(super) struct Quantities {
     pub sell_qty: Decimal,
     pub qb: Quote,
     pub lines: Vec<(Cost, &'static str)>,
+    pub sell_worst: OwnPx,
 }
 
 /// Одни и те же проверки количества, удержаний, глубины и лимитов используются для конверсионного и прямого путей.
@@ -121,6 +124,7 @@ pub(super) async fn quantities<S: Source>(
             e => e,
         })?;
     let qb = stage(name_b, src.quote(d, true, sell_qty)).await?;
+    let qb = super::ask::quote_in(qb, cx.unit.as_ref())?;
     final_depth::check(
         &d.sell_on.0,
         Leg::Sell { arrive },
@@ -128,9 +132,10 @@ pub(super) async fn quantities<S: Source>(
         qb.fillable_qty,
         depth,
     )?;
-    let worst_b = src.worst(d, true, sell_qty, qb.avg_price)?;
-    order_limits(&d.sell_on.0, cx.pair_b.as_ref(), sell_qty, worst_b)?;
-    super::price_band::check(&d.sell_on.0, cx.band_b.as_deref(), Side::Sell, worst_b)?;
+    // Решение 770: правила биржи — в валюте пары, с той же ценой, что уйдёт в ордер.
+    let sell_worst = src.worst(d, true, sell_qty, qb.own_price().get())?;
+    order_limits(&d.sell_on.0, cx.pair_b.as_ref(), sell_qty, sell_worst.get())?;
+    super::price_band::check(&d.sell_on.0, cx.band_b.as_deref(), Side::Sell, sell_worst.get())?;
     lines.extend(qb.costs.iter().map(|c| (c.clone(), "B")));
     if sell_qty < arrive {
         // Остаток меньше шага остаётся на B непроданным (пыль) — в выручку не входит (показ, решение 66).
@@ -148,6 +153,7 @@ pub(super) async fn quantities<S: Source>(
         sell_qty,
         qb,
         lines,
+        sell_worst,
     })
 }
 
@@ -165,6 +171,7 @@ pub(super) async fn calculate<S: Source>(
         sell_qty,
         qb,
         mut lines,
+        sell_worst,
     } = quantities(cx, src, held_qty, lines, depth).await?;
     let d = &cx.dir;
     let coin = d.asset.ticker.clone();
@@ -260,6 +267,7 @@ pub(super) async fn calculate<S: Source>(
         costs,
         costs_usdt,
         rates,
+        sell_worst,
     })
 }
 

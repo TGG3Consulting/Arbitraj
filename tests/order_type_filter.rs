@@ -117,12 +117,12 @@ fn core_skips_both_sides_of_blocked_pair() {
     m.apply(Snapshot::build(&s, &assets(), Some("IOC")).event(xt_id.clone(), at));
     let limit = Ok(60);
     for buy in [true, false] {
-        let e = pairs_fresh::side(&m, &xt_id, "PEPE", buy, &limit, at).unwrap_err();
+        let e = pairs_fresh::side(&m, &xt_id, "PEPE", &arb::core::types::Cash::Base, buy, &limit, at).unwrap_err();
         assert_eq!(
             e,
             "xt: биржа не примет наш ордер на паре PEPE: pepe_usdt: типа LIMIT нет в orderTypes пары"
         );
-        assert!(pairs_fresh::side(&m, &xt_id, "BTC", buy, &limit, at).is_ok());
+        assert!(pairs_fresh::side(&m, &xt_id, "BTC", &arb::core::types::Cash::Base, buy, &limit, at).is_ok());
     }
 }
 

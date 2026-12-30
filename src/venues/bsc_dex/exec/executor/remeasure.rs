@@ -121,7 +121,7 @@ pub async fn probe(
     }
     let orig = sim::explain(no_route(ctx, &r), diag);
     let usdt_dec = decs.1;
-    let unit = super::super::super::place_label::quote(ctx);
+    let unit = exit_gap::sold_in(ctx, req);
     let fact = |m: bool, real: Option<Decimal>| bare::fact(m, real, exp, &unit, at);
     let mut probe = c.clone();
     probe.min_out = U256::from(1u8);
@@ -155,7 +155,7 @@ pub async fn probe(
             account,
             deal: req.deal_id.clone(),
         });
-        env.wake.coins_by(&[a], by);
+        env.wake.sale(a, req.route.as_ref(), by); // решение 750: и монеты перевёрнутых пулов маршрута
         let msg = format!(
             "{} {}: откат продажи выхода по minOut — монета в перепроверку налогов (решение 247, п. Б); общие — кошельком «Пробы», для продажи сделки — кошельком сделки «{}»",
             req.deal_id,

@@ -144,7 +144,7 @@ pub async fn run(core: &Core, deal: Deal) {
     // Решение 526: факт пробы продажи здесь (метка в тексте отказа) — «здесь» = min(модель, R) или исключено.
     let err = deal.alert_was.as_ref().and_then(|a| a.error.as_deref());
     let probe = err.and_then(crate::gateway::sell_probe::SellProbe::parse);
-    let cash = super::net_cash::of_dir(core, &deal.direction).ok(); // перенос в линию 1218: валюта сети вместо LEDGER_QUOTE
+    let cash = super::net_cash::of_deal(core, &deal, &deal.at).ok(); // перенос в линию 1218: валюта сети вместо LEDGER_QUOTE
     let probed = super::relay_probe::here(probe.as_ref(), here.as_ref().ok().copied(), gross, cash.as_deref());
     let mut lines = vec![match &here {
         Ok(v) => format!("здесь ({}): {}{mark}", deal.at.0, hu::usd(*v)),
@@ -270,6 +270,7 @@ pub(super) async fn relay_to(core: &Core, mut deal: Deal, to: VenueId, sell_here
         ));
         deal.dex_account = Some(acc);
     }
+    super::deal_cash::learn(core, &mut deal, &to); // Решение 770: K биржи-цели — той же записью, что и перевод.
     deal.step = Step::Transfer;
     // Решение 413 (повторное ревью, С-1): получатель перегона — для распределения долей на его счёте.
     deal.transit_to = Some(to.clone());
@@ -282,7 +283,7 @@ pub(super) async fn relay_to(core: &Core, mut deal: Deal, to: VenueId, sell_here
             .await;
     }
     super::ledger::save(core, &deal).await;
-    let price = deal.buy.as_ref().map(|b| b.avg_price).unwrap_or_default();
+    let price = super::deal_cash::buy_price(&deal).unwrap_or_default();
     let mut gas = Vec::new();
     let res = match &deal.relay_route {
         Some(r) => {

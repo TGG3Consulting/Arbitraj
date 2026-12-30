@@ -2,8 +2,11 @@
 //! Что делает: решения 202 и 213 — действия сторожа пар, которые выдаёт чистая логика (feed_watch_logic.rs,
 //! feed_watch_conn.rs, feed_confirm.rs) и выполняет core/feed_watch.rs (команды адаптеру, журнал, Telegram).
 //! Кто вызывает: feed_watch_logic.rs (pub use), feed_watch_conn.rs, feed_confirm.rs, feed_watch_act.rs, тесты.
-//! От чего зависит: feed_rest_ref.rs (RestBook).
+//! Пара — монета с тикером площадки и валюта (решение 770).
+//! От чего зависит: core/types (Pair), feed_rest_ref.rs (RestBook).
 //! Настройки: нет.
+
+use crate::core::types::Pair;
 
 /// Что сделать.
 #[derive(Debug, Clone, PartialEq)]
@@ -11,12 +14,12 @@ pub enum Action {
     /// Переподписать пару: попытка в круге (с 1) и номер круга (с 1).
     Resub {
         conn: String,
-        ticker: String,
+        pair: Pair,
         attempt: u32,
         round: u32,
     },
     /// Пара ожила после попыток.
-    Recovered { conn: String, ticker: String },
+    Recovered { conn: String, pair: Pair },
     /// Переподключить соединение: мёртвых пар из всех.
     Reconnect {
         conn: String,
@@ -38,12 +41,12 @@ pub enum Action {
         count: usize,
     },
     /// Решение 213: спросить у биржи версию стакана пары (book_version), ответ — feed_confirm::apply.
-    Check { conn: String, ticker: String },
+    Check { conn: String, pair: Pair },
     /// Решение 213: книга не менялась с последнего кадра — стакан свежий до until_ms (book_confirmed); log — сказать
     /// в журнал (состояние пары сменилось).
     Confirmed {
         conn: String,
-        ticker: String,
+        pair: Pair,
         until_ms: i64,
         log: bool,
     },
@@ -53,25 +56,25 @@ pub enum Action {
     /// бирж по содержимому), — ставятся стаканом пары (feed_rest_book.rs); None — стакана этой версии нет.
     Unchanged {
         conn: String,
-        ticker: String,
+        pair: Pair,
         book: Option<super::feed_rest_ref::RestBook>,
         log: bool,
     },
     /// Решение 213: на бирже книга новее последнего кадра — кадры потеряны; log — как у Unchanged.
     Lost {
         conn: String,
-        ticker: String,
+        pair: Pair,
         why: String,
         log: bool,
     },
     /// Решение 367 (повторное ревью t163, Б1): биржа сказала «книга новее» впервые у нужной пары (повторная сверка без
     /// переподписки) — снять подтверждение тихой пары у адаптера (book_unconfirmed) и в состоянии рынка ядра
     /// (set_quiet 0). Без журнала (сводка считает «книга новее впервые»).
-    Unconfirm { conn: String, ticker: String },
+    Unconfirm { conn: String, pair: Pair },
     /// Решение 213: подтвердить не удалось (ошибка REST или нет сравнимой версии); log — причина сменилась.
     CheckFailed {
         conn: String,
-        ticker: String,
+        pair: Pair,
         why: String,
         log: bool,
     },
@@ -79,6 +82,6 @@ pub enum Action {
     QuietNoConfirm {
         conn: String,
         why: String,
-        tickers: Vec<String>,
+        pairs: Vec<Pair>,
     },
 }

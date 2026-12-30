@@ -104,6 +104,11 @@ pub fn state(r: &Risk, manual: usize) -> (String, Value) {
             "\nОценка позиции сделки {deal}: {usd} USDT (учтена {day}){unpriced} — ждёт разбора"
         ));
     }
+    // Решение 770: эти сделки в итог дня и просадку не входят, пока у бота нет K их валюты.
+    if !d.waits_k.is_empty() {
+        let ids: Vec<&str> = d.waits_k.iter().map(String::as_str).collect();
+        t.push_str(&format!("\nЖдёт K: {} — {} (в итог дня и просадку не входят, пока нет K валюты)", ids.len(), ids.join(", ")));
+    }
     for q in super::menu_press::quarantine(r) {
         t.push_str(&format!("\nМонета {} в карантине: {}", q.label, q.reason));
     }

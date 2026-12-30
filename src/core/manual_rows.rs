@@ -59,23 +59,25 @@ pub fn alert_record_sized(
     let (t, v, q) = (&a.asset.ticker, &a.venue.0, a.qty);
     let id = a.id.clone();
     // Решение 247, п. Е: подпись по знаку, пометка «по модели» и подсказка после отката minOut.
-    let (loss_k, loss) = hu::sale_now_alert(a.loss_pct, a.error.as_deref());
+    let (loss_k, loss) = hu::sale_now_record(a.loss_pct, a.loss_usdt, a.error.as_deref());
     let hint = hu::min_out_hint(a.error.as_deref()).unwrap_or_default();
     let full = a.reason.clone().unwrap_or_default();
     let coins = format!("{} {t} на {}", hu::qty(q), hu::venue(v));
+    let msg = sized(
+        Msg::new(hu::STOP, "Застрявшая монета — нужно решение").kv("Монеты", &coins),
+        deal,
+        a.loss_pct,
+    )
+    .kv(loss_k, &loss);
+    // Решение 695: числа сверки — строкой: «причина» режется до 160 знаков, и сделки, которых ждём, пропали бы.
+    let msg = if a.balance_recovery.is_some() { msg.line(full.as_str()) } else { msg.reason(&full) };
     ManualRecord {
         key: ManualRecord::key_of(RecordKind::Alert, &a.id),
         kind: RecordKind::Alert,
         object_id: a.id.clone(),
         deal_id: a.deal_id.clone(),
         venue: v.clone(),
-        text: sized(
-            Msg::new(hu::STOP, "Застрявшая монета — нужно решение").kv("Монеты", &coins),
-            deal,
-            a.loss_pct,
-        )
-        .kv(loss_k, &loss)
-        .reason(&full)
+        text: msg
         .bot(hint)
         // Решение 177: тот же отказ по этой записи — счётчик попыток вместо нового алерта (manual_repeat.rs).
         .line(if a.attempts > 1 {
@@ -90,23 +92,10 @@ pub fn alert_record_sized(
         reason_full: full.clone(),
         holders: a.holders.clone(),
         buttons: if a.balance_recovery.is_some() {
-            [("check_auto", true), ("check_hand", false)]
-                .into_iter()
-                .map(|(code, auto)| {
-                    let action = A::CheckWithdrawalBalance {
-                        alert_id: id.clone(),
-                        auto,
-                    };
-                    btn(
-                        code,
-                        action.title(),
-                        action.clone(),
-                        action.title().into(),
-                        None,
-                        false,
-                    )
-                })
-                .collect()
+            // Решение 695: сверить снова (бот продолжит сам) и «Продано вручную»; прочие кнопки — после сверки.
+            let action = A::CheckWithdrawalBalance { alert_id: id };
+            let title = action.title();
+            vec![btn("check_auto", title, action, title.into(), None, false), ask.button()]
         } else {
             vec![
                 btn(
@@ -155,21 +144,21 @@ pub fn holding_record(h: &ManualHolding, bot: Decimal, unit: &str) -> ManualReco
 /// Как holding_record; решение 587 — вопрос «Продано вручную» по сделке учёта (manual_own/sold_text.rs). Ошибок нет.
 pub fn holding_record_ask(h: &ManualHolding, ask: &Ask) -> ManualRecord {
     let (t, v) = (&h.asset.ticker, &h.venue.0);
+    let mut text = Msg::new(hu::INFO, "Монеты у вас («Беру на себя»)")
+        .kv("Монеты", format!("{} {t} на {}", hu::qty(h.qty), hu::venue(v)))
+        .reason(&h.reason)
+        .kv("Взяты", when(h.taken_at));
+    // Решение 770: часть выручки ждёт K, а он сам не придёт (proceeds_wait.rs advice).
+    if let Some(a) = &ask.advice {
+        text = text.kv("K сам не придёт", a);
+    }
     ManualRecord {
         key: ManualRecord::key_of(RecordKind::Holding, &h.id),
         kind: RecordKind::Holding,
         object_id: h.id.clone(),
         deal_id: h.deal_id.clone(),
         venue: v.clone(),
-        text: Msg::new(hu::INFO, "Монеты у вас («Беру на себя»)")
-            .kv(
-                "Монеты",
-                format!("{} {t} на {}", hu::qty(h.qty), hu::venue(v)),
-            )
-            .reason(&h.reason)
-            .kv("Взяты", when(h.taken_at))
-            .id(&h.deal_id)
-            .render(),
+        text: text.id(&h.deal_id).render(),
         reason: crate::notify::reason::short(&h.reason),
         reason_full: h.reason.clone(),
         holders: Vec::new(),

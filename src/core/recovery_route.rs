@@ -153,6 +153,8 @@ mod tests {
             asset: original.clone(),
             buy_on: source,
             sell_on: gate,
+            buy_cash: crate::core::types::Cash::Base,
+            sell_cash: crate::core::types::Cash::Base,
         };
         let mut deal = Deal::new("replay".into(), direction, Value::Null, Decimal::ZERO);
         let reload =

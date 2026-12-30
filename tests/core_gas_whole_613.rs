@@ -58,7 +58,7 @@ fn book() -> FrozenBook {
     let mut asks = side("asks");
     asks.sort_by_key(|l| l.price);
     let now = chrono::Utc::now();
-    let book = OrderBook { venue: v("bingx"), asset: bnb(), bids: side("bids"), asks, exchange_time: None, received_at: now };
+    let book = OrderBook { venue: v("bingx"), asset: bnb(), bids: side("bids"), asks, exchange_time: None, received_at: now, cash: arb::core::types::Cash::Base };
     let fee = BookFee::in_received(d("0.001"), Side::Buy, "BNB", "USDT");
     FrozenBook { venue: v("bingx"), asset: bnb(), side: Side::Buy, book, fee, taken_at: now }
 }
@@ -97,9 +97,10 @@ async fn stand(w: &str, fails: Option<ErrorCode>, came: Option<&str>) -> (Core, 
         max_qty: None,
         order_block: None,
         price_band: None,
+        cash: arb::core::types::Cash::Base,
     };
     let (tickers, loaded_at) = (vec!["BNB".to_string()], chrono::Utc::now());
-    let event = MarketEvent::SpotPairs { venue: v("bingx"), tickers, pairs: vec![pair], loaded_at };
+    let event = MarketEvent::SpotPairs { venue: v("bingx"), tickers, pairs: vec![pair], loaded_at, cut: vec![] };
     core.inner.market.write().unwrap().apply(event);
     (core, cex)
 }

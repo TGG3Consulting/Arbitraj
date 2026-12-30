@@ -18,7 +18,7 @@ use std::collections::HashMap;
 
 use tokio::sync::mpsc;
 
-use crate::core::types::Asset;
+use crate::core::types::Pair;
 use crate::gateway::events::MarketEvent;
 use crate::gateway::feed_reg::ConnHandle;
 use crate::storage::journal::Level;
@@ -39,9 +39,9 @@ pub struct Sess<'a> {
     pub(super) books: &'a Books,
     pub(super) out: &'a mpsc::Sender<MarketEvent>,
     pub(super) feed: &'a ConnHandle,
-    pub(super) assets: &'a [(Asset, String)],
-    pub(super) by_symbol: HashMap<&'a str, &'a Asset>,
-    pub(super) by_channel: HashMap<String, String>,
+    pub(super) by_symbol: HashMap<&'a str, &'a Pair>,
+    /// Канал снимков → пара.
+    pub(super) by_channel: HashMap<String, &'a Pair>,
     /// Канал изменений → символ (решение 420); пусто — быстрого стакана нет.
     pub(super) fast_ch: HashMap<String, String>,
     /// Интервал канала изменений; None — быстрого стакана в сессии нет.
@@ -52,13 +52,13 @@ pub struct Sess<'a> {
 }
 
 impl<'a> Sess<'a> {
-    /// Что делает: состояние сессии. Принимает: окружение, имя, монеты (монета, символ), стаканы, канал ядра, учёт
+    /// Что делает: состояние сессии. Принимает: окружение, имя, пары (пара, символ), стаканы, канал ядра, учёт
     /// свежести, настройки, живость сессии. Возвращает: сессию и приёмник итогов очереди снимков. Ошибок нет.
     #[allow(clippy::too_many_arguments)]
     pub async fn new(
         ctx: &'a Ctx,
         name: &'a str,
-        assets: &'a [(Asset, String)],
+        assets: &'a [(Pair, String)],
         books: &'a Books,
         out: &'a mpsc::Sender<MarketEvent>,
         feed: &'a ConnHandle,
@@ -80,11 +80,10 @@ impl<'a> Sess<'a> {
             books,
             out,
             feed,
-            assets,
             by_symbol: assets.iter().map(|(a, s)| (s.as_str(), a)).collect(),
             by_channel: assets
                 .iter()
-                .map(|(a, s)| (channel(s, cfg.levels), a.ticker.clone()))
+                .map(|(a, s)| (channel(s, cfg.levels), a))
                 .collect(),
             fast_ch,
             give: Out::new(ctx, out, books, alive, fast_iv.is_some()),
@@ -102,16 +101,15 @@ impl<'a> Sess<'a> {
         v
     }
 
-    /// Монета по символу MEXC (для записи окна). Ошибок нет.
-    pub fn asset(&self, symbol: &str) -> Option<&'a Asset> {
+    /// Пара по символу MEXC. Ошибок нет.
+    pub fn asset(&self, symbol: &str) -> Option<&'a Pair> {
         self.by_symbol.get(symbol).copied()
     }
 
     /// Что делает: пара переподписана сторожем (каналы уже отправлены): следующий снимок — ядру, быстрый стакан пары —
-    /// заново со снимка REST. Принимает: тикер. Возвращает: false — канал ядра закрыт. Ошибок нет.
-    pub fn resubscribed(&mut self, ticker: &str) -> bool {
-        let assets = self.assets;
-        let Some((a, sym)) = assets.iter().find(|(a, _)| a.ticker == ticker) else {
+    /// заново со снимка REST. Принимает: символ MEXC — у монеты может быть две пары (решение 770). Возвращает: false — канал ядра закрыт. Ошибок нет.
+    pub fn resubscribed(&mut self, sym: &str) -> bool {
+        let Some(a) = self.asset(sym) else {
             return true;
         };
         self.give.forget(Some(sym));
@@ -148,7 +146,7 @@ impl<'a> Sess<'a> {
                 let Some(asset) = self.asset(&symbol) else {
                     return true;
                 };
-                self.feed.frame(&asset.ticker);
+                self.feed.frame(&asset.ticker, asset.cash());
                 // Решение 109: тот же снимок — ядру не отдаём, время кадра пары обновляется (решение 118, А-🟠8);
                 // t79: стакан из ответа REST кадр не продлевает (ws_out.rs). Решение 420: при быстром стакане — fast_pair.rs.
                 if self.fast_iv.is_some() {
@@ -169,7 +167,7 @@ impl<'a> Sess<'a> {
                 let Some(asset) = self.asset(&symbol) else {
                     return true;
                 };
-                self.feed.frame(&asset.ticker);
+                self.feed.frame(&asset.ticker, asset.cash());
                 if self.fast_iv.is_none() {
                     return true;
                 }
@@ -178,7 +176,7 @@ impl<'a> Sess<'a> {
             }
             Msg::Bad { symbol, reason } => {
                 if let Some(a) = symbol.as_deref().and_then(|s| self.asset(s)) {
-                    invalidate(ctx, self.books, self.out, &a.ticker);
+                    invalidate(ctx, self.books, self.out, a);
                     // Стакан снят — следующий снимок обязательно отдать ядру, даже если он такой же.
                     self.give.forget(None);
                 }

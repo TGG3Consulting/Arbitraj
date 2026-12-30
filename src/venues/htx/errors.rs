@@ -63,6 +63,8 @@ pub fn from_code(status: u16, code: &str, msg: &str, op: Op, raw: &str) -> Gatew
         {
             ErrorCode::PriceOutOfRange
         }
+        // Решение 770: invalid-client-order-id — «duplicate within the last 24h» (шапка файла).
+        (_, "invalid-client-order-id") if op == Op::Trade => ErrorCode::DuplicateOrderId,
         _ => rejected(op),
     };
     let msg = if msg.is_empty() {

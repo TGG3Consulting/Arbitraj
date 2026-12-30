@@ -13,20 +13,32 @@
 //! (решение 181: комиссия Gate в GT — пересчёт в USDT по живой цене). Подписка меняется, только когда меняется список; выключенная площадка получает пустой список,
 //! а с идущими сделками — держит поток до их закрытия (решение 196, feed_hold.rs).
 //! Кто вызывает: core/rebuild.rs после каждой пересборки; подписка площадки — отдельной задачей (sub_state.rs).
-//! От чего зависит: engine.rs, subscribe_assets.rs (добавочные монеты), gateway (subscribe_market).
+//! От чего зависит: engine.rs, subscribe_assets.rs (добавочные монеты), subscribe_pairs.rs (пары, порядок, набор валют — решение 770),
+//! gateway (subscribe_market).
 //! Настройки: venue.price_assets [биржа] (необязательная).
 
 use super::market_state::MarketState;
 use super::registry::{CoinEntry, Presence};
-use crate::core::types::{Asset, VenueId};
+use crate::core::types::{Asset, Cash, VenueId};
 use crate::gateway::contract::VenueKind;
 use crate::storage::journal::Level;
 
 use super::engine::{Core, lk, rd};
 use super::sub_state::Note;
+use super::subscribe_pairs::Want;
+
+/// Подписка площадки по текущему справочнику: пары по порядку мест и набор валют (решение 770, subscribe_pairs.rs). Одна валюта — монеты
+/// прежнего списка в прежнем порядке, набор пуст. Ошибок нет.
+pub fn wanted(core: &Core, venue: &VenueId, kind: VenueKind) -> Want {
+    let list = assets(core, venue, kind);
+    match kind {
+        VenueKind::Cex => super::subscribe_pairs::cex(core, venue, list),
+        VenueKind::Dex => (super::subscribe_pairs::dex(core, list).0, vec![]),
+    }
+}
 
 /// Нужный список монет площадки по текущему справочнику. Список отсортирован (для сравнения).
-fn wanted(core: &Core, venue: &VenueId, kind: VenueKind) -> Vec<Asset> {
+fn assets(core: &Core, venue: &VenueId, kind: VenueKind) -> Vec<Asset> {
     let coins = rd(&core.inner.coins);
     let mut out: Vec<Asset> = match kind {
         VenueKind::Cex => coins
@@ -178,7 +190,8 @@ pub fn cex_pair(
             .iter()
             .any(|(v, k)| v == &p.venue && *k == VenueKind::Cex)
             && p.info.is_some()
-            && market.spot_pair(&p.venue, &p.ticker)
+            // Решение 770: торгуемая пара — к любой валюте биржи.
+            && std::iter::once(&Cash::Base).chain(p.more.iter().map(|m| &m.cash)).any(|c| market.spot_pair(&p.venue, &p.ticker, c))
     })
 }
 
@@ -198,7 +211,9 @@ pub async fn sync(core: &Core, enabled: &[(VenueId, VenueKind)]) {
             super::feed_hold::mark(core, &venue, held).await;
             want
         };
-        if !lk(&core.inner.subs).begin(&venue, &want) {
+        super::subscribe_pairs::reseat(core, &venue, &want);
+        if !lk(&core.inner.subs).begin(&venue, kind, &want.0, &want.1) {
+            super::subscribe_pairs::reorder(core, &venue, want);
             continue;
         }
         tokio::spawn(subscribe_one(core.clone(), venue, want));
@@ -207,21 +222,30 @@ pub async fn sync(core: &Core, enabled: &[(VenueId, VenueKind)]) {
 
 /// Подписка одной площадки и её итог: журнал (успех — всегда, сбой — на новую причину), после успеха — толчок
 /// пересборки (список мог измениться, пока шла подписка; тот же список — ничего не делается). Ошибок нет.
-async fn subscribe_one(core: Core, venue: VenueId, want: Vec<Asset>) {
+async fn subscribe_one(core: Core, venue: VenueId, want: Want) {
     let deps = &core.inner.deps;
     let res = match deps.gw.get(&venue).await {
         Ok(v) => {
-            v.subscribe_market(want.clone(), core.inner.market_tx.clone())
-                .await
+            // Решение 770: пары всех валют биржи и набор валют — в каждой подписке: по набору адаптер принимает ордера.
+            let (pairs, loaded) = want.clone();
+            let res = v.subscribe_market(pairs, loaded.clone(), core.inner.market_tx.clone())
+                .await;
+            // Решение 770: ответ о парах уже в очереди — следом метка, по ней видно, каких пар у биржи нет (cash_rate_job.rs).
+            // Набор опустел (список убрали) — метка с пустым набором: прежняя уже не о том (критик О4/О5, О2). Списка не было — метки нет.
+            if res.is_ok() && core.inner.cash_rates.marks(&venue, !loaded.is_empty()) {
+                let _ = core.inner.market_tx.send(crate::gateway::events::MarketEvent::Listed { venue: venue.clone(), loaded }).await;
+            }
+            res
         }
         Err(e) => Err(e),
     };
     let ok = res.is_ok();
+    let second = super::subscribe_pairs::note(&core, &venue, &want);
     let note = lk(&core.inner.subs).done(&venue, want, res.map_err(|e| e.message));
     let (level, msg) = match note {
         Note::Subscribed(n) => (
             Level::Info,
-            format!("Подписка на рыночные данные: {n} монет"),
+            format!("Подписка на рыночные данные: {n} монет{second}"),
         ),
         Note::Failed(why) => (
             Level::Warn,

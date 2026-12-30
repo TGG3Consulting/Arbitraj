@@ -35,6 +35,8 @@ fn dir(buy: &str, sell: &str) -> Direction {
         },
         buy_on: VenueId(buy.into()),
         sell_on: VenueId(sell.into()),
+        buy_cash: crate::core::types::Cash::Base,
+        sell_cash: crate::core::types::Cash::Base,
     }
 }
 
@@ -53,6 +55,8 @@ fn plan(d_: &Direction) -> Calc {
         signal_route: None,
         pick: None,
         at: Utc::now(),
+        cash: crate::core::types::Cash::Base,
+        raw: None,
     };
     let line = |c: &Value| CostLine {
         kind: serde_json::from_value(c["kind"].clone()).unwrap(),
@@ -87,10 +91,11 @@ fn plan(d_: &Direction) -> Calc {
         sell_quote: quote(Side::Sell, &d_.sell_on, sell),
         at: Utc::now(),
         spend_max: invested * slip,
-        buy_worst: buy * slip,
+        buy_worst: crate::core::types::UnitPx::for_test(buy * slip),
         buy_band: false,
         spend_fee: Decimal::ZERO,
         size: None,
+        cash: None,
     }
 }
 
@@ -131,12 +136,14 @@ async fn start(name: &str) -> Core {
         max_notional: Some(d(&sym["maxNotional"])),
         order_block: None,
         price_band: None,
+        cash: crate::core::types::Cash::Base,
     };
     let event = MarketEvent::SpotPairs {
         venue: VenueId("bingx".into()),
         tickers: vec!["BELDEX".into()],
         pairs: vec![pair],
         loaded_at: Utc::now(),
+        cut: vec![],
     };
     crate::market_wr!(core.inner.market).apply(event);
     core
@@ -166,7 +173,7 @@ async fn without_the_setting_nothing_changes() {
     assert!(o.worst.is_none() && o.mark.is_none() && o.tips.is_none() && o.notes.is_empty());
     let c = plan(&dir("bingx", "bsc_dex"));
     let o = order(&core, &deal(&c, "w1"), &c, CAP, Some(CAP)).unwrap();
-    assert_eq!(o.worst, Some(c.buy_worst));
+    assert_eq!(o.worst, Some(c.own_buy_worst()));
     assert!(o.mark.is_none() && o.notes.is_empty());
 }
 
@@ -182,7 +189,7 @@ async fn the_setting_gives_a_bound_only_to_a_dex_buy_sold_on_an_exchange() {
         (mark.deal.as_str(), mark.contract),
         ("own", c.direction.asset.contract)
     );
-    assert_eq!(o.worst, Some(mark.model.bound));
+    assert_eq!(o.worst.map(|w| w.get()), Some(mark.model.bound));
     let over = (mark.model.bound / c.buy_avg - Decimal::ONE) * Decimal::ONE_HUNDRED;
     assert_eq!(over.round_dp(4), Decimal::new(14487, 4));
     assert_eq!(o.notes.len(), 1, "{:?}", o.notes);
@@ -196,5 +203,5 @@ async fn the_setting_gives_a_bound_only_to_a_dex_buy_sold_on_an_exchange() {
     assert!(o.worst.is_none() && o.mark.is_none() && o.notes.len() == 1);
     let cex = plan(&dir("bingx", "bsc_dex"));
     let o = order(&core, &deal(&cex, "w1"), &cex, CAP, Some(CAP)).unwrap();
-    assert!(o.worst == Some(cex.buy_worst) && o.mark.is_none() && o.notes.is_empty());
+    assert!(o.worst == Some(cex.own_buy_worst()) && o.mark.is_none() && o.notes.is_empty());
 }

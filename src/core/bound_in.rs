@@ -26,7 +26,7 @@
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{OrderBook, Quote};
+use crate::core::types::{Quote, Side, UnitBook};
 use crate::gateway::rate_bound::DexBound;
 
 use super::bound::{Bound, Buy, Sell};
@@ -38,9 +38,9 @@ pub(super) const UNIT_BOUND_UNAVAILABLE: &str =
 
 /// Вход одной стороны.
 pub enum SideIn<'a> {
-    /// Биржа: стакан снимка, котировка снимка (для ставки комиссии), тикер монеты на площадке.
+    /// Биржа: стакан снимка в валюте сети, котировка снимка (для ставки комиссии), тикер монеты на площадке.
     Book {
-        book: &'a OrderBook,
+        book: UnitBook<'a>,
         sample: &'a Quote,
         ticker: &'a str,
     },
@@ -87,7 +87,7 @@ pub fn assemble_for_return(
             let f = super::uncapped_replay_plan::fee_of(sample, ticker, &cx.quote[0])?;
             let (q, c) = split_fee(cx, f.rate, f.per_coin, &f.asset, ticker, false)?;
             Buy::Book {
-                levels: levels(&book.asks)?,
+                levels: levels(book.rows(Side::Buy))?,
                 fee_quote: q,
                 fee_coin: c,
             }
@@ -106,7 +106,7 @@ pub fn assemble_for_return(
             let (q, _) = split_fee(cx, f.rate, f.per_coin, &f.asset, ticker, true)?;
             (
                 Sell::Book {
-                    levels: levels(&book.bids)?,
+                    levels: levels(book.rows(Side::Sell))?,
                     fee_quote: q,
                 },
                 q,

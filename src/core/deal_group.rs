@@ -44,6 +44,9 @@ pub struct DealGroup {
     /// уйдёт отдельным сообщением, когда возврат закончен (group_notice.rs).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub total_due: bool,
+    /// Решение 770: валюта ожидания группы (wait); None — основная валюта площадки.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cur: Option<String>,
 }
 
 /// Итог дошедших кусков общего возврата (ревью 3, Б1).
@@ -60,6 +63,9 @@ pub struct PiecesDone {
     /// Затраты вывода не в USDT (газ кошелька DEX) в USDT; None — не было или не пересчитаны.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fee_usd: Option<Decimal>,
+    /// Решение 770: валюта кусков; None — основная валюта площадки.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cur: Option<String>,
 }
 
 impl PiecesDone {
@@ -78,6 +84,9 @@ pub struct GroupSum {
     pub others: Decimal,
     /// Сколько USDT их выручки вошло в общий возврат (потолок повтора и «Перегнать» — cash_return_deal::own_cap).
     pub usdt: Decimal,
+    /// Решение 770: валюта общего возврата; None — основная валюта площадки.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cur: Option<String>,
 }
 
 impl DealGroup {

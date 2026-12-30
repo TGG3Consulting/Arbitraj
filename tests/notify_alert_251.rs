@@ -68,6 +68,8 @@ fn pig() -> Deal {
         asset: asset.clone(),
         buy_on: v("mexc"),
         sell_on: v("bsc_dex"),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     };
     let mut x = Deal::new(
         "20261109202626272PIG".into(),
@@ -159,6 +161,8 @@ fn jct() -> Deal {
         asset: asset.clone(),
         buy_on: v("bingx"),
         sell_on: v("bitget"),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     };
     let mut x = Deal::new(
         "20261108104958308JCT".into(),
@@ -184,6 +188,9 @@ fn jct() -> Deal {
         amount: d("342.29"),
         from: v("bsc_dex"),
         to: v("bingx"),
+        cur: None,
+        no: None,
+        unasked: false,
     });
     x
 }

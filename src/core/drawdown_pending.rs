@@ -16,6 +16,7 @@
 //! Повторное ревью: «как решит prepare» — только в самом закрытии (daily::settle_close из ledger::finish) и не у сделки
 //! в чужом общем возврате группы (shared_in); Cur закрываемой сделки держится в Inner.draw_closing до её сохранения —
 //! пересчёт итога дня из-за другой сделки в этом окне видит её затраты.
+//! Решение 770: части возврата и ожидание группы — в своих валютах; здесь они складываются в валюте сети, по K входа сделки.
 //! Кто вызывает: drawdown_ledger.rs (count, own_of), daily_commit.rs (pending), daily.rs (cur, closing), ledger.rs
 //! (Closing — охрана отметки закрываемой сделки, снимает в Drop).
 //! От чего зависит: cash_return_parts.rs, cash_accepted.rs (sent_of), cash_return_deal.rs (wanted, multi),
@@ -27,9 +28,10 @@ use std::collections::BTreeMap;
 use rust_decimal::Decimal;
 use serde::Deserialize;
 
-use super::cash_return_state::UsdtReturn;
+use super::cash_return_state::{Label, UsdtReturn};
 use super::deal::{Deal, Step};
 use super::engine::{Core, lk};
+use crate::core::types::VenueId;
 
 /// Сделка, ради которой пересчитывается итог дня: её пара и плановые затраты возврата (С1).
 #[derive(Debug, Clone, PartialEq)]
@@ -39,38 +41,45 @@ pub struct Cur {
     pub cost: Decimal,
 }
 
-/// Сумма части возврата. Ошибок нет.
-fn amount(p: &UsdtReturn) -> Decimal {
-    match p {
-        UsdtReturn::Pending { amount, .. }
-        | UsdtReturn::Done { amount, .. }
-        | UsdtReturn::NotReturned { amount, .. }
-        | UsdtReturn::Retrying { amount, .. }
-        | UsdtReturn::Manual { amount, .. } => *amount,
+/// Сумма валюты `cur` на площадке — в валюте сети, по K входа сделки (решение 770). У сделки без снимка валют — как есть. K нет — 0: такая сумма
+/// ни прибыли, ни убытка не рисует, а 1:1 нарисовала бы. Ошибок нет.
+fn in_net(d: &Deal, venue: &VenueId, cur: Option<&str>, sum: Decimal) -> Decimal {
+    super::deal_cash::value_in(d, venue, cur, sum).unwrap_or_default()
+}
+
+/// Вся часть в валюте сети: перевод — в её валюте, обмен — в отдаваемой, там, где деньги лежат. Ошибок нет.
+fn whole(d: &Deal, p: &UsdtReturn) -> Decimal {
+    match p.label() {
+        Label::Swaps { give, at, .. } => in_net(d, at, Some(give), p.amount()),
+        Label::Going { .. } | Label::Waits { .. } | Label::Lost { .. } | Label::Back { .. } | Label::ByHand { .. } => {
+            in_net(d, p.venue(), p.cur(), p.amount())
+        }
     }
 }
 
-/// Выручка, ждущая общего возврата группы. Ошибок нет.
+/// Выручка, ждущая общего возврата группы, в валюте сети. Ошибок нет.
 fn wait(d: &Deal) -> Decimal {
     d.group
         .as_ref()
-        .and_then(|g| g.wait.as_ref())
-        .map_or(Decimal::ZERO, |(_, a)| *a)
+        .and_then(|g| Some((g.wait.as_ref()?, g.cur.as_deref())))
+        .map_or(Decimal::ZERO, |((at, a), cur)| in_net(d, at, cur, *a))
 }
 
 /// Что делает: не вернулось — ждущая общего возврата выручка + незаконченные части («не вернулись» — без принятых
-/// площадкой выводов, см. шапку). Принимает: сделку. Ошибок нет.
+/// площадкой выводов, см. шапку), в валюте сети. Принимает: сделку. Ошибок нет.
 pub fn unreturned(d: &Deal) -> Decimal {
     let mut sum = wait(d);
     for p in super::cash_return_parts::all(d) {
-        match p {
-            _ if p.finished() => {}
-            UsdtReturn::NotReturned { amount, at, .. } => {
-                let (sent, _) = super::cash_accepted::sent_of(d, at, *amount);
-                sum += (*amount - sent).max(Decimal::ZERO);
+        sum += match p.label() {
+            Label::Back { .. } | Label::ByHand { .. } => Decimal::ZERO,
+            Label::Lost { amount, at, .. } => {
+                let (sent, _) = super::cash_accepted::sent_of(d, p);
+                in_net(d, at, p.cur(), (amount - sent).max(Decimal::ZERO))
             }
-            _ => sum += amount(p),
-        }
+            // Обмен: неотданное и уже полученное — по своим K; ожидаемое от ордера не считается дважды.
+            Label::Swaps { left, give, got, take, at, .. } => in_net(d, at, Some(give), left) + in_net(d, at, Some(take), got),
+            Label::Going { .. } | Label::Waits { .. } => whole(d, p),
+        };
     }
     sum
 }
@@ -104,7 +113,7 @@ pub fn pending_cost(d: &Deal) -> Decimal {
     let total = wait(d)
         + super::cash_return_parts::all(d)
             .into_iter()
-            .map(amount)
+            .map(|p| whole(d, p))
             .sum::<Decimal>();
     if left <= Decimal::ZERO || total <= Decimal::ZERO {
         return Decimal::ZERO;

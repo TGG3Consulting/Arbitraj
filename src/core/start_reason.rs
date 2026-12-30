@@ -11,12 +11,12 @@
 //! settlement_market.rs (ticker).
 //! Настройки: нет.
 
-use crate::core::types::{BlockReason, Direction, VenueId};
+use crate::core::types::{BlockReason, Cash, Direction, VenueId};
 
 use super::coin_key::CoinKey;
 use super::deal::Deal;
 use super::engine::Core;
-use super::registry::{CoinEntry, Exclusion, Presence};
+use super::registry::{CoinEntry, Exclusion, PairSide, Presence};
 
 /// Слова текстов исключений: сеть площадки и тикер её расчётной монеты (аудит 28.11.2026: раньше всегда «BSC» и «USDT»).
 #[derive(Debug, Clone, PartialEq)]
@@ -94,19 +94,19 @@ fn not_tradable_with(entry: Option<&CoinEntry>, d: &Direction, w: &Words) -> Str
     if let Some(p) = &c.problem {
         return format!("монету нельзя оценить: {p}");
     }
-    let a = side(c, &d.buy_on, "покупки", w, |p| {
+    let a = side(c, (&d.buy_on, &d.buy_cash), "покупки", w, |p, pair| {
         [
-            (p.can_buy, "нельзя купить через API"),
+            (pair.can_buy, "нельзя купить через API"),
             (p.can_send, "закрыт вывод"),
         ]
     });
     if let Some(why) = a {
         return why;
     }
-    let b = side(c, &d.sell_on, "продажи", w, |p| {
+    let b = side(c, (&d.sell_on, &d.sell_cash), "продажи", w, |p, pair| {
         [
             (p.can_receive, "закрыт ввод (депозит)"),
-            (p.can_sell, "нельзя продать через API"),
+            (pair.can_sell, "нельзя продать через API"),
         ]
     });
     if let Some(why) = b {
@@ -121,14 +121,14 @@ fn not_tradable_with(entry: Option<&CoinEntry>, d: &Direction, w: &Words) -> Str
     "направления нет среди рабочих направлений монеты (причина в справочнике не найдена)".into()
 }
 
-/// Сторона направления: монеты на площадке нет, присутствие исключено (его исключения) или нет нужной роли. Принимает:
-/// монету, площадку, «покупки»/«продажи», роли (флаг, текст при false). Возвращает: причину; None — сторона годна.
+/// Сторона направления: монеты на площадке нет, присутствие исключено (его исключения), закрыта пара направления (решение 770) или нет
+/// нужной роли. Принимает: монету, площадку и валюту пары, «покупки»/«продажи», роли (флаг, текст при false). Возвращает: причину; None — сторона годна.
 fn side(
     c: &CoinEntry,
-    venue: &VenueId,
+    (venue, cash): (&VenueId, &Cash),
     role: &str,
     w: &Words,
-    flags: impl Fn(&Presence) -> [(bool, &'static str); 2],
+    flags: impl Fn(&Presence, &PairSide) -> [(bool, &'static str); 2],
 ) -> Option<String> {
     let Some(p) = c.presence.iter().find(|p| &p.venue == venue) else {
         return Some(format!("на площадке {role} {} монеты нет", venue.0));
@@ -141,7 +141,16 @@ fn side(
             ex.join("; ")
         ));
     }
-    let off: Vec<&str> = flags(p)
+    // Решение 770: причина пары направления; без списка валют пара одна и своей причины отдельно от монеты не имеет.
+    let name = if let Cash::Named(t) = cash { t.to_string() } else { "основной валюте биржи".into() };
+    let Some(pair) = p.pair(cash) else {
+        return Some(format!("на площадке {role} {} нет пары к {name}", venue.0));
+    };
+    if !pair.excluded.is_empty() {
+        let ex: Vec<String> = pair.excluded.iter().map(|e| exclusion_text(e, w)).collect();
+        return Some(format!("на площадке {role} {} пара к {name} закрыта: {}", venue.0, ex.join("; ")));
+    }
+    let off: Vec<&str> = flags(p, &pair)
         .iter()
         .filter(|(ok, _)| !ok)
         .map(|(_, t)| *t)
@@ -192,6 +201,8 @@ fn exclusion_text(e: &Exclusion, w: &Words) -> String {
         Exclusion::NativeVsToken(t) => {
             format!("нативная монета и токен обёртки — разные активы: {t}")
         }
+        Exclusion::NoChannel(why) => format!("стакан не подписан: {why}"),
+        Exclusion::NotInList(t) => format!("{t} убрана из списка валют биржи (venue.quote_list)"),
     }
 }
 

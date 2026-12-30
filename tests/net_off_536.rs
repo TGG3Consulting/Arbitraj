@@ -57,7 +57,7 @@ async fn off_network_has_no_bot_and_other_network_runs() {
     assert!(net_off::off(&core, &net("base")) && !net_off::off(&core, &net("bsc")));
     // Сети нет в игре, подписка площадки DEX пустая (адаптер по пустому списку снимает задачи и соединения).
     assert_eq!(chain_play::active_dexes(&core), vec![v("bsc_dex")]);
-    assert!(feed_hold::want_disabled(&core, &v("base_dex")).0.is_empty());
+    assert!(feed_hold::want_disabled(&core, &v("base_dex")).0.0.is_empty());
     assert!(!net_off::live(&core, &v("base_dex")) && net_off::live(&core, &v("bsc_dex")));
     // Биржа только сети base — в фоне не работает; биржа без привязки — общая, работает.
     assert!(!net_off::live(&core, &v("mexc")) && net_off::live(&core, &v("bingx")));
@@ -114,6 +114,8 @@ fn deal() -> Deal {
         },
         buy_on: v("bingx"),
         sell_on: v("base_dex"),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     };
     Deal::new("536-open".into(), dir, json!({}), Decimal::ZERO)
 }
@@ -134,14 +136,14 @@ async fn off_with_open_deal_finishes_it_then_network_goes() {
     // Решение 517 п. 4: выключение не бросает сделку — сеть, поток площадки и биржа сети живут до её конца.
     assert!(net_off::off(&core, &net("base")));
     assert!(chain_play::active_dexes(&core).contains(&v("base_dex")));
-    let (assets, held) = feed_hold::want_disabled(&core, &v("base_dex"));
-    assert!(held && assets.contains(&d.direction.asset));
+    let ((assets, _), held) = feed_hold::want_disabled(&core, &v("base_dex"));
+    assert!(held && assets.iter().any(|a| *a.asset() == d.direction.asset));
     assert!(net_off::live(&core, &v("mexc")));
     // Сделка закрыта — сеть гаснет: подписка пустая, биржа сети не работает.
     d.step = Step::Closed;
     ledger::save(&core, &d).await;
     assert_eq!(chain_play::active_dexes(&core), vec![v("bsc_dex")]);
-    assert!(feed_hold::want_disabled(&core, &v("base_dex")).0.is_empty());
+    assert!(feed_hold::want_disabled(&core, &v("base_dex")).0.0.is_empty());
     assert!(!net_off::live(&core, &v("mexc")));
 }
 

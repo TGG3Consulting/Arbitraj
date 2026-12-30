@@ -89,9 +89,8 @@ impl Curve for CycleCurve {
             ticker: self.cycle.base_ticker.clone(),
             contract: Some(self.cycle.base),
         };
-        let r = self
-            .venue
-            .quote_breaks(&base, Side::Sell, &route, max_qty, limit);
+        let ask = super::ask::Ask::dex_dex(self.venue.as_ref(), base);
+        let r = ask.breaks_of(Side::Sell, &route, max_qty, limit);
         (r.await.unwrap_or_default(), Vec::new())
     }
 }

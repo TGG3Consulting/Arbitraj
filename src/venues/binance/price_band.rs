@@ -29,6 +29,7 @@
 use rust_decimal::Decimal;
 use serde_json::Value;
 
+use crate::core::types::Pair;
 use crate::gateway::errors::GatewayResult;
 use crate::gateway::price_band::{PriceBand, PriceBandRule, tighter_max, tighter_min};
 
@@ -104,17 +105,17 @@ pub fn summary(list: &[Filter]) -> Option<PriceBandRule> {
 }
 
 /// Что делает: коридор пары сейчас — контракт price_band (ядро — перед покупкой). Принимает: окружение, справочник пар,
-/// тикер, лучшего покупателя из стакана в памяти (None — свежего стакана нет). Возвращает: None — у пары нет фильтров; Some —
+/// пару, лучшего покупателя из стакана в памяти (None — свежего стакана нет). Возвращает: None — у пары нет фильтров; Some —
 /// границы фильтров с правилом исполнения PRICE_RANGE (with_range). Ошибки: как у now.
 /// Решение 662: PRICE_RANGE считается по референсной цене того же чтения (лишнего запроса нет); её нет, правил нет или они
 /// старше срока — только фильтры. На среднюю и последнюю цену правило не переходит. У пары только с PRICE_RANGE — None.
 pub async fn read(
     ctx: &Ctx,
     symbols: &Symbols,
-    ticker: &str,
+    on: &Pair,
     bid: Option<Decimal>,
 ) -> GatewayResult<Option<PriceBand>> {
-    let Some(n) = now(ctx, symbols, ticker).await? else {
+    let Some(n) = now(ctx, symbols, on).await? else {
         return Ok(None);
     };
     Ok(Some(
@@ -164,10 +165,10 @@ pub(super) struct Now {
 }
 
 /// Что делает: по каждому фильтру пары его опорная цена, итог — строже из границ. Принимает: окружение, справочник пар,
-/// тикер. Возвращает: None — у пары нет фильтров (запроса нет); Some — границы и референсная цена.
+/// пару. Возвращает: None — у пары нет фильтров (запроса нет); Some — границы и референсная цена.
 /// Ошибки: BadResponse — пары нет, ответ не разобран, mins средней не равен avgPriceMins; сбои запроса — rest.rs.
-pub(super) async fn now(ctx: &Ctx, symbols: &Symbols, ticker: &str) -> GatewayResult<Option<Now>> {
-    let rules = symbols.get(ctx, ticker)?;
+pub(super) async fn now(ctx: &Ctx, symbols: &Symbols, on: &Pair) -> GatewayResult<Option<Now>> {
+    let rules = symbols.rules(ctx, &on.ticker, on.cash())?;
     if rules.price_bands.is_empty() {
         return Ok(None);
     }

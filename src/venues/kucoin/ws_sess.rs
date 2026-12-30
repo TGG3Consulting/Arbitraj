@@ -17,7 +17,7 @@ use std::collections::HashMap;
 
 use tokio::sync::mpsc;
 
-use crate::core::types::{Asset, OrderBook};
+use crate::core::types::{OrderBook, Pair};
 use crate::gateway::core_out_book::{BookOut, Fed};
 use crate::gateway::events::MarketEvent;
 use crate::gateway::feed_reg::ConnHandle;
@@ -44,7 +44,7 @@ pub struct Sess<'a> {
     pub kept: BookOut,
     pub alive: Alive,
     pub feed: &'a ConnHandle,
-    pub by_symbol: HashMap<&'a str, &'a Asset>,
+    pub by_symbol: HashMap<&'a str, &'a Pair>,
     /// id подписки → символы пачки.
     pub by_id: HashMap<String, Vec<&'a str>>,
     /// Уровней ядру (venue.depth_levels).
@@ -79,20 +79,24 @@ impl<'a> Sess<'a> {
                 exchange_time,
             } => {
                 let asset = *self.by_symbol.get(symbol.as_str())?;
-                self.feed.frame(&asset.ticker);
+                self.feed.frame(&asset.ticker, asset.cash());
                 let name = self.name;
-                self.ctx
-                    .taps
-                    .push(ID, &asset.ticker, TapStream::Book, name, rx_ns, || {
-                        TapData::Text(text.to_string())
-                    });
+                // Запись окна — по тикеру: кадры пары к другой валюте в неё не идут (решение 770, П8.3).
+                if asset.cash().is_base() {
+                    self.ctx
+                        .taps
+                        .push(ID, &asset.ticker, TapStream::Book, name, rx_ns, || {
+                            TapData::Text(text.to_string())
+                        });
+                }
                 let book = OrderBook {
                     venue: self.ctx.venue(),
-                    asset: asset.clone(),
+                    asset: asset.asset().clone(),
                     bids,
                     asks,
                     exchange_time,
                     received_at: chrono::Utc::now(),
+                    cash: asset.cash().clone(),
                 };
                 self.on_depth(&symbol, asset, book).await
             }
@@ -101,8 +105,8 @@ impl<'a> Sess<'a> {
             }
             Msg::Bad { symbol, reason } => {
                 if let Some(a) = symbol.as_deref().and_then(|s| self.by_symbol.get(s)) {
-                    self.feed.frame(&a.ticker);
-                    invalidate(self.ctx, self.books, self.out, &a.ticker);
+                    self.feed.frame(&a.ticker, a.cash());
+                    invalidate(self.ctx, self.books, self.out, a);
                 }
                 let m = format!("WebSocket {}: кадр не разобран: {reason}", self.name);
                 self.ctx.log(Level::Error, "venue.ws", m).await;
@@ -122,7 +126,7 @@ impl<'a> Sess<'a> {
     }
 
     /// Снимок пары: у быстрой пары — запас и сверка (ws_fast.rs reconcile), иначе — ядру. Возвращает: как on_text.
-    async fn on_depth(&mut self, symbol: &str, asset: &'a Asset, book: OrderBook) -> Option<End> {
+    async fn on_depth(&mut self, symbol: &str, asset: &'a Pair, book: OrderBook) -> Option<End> {
         if let Some(f) = self.fast.as_mut() {
             f.snap.insert(symbol.to_string(), book.clone());
             if f.on.contains(symbol) {
@@ -151,7 +155,7 @@ impl<'a> Sess<'a> {
                     return Some(end);
                 }
             } else {
-                invalidate(self.ctx, self.books, self.out, &a.ticker);
+                invalidate(self.ctx, self.books, self.out, a);
             }
         }
         let m = format!("WebSocket {}: ошибка KuCoin: {text}", self.name);

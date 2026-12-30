@@ -59,8 +59,8 @@ async fn calc_json_is_the_same() {
     let core = sieve_common::core(&dir).await;
     let rec = Rec::load("plan-603").await;
     let fz = Frozen {
-        a: Arc::new(frozen(&rec, Side::Buy)),
-        b: Arc::new(frozen(&rec, Side::Sell)),
+        a: arb::core::ask::View::over(Arc::new(frozen(&rec, Side::Buy))),
+        b: arb::core::ask::View::over(Arc::new(frozen(&rec, Side::Sell))),
         at: chrono::Utc::now(),
         decided: None,
     };

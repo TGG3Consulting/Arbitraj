@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use tokio::sync::mpsc;
 
-use crate::core::types::Asset;
+use crate::core::types::Pair;
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
 
@@ -50,17 +50,17 @@ pub struct Cfg {
 }
 
 /// Работает, пока жив канал out: подключается заново после каждого обрыва.
-/// Принимает: окружение, имя соединения, монеты (монета, символ HTX), стаканы, канал ядра.
+/// Принимает: окружение, имя соединения, пары (пара, символ HTX), стаканы, канал ядра.
 pub async fn run(
     ctx: Ctx,
     name: String,
-    assets: Vec<(Asset, String)>,
+    assets: Vec<(Pair, String)>,
     books: Books,
     out: mpsc::Sender<MarketEvent>,
 ) {
     // Решение 202: свежесть пар соединения и команды сторожа ядра (переподписать пару, переподключить соединение).
-    let tickers: Vec<String> = assets.iter().map(|(a, _)| a.ticker.clone()).collect();
-    let (feed, mut cmd) = books.feed.register(&name, &tickers);
+    let pairs: Vec<Pair> = assets.iter().map(|(p, _)| p.clone()).collect();
+    let (feed, mut cmd) = books.feed.register(&name, &pairs);
     while !out.is_closed() {
         let end = match config(&ctx) {
             Ok(cfg) => {
@@ -73,7 +73,7 @@ pub async fn run(
             Err(e) => End::Config(e),
         };
         for (a, _) in &assets {
-            invalidate_snap(&ctx, &books, &out, &a.ticker);
+            invalidate_snap(&ctx, &books, &out, a);
         }
         let (level, text, pause) = match (end, ctx.int("venue.ws_reconnect_pause_ms")) {
             (End::Done, _) => return,
@@ -101,19 +101,19 @@ pub async fn run(
     }
 }
 
-/// Объявляет стакан монеты недостоверным: убирает из памяти и сообщает ядру (без ожидания).
-pub fn invalidate(ctx: &Ctx, books: &Books, out: &mpsc::Sender<MarketEvent>, ticker: &str) {
-    books.drop_ticker(ticker);
+/// Объявляет стакан пары недостоверным: убирает из памяти и сообщает ядру (без ожидания).
+pub fn invalidate(ctx: &Ctx, books: &Books, out: &mpsc::Sender<MarketEvent>, on: &Pair) {
+    books.drop_pair(on);
     // Решение 324: не теряется при полном канале ядра (в общий набор срочным, старый кадр пары снимается).
-    crate::gateway::core_out_book::invalidated(out, ctx.venue(), ticker);
+    crate::gateway::core_out_book::invalidated(out, ctx.venue(), &on.ticker, on.cash());
 }
 
 /// Решение 422: снимков пары больше нет (обрыв соединения снимков, ошибка, плохой кадр): пара на быстром стакане
 /// (book_mode.rs) — её стакан не трогается, только забыт запасной снимок; иначе — invalidate. Ошибок нет.
-pub fn invalidate_snap(ctx: &Ctx, books: &Books, out: &mpsc::Sender<MarketEvent>, ticker: &str) {
+pub fn invalidate_snap(ctx: &Ctx, books: &Books, out: &mpsc::Sender<MarketEvent>, on: &Pair) {
     books
         .mode
-        .snapshot_lost(ticker, || invalidate(ctx, books, out, ticker));
+        .snapshot_lost(on, || invalidate(ctx, books, out, on));
 }
 
 /// Читает настройки соединения. Ошибка — текст «не задана …» или «вне пределов документации».

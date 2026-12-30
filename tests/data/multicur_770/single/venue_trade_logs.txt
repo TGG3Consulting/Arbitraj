@@ -1,0 +1,16 @@
+None Buy None: NotConfigured: Кошелёк DEX не выбран: действие с деньгами идёт только от кошелька сделки или биржи (экран «Маппинг кошельков»)
+None Buy Some(RfqIndicative): NotConfigured: Кошелёк DEX не выбран: действие с деньгами идёт только от кошелька сделки или биржи (экран «Маппинг кошельков»)
+None Buy Some(OrderbookIndicative): NotConfigured: Кошелёк DEX не выбран: действие с деньгами идёт только от кошелька сделки или биржи (экран «Маппинг кошельков»)
+None Buy Some(Direct): NotConfigured: Кошелёк DEX не выбран: действие с деньгами идёт только от кошелька сделки или биржи (экран «Маппинг кошельков»)
+None Sell None: NotConfigured: Кошелёк DEX не выбран: действие с деньгами идёт только от кошелька сделки или биржи (экран «Маппинг кошельков»)
+None Sell Some(RfqIndicative): NotConfigured: Кошелёк DEX не выбран: действие с деньгами идёт только от кошелька сделки или биржи (экран «Маппинг кошельков»)
+None Sell Some(OrderbookIndicative): NotConfigured: Кошелёк DEX не выбран: действие с деньгами идёт только от кошелька сделки или биржи (экран «Маппинг кошельков»)
+None Sell Some(Direct): NotConfigured: Кошелёк DEX не выбран: действие с деньгами идёт только от кошелька сделки или биржи (экран «Маппинг кошельков»)
+Some("w") Buy None: NoRoute: [свой сборщик: прямой] В запросе нет маршрута DEX из котировки
+Some("w") Buy Some(RfqIndicative): NotConfigured: Не задана настройка feed.stale_after_ms — задайте её в интерфейсе
+Some("w") Buy Some(OrderbookIndicative): NotConfigured: Не задана настройка feed.stale_after_ms — задайте её в интерфейсе
+Some("w") Buy Some(Direct): NoRoute: [свой сборщик: прямой] Прямой маршрут должен быть одной долей
+Some("w") Sell None: NoRoute: [свой сборщик: прямой] В запросе нет маршрута DEX из котировки
+Some("w") Sell Some(RfqIndicative): NotConfigured: Не задана настройка feed.stale_after_ms — задайте её в интерфейсе
+Some("w") Sell Some(OrderbookIndicative): NotConfigured: Не задана настройка feed.stale_after_ms — задайте её в интерфейсе
+Some("w") Sell Some(Direct): NoRoute: [свой сборщик: прямой] Прямой маршрут должен быть одной долей

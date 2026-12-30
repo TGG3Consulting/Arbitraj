@@ -87,6 +87,8 @@ pub fn put(d: &mut Deal, mut state: UsdtReturn) {
     }
     // Решение 611: «перевод мог уйти» переживает новую неудачу, снимается с окончанием части.
     super::cash_return_state::doubt::track(d, &mut state);
+    // Решение 770: часть вернулась — её обмены и их затраты переходят в неё.
+    super::deal_return_cost::fold(d, &mut state);
     // Переход части в ручной разбор. Позднейшие комиссии других частей изменят итог сделки.
     if let UsdtReturn::NotReturned {
         result_at_failure,

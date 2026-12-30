@@ -53,6 +53,7 @@ pub async fn on_change(core: &Core, mut b: BalanceChange) {
             super::route_funds::on_balance(&b.venue, &b.asset.ticker, b.delta, &all, &main);
             super::free_cash::forget(core, &b.venue, &b.asset.ticker);
         }
+        core.inner.swaps.money(&b.venue, &b.asset.ticker);
     }
     if b.venue.0 == "bingx" && b.delta.is_zero() {
         return;

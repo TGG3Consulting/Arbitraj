@@ -8,13 +8,14 @@
 //! маршрута через исполнитель не спрашивала узел на каждом тике; сделка читает разрешение с узла всегда. Решение 271
 //! (ревью): так же — ERC-20 allowance кошелька роутеру форка (первый хоп графа — форк, quote/approve_gas.rs).
 //! Решение 770: quiet — копия, которая узел не ждёт (обмен валюты возврата, gateway/quote_stage.rs memory_only): разрешения в памяти нет — ответ «разрешения нет»
-//! (газ approve нужен), а чтение идёт фоном в общую память. Спрошенное однажды запоминается (wanted) и после транзакции кошелька (clear) читается заново само —
-//! к следующему расчёту оно уже в памяти. Чтение, начатое до clear, в память не ложится. Прочие снимки и живая котировка — как раньше.
+//! (газ approve нужен), а чтение идёт фоном (класс Background) в общую память. Разрешения валют возврата запоминаются (wanted, не больше KEPT) и после транзакции
+//! кошелька (clear) читаются заново сами — к следующему расчёту они уже в памяти; разрешение продаваемой монеты — только по новому спросу. Чтение, начатое до clear,
+//! в память не ложится. Прочие снимки и живая котировка — как раньше.
 //! Кто вызывает: quote/approve_gas.rs, quote/approve_bundle.rs (read, erc20), exec/txs.rs, exec/bundle_send.rs (clear), frozen.rs (snapshot, решение 217; quiet, решение 770).
 //! От чего зависит: wallet/approve.rs (Read, read), wallet/approve_executor.rs (allowance).
 //! Настройки: нет.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -37,10 +38,18 @@ enum Want {
     Erc20(Address, Address),
 }
 
-/// Спрошенное тихими копиями: кто читает (окружение и кошелёк) и сколько раз память очищалась.
+/// Сколько разрешений перечитывается после каждой транзакции кошелька. Валют возврата у сети — единицы, у каждой до трёх пар «Permit2 — роутер» и исполнитель:
+/// больше значит ошибку, а не работу.
+const KEPT: usize = 32;
+
+/// Спрошенное тихими копиями.
 #[derive(Default)]
 struct Wanted {
+    /// Валюты возврата: кто читает (окружение и кошелёк).
     all: Mutex<HashMap<Want, (Ctx, Address)>>,
+    /// Что читается сейчас: второго такого чтения нет.
+    busy: Mutex<HashSet<Want>>,
+    /// Сколько раз память очищалась.
     round: AtomicU64,
 }
 
@@ -49,6 +58,8 @@ struct Wanted {
 struct Live {
     memory: Box<Allowances>,
     ctx: Ctx,
+    /// Снимок валюты возврата: её разрешения перечитываются после транзакции.
+    keep: bool,
 }
 
 /// Разрешения по (токен, Permit2, Universal Router). Дешёво клонируется; одна на адаптер (parts.rs).
@@ -80,7 +91,7 @@ impl Allowances {
             let key = (token, permit2, ur);
             let none = Read { erc20: U256::ZERO, permit2: U256::ZERO, expiration: 0 };
             return Ok(live.memory.known_permit(key).unwrap_or_else(|| {
-                live.memory.later(&live.ctx, Want::Permit(key), wallet);
+                live.memory.later(live, Want::Permit(key), wallet);
                 none
             }));
         }
@@ -119,7 +130,7 @@ impl Allowances {
         }
         if let Some(live) = &self.live {
             return Ok(live.memory.known(token, spender).unwrap_or_else(|| {
-                live.memory.later(&live.ctx, Want::Erc20(token, spender), wallet);
+                live.memory.later(live, Want::Erc20(token, spender), wallet);
                 U256::ZERO
             }));
         }
@@ -162,9 +173,10 @@ impl Allowances {
         }
     }
 
-    /// Решение 770: такая же копия, но узел она не ждёт (см. шапку). Принимает: живое окружение — им читает фон. Ошибок нет.
-    pub fn quiet(&self, ctx: &Ctx) -> Allowances {
-        let live = Live { memory: Box::new(self.clone()), ctx: ctx.clone() };
+    /// Решение 770: такая же копия, но узел она не ждёт (см. шапку). Принимает: живое окружение — им читает фон; `keep` — меняется валюта возврата, а не
+    /// монета сделки. Ошибок нет.
+    pub fn quiet(&self, ctx: &Ctx, keep: bool) -> Allowances {
+        let live = Live { memory: Box::new(self.clone()), ctx: ctx.clone(), keep };
         Allowances { live: Some(live), ..self.snapshot() }
     }
 
@@ -173,46 +185,66 @@ impl Allowances {
         self.live.is_some()
     }
 
-    /// Фоновое чтение в общую память; спрошенное запоминается. Уже спрашивали — чтение идёт или прошло: второго нет. Ошибок нет.
-    fn later(&self, ctx: &Ctx, want: Want, wallet: Address) {
-        let had = self.wanted.all.lock().unwrap_or_else(|p| p.into_inner()).insert(want, (ctx.clone(), wallet));
-        if had.is_none() {
-            self.fetch(ctx.clone(), want, wallet);
-        }
+    /// Сколько разрешений перечитывается после транзакции. Ошибок нет.
+    pub fn kept(&self) -> usize {
+        self.wanted.all.lock().unwrap_or_else(|p| p.into_inner()).len()
     }
 
-    /// Чтение отдельной задачей. Сбой узла — запись о спрошенном снимается: следующий расчёт спросит снова. Ошибок нет.
+    /// Фоновое чтение в общую память; разрешение валюты возврата запоминается. Ошибок нет.
+    fn later(&self, live: &Live, want: Want, wallet: Address) {
+        if live.keep {
+            let mut all = self.wanted.all.lock().unwrap_or_else(|p| p.into_inner());
+            if all.len() < KEPT || all.contains_key(&want) {
+                all.insert(want, (live.ctx.clone(), wallet));
+            }
+        }
+        self.fetch(live.ctx.clone(), want, wallet);
+    }
+
+    /// Чтение отдельной задачей; такое же уже идёт — второго нет. Сбой узла — следующий расчёт спросит снова. Ошибок нет.
     fn fetch(&self, ctx: Ctx, want: Want, wallet: Address) {
+        let Ok(rt) = tokio::runtime::Handle::try_current() else { return };
+        if !self.wanted.busy.lock().unwrap_or_else(|p| p.into_inner()).insert(want) {
+            return;
+        }
         let (me, round) = (self.clone(), self.wanted.round.load(Ordering::SeqCst));
         let work = async move {
             // Пока читали, кошелёк отправил транзакцию — ответ мог устареть: его место займёт чтение после clear.
             let fresh = |me: &Allowances| me.wanted.round.load(Ordering::SeqCst) == round;
-            let ok = match want {
-                Want::Permit(key) => approve::read(&ctx, key.0, wallet, key.1, key.2).await.map(|r| {
-                    let mut all = me.map.lock().unwrap_or_else(|p| p.into_inner());
-                    if fresh(&me) {
-                        all.insert(key, r);
+            match want {
+                Want::Permit(key) => {
+                    if let Ok(r) = approve::read(&ctx, key.0, wallet, key.1, key.2).await {
+                        let mut all = me.map.lock().unwrap_or_else(|p| p.into_inner());
+                        if fresh(&me) {
+                            all.insert(key, r);
+                        }
                     }
-                }),
-                Want::Erc20(token, spender) => super::approve_executor::allowance(&ctx, token, wallet, spender).await.map(|v| {
-                    let mut all = me.erc20.lock().unwrap_or_else(|p| p.into_inner());
-                    if fresh(&me) {
-                        all.insert((token, spender), v);
+                }
+                Want::Erc20(token, spender) => {
+                    if let Ok(v) = super::approve_executor::allowance(&ctx, token, wallet, spender).await {
+                        let mut all = me.erc20.lock().unwrap_or_else(|p| p.into_inner());
+                        if fresh(&me) {
+                            all.insert((token, spender), v);
+                        }
                     }
-                }),
-            };
-            if ok.is_err() && fresh(&me) {
-                me.wanted.all.lock().unwrap_or_else(|p| p.into_inner()).remove(&want);
+                }
+            }
+            // После clear на этом месте уже другое чтение.
+            let mut busy = me.wanted.busy.lock().unwrap_or_else(|p| p.into_inner());
+            if fresh(&me) {
+                busy.remove(&want);
             }
         };
-        if let Ok(rt) = tokio::runtime::Handle::try_current() {
-            rt.spawn(urgency::scope(Urgency::Quote, work));
-        }
+        rt.spawn(urgency::scope(Urgency::Background, work));
     }
 
-    /// Транзакция кошелька ушла или завершилась — разрешения могли измениться. Спрошенное тихими копиями читается заново фоном. Ошибок нет.
+    /// Транзакция кошелька ушла или завершилась — разрешения могли измениться. Валюты возврата читаются заново фоном. Ошибок нет.
     pub fn clear(&self) {
-        self.wanted.round.fetch_add(1, Ordering::SeqCst);
+        {
+            let mut busy = self.wanted.busy.lock().unwrap_or_else(|p| p.into_inner());
+            self.wanted.round.fetch_add(1, Ordering::SeqCst);
+            busy.clear();
+        }
         self.map.lock().unwrap_or_else(|p| p.into_inner()).clear();
         self.erc20.lock().unwrap_or_else(|p| p.into_inner()).clear();
         let again: Vec<_> = self.wanted.all.lock().unwrap_or_else(|p| p.into_inner()).iter().map(|(w, x)| (*w, x.clone())).collect();

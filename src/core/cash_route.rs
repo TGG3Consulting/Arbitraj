@@ -96,8 +96,12 @@ impl Route {
 }
 
 /// Какие из годных маршрутов считать. Прямой есть — путь через кошелёк DEX не нужен (котировка DEX стоит времени), а при замке `locked` — и любой обмен: план с
-/// ним сделкой не станет. Ошибок нет.
+/// ним сделкой не станет. Прямой с продажей на DEX за валюту сети есть — другие валюты продажи не считаются вовсе: у обычной сделки лишних котировок нет.
+/// Ошибок нет.
 pub fn keep(mut all: Vec<Route>, locked: bool) -> Vec<Route> {
+    if all.iter().any(|r| r.straight() && r.sold.is_base()) {
+        all.retain(|r| r.sold.is_base());
+    }
     if all.iter().any(Route::straight) {
         all.retain(|r| r.straight() || !(locked || r.on_wallet()));
     }

@@ -1,0 +1,21 @@
+# Временная ветка test/multicur-snap-770 решения 770 (не вливать): два теста сети денег.
+name: Multicur 770 p52
+on:
+  push:
+    branches: ["test/multicur-snap-770"]
+env:
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: multicur-770
+      - run: sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
+      - run: cargo test --locked --no-fail-fast --test multicur_drawdown_770 --test multicur_drawdown_single_770 --test core_drawdown_414 --test core_daily_usdt --test core_low_usdt_nodata --test multicur_ledger_770 --test multicur_feed_770 --test multicur_channels_770 --test multicur_k_stop_770 --test multicur_swap_pair_770 --test multicur_empty_pair_770 --test core_deal_gas_236 --test bsc_dex_tip_gas_236 --test bsc_dex_withdraw_found_gas_236 --test multicur_directions_770 --test core_drawdown_414 --test multicur_ledger_single_770 --test multicur_money_770 --test multicur_money_single_770 --test notify_control --test notify_wallet_screen_rest02 --test core_fact_spot_only_618 --test core_lock_reentry_guard --test core_save_copy_guard --test money_sums_guard_770 --test cash_base_guard_770 --test quote_asset_reads_guard_770 --test sell_band_guard_521 --test nocex_579_guard

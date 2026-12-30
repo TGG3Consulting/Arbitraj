@@ -278,6 +278,9 @@ async fn minimum_is_in_r() {
         deal_id: "тест".into(), route: quote.route.clone(), exit_position: true, remeasure: None, cash: r.clone(), client_id: None,
     };
     let q = venue_sell_for::quoting(&p, &r, Side::Sell).unwrap().unwrap();
+    // Путь к R может идти через расчётную монету, через саму R — нет.
+    let mids: Vec<Address> = q.mids.active(&p.ctx).iter().map(|m| m.address).collect();
+    assert!(mids.contains(&USDT) && !mids.contains(&BTCB), "{mids:?}");
     // Знаки у R свои: минимум считается в них.
     p.tokens.remember_decimals(BTCB, 8);
     let (coin, out, decs) = trade::sides(&q, &req).await.unwrap();

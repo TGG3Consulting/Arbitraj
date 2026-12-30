@@ -51,15 +51,17 @@ fn best_sale_currency_wins_once() {
             let (t, way) = two(&format!("sale-{cur}"), usdc).await;
             let cx = t.cx(&way);
             assert_eq!((routes(&cx), other(&cx)), (vec!["— | USDT | USDT→FDUSD на mexc".into()], vec![vec!["— | USDC | USDC→FDUSD на mexc".to_string()]]));
-            t.asked();
+            (t.asked(), t.moves());
             let p = planned(&t, &way).await;
+            assert_eq!(t.moves(), 1, "сравнение валют газ перевода не спрашивает");
             assert_eq!((p.qty, p.profit_usd.round_dp(6), kept(&p)), (d("1000"), d(profit), format!("— | {cur} | {cur}→FDUSD на mexc")));
             assert_eq!(p.direction, way);
             let all: Vec<Asked> = t.asked().into_iter().filter(|q| q.at == "bsc_dex" && q.coin == X).collect();
             assert!(all.iter().filter(|q| !q.snap && !q.last).all(|q| q.cur == "USDT"), "подбор — только по основной");
             let snaps: Vec<&str> = all.iter().filter(|q| q.snap).map(|q| q.cur.as_str()).collect();
             assert_eq!(snaps, ["USDT", "USDC"], "каждая валюта — один снимок пулов");
-            assert!(all.iter().any(|q| q.last) && all.iter().filter(|q| q.last).all(|q| q.cur == cur), "финальная — за выбранную: {all:?}");
+            let last: Vec<_> = all.iter().filter(|q| q.last && !q.snap).collect();
+            assert!(!last.is_empty() && last.iter().all(|q| q.cur == cur), "финальная — за выбранную: {all:?}");
         }
     });
 }

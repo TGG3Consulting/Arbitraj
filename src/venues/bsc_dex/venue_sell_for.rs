@@ -5,6 +5,7 @@
 //! - Только свои пулы. KyberSwap, «лучший из двух», RFQ, агрегаторы и заявки (venue.rs consider…) считают в D — в выборе их нет, причина — в Quote.pick;
 //!   маршрут такого источника в запросе — отказ, а не продажа за D.
 //! - R — только из промежуточных монет сети (К9): её пулы читаются, налог проверен. Нет — причина «добавьте … в промежуточные».
+//! - Бюджета прибыли для чаевых нет: он в D. Канал получает свои постоянные чаевые (channel.tip_bnb) или обмен идёт без них.
 //! - Память котировок подбора и отпечаток сигнала — про D: для R их нет (venue.rs quote_for_size, signal_epoch).
 //! - Адрес R — сама D: обычная продажа (None). Покупка за R — отказ: на DEX бот покупает за валюту сети.
 //!
@@ -56,7 +57,8 @@ pub(super) async fn trade(p: &Parts, q: &Quoting, req: TradeRequest) -> GatewayR
     let asked = req.clone();
     let env = p.env();
     let run = async {
-        let work = Box::pin(exec::trade::trade(q, &env, &p.nonces, req));
+        // Бюджет прибыли ядра — в D, а выход обмена — в R, и K адаптер не знает: чаевых от прибыли у такой продажи нет, остаются постоянные канала.
+        let work = Box::pin(crate::gateway::tip_budget::scope(None, exec::trade::trade(q, &env, &p.nonces, req)));
         let r = super::send::legacy_tip::scope(&asked, work).await;
         exec::balance_fact::apply(&q.ctx, &q.tokens, r).await
     };

@@ -19,7 +19,7 @@ use alloy_primitives::{Address, U256};
 use arb::core::types::{Asset, Cash, OwnPx, Pair, Quote, RouteMode, Side, TradeRequest, VenueId};
 use arb::gateway::contract::Venue;
 use arb::gateway::errors::ErrorCode;
-use arb::gateway::quote_stage::final_scope;
+use arb::gateway::quote_stage::{final_scope, memory_only};
 use arb::secrets::crypto::KdfParams;
 use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::BscDex;
@@ -192,6 +192,12 @@ async fn wallet(ctx: &Ctx) {
 
 /// Площадка на пулах записи: режим графа, свежая голова, цена газа — от узла.
 async fn shop() -> (Parts, BscDex) {
+    let (p, shop, _) = shop_at().await;
+    (p, shop)
+}
+
+/// То же вместе с узлом.
+async fn shop_at() -> (Parts, BscDex, Arc<Node>) {
     let p = route_common::parts().await;
     route_common::mids_checked(&p);
     route_common::channel(&p, "club48", "bundle").await;
@@ -212,7 +218,7 @@ async fn shop() -> (Parts, BscDex) {
     let now = u64::try_from(chrono::Utc::now().timestamp_millis()).unwrap();
     p.heads.observe(100);
     p.heads.remember_time(100, arb::venues::bsc_dex::node::head_age::BlockTime { secs: now / 1000, millis: now });
-    (p.clone(), BscDex::of(p))
+    (p.clone(), BscDex::of(p), node)
 }
 
 const QTY: Decimal = Decimal::ONE_THOUSAND;
@@ -310,4 +316,31 @@ async fn sale_for_d_unchanged() {
         assert!(venue_sell_for::quoting(&p, &cash, Side::Sell).unwrap().is_none());
         assert_eq!(body(&shop.quote(&on(cash), Side::Sell, QTY).await.unwrap()), body(&was));
     }
+}
+
+/// Сравнение валют продажи и обмен на кошельке берут снимок «без узла»: разрешения дочитал фон — и дальше котировка, даже финальная, не шлёт узлу ничего. Пул,
+/// чья цена требует симуляции кошелька (WhiteSwap), в таком снимке не участвует; обычная финальная котировка узел о нём спрашивает, как раньше.
+#[tokio::test]
+async fn memory_only_snapshot_asks_node_nothing() {
+    let (p, shop, node) = shop_at().await;
+    let mut white = p.registry.by_pair(CAKE, USDT).remove(0);
+    white.family = arb::venues::bsc_dex::pools::families::make("whiteswap", "v2_whiteswap").unwrap();
+    white.pool.reference = arb::core::types::PoolRef::Contract(Address::repeat_byte(0x77));
+    p.registry.put(white);
+    for cash in [Cash::Base, token("BTCB", BTCB)] {
+        // Цена газа и разрешения — в памяти: первая живая котировка и первый снимок их прочли.
+        let _ = shop.quote(&on(cash.clone()), Side::Sell, QTY).await;
+        let quiet = async || memory_only(shop.quote_snapshot(&on(cash.clone()), Side::Sell)).await.unwrap();
+        final_scope(quiet().await.quote(QTY)).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let was = node.asked();
+        for _ in 0..3 {
+            final_scope(quiet().await.quote(QTY)).await.unwrap();
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(node.asked(), was, "{cash:?}");
+    }
+    let was = node.asked();
+    let _ = final_scope(shop.quote(&on(Cash::Base), Side::Sell, QTY)).await;
+    assert!(node.asked() > was, "живая финальная котировка спрашивает узел о пуле с симуляцией");
 }

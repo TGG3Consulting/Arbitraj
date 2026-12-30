@@ -38,12 +38,19 @@ pub(super) struct Wallet {
     seen: tokio::sync::Mutex<HashMap<String, Quote>>,
     /// Подбор объёма: первая же котировка — на верхний объём (вся сумма сделки), дальше её цену берут все точки. Она не лучше цены меньшего объёма.
     wide: bool,
+    /// Сравнение валют продажи на DEX: газ перевода с кошелька у всех один и тот же — не считается, площадка о нём не спрашивается.
+    compare: bool,
 }
 
 impl Wallet {
     /// Память подбора объёма. Ошибок нет.
     pub fn wide() -> Wallet {
         Wallet { wide: true, ..Default::default() }
+    }
+
+    /// Память сравнения валют продажи (cash_route_sale.rs). Ошибок нет.
+    pub fn compare() -> Wallet {
+        Wallet { compare: true, ..Default::default() }
     }
 }
 
@@ -136,7 +143,11 @@ async fn one(core: &Core, cx: &DirCtx, r: &Route, wallet: &Wallet, amount: Amoun
     let mut p = Purse { core, cx, wallet, sum: amount.sum, low: amount.sum * amount.worst, lines: vec![] };
     if r.out.is_none() {
         // С кошелька DEX — газ перевода, прежняя цена; у докупки его заплатила первая сделка группы.
-        let costs = if shared { super::costs_withdraw::top_up_return(deps, cx, p.sum)? } else { super::costs_withdraw::return_b(deps, cx, p.sum).await? };
+        let costs = match (shared, wallet.compare) {
+            (_, true) => vec![],
+            (true, _) => super::costs_withdraw::top_up_return(deps, cx, p.sum)?,
+            _ => super::costs_withdraw::return_b(deps, cx, p.sum).await?,
+        };
         costs.into_iter().for_each(|c| p.paid(c));
         if !r.sold.is_base() {
             // Монету продали за саму R: выручка в D → в неё, по той же K, что перевела котировку.

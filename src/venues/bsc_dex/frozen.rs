@@ -93,8 +93,11 @@ pub fn take(q: Quoting, asset: &Asset, side: Side) -> GatewayResult<FrozenDex> {
     } else {
         None
     };
-    // Решение 770: продажа за другую валюту — ещё и пулы расчётной монеты площадки.
+    // Решение 770: продажа за другую валюту — ещё и пулы расчётной монеты площадки; путей к ней в памяти нет — ищет фон.
     let home = q.tokens.home().usdt(ctx).ok().filter(|d| *d != usdt);
+    if home.is_some() && graph && paths.is_none() {
+        super::frozen_paths::find_later(&q, usdt, coin, &mids);
+    }
     let want = Want {
         coin,
         mids: &mids,
@@ -116,7 +119,7 @@ pub fn take(q: Quoting, asset: &Asset, side: Side) -> GatewayResult<FrozenDex> {
         .checks
         .pinned(&tokens, snap.entries.iter().map(|e| &e.pool.reference));
     // Решение 770: снимок «без узла» дочитывает разрешения фоном — живым окружением, а не закреплённым ниже.
-    let quiet = crate::gateway::quote_stage::is_memory_only().then(|| q.allow.quiet(&q.ctx));
+    let quiet = crate::gateway::quote_stage::is_memory_only().then(|| q.allow.quiet(&q.ctx, mids.contains(&coin)));
     let mut base = q;
     base.gas = gas;
     base.checks = checks;

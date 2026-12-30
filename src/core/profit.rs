@@ -201,7 +201,12 @@ pub(super) async fn decide_from<K: Kind>(
     .await
     {
         Ok(f) => f,
-        Err(e) => return reject(e.to_string(), None),
+        Err(e) => {
+            // Решение 770: у основной валюты продажи на DEX объёма нет — считается следующая; её нет — прежний отказ.
+            drop(curve);
+            let Some(next) = super::cash_route_sale::next(cx) else { return reject(e.to_string(), None) };
+            return Box::pin(decide_from::<K>(core, d, mode, cap, None, Some(Box::new(next)), outer_from)).await;
+        }
     };
     let mut choice = found.choice;
     choice.why = why(&choice, &d.asset.ticker);

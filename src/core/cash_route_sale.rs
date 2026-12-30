@@ -2,13 +2,14 @@
 //! Что делает: решение 770, раздел 5.1 проекта п. 4 и 6 — продажа на DEX за валюту возврата R, а не за валюту сети D (случаи Д2 и Д13а). Цена монеты за R и за D
 //! разная, поэтому маршруты делятся по валюте продажи:
 //! - первая валюта (меньше обменов, при равенстве — D) — основная: контекст расчёта продаёт за неё (into), по ней идёт подбор объёма;
-//! - остальные (Routes.other) считаются один раз, на найденном объёме, по пулам в памяти (pick); лучшая по чистому итогу идёт в финальную котировку, а та
-//!   по-прежнему одна. Валюта одна — ни одного вопроса сверх прежних;
+//! - остальные (Routes.other) сравниваются с ней один раз, на найденном объёме, по пулам в памяти (pick) — рядом с окончательным расчётом основной. Второй
+//!   окончательный расчёт — только если лучше другая. Валюта одна или есть прямой возврат с продажей за D (cash_route.rs keep) — ни одного вопроса сверх прежних;
+//! - у основной валюты нет пути продажи — подбор идёт за следующую (next): направление не закрывается;
 //! - направление плана прежнее: продажа — в основной валюте площадки (homed); за что продаём, говорит маршрут плана (Route.sold → Deal.cash.dex_out), и снимок
 //!   момента решения берётся у площадки за неё (sale_dir).
 //!
 //! K валюты R у кошелька DEX — биржи направления: своих курсов у площадки DEX нет.
-//! Кто вызывает: dirctx.rs (into), cash_route_final.rs (pick), size_curve.rs и cash_route_final.rs (homed), frozen.rs (sale_dir). От чего зависит: cash_route.rs,
+//! Кто вызывает: dirctx.rs (into), profit.rs (next), cash_route_final.rs (pick), size_curve.rs и cash_route_final.rs (homed), frozen.rs (sale_dir). От чего зависит: cash_route.rs,
 //! cash_route_cost.rs, ask.rs, cash_unit.rs.
 //! Настройки: нет.
 
@@ -44,6 +45,18 @@ pub(super) fn into(dir: &Direction, routes: Option<&Routes>, unit: Option<Unit>)
 /// То же направление с продажей за `sold`. Ошибок нет.
 fn over(dir: &Direction, sold: &Cash) -> Direction {
     if sold.is_base() { dir.clone() } else { Direction { sell_cash: sold.clone(), ..dir.clone() } }
+}
+
+/// Контекст со следующей валютой продажи вместо основной: у основной объём не нашёлся. None — других валют нет. Ошибок нет.
+pub(super) fn next(mut cx: DirCtx) -> Option<DirCtx> {
+    let routes = cx.cash.as_mut()?;
+    if routes.other.is_empty() {
+        return None;
+    }
+    let all: Vec<Route> = std::mem::take(&mut routes.other).into_iter().flatten().collect();
+    cx.dir.sell_cash = all[0].sold.clone();
+    cx.cash = Some(Routes::of(all));
+    Some(cx)
 }
 
 /// План — со своим направлением: валюта продажи на DEX в него не входит, иначе паузы, группы и память спредов искали бы другое. Ошибок нет.

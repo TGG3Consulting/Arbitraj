@@ -432,8 +432,8 @@ impl Venue for BscDex {
         p: &crate::gateway::pending::PendingRef,
     ) -> GatewayResult<Option<TradeResult>> {
         self.p.ctx.bound()?;
-        if let Some(q) = super::venue_sell_for::quoting(&self.p, &req.cash, req.side)? {
-            return Box::pin(super::venue_sell_for::resolve(&self.p, &q, req, p)).await;
+        if super::venue_sell_for::is(&self.p, &req.cash) {
+            return Box::pin(super::venue_sell_for::resolve(&self.p, req, p)).await;
         }
         let work = async {
             let resolved = match resolve::trade(&self.p, req.clone(), p).await {
@@ -803,13 +803,14 @@ impl Venue for BscDex {
                 "Внешний исполнитель требует ранее выданное разрешение кошелька",
             ));
         }
-        let via_kyber = self.p.ctx.flag("exec.via_kyber").unwrap_or(false);
+        // Решение 770: продажа за другую валюту — всегда своим сборщиком.
+        let sold = super::venue_sell_for::quoting(&self.p, &req.cash, req.side)?;
+        let via_kyber = sold.is_none() && self.p.ctx.flag("exec.via_kyber").unwrap_or(false);
         let path = super::trade_path::of(req, via_kyber, super::best_of::enabled(&self.p.ctx));
         if path != super::trade_path::Path::Own {
             let why = "продажа не своим сборщиком (exec.via_kyber) — разрешение получит другой";
             return Err(self.p.ctx.err(ErrorCode::NotApplicable, why));
         }
-        let sold = super::venue_sell_for::quoting(&self.p, &req.cash, req.side)?;
         let (q, env) = (sold.unwrap_or_else(|| self.p.quoting()), self.p.env());
         let run = exec::preapprove::run(&q, &env, &self.p.nonces, req.clone(), horizon_s);
         scope(Class::Trade, run).await

@@ -153,7 +153,7 @@ pub async fn measure(
         return Err(add(orig, "пере-замер: выход не число"));
     };
     let seen = req.remeasure.as_ref().and_then(|r| r.tax_seen_pct);
-    let unit = super::super::place_label::quote(ctx);
+    let unit = exit_gap::sold_in(ctx, req);
     let (bound, head) = bound_text_in(exp, real, seen, &unit);
     // Решения 248, 609, 614: граница по замеру и налог той же пробы — ядру (закрыть ли монету для входа).
     let tax = reads.and_then(|r| r.tax(&res[n + 1..e], exec, &res[e + 2..]));

@@ -5,6 +5,8 @@
 //! - Только свои пулы. KyberSwap, «лучший из двух», RFQ, агрегаторы и заявки (venue.rs consider…) считают в D — в выборе их нет, причина — в Quote.pick;
 //!   маршрут такого источника в запросе — отказ, а не продажа за D.
 //! - R — только из промежуточных монет сети (К9): её пулы читаются, налог проверен. Нет — причина «добавьте … в промежуточные».
+//! - Перед отправкой — те же проверки прежних ордеров и живых подписей, что у продажи за D (settled): одна монета дважды не продаётся.
+//! - Разбор исхода (resolve) от настроек не зависит.
 //! - Бюджета прибыли для чаевых нет: он в D. Канал получает свои постоянные чаевые (channel.tip_bnb) или обмен идёт без них.
 //! - Память котировок подбора и отпечаток сигнала — про D: для R их нет (venue.rs quote_for_size, signal_epoch).
 //! - Адрес R — сама D: обычная продажа (None). Покупка за R — отказ: на DEX бот покупает за валюту сети.
@@ -51,14 +53,18 @@ pub fn quoting(p: &Parts, cash: &Cash, side: Side) -> GatewayResult<Option<Quoti
 /// exec::trade::trade, с фактом транзакции и «чем найти».
 pub(super) async fn trade(p: &Parts, q: &Quoting, req: TradeRequest) -> GatewayResult<TradeResult> {
     p.ctx.bound()?;
-    own(p, &req)?;
-    // Решение 627: прошлая покупка вошла поздно — стоп до человека, как у продажи за D.
-    super::closed::stop::late(&p.ctx, &req)?;
     let asked = req.clone();
     let env = p.env();
     let run = async {
         // Бюджет прибыли ядра — в D, а выход обмена — в R, и K адаптер не знает: чаевых от прибыли у такой продажи нет, остаются постоянные канала.
-        let work = Box::pin(crate::gateway::tip_budget::scope(None, exec::trade::trade(q, &env, &p.nonces, req)));
+        let sell = async {
+            if let Some(done) = settled(p, &req).await? {
+                return Ok(done);
+            }
+            own(p, &req)?;
+            exec::trade::trade(q, &env, &p.nonces, req).await
+        };
+        let work = Box::pin(crate::gateway::tip_budget::scope(None, sell));
         let r = super::send::legacy_tip::scope(&asked, work).await;
         exec::balance_fact::apply(&q.ctx, &q.tokens, r).await
     };
@@ -67,12 +73,31 @@ pub(super) async fn trade(p: &Parts, q: &Quoting, req: TradeRequest) -> GatewayR
     r
 }
 
-/// Исход продажи за R с неизвестным исходом: контекст разбора несёт адреса токенов, поэтому механизм прежний. None — пока нет. Ошибки: как у resolve::trade.
-pub(super) async fn resolve(p: &Parts, q: &Quoting, req: TradeRequest, pend: &PendingRef) -> GatewayResult<Option<TradeResult>> {
+/// Прежние ордера, как у продажи за D (venue.rs trade_logs), в том же порядке: исход прежнего внешнего ордера этой сделки, монета не под живой подписью другой,
+/// подпись Hanji, стоп после поздно вошедшей покупки (решение 627). Some — ордер уже исполнен, второй продажи нет. Ошибки: исход не решён, монета занята, стоп.
+async fn settled(p: &Parts, req: &TradeRequest) -> GatewayResult<Option<TradeResult>> {
+    if let Some(done) = super::ext_source::trade::prior(p, req).await? {
+        return Ok(Some(done));
+    }
+    if let Some(done) = super::hanji::execute::prior(p, req).await? {
+        return Ok(Some(done));
+    }
+    super::closed::stop::late(&p.ctx, req).map(|()| None)
+}
+
+/// Продажа за валюту R ли это — по самому запросу: без настроек и списка монет (их может не быть сразу после перезапуска). Адрес — расчётная монета площадки —
+/// обычная продажа. Ошибок нет.
+pub(super) fn is(p: &Parts, cash: &Cash) -> bool {
+    matches!(cash, Cash::Token(x) if p.tokens.usdt(&p.ctx).ok() != Some(x.1))
+}
+
+/// Исход продажи за R с неизвестным исходом. Настройки не нужны: адреса, знаки и подписи — в контексте разбора, поэтому R, убранная из промежуточных монет,
+/// разбору не мешает. None — пока нет. Ошибки: как у resolve::trade.
+pub(super) async fn resolve(p: &Parts, req: TradeRequest, pend: &PendingRef) -> GatewayResult<Option<TradeResult>> {
     p.ctx.bound()?;
     let work = async {
         match resolve::trade(p, req, pend).await? {
-            Some(t) => exec::balance_fact::apply(&q.ctx, &q.tokens, Ok(t)).await.map(Some),
+            Some(t) => exec::balance_fact::apply(&p.ctx, &p.tokens, Ok(t)).await.map(Some),
             None => Ok(None),
         }
     };

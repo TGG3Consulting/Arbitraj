@@ -13,7 +13,9 @@ use arb::core::Core;
 use arb::core::cash_accepted::Accepted;
 use arb::core::cash_return_state::UsdtReturn;
 use arb::core::deal::{Deal, Step};
+use arb::core::deal_cash::DealCash;
 use arb::core::deal_group::DealGroup;
+use arb::core::proceeds_ledger::CashPart;
 use arb::core::types::*;
 use arb::gateway::contract::*;
 use arb::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
@@ -104,6 +106,38 @@ pub async fn core(bot: &Bot, name: &str, new_base: bool) -> (Core, Purse) {
     (core, purse)
 }
 
+/// Бот Ethereum (валюта сети USDT), обе биржи — со списком USDT, USDC; K(USDC) = 0,5 — число человека; адрес USDC — из записанных ответов бирж.
+pub async fn two(name: &str) -> (Core, Purse) {
+    let bot = crate::multicur_net_common::ETHEREUM;
+    let (core, purse) = core(&bot, name, true).await;
+    for id in ["bingx", "mexc"] {
+        let at = || Scope::Venue(id.into());
+        set(&core, "venue.quote_list", at(), json!(["USDT", "USDC"])).await;
+        set(&core, "venue.quote_k_manual", at(), json!(true)).await;
+        set(&core, "venue.quote_k", at(), json!(["USDC 0.5"])).await;
+    }
+    arb::core::cash_rate_job::start(&core).await;
+    for _ in 0..500 {
+        if core.inner.cash_rates.all().len() == 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert!(arb::core::cash_rate::unit(&core, "USDT", false).is_some(), "список валют виден ядру");
+    let chain = Some(bot.chain());
+    let quote = [(v("bingx"), "USDC".to_string().into()), (v("mexc"), "USDC".to_string().into())].into();
+    let addr = arb::core::registry_build::usdt_address_in(&core.inner.networks.read().unwrap(), &quote, chain.as_ref(), "USDC").unwrap();
+    core.inner.cash_addr.write().unwrap().insert((chain, "USDC".into()), addr);
+    (core, purse)
+}
+
+/// USDC сети бота стенда two.
+pub fn usdc(core: &Core) -> Asset {
+    let chain = Some(crate::multicur_net_common::ETHEREUM.chain());
+    let contract = core.inner.cash_addr.read().unwrap().get(&(chain.clone(), "USDC".to_string())).copied();
+    Asset { chain, ticker: "USDC".into(), contract }
+}
+
 /// Монета сделок стенда.
 pub fn coin(chain: Option<ChainId>) -> Asset {
     Asset { ticker: "XCOIN".into(), chain, contract: Some("0x00000000000000000000000000000000000077a0".parse().unwrap()) }
@@ -151,6 +185,26 @@ pub fn group(id: &str, from: &str, amount: &str, cur: Option<&str>) -> Box<DealG
     g.wait = Some((v(from), d(amount)));
     g.cur = cur.map(Into::into);
     Box::new(g)
+}
+
+/// Продана на `at` за `sums` (валюта, сумма), остановлена до K.
+pub fn waits_k(id: &str, dir: Direction, at: &str, sums: &[(&str, &str)]) -> Deal {
+    let mut x = deal(id, dir, vec![]);
+    x.step = Step::Halted;
+    x.cash = Some(Box::new(DealCash {
+        unit: "USDT".into(),
+        buy: "USDT".into(),
+        k: vec![],
+        main: vec![],
+        sell: "USDC".into(),
+        dex_out: None,
+        back: None,
+        unpriced: Decimal::ZERO,
+        closing: Some("продано".into()),
+    }));
+    let part = |(cur, sum): &(&str, &str)| CashPart { venue: v(at), quote: (*cur).into(), raw: d(sum), ledger: Decimal::ZERO, unpriced: d(sum) };
+    x.cash_parts = sums.iter().map(part).collect();
+    x
 }
 
 /// Сделки сохранены — в памяти и базе.

@@ -635,3 +635,138 @@ async fn return_without_net_currency_is_counted() {
     assert_eq!(out.unwrap_err().code, ErrorCode::InsufficientBalance);
     assert_eq!(posts, 0);
 }
+
+/// Решение 770, П5.1: KuCoin с двумя валютами — 500 USDT (основная) и 100 USDC.
+async fn two_currencies(p: &Path) -> (Core, Arc<Spot>) {
+    let core = start(p).await;
+    for (name, val) in [("venue.quote_asset", json!("USDT")), ("venue.quote_list", json!(["USDT", "USDC"]))] {
+        core.inner.deps.settings.set(name, Scope::Venue("kucoin".into()), Some(val), "test").await.unwrap();
+    }
+    let venue = Arc::new(Spot {
+        id: "kucoin",
+        balance: std::sync::Mutex::new(500.into()),
+        second: std::sync::Mutex::new(Some(100.into())),
+        ..Spot::default()
+    });
+    core.inner.deps.gw.register(venue.clone()).await;
+    (core, venue)
+}
+fn for_usdc(id: &str, cap: i64) -> TradeRequest {
+    TradeRequest { venue: VenueId("kucoin".into()), cash: crate::core::types::Cash::Named("USDC".into()), ..buy(id, cap) }
+}
+fn for_usdt(id: &str, cap: i64) -> TradeRequest {
+    TradeRequest { venue: VenueId("kucoin".into()), ..buy(id, cap) }
+}
+/// Брони базы: (сделка, валюта, предел).
+async fn claims(core: &Core) -> Vec<(String, String, String)> {
+    let read = |c: &mut rusqlite::Connection| {
+        let mut q = c.prepare("SELECT deal, json_extract(bucket,'$[2]'), cap FROM cex_funds ORDER BY deal")?;
+        q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<Vec<_>>>()
+    };
+    core.inner.deps.db.ledger().read(read).await.unwrap()
+}
+/// Покупка X/USDC с неизвестным исходом держит 60 USDC: вторая на те же деньги отказана, деньги другой валюты не трогает и не занимает — и
+/// после перезапуска; возврат USDC вычитается из USDC, возврат USDT — из USDT.
+#[tokio::test]
+async fn kucoin_buy_in_second_currency() {
+    let p = dir();
+    let row = |deal: &str, cur: &str, cap: &str| (deal.to_string(), cur.to_string(), cap.to_string());
+    let no = |r: GatewayResult<TradeResult>| r.unwrap_err().code;
+    let venue = {
+        let (core, venue) = two_currencies(&p).await;
+        *venue.unknown.lock().unwrap() = true;
+        assert_eq!(no(mixed(&core, venue.clone(), for_usdc("first", 60)).await), ErrorCode::OutcomeUnknown);
+        assert_eq!(claims(&core).await, [row("first", "USDC", "60")]);
+        *venue.unknown.lock().unwrap() = false;
+        assert_eq!(no(order(&core, venue.clone(), for_usdc("same-money", 60), 1, false).await), ErrorCode::InsufficientBalance);
+        // 500 USDT броня в USDC не занимает; больше, чем есть USDT, чужими USDC не покрыть.
+        assert_eq!(no(order(&core, venue.clone(), for_usdt("too-much", 501), 1, false).await), ErrorCode::InsufficientBalance);
+        order(&core, venue.clone(), for_usdt("main", 500), 1, false).await.unwrap();
+        assert_eq!(claims(&core).await, [row("first", "USDC", "60"), row("main", "USDT", "500")]);
+        venue
+    };
+    let core = start(&p).await;
+    assert_eq!(no(order(&core, venue.clone(), for_usdc("after-restart", 41), 1, false).await), ErrorCode::InsufficientBalance);
+    order(&core, venue.clone(), for_usdc("rest", 40), 1, false).await.unwrap();
+    assert_eq!(venue.posts.load(Ordering::SeqCst), 3);
+}
+/// Возврат в своей валюте занимает её и на пути с бронью.
+#[tokio::test]
+async fn kucoin_return_holds_its_currency() {
+    use crate::core::{cash_return_state::UsdtReturn, deal::{Deal, Step}, types::Direction};
+    let (core, venue) = two_currencies(&dir()).await;
+    let (at, to) = (venue.id(), VenueId("bingx".into()));
+    let dir = Direction { asset: buy("x", 1).asset, buy_on: to.clone(), sell_on: at.clone(), buy_cash: crate::core::types::Cash::Base, sell_cash: crate::core::types::Cash::Base };
+    let mut d = Deal::new("sold".into(), dir, json!({}), Decimal::ZERO);
+    d.step = Step::Selling;
+    d.usdt_return = Some(UsdtReturn::Pending { amount: 30.into(), from: at, to, cur: Some("USDC".into()), no: None, unasked: false });
+    crate::core::persist::save_deal(&core.inner.deps.db, &d).await.unwrap();
+    assert_eq!(mixed(&core, venue.clone(), for_usdc("x", 71)).await.unwrap_err().code, ErrorCode::InsufficientBalance);
+    mixed(&core, venue.clone(), for_usdc("x", 70)).await.unwrap();
+    mixed_as(&core, venue.clone(), for_usdt("y", 500)).await.unwrap();
+}
+/// mixed со своим внешним ключом: вторая покупка того же ядра.
+async fn mixed_as(core: &Core, spot: Arc<Spot>, req: TradeRequest) -> GatewayResult<TradeResult> {
+    let key = format!("mixed-{}", req.deal_id);
+    let sent = intent::Request::Order(Box::new(req.clone()));
+    intent::scope(&core.inner.deps.db, &key, sent, order(core, spot, req, 1, true)).await
+}
+/// Запись открытия — валюта пары и предел по её цене; до 770 здесь была бы основная валюта биржи. Сверка подписанта знает её же.
+#[tokio::test]
+async fn kucoin_cap_is_own_price() {
+    use crate::core::{deal::Deal, types::Direction};
+    let (core, venue) = two_currencies(&dir()).await;
+    *venue.fee_rate.lock().unwrap() = Decimal::new(1, 3);
+    let mut req = for_usdc("own", 10);
+    req.worst_price = crate::core::types::OwnPx::for_test(Decimal::new(2, 0));
+    let dir = Direction { asset: req.asset.clone(), buy_on: venue.id(), sell_on: VenueId("bsc_dex".into()), buy_cash: req.cash.clone(), sell_cash: crate::core::types::Cash::Base };
+    let mut d = Deal::new("own".into(), dir, json!({"size": {"budget": "10"}}), Decimal::ZERO);
+    opening(&core, &mut d, req.qty, req.worst_price, 1.into()).await;
+    let saved: crate::storage::cex_funds_watch::Opening = serde_json::from_value(d.plan[OPENING].clone()).unwrap();
+    assert_eq!((saved.currency.as_str(), saved.cap), ("USDC", Decimal::new(2002, 2)));
+    crate::core::ledger::save(&core, &d).await;
+    order(&core, venue.clone(), req, 1, false).await.unwrap();
+    // Та же сделка просит другую валюту, чем записано при открытии, — ордера нет.
+    let other = TradeRequest { deal_id: "own".into(), ..for_usdt("own", 10) };
+    assert_eq!(order(&core, venue.clone(), other, 2, false).await.unwrap_err().code, ErrorCode::NotConfigured);
+    assert_eq!(venue.posts.load(Ordering::SeqCst), 1);
+}
+/// База прежней сборки: индекс брони — под старым именем и со старым условием. Новая сборка ставит свой, снимает старый, прежние брони и
+/// возвраты видны; откат: прежняя сборка создаёт свой индекс и читает те же обязательства, брони не удвоены и не потеряны.
+#[tokio::test]
+async fn kucoin_buy_on_previous_build_db() {
+    const PREV: &str = include_str!("../../tests/data/multicur_770/cex_funds_held_prev.sql");
+    fn indexes(c: &rusqlite::Connection) -> rusqlite::Result<Vec<String>> {
+        let mut q = c.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name LIKE 'cex_funds_held%' ORDER BY name")?;
+        q.query_map([], |r| r.get(0))?.collect()
+    }
+    let p = dir();
+    let venue = {
+        let (core, venue) = two_currencies(&p).await;
+        *venue.unknown.lock().unwrap() = true;
+        mixed(&core, venue.clone(), for_usdc("first", 60)).await.unwrap_err();
+        *venue.unknown.lock().unwrap() = false;
+        let previous = |c: &rusqlite::Connection| {
+            c.execute_batch(&format!("DROP INDEX {}; CREATE INDEX cex_funds_held_deals ON core_state(id) WHERE {PREV}", funds::HOLD_INDEX))?;
+            indexes(c)
+        };
+        assert_eq!(core.inner.deps.db.ledger().write(move |c| previous(c)).await.unwrap(), ["cex_funds_held_deals"]);
+        venue
+    };
+    let core = start(&p).await;
+    let ledger = core.inner.deps.db.ledger();
+    assert_eq!(ledger.read(|c| indexes(c)).await.unwrap(), [funds::HOLD_INDEX]);
+    let before = claims(&core).await;
+    assert_eq!(before.len(), 1);
+    assert_eq!(order(&core, venue.clone(), for_usdc("again", 60), 1, false).await.unwrap_err().code, ErrorCode::InsufficientBalance);
+    order(&core, venue.clone(), for_usdc("next", 40), 1, false).await.unwrap();
+    // Откат: прежняя сборка при запуске создаёт свой индекс; её чтение с INDEXED BY идёт рядом с новым.
+    let back = |c: &rusqlite::Connection| {
+        c.execute_batch(&format!("CREATE INDEX IF NOT EXISTS cex_funds_held_deals ON core_state(id) WHERE {PREV}"))?;
+        c.prepare(&format!("SELECT count(*) FROM core_state INDEXED BY cex_funds_held_deals WHERE {PREV}"))?.query_row([], |r| r.get::<_, i64>(0))?;
+        indexes(c)
+    };
+    assert_eq!(ledger.write(move |c| back(c)).await.unwrap(), ["cex_funds_held_deals", funds::HOLD_INDEX]);
+    let after = claims(&core).await;
+    assert_eq!(after.iter().filter(|x| x.0 == "first").collect::<Vec<_>>(), before.iter().collect::<Vec<_>>());
+}

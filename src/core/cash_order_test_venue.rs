@@ -20,6 +20,8 @@ pub(super) struct Spot {
     pub posts: AtomicUsize,
     pub reads: AtomicUsize,
     pub balance: Mutex<Decimal>,
+    /// Решение 770, П5.1: вторая валюта счёта (USDC) — свободно; None — счёт в одной валюте.
+    pub second: Mutex<Option<Decimal>>,
     pub fee_rate: Mutex<Decimal>,
     pub account: Mutex<String>,
     pub witnessed: Mutex<Vec<Booked>>,
@@ -36,6 +38,7 @@ impl Default for Spot {
             posts: 0.into(),
             reads: 0.into(),
             balance: Mutex::new(100.into()),
+            second: Mutex::new(None),
             fee_rate: Mutex::new(Decimal::ZERO),
             account: Mutex::new("original-uid".into()),
             witnessed: Default::default(),
@@ -52,6 +55,13 @@ impl Spot {
             venue: self.id().0,
             account: self.account.lock().unwrap().clone(),
             currency: self.currency.into(),
+        }
+    }
+    /// Счёт валюты `c`: вторая — если она есть, иначе — единственная, как спросили бы любую.
+    fn purse(&self, c: &str) -> (Bucket, Decimal) {
+        match *self.second.lock().unwrap() {
+            Some(free) if c == "USDC" => (Bucket { currency: c.into(), ..self.bucket() }, free),
+            _ => (self.bucket(), *self.balance.lock().unwrap()),
         }
     }
     fn fill(&self, req: TradeRequest) -> TradeResult {
@@ -97,22 +107,23 @@ impl Venue for Spot {
             .cash_opening_cap(&r.asset.ticker, c, p.sent_qty.unwrap(), r.worst_price.get())
             .unwrap())
     }
-    async fn cash_identity(&self, _: &str) -> GatewayResult<Bucket> {
+    async fn cash_identity(&self, c: &str) -> GatewayResult<Bucket> {
         self.reads.fetch_add(1, Ordering::SeqCst);
-        Ok(self.bucket())
+        Ok(self.purse(c).0)
     }
     async fn cash_balance(
         &self,
         r: &TradeRequest,
         _: &PendingRef,
-        _: &str,
+        c: &str,
     ) -> GatewayResult<(Cut, Decimal)> {
         self.reads.fetch_add(1, Ordering::SeqCst);
+        let (bucket, free) = self.purse(c);
         Ok((
             Cut {
-                bucket: self.bucket(),
+                bucket,
                 epoch: 0,
-                free: *self.balance.lock().unwrap(),
+                free,
                 booked: self.witnessed.lock().unwrap().clone(),
             },
             r.qty * r.worst_price.get(),

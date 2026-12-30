@@ -19,7 +19,7 @@ src/core/cycle_fact.rs | filled | 1 | 4 | круг: деньги — курсо�
 src/core/cycle_fact.rs | spend | 0 | 4 | круг: газ и чаевые — курсом круга
 src/core/cycle_fact_flash.rs | enter | 0 | 3 | круг: деньги — курсом круга
 src/core/deal_book.rs | spend | 0 | 1 | в D: сумму переводит вызывающий: fills.rs, deal_gas.rs
-src/core/deal_cash/fact.rs | bought | 1 | 1 | в D: вложено; K нет — сырая сумма ждёт в снимке
+src/core/deal_cash/fact.rs | bought | 2 | 1 | в D: вложено; K нет — сырая сумма ждёт в снимке, без снимка — названа в пометке
 src/core/deal_cash/fact.rs | fill_price | 2 | 0 | в D: перевод цены исполнения
 src/core/deal_cash/fact.rs | net_value | 1 | 0 | в D: выручка за вычетом комиссий; без снимка — одна валюта
 src/core/deal_cash/fact.rs | price_at | 2 | 0 | в D: перевод цены покупки в валюту пары места

@@ -268,3 +268,100 @@ async fn ordinary_trade_future_excludes_rpc_and_receipt_state() {
 
 #[path = "route_archive_tests.rs"]
 mod route_archive_tests;
+
+/// То же, ордер ИСПОЛНЕН: новый запрос за другую валюту второй раз не продаёт и получает факт в валюте ордера. Ордер — записанный; исполнение, код контрактов и
+/// ответы узла СОСТАВЛЕНЫ по событиям реактора (cash.rs): записи исполнения нашего ордера нет.
+#[tokio::test]
+async fn filled_order_is_given_in_its_own_currency() {
+    use super::{assets::AssetCode, cash::{Delivery, Fill, FillData}, profile::Role};
+    use crate::venues::bsc_dex::node::abi::IERC20;
+    use alloy::sol_types::SolEvent;
+    use alloy_primitives::{Address, U256, keccak256};
+    use axum::{Json, Router, routing::post};
+    let mut m = marker();
+    let runtime = keccak256([0x60]);
+    let (input, output) = (m.ticket.req.input, m.ticket.req.output);
+    let exact = |address| AssetCode::Exact(Role { address, runtime });
+    (m.ticket.cfg.input, m.ticket.cfg.output) = (exact(input), exact(output));
+    let c = &mut m.ticket.cfg.p;
+    for role in [&mut c.router, &mut c.implementation, &mut c.permit, &mut c.v1, &mut c.v3] {
+        role.runtime = runtime;
+    }
+    let (router, implementation, permit, v1) = (c.router.address, c.implementation.address, c.permit.address, c.v1.address);
+    let (t, owner, filler) = (m.terms().unwrap(), m.ticket.req.owner, Address::repeat_byte(0xf1));
+    let (hash, block) = (B256::repeat_byte(0x71), 105u64);
+    let id = |n: u64| if n == 99 { B256::repeat_byte(7) } else { keccak256(format!("pcsx-paid-{n}")) };
+    let pay = |token: Address, from: Address, to: Address, value: U256| (token, IERC20::Transfer { from, to, value }.encode_log_data());
+    let outputs = vec![Delivery { token: output, amount: t.quoted_output, recipient: owner }];
+    let events = [
+        (router, Fill { orderHash: t.order_hash, filler, swapper: owner, nonce: t.nonce }.encode_log_data()),
+        pay(input, owner, filler, t.maximum_input),
+        pay(output, filler, owner, t.quoted_output),
+        (router, FillData { orderHash: t.order_hash, inputToken: input, inputAmount: t.maximum_input, outputs }.encode_log_data()),
+    ];
+    let logs: Vec<Value> = events.iter().enumerate().map(|(i, (at, x))| json!({"address": at, "topics": x.topics(), "data": x.data, "blockNumber": format!("{block:#x}"),
+        "blockHash": id(block), "transactionHash": hash, "transactionIndex": "0x0", "logIndex": format!("{i:#x}"), "removed": false})).collect();
+    let profiles: Value = serde_json::from_str(include_str!("../../../../tests/data/first_run_dex_2026-11-26/pancakex_profiles.json")).unwrap();
+    let domain = profiles["base"]["permit_domain"].clone();
+    let time = t.deadline - 60;
+    let answer = move |Json(q): Json<Value>| {
+        let (logs, domain) = (logs.clone(), domain.clone());
+        async move {
+            let p = &q["params"];
+            let result = match q["method"].as_str().unwrap() {
+                "eth_chainId" => json!("0x2105"),
+                "eth_blockNumber" => json!("0x6e"),
+                "eth_getBlockByNumber" => {
+                    let n = p[0].as_str().and_then(|s| u64::from_str_radix(s.trim_start_matches("0x"), 16).ok()).unwrap_or(110);
+                    json!({"hash": id(n), "number": format!("{n:#x}"), "timestamp": format!("{time:#x}"), "parentHash": id(n - 1), "transactions": [hash]})
+                }
+                "eth_getCode" => json!("0x60"),
+                "eth_getStorageAt" if p[0] == json!(router) => json!(implementation.into_word()),
+                "eth_getStorageAt" => json!(B256::ZERO),
+                // Роли роутера и Permit2 — по первым байтам вызова.
+                "eth_call" => {
+                    let data = p[0]["data"].as_str().unwrap().to_string();
+                    let is = |name: &str| data.starts_with(&alloy_primitives::hex::encode_prefixed(&keccak256(name)[..4]));
+                    if is("DOMAIN_SEPARATOR()") {
+                        domain
+                    } else if is("permit2()") {
+                        json!(permit.into_word())
+                    } else if is("exclusiveDutchReactor()") {
+                        json!(v1.into_word())
+                    } else {
+                        panic!("лишний вызов {data}")
+                    }
+                }
+                "eth_getLogs" if p[0]["topics"][0] == json!(Fill::SIGNATURE_HASH) => json!([logs[0]]),
+                "eth_getLogs" => json!([]),
+                "eth_getTransactionByHash" => json!({"hash": hash, "from": filler, "blockHash": id(block), "nonce": "0x1"}),
+                "eth_getTransactionReceipt" => json!({"transactionHash": hash, "blockHash": id(block), "blockNumber": format!("{block:#x}"), "transactionIndex": "0x0",
+                    "status": "0x1", "from": filler, "to": router, "gasUsed": "0x1", "effectiveGasPrice": "0x1", "l1Fee": "0x0", "logs": logs}),
+                x => panic!("лишний запрос {x}"),
+            };
+            Json(json!({"jsonrpc": "2.0", "id": q["id"], "result": result}))
+        }
+    };
+    let sock = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/", sock.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(sock, Router::new().route("/", post(answer))).await.unwrap() });
+    let dir = directory("pancakex-paid-filled", 8453);
+    let p = parts(&dir, 8453, owner).await;
+    for (key, value) in [("dex.evm_chain_id", json!(8453)), ("dex.chain", json!("base")), ("bsc.node_http_url", json!(url)), ("bsc.node_http_rps", json!(1000)), ("send.deposit_confirmations", json!(1))] {
+        set(&p, key, value).await;
+    }
+    for (key, value) in [("http.timeout_ms", 3000), ("http.body_idle_ms", 5000), ("http.total_ms", 8000), ("http.max_body_bytes", 2_000_000)] {
+        p.ctx.settings.set(key, Scope::Global, Some(json!(value)), "test").await.unwrap();
+    }
+    let r = request(&p, &m);
+    (m.key, m.account) = (ledger::identity(&p.ctx, &r).unwrap(), p.ctx.account.clone().unwrap());
+    let db = p.ctx.journal.db();
+    let writing = db.ledger().orders.pancakex.begin(8453, &m.key).unwrap();
+    intent::scope(db, &m.key, intent::Request::Order(Box::new(r.clone())), intent::before_send(&m.pending())).await.unwrap();
+    writing.recorded();
+    assert!(m.reserve(db, &m.terms().unwrap()).await.unwrap());
+    let other = crate::core::types::Cash::Token(Box::new(("X".into(), Address::repeat_byte(7))));
+    let done = prior(&p, &TradeRequest { cash: other, ..r }).await.unwrap().unwrap();
+    assert!(done.filled_qty > Decimal::ZERO && done.avg_price > Decimal::ZERO && done.request.cash.is_base(), "{:?}", done.request.cash);
+    assert_eq!(done.venue_ref, hash.to_string());
+}

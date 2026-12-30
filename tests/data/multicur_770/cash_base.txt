@@ -26,6 +26,7 @@ src/core/manual_gas.rs | probe | 1 | постоянно: газ продажи �
 src/core/manual_own/left.rs | line | 1 | заменит П7.3
 src/core/manual_own/sold.rs | sold_manually | 1 | заменит П7.3: ввод человека — в монете площадки
 src/core/manual_price.rs | scenario_for | 3 | заменит П7.3
+src/core/deal_cash/fact.rs | value | 1 | постоянно: без снимка валют сумма берётся как есть только у основной
 src/core/manual_price/near.rs | book | 1 | заменит П7.3
 src/core/manual_relay_targets.rs | targets_for | 1 | заменит П7.2
 src/core/market_state.rs | apply | 1 | постоянно: список tickers события — пары к основной валюте

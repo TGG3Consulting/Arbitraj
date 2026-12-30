@@ -331,6 +331,7 @@ fn closed_r_stops_before_order() {
         set(&t.core, "risk.auto_resume_check_s", Scope::Global, json!(60)).await;
         for id in ["bingx", "mexc", "bsc_dex"] {
             set(&t.core, "risk.max_errors_in_row", Scope::Venue(id.into()), json!(100)).await;
+            set(&t.core, "venue.symbols_stale_s", Scope::Venue(id.into()), json!(3600)).await;
             set(&t.core, "venue.networks_poll_ms", Scope::Venue(id.into()), json!(3_600_000)).await;
         }
         t.core.inner.risk.lock().unwrap().mode = arb::core::risk::Mode::Running;
@@ -401,5 +402,20 @@ fn net_of_usdc_has_its_own_rates() {
         let Some(Gross::Sell { rate: got, .. }) = tips.expect("бюджет").planned_gross else { panic!("продажа") };
         assert_eq!(got, deal.cash.unwrap().to_unit(&way.sell_on, "USDT", Decimal::ONE).unwrap());
         assert_eq!(got.round_dp(12), rate.round_dp(12));
+    });
+}
+
+/// План продаёт за USDC, а курсов у него нет: выход симуляции не переводится один к одному — отказ до покупки (судья, С3).
+#[test]
+fn presell_without_rates_is_refused() {
+    big(async {
+        let (t, way) = two("sale-bare", "1.0170").await;
+        let mut p = planned(&t, &way).await;
+        p.direction.sell_cash = Cash::Token(Box::new(("USDC".into(), t.asset("USDC").contract.unwrap())));
+        p.cash = None;
+        t.presell("1.0120");
+        let why = precheck_sell::check(&t.core, &way, p).await.unwrap_err();
+        assert!(why.contains("продажа за USDC: у плана нет курсов"), "{why}");
+        assert_eq!(t.presold().len(), 1);
     });
 }

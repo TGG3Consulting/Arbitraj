@@ -216,7 +216,7 @@ async fn filled_order_is_given_in_its_own_currency() {
                     json!({"hash": block_hash, "number": format!("{block:#x}"), "timestamp": "0x1", "transactions": all})
                 }
                 "eth_getCode" => code,
-                "eth_getLogs" => row["receipt"]["logs"].clone(),
+                "eth_getLogs" => json!(row["receipt"]["logs"].as_array().unwrap().iter().filter(|l| l["address"] == q["params"][0]["address"]).collect::<Vec<_>>()),
                 "eth_getTransactionByHash" => {
                     let mut x = row["transaction"].clone();
                     (x["hash"], x["nonce"]) = (json!(hash), json!("0x1"));

@@ -11,7 +11,6 @@ mod multicur_pairs_common;
 
 use arb::core::types::{Asset, Side, TradeRequest, VenueId, WithdrawRequest};
 use arb::gateway::errors::ErrorCode;
-use arb::gateway::order_proof::OrderProof;
 use arb::settings::value::Scope;
 use band_688_common as bench;
 use multicur_pairs_common::{BASE, MULTI, Shop, coin, named, other_id, pair, shop, swap, three, wire};
@@ -176,25 +175,31 @@ async fn prepared_order_asks_nothing_more() {
     }
 }
 
-/// Сроки — таблица 6.6 проекта: окно, опережение часов, память ID. Биржа, где сроки не подтверждены, — без значения.
+/// Сроки — таблица 6.6 проекта, в миллисекундах числами: окно, опережение часов, память ID. Биржа, где сроки не подтверждены, — без значения.
 #[tokio::test]
 async fn proof_table_matches_docs() {
     for v in MULTI {
         let e = bench::env("770-proof", v, None, None).await;
-        let want = match v {
-            "binance" => Some((60, 60, 90 * 24)),
-            "bingx" => Some((5, 5, 2)),
-            // venue.recv_window_ms стенда — 5000.
-            "bybit" => Some((5, 1, 24)),
-            "htx" => Some((5 * 60, 5 * 60, 2)),
-            "kucoin" => Some((60, 60, 48)),
-            "mexc" => Some((60, 60, 7 * 24)),
-            "okx" => Some((30, 30, 2)),
+        let want: Option<[u64; 3]> = match v {
+            // 60 с и 90 дней.
+            "binance" => Some([60_000, 60_000, 7_776_000_000]),
+            // 5 с и 2 часа.
+            "bingx" => Some([5_000, 5_000, 7_200_000]),
+            // venue.recv_window_ms стенда — 5000; метка — 1 с вперёд; 24 часа.
+            "bybit" => Some([5_000, 1_000, 86_400_000]),
+            // 5 минут и 2 часа.
+            "htx" => Some([300_000, 300_000, 7_200_000]),
+            // 60 с и 2 дня.
+            "kucoin" => Some([60_000, 60_000, 172_800_000]),
+            // 60 с и 7 дней.
+            "mexc" => Some([60_000, 60_000, 604_800_000]),
+            // 30 с и 2 часа.
+            "okx" => Some([30_000, 30_000, 7_200_000]),
             // Сроки не подтверждены страницей или второго чтения ещё нет — решает человек.
             "bitget" | "gate" | "kraken" | "phemex" | "poloniex" | "xt" => None,
             _ => unreachable!("{v}"),
         };
-        assert_eq!(bench::venue(&e, v).order_proof(), want.map(|(w, l, m)| OrderProof::new(w, l, m)), "{v}");
+        assert_eq!(bench::venue(&e, v).order_proof().map(|p| [p.window_ms, p.lead_ms, p.memory_ms]), want, "{v}");
     }
 }
 
@@ -218,6 +223,12 @@ async fn prepared_quantity_is_rounded() {
     assert!(req.qty < asked && Some(req.qty) == found.sent_qty, "{}", req.qty);
     let _ = s.x.trade(req.clone()).await;
     assert!(s.orders()[0].contains(&format!("\"amount\":\"{}\"", req.qty.normalize())), "{}", s.orders()[0]);
+}
+
+/// «w», 9 цифр метки попытки и только потом номер сделки: обрезка по длине метку не съест.
+fn attempt_first(id: &str) -> bool {
+    let (mark, deal) = id.split_at(10);
+    mark.starts_with('w') && mark[1..].bytes().all(|b| b.is_ascii_digit()) && deal.trim_start_matches('_').starts_with("2026123012")
 }
 
 /// ID вывода второй части возврата длиннее на два знака (проект 6.8): у каждой биржи со своим ID вывода он не длиннее её предела, а метка попытки цела. Phemex
@@ -256,8 +267,8 @@ async fn relay_id_fits_every_exchange() {
         let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
         let from = all[..at].rfind(|c| !word(c)).unwrap() + 1;
         let id: String = all[from..].chars().take_while(|c| word(*c)).collect();
-        assert!(id.len() <= max && id[1..10].bytes().all(|b| b.is_ascii_digit()) && id.starts_with('w'), "{v}: {id}");
+        assert!(id.len() <= max && attempt_first(&id), "{v}: {id}");
     }
     let id = arb::venues::htx::order_rules::client_oid('w', deal, arb::venues::htx::transfers::MAX_WITHDRAW_CID);
-    assert!(id.len() <= 32 && id[1..10].bytes().all(|b| b.is_ascii_digit()), "{id}");
+    assert!(id.len() <= 32 && attempt_first(&id), "{id}");
 }

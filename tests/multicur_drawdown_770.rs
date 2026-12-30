@@ -10,7 +10,6 @@ mod multicur_money_common;
 mod multicur_net_common;
 mod t533_common;
 
-use arb::core::cash_return_state::{Swap, UsdtReturn};
 use arb::core::deal::{Deal, Step};
 use arb::core::deal_cash::{DealCash, Rate};
 use arb::core::drawdown::Snap;
@@ -141,63 +140,6 @@ fn sum_of_currencies() {
         assert_eq!((s.own_usd, s.own), (d("122"), vec![("a1".into(), d("50")), ("a2".into(), d("72"))]));
         assert_eq!(s.foreign, [("b1".into(), d("24")), ("b2".into(), d("30")), ("b3".to_string(), d("10"))]);
         assert_eq!(s.base_usd, d("1150") + d("122") - d("64"));
-    });
-}
-
-/// Обмен 300 USDC → USDT: отдано и получено; `wait` — ждём от отправленного ордера.
-fn swap(at: &str, from: &str, home: &str, after: bool, (given, got, wait): (&str, &str, Option<&str>)) -> UsdtReturn {
-    let step = match wait {
-        None => Swap::Ready { why: None },
-        Some(sum) => Swap::Sent {
-            req: Box::new(TradeRequest {
-                venue: v(at), asset: Asset { chain: None, ticker: "USDC".into(), contract: None }, side: Side::Sell, qty: d("1"), worst_price: OwnPx::for_test(d("0.5")),
-                deal_id: "a1".into(), route: None, exit_position: false, remeasure: None, cash: Cash::Base, client_id: Some("s1".into()),
-            }),
-            pending: Default::default(), order_id: None, expect: d(sum), at: chrono::Utc::now(), window_ms: None,
-        },
-    };
-    UsdtReturn::Converting {
-        amount: d("300"), give: "USDC".into(), take: "USDT".into(), at: v(at), from: v(from), to: v(home), cur: None, no: None, after, given: d(given), got: d(got), fee: Decimal::ZERO,
-        n: 1, step,
-    }
-}
-
-/// Обмен валют считается один раз: деньги в пути — «своё», деньги на площадке покупки (после прихода или обмен на месте) — в факте, чужие на счёте —
-/// «чужое». Слепок равен деньгам на каждом шаге обмена и в каждой валюте; затраты возврата впереди при этом не теряются.
-#[test]
-fn swap_is_counted_once() {
-    big(async {
-        let (core, purse) = two("770-draw-swap").await;
-        purse.put("bingx", "USDT", "1000");
-        limits(&core).await;
-        let plan = json!({"costs": [{"stage": arb::core::costs_types::RETURN_STAGE, "asset": "USDT", "amount": "3", "usdt": "3", "kind": "UsdtReturn"}]});
-        // Обмен 300 USDC по K 0,5 — 150 в валюте сети, сколько бы ни было уже отдано.
-        for (given, got, wait) in [("0", "0", None), ("0", "0", Some("50")), ("100", "50", None), ("100", "50", Some("100")), ("300", "150", None)] {
-            let left = d("300") - d(given);
-            let on_bingx = |yes: bool| {
-                purse.put("bingx", "USDT", &(d("1000") + if yes { d(got) } else { Decimal::ZERO }).to_string());
-                purse.put("bingx", "USDC", &(if yes { left } else { Decimal::ZERO }).to_string());
-            };
-            let mine = |at: &str, from: &str, after: bool| {
-                let mut x = deal("a1", to("bingx", DEX), vec![swap(at, from, "bingx", after, (given, got, wait))]);
-                (x.cash, x.plan) = (entry("0.5"), plan.clone());
-                x
-            };
-            for (name, x, home) in [("до вывода", mine(DEX, DEX, false), false), ("после прихода", mine("bingx", DEX, true), true), ("на месте", mine("bingx", "bingx", false), true)] {
-                on_bingx(home);
-                assert_eq!(drawdown_pending::pending_cost(&x), d("3"), "{name}: затраты впереди");
-                keep(&core, &[x]).await;
-                let s = snap(&core).await;
-                assert_eq!((s.base_usd, s.own_usd), (d("1150"), if home { Decimal::ZERO } else { d("150") }), "{name}, {given}, {wait:?}");
-            }
-            // Чужая сделка меняет свои деньги на этом счёте: слепок её не видит, и ожидаемого от ордера не вычитает.
-            on_bingx(true);
-            let mut b = deal("a1", to("mexc", "bingx"), vec![swap("bingx", "bingx", "mexc", false, (given, got, wait))]);
-            b.cash = entry("0.5");
-            keep(&core, &[b]).await;
-            let s = snap(&core).await;
-            assert_eq!((s.base_usd, s.foreign_usd), (d("1000"), d("150")), "чужое, {given}, {wait:?}");
-        }
     });
 }
 

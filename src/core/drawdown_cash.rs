@@ -162,8 +162,8 @@ impl Cash {
 
     /// Строки резерва возвратов на счёте: (сделка, сумма в D по K слепка). Ошибок нет.
     pub fn held(&self, core: &Core, pl: &Place) -> Vec<(String, Decimal)> {
-        let of = |cur: &str| super::cash_return_hold::lying(core, &pl.venue, pl.acc.as_ref(), cur);
-        let rows = self.rows.iter().flat_map(|(cur, _)| of(cur).into_iter().map(move |(id, x)| (id, cur, x)));
+        let of = |cur: &str| super::cash_return_hold::held(core, &pl.venue, pl.acc.as_ref(), cur).lines;
+        let rows = self.rows.iter().flat_map(|(cur, _)| of(cur).into_iter().map(move |(id, _, x)| (id, cur, x)));
         rows.filter_map(|(id, cur, x)| Some((id, self.to_unit(pl, cur, x).ok()?))).collect()
     }
 }

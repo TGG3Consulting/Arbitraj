@@ -1,7 +1,7 @@
 //! Файл: core/cash_return_state/doubt.rs
 //! Что делает: решение 611 — признак «перевод мог уйти» у части возврата USDT: явное поле записи, а не слова причины.
 //! - Ставится по ошибке перевода (OpError::withdraw_unsent = нет), при перезапуске посреди перевода и обрыве задачи.
-//! - Новая неудача его не снимает: Deal.usdt_doubt держит место части (площадка и номер), пока часть не «вернулись» и не «перегнано вручную».
+//! - Новая неудача его не снимает: Deal.usdt_doubt держит площадку части, пока часть не «вернулись» и не «перегнано вручную».
 //! - Площадка вывод приняла (Deal.usdt_accepted) — это в причине; new_attempt снимает запись с резерва, след остаётся здесь.
 //! - Старые записи без поля — по словам причины, как до решения 611.
 //!
@@ -13,12 +13,12 @@
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
-use crate::core::cash_return_parts::{Spot, part};
+use crate::core::cash_return_parts::get;
 use crate::core::deal::Deal;
 use crate::core::op_error::OpError;
 use crate::core::types::VenueId;
 
-use super::{Swap, UsdtReturn};
+use super::UsdtReturn;
 
 /// Просьба к человеку, когда перевод мог уйти.
 pub const CHECK: &str = "проверьте на обеих площадках, ушёл ли перевод";
@@ -38,13 +38,6 @@ pub struct Doubt {
     /// Решение 770: номер части на площадке; None — первая.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub no: Option<u32>,
-}
-
-impl Doubt {
-    /// Место части, о которой отметка. Ошибок нет.
-    fn spot(&self) -> Spot {
-        Spot { at: self.at.clone(), no: self.no }
-    }
 }
 
 /// Причина «не вернулись» и мог ли перевод уйти.
@@ -70,17 +63,16 @@ impl<'a> Why<'a> {
         Self { text, maybe: maybe(e) }
     }
 
-    /// Состояние части с этой причиной. Принимает: сумму, место части.
-    pub fn state(self, amount: Decimal, spot: impl Into<Spot>) -> UsdtReturn {
-        let Spot { at, no } = spot.into();
+    /// Состояние части с этой причиной. Принимает: сумму, где лежат.
+    pub fn state(self, amount: Decimal, at: &VenueId) -> UsdtReturn {
         UsdtReturn::NotReturned {
             result_at_failure: None,
             amount,
-            at,
+            at: at.clone(),
             why: self.text.to_string(),
             maybe_sent: Some(self.maybe),
             cur: None,
-            no,
+            no: None,
         }
     }
 }
@@ -90,56 +82,35 @@ pub fn maybe(e: &OpError) -> bool {
     e.outcome_unknown() || !e.withdraw_unsent()
 }
 
-/// Могли ли деньги части уйти, а бот не знает: перевод части «не вернулись» или ордер обмена, о котором решает человек. Ошибок нет.
+/// Мог ли уйти перевод части «не вернулись»: поле записи; у старой записи без поля — слова причины. Ошибок нет.
 pub fn maybe_sent(p: &UsdtReturn) -> bool {
-    match p {
-        UsdtReturn::Converting { step: Swap::Human { maybe_sent, .. }, .. } => *maybe_sent,
-        UsdtReturn::Converting { step: Swap::Ready { .. } | Swap::Sent { .. } | Swap::Refused { .. }, .. }
-        | UsdtReturn::NotReturned { .. }
-        | UsdtReturn::Pending { .. }
-        | UsdtReturn::Retrying { .. }
-        | UsdtReturn::Done { .. }
-        | UsdtReturn::Manual { .. } => relay_maybe_sent(p),
-    }
-}
-
-/// Мог ли уйти перевод части «не вернулись»: поле записи; у старой записи без поля — слова причины. Отметку «мог уйти» (Doubt) ставит только он:
-/// неясный ордер обмена перевода не касается. Ошибок нет.
-fn relay_maybe_sent(p: &UsdtReturn) -> bool {
     match p {
         UsdtReturn::NotReturned { maybe_sent, why, .. } => {
             maybe_sent.unwrap_or_else(|| why.contains("ушёл ли перевод") || why.contains("мог уйти"))
         }
-        UsdtReturn::Pending { .. }
-        | UsdtReturn::Retrying { .. }
-        | UsdtReturn::Converting { .. }
-        | UsdtReturn::Done { .. }
-        | UsdtReturn::Manual { .. } => false,
+        _ => false,
     }
 }
 
-/// Метка записи для второго подтверждения (0 — запись без отметки времени). Принимает: сделку, место части.
-pub fn token(d: &Deal, spot: impl Into<Spot>) -> i64 {
-    found(d, &spot.into()).map_or(0, |x| x.since_ms)
-}
-
-/// Отметка части. Ошибок нет.
-fn found<'a>(d: &'a Deal, spot: &Spot) -> Option<&'a Doubt> {
-    d.usdt_doubt.iter().find(|x| x.spot() == *spot)
+/// Метка записи для второго подтверждения (0 — запись без отметки времени). Принимает: сделку, площадку части.
+pub fn token(d: &Deal, at: &VenueId) -> i64 {
+    d.usdt_doubt.iter().find(|x| x.at == *at).map_or(0, |x| x.since_ms)
 }
 
 /// ID вывода части, принятого площадкой (текущая попытка). Ошибок нет.
-fn accepted(d: &Deal, spot: &Spot) -> Option<String> {
-    let p = part(d, spot).filter(|p| !p.finished())?;
-    crate::core::cash_accepted::sent_of(d, p).1.pop()
+fn accepted(d: &Deal, at: &VenueId) -> Option<String> {
+    let amount = match get(d, Some(at))? {
+        UsdtReturn::Pending { amount, .. } | UsdtReturn::Retrying { amount, .. } | UsdtReturn::NotReturned { amount, .. } => *amount,
+        UsdtReturn::Done { .. } | UsdtReturn::Manual { .. } => return None,
+    };
+    crate::core::cash_accepted::sent_of(d, at, amount).1.pop()
 }
 
-/// Полная причина и признак: к причине попытки — что известно о прошлых. Принимает: сделку, место части, причину. Ошибок нет.
-pub fn settle(d: &Deal, spot: impl Into<Spot>, why: Why) -> (String, bool) {
-    let spot = spot.into();
-    let old = found(d, &spot);
-    let before = old.is_some() || part(d, &spot).is_some_and(relay_maybe_sent);
-    let relay = accepted(d, &spot).or_else(|| old.and_then(|x| x.accepted.clone()));
+/// Полная причина и признак: к причине попытки — что известно о прошлых. Принимает: сделку, площадку, причину. Ошибок нет.
+pub fn settle(d: &Deal, at: &VenueId, why: Why) -> (String, bool) {
+    let old = d.usdt_doubt.iter().find(|x| x.at == *at);
+    let before = old.is_some() || get(d, Some(at)).is_some_and(maybe_sent);
+    let relay = accepted(d, at).or_else(|| old.and_then(|x| x.accepted.clone()));
     let mut text = why.text.to_string();
     if let Some(r) = &relay {
         text.push_str(&format!("; площадка вывод приняла (перевод {r})"));
@@ -152,39 +123,38 @@ pub fn settle(d: &Deal, spot: impl Into<Spot>, why: Why) -> (String, bool) {
 }
 
 /// Новая попытка снимает «вывод принят» с резерва — след остаётся. Зовётся под замком учёта, до put «идёт». Ошибок нет.
-pub fn remember(d: &mut Deal, spot: &Spot) {
-    let Some(relay) = accepted(d, spot) else {
+pub fn remember(d: &mut Deal, at: &VenueId) {
+    let Some(relay) = accepted(d, at) else {
         return;
     };
-    let cur = part(d, spot).and_then(UsdtReturn::cur).map(str::to_string);
-    entry(d, spot, cur).accepted = Some(relay);
+    entry(d, at).accepted = Some(relay);
 }
 
 /// Смена состояния части (cash_return_parts::put): закончена — признак снят; «не вернулись» — прошлый признак остаётся, метка
 /// новая; «идёт» после «мог уйти» — признак ждёт исхода. Принимает: сделку до смены, новое состояние. Ошибок нет.
 pub fn track(d: &mut Deal, state: &mut UsdtReturn) {
-    let (spot, cur) = (state.spot(), state.cur().map(str::to_string));
+    let at = state.venue().clone();
     if state.finished() {
-        return d.usdt_doubt.retain(|x| x.spot() != spot);
+        return d.usdt_doubt.retain(|x| x.at != at);
     }
-    let before = found(d, &spot).is_some() || part(d, &spot).is_some_and(relay_maybe_sent);
+    let before = d.usdt_doubt.iter().any(|x| x.at == at) || get(d, Some(&at)).is_some_and(maybe_sent);
     if let UsdtReturn::NotReturned { maybe_sent, .. } = state {
         if before {
             *maybe_sent = Some(true);
         }
         if *maybe_sent == Some(true) {
-            let x = entry(d, &spot, cur);
+            let x = entry(d, &at);
             x.since_ms = chrono::Utc::now().timestamp_millis().max(x.since_ms + 1);
         }
     } else if before {
-        entry(d, &spot, cur);
+        entry(d, &at);
     }
 }
 
-/// Отметка части; нет — новая, с валютой части.
-fn entry<'a>(d: &'a mut Deal, spot: &Spot, cur: Option<String>) -> &'a mut Doubt {
-    let i = d.usdt_doubt.iter().position(|x| x.spot() == *spot).unwrap_or_else(|| {
-        d.usdt_doubt.push(Doubt { at: spot.at.clone(), since_ms: 0, accepted: None, cur, no: spot.no });
+/// Отметка площадки; нет — новая.
+fn entry<'a>(d: &'a mut Deal, at: &VenueId) -> &'a mut Doubt {
+    let i = d.usdt_doubt.iter().position(|x| x.at == *at).unwrap_or_else(|| {
+        d.usdt_doubt.push(Doubt { at: at.clone(), since_ms: 0, accepted: None, cur: None, no: None });
         d.usdt_doubt.len() - 1
     });
     &mut d.usdt_doubt[i]

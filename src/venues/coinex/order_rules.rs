@@ -135,9 +135,9 @@ pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayR
 /// Свой ID (решение 114): новый у каждой попытки — вид операции, метка (мс, 9 цифр), номер сделки — для поиска.
 /// Возвращает: буквы, цифры, «_», «-» (алфавит client_id документации), не длиннее 32 байт. Ошибок нет.
 pub fn client_id(kind: char, deal_id: &str) -> String {
-    // Вывод — метка без повторов в процессе (решение 770); ордер — просто время, как раньше.
-    let now = if kind == 'w' { crate::gateway::attempt_ms::next() } else { chrono::Utc::now().timestamp_millis() };
-    let attempt = now.rem_euclid(1_000_000_000);
+    let attempt = chrono::Utc::now()
+        .timestamp_millis()
+        .rem_euclid(1_000_000_000);
     format!("{kind}{attempt:09}_{deal_id}")
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')

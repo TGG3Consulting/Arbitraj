@@ -17,22 +17,20 @@
 
 use rust_decimal::Decimal;
 
-use crate::core::cash_return_parts::{Spot, part};
+use crate::core::cash_return_state::UsdtReturn;
 use crate::core::deal::Deal;
 use crate::core::engine::{Core, lk};
 use crate::core::op_error::OpError;
 use crate::core::types::VenueId;
 
-use super::human_sale::{holder, main_of, sum_at};
+use super::human_sale::sum_at;
 
-/// Есть ли в деньгах этой части ввод человека (больше 0). Принимает: ядро, id сделки (None — перегон вне сделки),
-/// место части. Ошибок нет.
-pub fn at(core: &Core, deal: Option<&str>, spot: impl Into<Spot>) -> bool {
-    let spot = spot.into();
-    let main = main_of(core, &spot.at);
+/// Есть ли у сделки ввод человека (больше 0) на площадке. Принимает: ядро, id сделки (None — перегон вне сделки),
+/// площадку. Ошибок нет.
+pub fn at(core: &Core, deal: Option<&str>, v: &VenueId) -> bool {
     let deals = lk(&core.inner.deals);
     let d = deal.and_then(|id| deals.get(id));
-    d.is_some_and(|d| holder(d, &spot, &main) && sum_at(d, &spot.at) > Decimal::ZERO)
+    d.is_some_and(|d| sum_at(d, v) > Decimal::ZERO)
 }
 
 /// Ставит отметки ввода площадки: seen и, если задано, hold. Принимает: сделку, площадку, отметки. Ошибок нет.
@@ -43,29 +41,25 @@ pub fn mark(d: &mut Deal, v: &VenueId, seen: bool, hold: Option<bool>) {
     }
 }
 
-/// Отметки ввода в учёте под его замком (в базу — ближайшей записью сделки). Ошибок нет: сделки нет или ввод не в этой части (решение 770) — ничего.
-fn put(core: &Core, deal: &str, spot: &Spot, seen: bool, hold: Option<bool>) {
-    let main = main_of(core, &spot.at);
-    if let Some(d) = lk(&core.inner.deals).get_mut(deal)
-        && holder(d, spot, &main)
-    {
-        mark(d, &spot.at, seen, hold);
+/// Отметки ввода в учёте под его замком (в базу — ближайшей записью сделки). Ошибок нет: сделки нет — ничего.
+fn put(core: &Core, deal: &str, v: &VenueId, seen: bool, hold: Option<bool>) {
+    if let Some(d) = lk(&core.inner.deals).get_mut(deal) {
+        mark(d, v, seen, hold);
     }
 }
 
 /// Допуск нехватки первой попытки части с вводом: сумма перегона — вся часть (у повтора с уменьшенной суммой допуск уже
-/// взят). Принимает: ядро, сделку, место части, сумму перегона. Возвращает: допуск (0 — строго). Ошибок нет.
-pub fn slack(core: &Core, deal: Option<&str>, spot: impl Into<Spot>, amount: Decimal) -> Decimal {
-    let spot = spot.into();
-    let main = main_of(core, &spot.at);
+/// взят). Принимает: ядро, сделку, площадку, сумму перегона. Возвращает: допуск (0 — строго). Ошибок нет.
+pub fn slack(core: &Core, deal: Option<&str>, v: &VenueId, amount: Decimal) -> Decimal {
     let whole = {
         let deals = lk(&core.inner.deals);
         deal.and_then(|id| deals.get(id)).is_some_and(|d| {
-            let going = part(d, &spot).is_some_and(|p| p.moving().is_some() && p.amount() == amount);
-            going && holder(d, &spot, &main) && sum_at(d, &spot.at) > Decimal::ZERO
+            let part = crate::core::cash_return_parts::get(d, Some(v));
+            sum_at(d, v) > Decimal::ZERO
+                && matches!(part, Some(UsdtReturn::Pending { amount: a, .. }) if *a == amount)
         })
     };
-    let tol = whole.then(|| crate::core::cash_return_attempt::tolerance(core, &spot.at));
+    let tol = whole.then(|| crate::core::cash_return_attempt::tolerance(core, v));
     tol.flatten().unwrap_or_default()
 }
 
@@ -80,22 +74,21 @@ pub fn enough(have: Decimal, need: Decimal, slack: Decimal) -> bool {
 pub async fn seen(
     core: &Core,
     deal: Option<&str>,
-    spot: impl Into<Spot>,
+    v: &VenueId,
     amount: Decimal,
     r: Result<Decimal, OpError>,
 ) -> Result<Decimal, OpError> {
-    let spot = spot.into();
-    let Some(id) = deal.filter(|_| at(core, deal, &spot)) else {
+    let Some(id) = deal.filter(|_| at(core, deal, v)) else {
         return r;
     };
-    put(core, id, &spot, r.is_ok(), Some(r.is_ok()));
+    put(core, id, v, r.is_ok(), Some(r.is_ok()));
     if let Ok(got) = &r
         && *got < amount
     {
         let t = format!(
             "отправляется {got} вместо {amount}: на площадке меньше на {} {} — в пределах допуска usdt.return_tolerance_usd",
             amount - got,
-            crate::core::quote_unit::of(core, &spot.at)
+            crate::core::quote_unit::of(core, v)
         );
         note(core, id, &t).await;
     }
@@ -113,14 +106,13 @@ pub async fn note(core: &Core, deal: &str, text: &str) {
 }
 
 /// Начало попытки «Перегнать» или повтора: отметка seen снята, сделка записана в базу (И5: без записи денег не двигаем).
-/// Принимает: ядро, сделку, место части. Возвращает: был ли ввод подтверждён до попытки. Ошибки: база.
-pub async fn begin(core: &Core, deal: &str, spot: impl Into<Spot>) -> Result<bool, OpError> {
-    let spot = spot.into();
+/// Принимает: ядро, сделку, площадку части. Возвращает: был ли ввод подтверждён до попытки. Ошибки: база.
+pub async fn begin(core: &Core, deal: &str, v: &VenueId) -> Result<bool, OpError> {
     let held = {
         let deals = lk(&core.inner.deals);
-        deals.get(deal).is_none_or(|d| super::human_sale::unproven(d, &spot.at).is_zero())
+        deals.get(deal).is_none_or(|d| super::human_sale::unproven(d, v).is_zero())
     };
-    put(core, deal, &spot, false, None);
+    put(core, deal, v, false, None);
     super::human_sale::confirm(core, deal).await?;
     Ok(held)
 }
@@ -131,40 +123,34 @@ pub async fn begin(core: &Core, deal: &str, spot: impl Into<Spot>) -> Result<boo
 pub async fn watched<T>(
     core: &Core,
     deal: &str,
-    spot: impl Into<Spot>,
+    v: &VenueId,
     job: impl Future<Output = Result<T, OpError>>,
 ) -> Result<T, OpError> {
-    let spot = spot.into();
-    let held = Box::pin(begin(core, deal, &spot)).await?;
+    let held = Box::pin(begin(core, deal, v)).await?;
     let r = job.await;
     if let Err(e) = &r {
-        end(core, deal, &spot, held, e);
+        end(core, deal, v, held, e);
     }
     r
 }
 
 /// Конец попытки с ошибкой: денег не было видно, либо вывод точно не ушёл, а ввод до попытки не был подтверждён, — hold
-/// снова нет. Принимает: ядро, сделку, место части, был ли подтверждён (begin), ошибку. Ошибок нет: ввод не в этой части (решение 770) — ничего.
-pub fn end(core: &Core, deal: &str, spot: impl Into<Spot>, held: bool, e: &OpError) {
-    let spot = spot.into();
-    let main = main_of(core, &spot.at);
-    if let Some(d) = lk(&core.inner.deals).get_mut(deal)
-        && holder(d, &spot, &main)
-    {
-        let seen = d.human_sales.iter().any(|h| h.venue == spot.at && h.seen);
+/// снова нет. Принимает: ядро, сделку, площадку, был ли подтверждён (begin), ошибку. Ошибок нет.
+pub fn end(core: &Core, deal: &str, v: &VenueId, held: bool, e: &OpError) {
+    if let Some(d) = lk(&core.inner.deals).get_mut(deal) {
+        let seen = d.human_sales.iter().any(|h| h.venue == *v && h.seen);
         if !seen || (!held && e.withdraw_unsent()) {
-            mark(d, &spot.at, seen, Some(false));
+            mark(d, v, seen, Some(false));
         }
     }
 }
 
 /// Можно ли повторять сбой попытки самим: у части с вводом — только если вся сумма была видна на счёте. Нельзя — hold
-/// снимается. Принимает: ядро, сделку, место части. Возвращает: текст отказа или None (повтор по настройкам). Ошибок нет.
-pub fn no_retry(core: &Core, deal: &str, spot: &Spot) -> Option<&'static str> {
-    let (v, main) = (&spot.at, main_of(core, &spot.at));
+/// снимается. Принимает: ядро, сделку, площадку. Возвращает: текст отказа или None (повтор по настройкам). Ошибок нет.
+pub fn no_retry(core: &Core, deal: &str, v: &VenueId) -> Option<&'static str> {
     let mut deals = lk(&core.inner.deals);
     let d = deals.get_mut(deal)?;
-    if !holder(d, spot, &main) || sum_at(d, v) <= Decimal::ZERO || d.human_sales.iter().any(|h| h.venue == *v && h.seen) {
+    if sum_at(d, v) <= Decimal::ZERO || d.human_sales.iter().any(|h| h.venue == *v && h.seen) {
         return None;
     }
     mark(d, v, false, Some(false));
@@ -184,8 +170,8 @@ pub fn sent_fact(d: &Deal, relay: &str, v: &VenueId) -> Option<Decimal> {
 
 /// Как sent_fact — по ID перегона из учёта; нет факта — `planned`. Принимает: ядро, ID перегона, площадку, расчётную сумму.
 pub fn sent(core: &Core, relay: &str, v: &VenueId, planned: Decimal) -> Decimal {
-    let (own, main) = (crate::core::cash_return_hold::owner_of(core, relay), main_of(core, v));
+    let own = crate::core::cash_return_hold::owner_of(core, relay);
     let deals = lk(&core.inner.deals);
-    let d = own.and_then(|id| deals.get(&id)).filter(|d| holder(d, &crate::core::relay_owner::spot(&d.id, relay, v), &main));
+    let d = own.and_then(|id| deals.get(&id));
     d.and_then(|d| sent_fact(d, relay, v)).unwrap_or(planned)
 }

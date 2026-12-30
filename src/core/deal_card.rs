@@ -19,7 +19,7 @@
 use crate::notify::alert_card::DealCard;
 use crate::notify::human as h;
 
-use super::cash_return_state::{Label, UsdtReturn};
+use super::cash_return_state::UsdtReturn;
 use super::deal::{Deal, Step};
 
 /// Карточка сделки. Принимает: сделку. Возвращает: DealCard. Ошибок нет.
@@ -78,9 +78,12 @@ pub fn path(d: &Deal) -> String {
 
 /// Куда идёт возврат выручки USDT. Ошибок нет.
 fn usdt_to(r: &UsdtReturn) -> Option<&str> {
-    match r.label() {
-        Label::Going { to, .. } | Label::Back { to, .. } | Label::Waits { to, .. } | Label::Swaps { to, .. } | Label::ByHand { to, .. } => Some(&to.0),
-        Label::Lost { .. } => None,
+    match r {
+        UsdtReturn::Pending { to, .. }
+        | UsdtReturn::Done { to, .. }
+        | UsdtReturn::Retrying { to, .. }
+        | UsdtReturn::Manual { to, .. } => Some(&to.0),
+        UsdtReturn::NotReturned { .. } => None,
     }
 }
 
@@ -107,28 +110,23 @@ pub fn now(d: &Deal) -> String {
 /// Где выручка закрытой сделки (по состоянию возврата). Аудит Base/Ethereum: выручка — в монете площадки
 /// (venue.quote_asset; у base_dex — USDC), поэтому «выручка», а не «USDT». Ошибок нет.
 fn usdt_now(d: &Deal) -> String {
-    let Some(part) = &d.usdt_return else {
-        return format!("выручка — на {}", place(d, &d.at.0));
-    };
-    match part.label() {
-        Label::Going { from, to, .. } => {
+    match &d.usdt_return {
+        None => format!("выручка — на {}", place(d, &d.at.0)),
+        Some(UsdtReturn::Pending { from, to, .. }) => {
             // Решение 624: после перезапуска бот выясняет, дошёл ли вывод.
-            let checking = d.usdt_accepted.iter().any(|a| a.checking && a.spot() == part.spot());
+            let checking = d.usdt_accepted.iter().any(|a| a.checking && a.from == *from);
             let mark = if checking { " (проверяем после перезапуска)" } else { "" };
             format!("выручка в пути: {} → {}{mark}", place(d, &from.0), place(d, &to.0))
         }
-        Label::Waits { from, to, .. } => format!(
+        Some(UsdtReturn::Retrying { from, to, .. }) => format!(
             "выручка на {} — возврат на {} ждёт повтора",
             place(d, &from.0),
             place(d, &to.0)
         ),
-        Label::Swaps { give, take, at, step, .. } => {
-            format!("выручка на {} — обмен {give} → {take}: {}", place(d, &at.0), step.words())
-        }
-        Label::Back { to, .. } | Label::ByHand { to, .. } => {
+        Some(UsdtReturn::Done { to, .. }) | Some(UsdtReturn::Manual { to, .. }) => {
             format!("выручка вернулась на {}", place(d, &to.0))
         }
-        Label::Lost { at, .. } => {
+        Some(UsdtReturn::NotReturned { at, .. }) => {
             format!("выручка не вернулась — лежит на {}", place(d, &at.0))
         }
     }

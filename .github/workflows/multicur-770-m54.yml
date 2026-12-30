@@ -1,0 +1,27 @@
+# Временная ветка test/multicur-snap-770 решения 770 (не вливать): поломка 54 П4.4 отдельно.
+name: Multicur 770 m54
+on:
+  push:
+    branches: ["test/multicur-snap-770"]
+env:
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
+jobs:
+  m54:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: multicur-770
+      - run: sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
+      - name: без поломки
+        run: cargo test --locked --test multicur_money_770
+      - name: поломка 54
+        if: always()
+        run: |
+          git apply mut/54-list-read-by-first-pass.patch
+          cargo test --locked --test multicur_money_770

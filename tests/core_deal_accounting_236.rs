@@ -175,7 +175,7 @@ fn hello_cost_is_fee_not_rounding_rest() {
         fee_note: None,
     };
     let amount = d("27.655454087068799999999999694");
-    let part = r.done(amount, &v("mexc"), v("bsc_dex"));
+    let part = r.done(amount, v("mexc"), v("bsc_dex"));
     assert_eq!(rc::part_cost(&part), Some(d("0.01")));
     assert!(
         r.tail("USDT").contains("затраты возврата 0.01 USDT"),
@@ -205,7 +205,7 @@ fn hello_cost_is_fee_not_rounding_rest() {
         fee_note: None,
     };
     assert_eq!(
-        rc::part_cost(&gas.done(d("44.93"), &v("bsc_dex"), v("bitget"))),
+        rc::part_cost(&gas.done(d("44.93"), v("bsc_dex"), v("bitget"))),
         Some(d("0.0021"))
     );
     // «Не вернулись» / «перегнано вручную» — стоимости нет.
@@ -247,7 +247,7 @@ async fn done_part_lowers_deal_day_and_coin_result_once() {
     st::set(
         &core,
         "a2DOGE",
-        r.done(d("83.10"), &v("mexc"), v("bingx")),
+        r.done(d("83.10"), v("mexc"), v("bingx")),
         "вернулись",
     )
     .await;
@@ -265,7 +265,7 @@ async fn done_part_lowers_deal_day_and_coin_result_once() {
     st::set(
         &core,
         "a2DOGE",
-        r.done(d("83.10"), &v("mexc"), v("bingx")),
+        r.done(d("83.10"), v("mexc"), v("bingx")),
         "",
     )
     .await;

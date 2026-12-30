@@ -25,7 +25,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::core::types::VenueId;
 
-use super::cash_return_parts::Spot;
 use super::cash_return_state::UsdtReturn;
 use super::cash_transfer::clue::Clue;
 use super::deal::Deal;
@@ -56,20 +55,7 @@ pub struct Accepted {
     pub no: Option<u32>,
 }
 
-impl Accepted {
-    /// Место части, чей это вывод. Ошибок нет.
-    pub fn spot(&self) -> Spot {
-        Spot { at: self.from.clone(), no: self.no }
-    }
-
-    /// Вывод этой части: то же место, та же сумма части, и валюта не другая (у старых записей она не названа). Ошибок нет.
-    pub fn is_of(&self, p: &UsdtReturn) -> bool {
-        self.spot() == p.spot() && self.part == p.amount() && (self.cur.is_none() || p.cur().is_none() || self.cur.as_deref() == p.cur())
-    }
-}
-
-/// Что делает: площадка приняла вывод перегона `relay` (см. шапку) — запись в учёт сделки и сохранение. Решение 770: часть — по номеру
-/// в ID перегона, запись другой части той же площадки остаётся. Принимает:
+/// Что делает: площадка приняла вывод перегона `relay` (см. шапку) — запись в учёт сделки и сохранение. Принимает:
 /// ядро, ID перевода, площадку, сумму вывода. Ошибок нет: перевод не перегон части «идёт» — ничего.
 pub async fn mark(core: &Core, relay: &str, from: &VenueId, qty: Decimal) {
     let Some(deal) = super::cash_return_hold::owner_of(core, relay) else {
@@ -80,15 +66,14 @@ pub async fn mark(core: &Core, relay: &str, from: &VenueId, qty: Decimal) {
         let Some(d) = deals.get_mut(&deal) else {
             return;
         };
-        let spot = super::relay_owner::spot(&deal, relay, from);
-        let Some(UsdtReturn::Pending { amount, cur, .. }) =
-            super::cash_return_parts::part(d, &spot).cloned()
+        let Some(UsdtReturn::Pending { amount, .. }) =
+            super::cash_return_parts::get(d, Some(from)).cloned()
         else {
             return;
         };
         // Ревью 6, Н1: запись части ЗАМЕНЯЕТСЯ (у части на площадке — одна текущая попытка): прежние записи этой
         // площадки — от прошлых попыток или законченных кусков — снимаются.
-        d.usdt_accepted.retain(|a| a.spot() != spot);
+        d.usdt_accepted.retain(|a| a.from != *from);
         d.usdt_accepted.push(Accepted {
             relay: relay.to_string(),
             from: from.clone(),
@@ -96,8 +81,8 @@ pub async fn mark(core: &Core, relay: &str, from: &VenueId, qty: Decimal) {
             part: amount,
             clue: Clue::default(),
             checking: false,
-            cur,
-            no: spot.no,
+            cur: None,
+            no: None,
         });
     }
     persist(core, &deal).await;
@@ -108,11 +93,10 @@ pub async fn mark(core: &Core, relay: &str, from: &VenueId, qty: Decimal) {
 /// прошлых попыток этой площадки снимаются: прошлый вывод мог быть отменён площадкой без живого цикла перевода
 /// (после перезапуска unmark некому звать), и запись держала бы резерв 0 при деньгах на площадке. Вызывается под
 /// замком учёта, до put «идёт». Решение 611: след «площадка вывод приняла» остаётся (doubt.rs). Принимает: сделку,
-/// место части. Ошибок нет.
-pub fn new_attempt(d: &mut Deal, spot: impl Into<Spot>) {
-    let spot = spot.into();
-    super::cash_return_state::doubt::remember(d, &spot);
-    d.usdt_accepted.retain(|a| a.spot() != spot);
+/// площадку части. Ошибок нет.
+pub fn new_attempt(d: &mut Deal, from: &VenueId) {
+    super::cash_return_state::doubt::remember(d, from);
+    d.usdt_accepted.retain(|a| a.from != *from);
 }
 
 /// Что делает: вывод отклонён после принятия — деньги снова на площадке: запись снимается. Принимает: ядро, ID
@@ -157,18 +141,22 @@ pub(super) async fn persist(core: &Core, id: &str) {
 }
 
 /// Что делает: часть закончена («вернулись», «перегнано вручную») — записи этой площадки не нужны (вызывается под
-/// замком учёта в cash_return_state::set, перед сохранением). Принимает: сделку, место части. Ошибок нет.
-pub fn forget_finished(d: &mut Deal, spot: &Spot) {
-    d.usdt_accepted.retain(|a| a.spot() != *spot);
+/// замком учёта в cash_return_state::set, перед сохранением). Принимает: сделку, площадку части. Ошибок нет.
+pub fn forget_finished(d: &mut Deal, from: &VenueId) {
+    d.usdt_accepted.retain(|a| a.from != *from);
 }
 
-/// Что делает: сколько уже списано площадкой по части сделки (принятые выводы её перегонов при той же
-/// сумме части — «идёт» или ставшая после перезапуска «не вернулись»). Принимает: сделку, часть.
+/// Что делает: сколько уже списано площадкой по части сделки (принятые выводы её перегонов с этой площадки при той же
+/// сумме части — «идёт» или ставшая после перезапуска «не вернулись»). Принимает: сделку, площадку, сумму части.
 /// Возвращает: (сумма, ID перегонов — у них хеш-признак cash_return_hold не считается второй раз). Ошибок нет.
-pub fn sent_of(d: &Deal, part: &UsdtReturn) -> (Decimal, Vec<String>) {
+pub fn sent_of(d: &Deal, from: &VenueId, part: Decimal) -> (Decimal, Vec<String>) {
     let mut sum = Decimal::ZERO;
     let mut ids = vec![];
-    for a in d.usdt_accepted.iter().filter(|a| a.is_of(part)) {
+    for a in d
+        .usdt_accepted
+        .iter()
+        .filter(|a| a.from == *from && a.part == part)
+    {
         sum += a.qty;
         ids.push(a.relay.clone());
     }

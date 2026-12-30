@@ -27,7 +27,6 @@ use crate::core::types::VenueId;
 use crate::settings::read::At;
 use crate::storage::journal::Level;
 
-use super::cash_return_parts::Spot;
 use super::cash_return_state::{self as st, UsdtReturn};
 use super::deal::Deal;
 use super::engine::Core;
@@ -125,9 +124,7 @@ pub(super) async fn start_parts(
             }
         };
         let unit = cur.clone().unwrap_or_else(|| super::quote_unit::of(core, &from));
-        // Решение 770: ввод человека — в основной валюте площадки; часть в другой его денег не везёт.
-        let main = super::manual_own::human_sale::main_of(core, &from);
-        let doubt = || super::manual_own::human_sale::block(deal, &from, amount, &unit).filter(|_| cur.as_ref().is_none_or(|c| *c == main));
+        let doubt = || super::manual_own::human_sale::block(deal, &from, amount, &unit);
         if let Some(why) = return_block(core, deal, &from, &to).or_else(doubt) {
             not_returned_in(core, deal, (amount, cur), &from, st::Why::unsent(&why)).await;
             continue;
@@ -148,12 +145,19 @@ pub(super) async fn start_parts(
             .deps
             .log(Level::Info, "core.usdt_return", Some(&from.0), text, None)
             .await;
-        let spot = Spot::from(&from);
-        super::cash_return_parts::put(deal, UsdtReturn::start(amount, &spot, to.clone(), cur));
+        let state = UsdtReturn::Pending {
+            amount,
+            from: from.clone(),
+            to: to.clone(),
+            cur,
+            no: None,
+            unasked: false,
+        };
+        super::cash_return_parts::put(deal, state);
         jobs.push(Job {
             deal: deal.id.clone(),
             amount,
-            from: spot,
+            from,
             to: to.clone(),
             acc: acc.clone(),
             pieces: vec![],

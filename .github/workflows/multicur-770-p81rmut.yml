@@ -1,0 +1,28 @@
+# Временная ветка test/multicur-snap-770 решения 770 (не вливать): два теста сети денег.
+name: Multicur 770 p81r-mut
+on:
+  push:
+    branches: ["test/multicur-snap-770"]
+env:
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
+jobs:
+  guard:
+    name: ${{ matrix.m }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        m: ["01-human-input-twice", "02-card-silent", "03-ask-plain", "04-second-pause", "05-third-coin-exact", "06-price-without-currency", "07-failure-raw", "08-dust-is-currency", "09-late-rate-mixed", "10-rate-lost-with-list", "11-bybit-no-rest", "12-bybit-waits", "13-bybit-lagging-rest", "14-bybit-unnamed-lost", "15-poor-always-yields", "16-poor-never-yields", "17-yields-to-locked", "18-reconcile-silent"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: multicur-770
+      - run: sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
+      - run: git apply mut/${{ matrix.m }}.patch
+      - run: cargo test --locked --no-fail-fast --test multicur_ledger_770 --test bybit_fee_currency_770 --test multicur_empty_pair_770 --test multicur_directions_770

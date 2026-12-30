@@ -1,0 +1,11 @@
+--- a/src/core/manual_feed.rs
++++ b/src/core/manual_feed.rs
+@@ -63,7 +63,7 @@
+     if d.proceeds > Decimal::ZERO {
+         text = text.kv("Выручка бота", usd(d.proceeds));
+     }
+-    if let Some(sums) = &wait {
++    if let Some(sums) = wait.as_ref().filter(|_| false) {
+         text = text.kv("Выручка записана, ждём K", sums);
+     }
+     if rest > Decimal::ZERO {

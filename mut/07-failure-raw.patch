@@ -1,0 +1,11 @@
+--- a/src/core/cash_return_parts.rs
++++ b/src/core/cash_return_parts.rs
+@@ -108,7 +108,7 @@
+     {
+         *result_at_failure = d.result_usd.map(|result| {
+             // При составном возврате уже дошедшие куски могут ждать применения к result_usd.
+-            let old_cost = get(d, Some(at)).and_then(|p| super::deal_return_cost::value(d, p));
++            let old_cost = get(d, Some(at)).and_then(|p| super::deal_return_cost::part_cost(p));
+             let known = super::deal_return_cost::known(d) - old_cost.unwrap_or_default();
+             result - (known - d.return_cost_usd.unwrap_or_default())
+         });

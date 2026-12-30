@@ -1,0 +1,11 @@
+--- a/src/core/free_cash.rs
++++ b/src/core/free_cash.rs
+@@ -169,7 +169,7 @@
+ /// До замка монеты: у пары нет денег, а другая пара монеты на тех же площадках с деньгами — сейчас кандидат: монета — ей. Только память.
+ /// Принимает: ядро, направление, может ли пара торговать. Возвращает: причину отказа; None — пара идёт как всегда. Ошибок нет.
+ pub fn yields(core: &Core, d: &Direction, open: impl Fn(&Direction) -> bool) -> Option<String> {
+-    if !short(core, d) {
++    if !short(core, d) || !d.buy_on.0.is_empty() {
+         return None;
+     }
+     let all: Vec<Direction> = richer(core, d).into_iter().filter(open).collect();

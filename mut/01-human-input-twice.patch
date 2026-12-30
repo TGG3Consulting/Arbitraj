@@ -1,0 +1,11 @@
+--- a/src/core/manual_own/sold.rs
++++ b/src/core/manual_own/sold.rs
+@@ -52,7 +52,7 @@
+     let snap = look()?;
+     fits(&snap, got)?;
+     // Решение 770 (критик П8.1, О1): монет нет, выручка бота записана и ждёт K — ввод прибавился бы к ней второй раз.
+-    if got > Decimal::ZERO
++    if got < Decimal::ZERO
+         && let Some(sums) = crate::core::proceeds_wait::sums(&snap)
+     {
+         return Err(format!("выручка {sums} уже записана, ждём K — сделка закроется сама. Ввод {got} не записан: здесь принимается только 0"));

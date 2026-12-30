@@ -1,0 +1,11 @@
+--- a/src/core/quotes.rs
++++ b/src/core/quotes.rs
+@@ -106,7 +106,7 @@
+         return vec![];
+     }
+     let Some(q) = Quotes::of(core, v) else { return vec![] };
+-    if q.held.is_empty() && !venue_quotes::is_set(&core.inner.deps.settings, &v.0) {
++    if !venue_quotes::is_set(&core.inner.deps.settings, &v.0) {
+         return vec![];
+     }
+     let own: Vec<String> = q.pairs().map(|(_, t)| t.clone()).collect();

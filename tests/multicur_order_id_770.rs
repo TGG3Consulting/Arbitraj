@@ -14,7 +14,7 @@ use arb::gateway::errors::ErrorCode;
 use arb::gateway::order_proof::OrderProof;
 use arb::settings::value::Scope;
 use band_688_common as bench;
-use multicur_pairs_common::{BASE, MULTI, Shop, coin, named, pair, shop, swap, three, wire};
+use multicur_pairs_common::{BASE, MULTI, Shop, coin, named, other_id, pair, shop, swap, three, wire};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 
@@ -30,7 +30,8 @@ fn swap_ask(s: &Shop) -> TradeRequest {
     s.ask(&swap(s.v), Side::Buy)
 }
 
-/// Готовый запрос обмена: ID и количество — те же, что в «чем найти»; ордера ещё нет. Потом ордер уходит ровно с этим ID.
+/// Готовый запрос обмена: ID и количество — те же, что в «чем найти»; ордера ещё нет. Потом ордер уходит ровно с ID из запроса, каким бы он
+/// ни был.
 #[tokio::test]
 async fn own_id_is_saved_before_the_order() {
     for v in MULTI {
@@ -40,13 +41,14 @@ async fn own_id_is_saved_before_the_order() {
         let id = found.client_id.clone().unwrap();
         assert_eq!((&req.client_id, Some(req.qty), &found.cash), (&found.client_id, found.sent_qty, &req.cash), "{v}");
         assert!(found.symbol.is_some(), "{v}");
-        let _ = s.x.trade(req.clone()).await;
+        let own = other_id(&id);
+        let _ = s.x.trade(TradeRequest { client_id: Some(own.clone()), ..req }).await;
         let sent = s.orders();
         assert_eq!(sent.len(), 1, "{v}: {sent:?}");
-        assert!(sent[0].contains(&id), "{v}: {id} нет в {}", sent[0]);
+        assert!(sent[0].contains(&own), "{v}: {own} нет в {}", sent[0]);
         // Обычный ордер — со своим ID, каждый раз новым.
         let _ = s.x.trade(swap_ask(&s)).await;
-        assert!(!s.orders()[1].contains(&id), "{v}: {}", s.orders()[1]);
+        assert!(![&id, &own].iter().any(|x| s.orders()[1].contains(*x)), "{v}: {}", s.orders()[1]);
     }
 }
 

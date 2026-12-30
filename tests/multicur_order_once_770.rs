@@ -15,7 +15,7 @@ use std::time::Duration;
 use arb::core::types::{Pair, Side, TradeRequest, TradeStatus};
 use arb::gateway::errors::ErrorCode;
 use band_688_common as bench;
-use multicur_pairs_common::{BASE, MULTI, Shop, coin, listing, listing_path, pair, replies, row, shop, swap_row};
+use multicur_pairs_common::{BASE, MULTI, Shop, coin, listing, listing_path, other_id, pair, replies, row, shop, swap_row};
 use rust_decimal::Decimal;
 use serde_json::json;
 
@@ -75,10 +75,14 @@ async fn lost_order_is_found_by_saved_record() {
     for v in MULTI {
         let s = shop("saved", v).await;
         replies::lose(&s.e, v);
-        let (req, saved) = s.x.prepare_order(s.ask(&on(v), Side::Sell)).await.unwrap();
+        let (mut req, mut saved) = s.x.prepare_order(s.ask(&on(v), Side::Sell)).await.unwrap();
+        req.client_id = saved.client_id.as_deref().map(other_id);
+        saved.client_id = req.client_id.clone();
         let e = s.x.trade(req.clone()).await.unwrap_err();
         assert_eq!(e.code, ErrorCode::OutcomeUnknown, "{v}: {}", e.message);
         assert_eq!(s.orders().len(), 1, "{v}: второго ордера нет");
+        assert!(s.orders()[0].contains(saved.client_id.as_deref().unwrap()), "{v}: {}", s.orders()[0]);
+        assert_eq!(e.pending.unwrap().client_id, saved.client_id, "{v}");
         replies::known(&s.e, v, "USDT", saved.client_id.as_deref().unwrap());
         let next = bench::venue(&s.e, v);
         // Справочник нового процесса: его прочтёт подписка, здесь — подготовка другого ордера.
@@ -102,7 +106,10 @@ async fn expired_listing_does_not_delay_the_order() {
         assert!(since(&s, n)[0].starts_with(bench::case(v).place), "{v}: {}", since(&s, n)[0]);
         let n = s.e.srv.frames().len();
         let _ = s.x.trade(s.ask(&on(v), Side::Buy)).await;
-        assert!(since(&s, n)[0].starts_with(listing_path(v)), "{v}, обычный: {}", since(&s, n)[0]);
+        // Binance вместе со справочником читает счёт — порядок запросов до ордера не важен.
+        let usual = since(&s, n);
+        let first = |start: &str| usual.iter().position(|l| l.starts_with(start));
+        assert!(first(listing_path(v)).is_some_and(|at| Some(at) < first(bench::case(v).place)), "{v}, обычный: {usual:?}");
         let n = s.e.srv.frames().len();
         assert!(bench::venue(&s.e, v).trade(req).await.is_err(), "{v}");
         assert!(since(&s, n).is_empty(), "{v}: {:?}", since(&s, n));

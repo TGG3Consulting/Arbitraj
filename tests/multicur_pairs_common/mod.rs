@@ -321,6 +321,15 @@ fn books(e: &Env, v: &str) {
     e.srv.on_has(book_path(v), &symbol(v, coin(v), "USDC"), Some((200, body("2"))));
 }
 
+/// Другой ID того же вида и длины: каждая цифра сдвинута. Свой ID биржи — миллисекунды и номер сделки: подготовка и ордер в одну миллисекунду дали бы
+/// одинаковый, и подмена ID ядра осталась бы незаметной.
+pub fn other_id(id: &str) -> String {
+    let next = |c: char| c.to_digit(10).map_or(c, |d| char::from_digit((d + 5) % 10, 10).unwrap());
+    let other: String = id.chars().map(next).collect();
+    assert_ne!(other, id);
+    other
+}
+
 /// Что прислал адаптер в поток: номер соединения и сообщение.
 pub type Sent = Arc<Mutex<Vec<(usize, String)>>>;
 

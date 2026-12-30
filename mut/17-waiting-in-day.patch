@@ -1,0 +1,11 @@
+--- a/src/core/daily.rs
++++ b/src/core/daily.rs
+@@ -195,7 +195,7 @@
+         None => {}
+     }
+     // Решение 770: выручка или вложенное ждут K — итог неизвестен: сделка вне итога дня целиком, иначе всё вложенное стало бы убытком.
+-    if super::proceeds_ledger::waits_k(deal) {
++    if super::proceeds_ledger::waits_k(deal) && deal.id.is_empty() {
+         book.waits_k.insert(deal.id.clone());
+         book.deal_pairs.remove(&deal.id);
+         book.unpriced.remove(&deal.id);

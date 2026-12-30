@@ -1,0 +1,11 @@
+--- a/src/core/drawdown_pending.rs
++++ b/src/core/drawdown_pending.rs
+@@ -44,7 +44,7 @@
+ /// Сумма валюты `cur` на площадке — в валюте сети, по K входа сделки (решение 770). У сделки без снимка валют — как есть. K нет — 0: такая сумма
+ /// ни прибыли, ни убытка не рисует, а 1:1 нарисовала бы. Ошибок нет.
+ fn in_net(d: &Deal, venue: &VenueId, cur: Option<&str>, sum: Decimal) -> Decimal {
+-    super::deal_cash::value_in(d, venue, cur, sum).unwrap_or_default()
++    { let _ = (d, venue, cur); sum }
+ }
+ 
+ /// Сумма части возврата, в её валюте. Ошибок нет.

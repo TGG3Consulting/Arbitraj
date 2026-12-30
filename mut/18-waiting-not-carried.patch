@@ -1,0 +1,10 @@
+--- a/src/core/daily_load.rs
++++ b/src/core/daily_load.rs
+@@ -132,7 +132,6 @@
+                 Book {
+                     provisional: book.provisional,
+                     unpriced: book.unpriced,
+-                    waits_k: book.waits_k,
+                     deal_pairs: book.deal_pairs,
+                     // Решение 414: просадка пар не дневная — переносится (новый слепок снимет drawdown_snap.rs).
+                     draw: book.draw,

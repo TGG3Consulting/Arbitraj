@@ -20,6 +20,7 @@ use arb::core::types::{Asset, Cash, OwnPx, Pair, Quote, RouteMode, Side, TradeRe
 use arb::gateway::contract::Venue;
 use arb::gateway::errors::ErrorCode;
 use arb::gateway::quote_stage::final_scope;
+use arb::secrets::crypto::KdfParams;
 use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::BscDex;
 use arb::venues::bsc_dex::exec::{order, trade};

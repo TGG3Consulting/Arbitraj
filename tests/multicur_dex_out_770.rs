@@ -202,8 +202,12 @@ async fn shop() -> (Parts, BscDex) {
         ("dex.router_mode", json!("graph")), ("dex.swap_mode", json!("direct")), ("dex.gas_mode", json!("legacy")), ("dex.size_quote_memory", json!("on")),
         ("dex.route_paths_ttl_ms", json!(600_000)), ("dex.native_wrapped", json!(route_common::WBNB.to_string())), ("dex.native_ticker", json!("BNB")),
         ("exec.dex_slippage_pct", json!("1")), ("send.gas_price_markup_pct", json!("0")), ("feed.stale_after_ms", json!(600_000)), ("feed.max_block_age_ms", json!(600_000)),
+        ("dex.approve_unlimited", json!(false)), ("dex.permit2_expiration_s", json!(3600)),
     ] {
         p.ctx.settings.set(k, Scope::Venue("bsc_dex".into()), Some(v), "тест").await.unwrap();
+    }
+    for e in p.registry.snapshot() {
+        p.checks.update_pool(&e.pool.reference, |f| (f.gas_approve_buy, f.gas_approve_sell) = (Some(45_000), Some(45_000)));
     }
     let now = u64::try_from(chrono::Utc::now().timestamp_millis()).unwrap();
     p.heads.observe(100);

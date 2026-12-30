@@ -266,7 +266,7 @@ pub async fn finish_paused(core: &Core, deal: &mut Deal, step: Step, why: &str, 
     }
     // Решение 770: K мог прийти, пока сделка сохранялась, — его событие её ещё не видело. Последним: закрытие идёт своей задачей, и её записи
     // не должны опередить записи остановки (критик П8.1, М1).
-    if step == Step::Halted && deal.cash.as_ref().is_some_and(|c| c.closing.is_some()) {
+    if step != Step::Closed && super::proceeds_ledger::waits_k(deal) {
         super::proceeds_wait::wake(core);
     }
     // Замок монеты (решение 118, Я-2) снимает тот, кто его взял (executor.rs, manual_halted.rs): закрытие другой

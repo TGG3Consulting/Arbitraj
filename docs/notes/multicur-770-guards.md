@@ -234,3 +234,8 @@ relay.rs в разделе 12.3 стоит с пакетами П0.x, П8.1, П7
 | src/core/trade_ops.rs | `7f983ca11b9cdc19e0ef2f434e6ac7bf6cc9207f3c9bdf5a2cc3f4452b15dc21` | `ce3c7d28a4da31c7f409e9311bd27a17de55b725a77af689ba8c4fc62759b88f` | buy: нет курса второй валюты у плана — ордера нет, с причиной |
 | src/core/executor.rs | `ee44077c0d15af2599d7993178c17e755ccd73fed7f24bbb25ff8b1d3deda145` | `b17e38f60f4b9f5c5c1be5578250b9ee0cd640e822bd86a2d16772e16b38260a` | limit_note — под новый own_rate; без курса строка без тикера |
 | src/core/precheck_hint.rs | `e382f5ba2ee489850e8436fe0dd26d6cfb9b5de44ca412a0e579d40fe4eea90c` | `729819d64af5d1fc936e25ddc1dca1139477e9601436d4442eef5fc4a0500ec1` | отметка рынка (Stamp, stamp) публична для теста; действия прежние |
+
+## П4.4, часть 5 — «списка нет» у второй валюты — отказ (С3)
+| Файл | Было | Стало | Почему |
+|---|---|---|---|
+| src/core/precheck_dex_sell.rs | `38315d558a286e7a500da0c89ad50588c908dc997faef83ead45ce2805834ec2` | `f183224f22b4ce84fba2f86f0705e7bddaf15877c3d15249fd9b350bdb85cd57` | продажа за валюту возврата, а курсов у плана нет — отказ, а не сумма как есть |

@@ -92,10 +92,11 @@ pub(super) fn own_left(free: Decimal, h: &super::cash_return_hold::Held) -> Deci
 }
 
 /// Множитель валюты пары покупки в валюту сети и её тикер. None — это она и есть или списка валют у биржи нет. Ошибки: текст — нет K, валюта
-/// сети не задана.
+/// сети не задана; валюта вторая, а списка валют у ядра нет.
 fn to_net(core: &Core, d: &crate::core::types::Direction, quote: &str) -> Result<Option<(Decimal, String)>, String> {
     if !super::free_cash::listed(core, &d.buy_on) {
-        return Ok(None);
+        // Основная валюта без списка — она и есть валюта сети. Вторая без списка — K неизвестен, а не 1 (судья, С3).
+        return if d.buy_cash.is_base() { Ok(None) } else { Err(format!("{}: курс {quote} неизвестен — список валют биржи пуст или ещё не прочитан", d.buy_on.0)) };
     }
     let net = super::net_cash::of_dir(core, d)?;
     let ratio = super::cash_rate::now(core, &net).ratio(&d.buy_on, quote).map_err(|e| e.to_string())?;

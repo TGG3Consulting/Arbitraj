@@ -3,9 +3,9 @@
 //! переводят только эти функции, по K снимка сделки (Deal.cash) и один раз; настроек и нынешних K они не читают.
 //! - value, value_in, fill_price, buy_price, sold_value, net_value, fee_value, usdt_value — в D; bought — «вложено»;
 //! - price_at, pair_at — цена покупки в валюте пары места: для правил биржи; name — валюта сырой суммы для подписи;
-//! - uncounted — комиссия, которую не посчитать (монета не названа, K нет): пометка сделки, итог неточный.
+//! - uncounted — комиссия, которую не посчитать (монета не названа, K нет): пометка сделки, итог неточный; unvalued — то же для суммы второй валюты без снимка.
 //!
-//! Снимка нет (валюта одна) — число возвращается как есть, без единого вычисления. K нет — ошибка, а не 1:1.
+//! Снимка нет и валюта основная — число возвращается как есть, без единого вычисления. Вторая валюта без снимка и K нет — ошибка, а не 1:1.
 //! Кто вызывает: fills.rs, proceeds_ledger.rs, deal_return_cost.rs и места таблицы 4.3 — список в tests/money_sums_guard_770.rs.
 //! От чего зависит: deal_cash.rs, cash_unit.rs (перевод), cash_rate.rs (единица расчёта), relay_owner.rs.
 //! Настройки: нет.
@@ -28,11 +28,13 @@ pub fn unit_of_relay(core: &Core, id: &str) -> Option<Unit> {
     cash_rate::unit_of_deal(core, &deal)
 }
 
-/// Сумма в валюте пары площадки → в D. Снимка нет — как есть. Ошибки: NoRate.
+/// Сумма в валюте пары площадки → в D. Снимка нет: основная валюта — как есть, другая — ошибка. Ошибки: NoRate.
 pub fn value(deal: &Deal, venue: &VenueId, cash: &Cash, sum: Decimal) -> Result<Decimal, NoRate> {
-    match &deal.cash {
-        None => Ok(sum),
-        Some(c) => c.to_unit(venue, c.name(venue, cash)?, sum),
+    match (&deal.cash, cash) {
+        (Some(c), _) => c.to_unit(venue, c.name(venue, cash)?, sum),
+        (None, Cash::Base) => Ok(sum),
+        (None, Cash::Named(t)) => Err(NoRate { venue: venue.clone(), cur: t.to_string(), net: None }),
+        (None, Cash::Token(x)) => Err(NoRate { venue: venue.clone(), cur: x.0.to_string(), net: None }),
     }
 }
 
@@ -108,6 +110,12 @@ pub fn uncounted(deal: &mut Deal, what: String) {
     deal.uncounted.push(what);
 }
 
+/// Сумма во второй валюте, а снимка валют у сделки нет: в итог не вошла — пометка сделки и строка хронологии. Ошибок нет.
+pub fn unvalued(deal: &mut Deal, what: String) {
+    deal.note(format!("Сумма не учтена: {what} — итог сделки без неё, неточный"));
+    deal.uncounted.push(what);
+}
+
 /// Выручка продажи за вычетом комиссий, взятых деньгами, в D. Снимка нет — комиссия только в валюте `quote`, как раньше. Ошибки: NoRate.
 pub fn net_value(deal: &Deal, r: &TradeResult, quote: &str) -> Result<Decimal, NoRate> {
     let sum = sold_value(deal, r)?;
@@ -129,10 +137,9 @@ pub fn bought(deal: &mut Deal, r: &TradeResult) {
     debug_assert_eq!(r.request.side, Side::Buy);
     match sold_value(deal, r) {
         Ok(x) => deal.invested += x,
-        Err(_) => {
-            if let Some(c) = deal.cash.as_mut() {
-                c.unpriced += r.filled_qty * r.avg_price;
-            }
-        }
+        Err(no) => match deal.cash.as_mut() {
+            Some(c) => c.unpriced += r.filled_qty * r.avg_price,
+            None => unvalued(deal, format!("куплено на {} {}, {no}", (r.filled_qty * r.avg_price).normalize(), no.cur)),
+        },
     }
 }

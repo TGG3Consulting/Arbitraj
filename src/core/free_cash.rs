@@ -12,7 +12,7 @@
 //!   считают — пробует сама: память могла устареть;
 //! - round: круг сверки прочитал остатки — отметка «биржа отказала» снята: ошибка памяти живёт не дольше ledger.reconcile_interval_s (Н1);
 //! - zero: предпроверка прочитала «свободно 0» — паузу «ждёт пополнения» ставит route_funds_hold.rs;
-//! - остаток вырос между двумя чтениями — пауза этой валюты снимается, как событием поступления (route_funds.rs release_cash).
+//! - остаток вырос между двумя чтениями или сделка отпустила резерв (released) — пауза этой валюты снимается, как событием поступления (route_funds.rs release_cash).
 //!
 //! Списка валют у биржи нет — памяти нет, всё как раньше. Замок свой, берётся последним: под ним ничего не читается и не ждётся.
 //! Кто вызывает: limits.rs (note), balances_cache.rs (snapshot), reconcile.rs (round), route_funds_hold.rs (refused, zero), credit_event.rs, ledger.rs (forget),
@@ -87,7 +87,18 @@ pub(super) fn note(core: &Core, v: &VenueId, ticker: &str, free: Decimal) {
         *x = Seen { free: Some(free), refused: x.refused && !grew, reads: x.reads + 1 };
         grew
     };
-    if grew && let Ok(main) = venue_quotes::base(s, at) {
+    if grew {
+        released(core, v, ticker);
+        core.inner.swaps.money(v, ticker);
+    }
+}
+
+/// Сделка отпустила деньги (core/cash_swap/wake.rs): пауза «ждёт пополнения» этой валюты снята. Ошибок нет.
+pub(super) fn released(core: &Core, v: &VenueId, ticker: &str) {
+    let at = At { venue: Some(&v.0), coin: None };
+    if listed(core, v)
+        && let Ok(main) = venue_quotes::base(&core.inner.deps.settings, at)
+    {
         super::route_funds::release_cash(v, &venue_quotes::label(&main, ticker));
     }
 }
@@ -138,9 +149,11 @@ pub fn reads(core: &Core, d: &Direction) -> u64 {
     get(core, d).map_or(0, |(_, x)| x.reads)
 }
 
-/// Остаток прочитан после отметки `reads`, и свободно 0. Ошибок нет.
+/// Остаток прочитан после отметки `reads`, и свободно 0 — на счёте пусто или всё занял резерв возвратов: отпустит — паузу снимет released. Ошибок нет.
 pub(super) fn zero(core: &Core, d: &Direction, reads: u64) -> bool {
-    get(core, d).is_some_and(|(_, x)| x.reads > reads && x.free.is_some_and(|f| f <= Decimal::ZERO))
+    let Some(((venue, cur), Seen { free: Some(free), reads: seen, .. })) = get(core, d) else { return false };
+    let left = || super::cash_return_hold::spendable(free, &super::cash_return_hold::held(core, &venue, None, &cur));
+    seen > reads && (free <= Decimal::ZERO || left() <= Decimal::ZERO)
 }
 
 /// Нет денег на покупку в валюте пары. Не известно или списка у биржи нет — false. Только память. Ошибок нет.

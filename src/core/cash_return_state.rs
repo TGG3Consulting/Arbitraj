@@ -26,6 +26,7 @@ use crate::storage::journal::Level;
 use super::cash_return_parts::Spot;
 use super::engine::{Core, lk};
 
+mod change;
 pub mod commit;
 pub mod converting;
 pub mod doubt;
@@ -34,6 +35,7 @@ pub mod restart;
 mod rounds;
 mod search;
 pub mod trace;
+pub use change::{Account, Change};
 pub use converting::{Button, Label, Swap};
 pub use doubt::{CHECK, Why, settle};
 
@@ -49,6 +51,9 @@ pub struct SwapDone {
     pub got: Decimal,
     /// Комиссия в третьей монете, в валюте сети.
     pub fee: Decimal,
+    /// Не обменяно: меньше шага или минимума ордера, лежит на бирже в give.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rest: Option<Decimal>,
 }
 
 /// Возврат выручки USDT сделки на площадку покупки (решение 138).

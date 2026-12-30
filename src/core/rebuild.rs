@@ -173,6 +173,7 @@ pub async fn rebuild(core: &Core) {
         super::unit_symbols::kick(core);
         super::place_attach::sync(core, &venues).await;
         inner.cash_rates.wake_all();
+        inner.swaps.pairs();
         super::ticker_kept::sync(core).await;
         return;
     }
@@ -206,6 +207,7 @@ pub async fn rebuild(core: &Core) {
     super::place_attach::sync(core, &venues).await;
     // Решение 770: подписка или пары биржи изменились — задача K, если ждёт пару обмена, смотрит снова (cash_rate.rs).
     inner.cash_rates.wake_all();
+    inner.swaps.pairs();
     // Тикеры монет незаконченных сделок изменились — в учёт фоном (ticker_kept.rs).
     super::ticker_kept::sync(core).await;
 }

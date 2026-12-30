@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use crate::core::types::{Asset, Cash, Mains, Unit, VenueId};
 
 use super::cash_rate;
+use super::cash_return_state::SwapDone;
 use super::cash_route::How;
 use super::cash_unit::{self, NoRate, Rates};
 use super::costs::Calc;
@@ -59,6 +60,24 @@ pub struct DealCash {
     /// Сделку закрывали, а K не было: с какой причиной. Закроет её proceeds_wait.rs, когда K появится.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closing: Option<String>,
+    /// Завершённые шаги частей возврата, которые сами ещё не закончены: обмен и перевод до него. Без них затраты первого обмена не видны в итоге, пока
+    /// часть едет. Часть вернулась — её шаги уходят в неё (deal_return_cost.rs fold): второй раз не считаются.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<ReturnStep>,
+}
+
+/// Завершённый шаг части возврата.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReturnStep {
+    /// Место части: площадка-отправитель и номер.
+    pub at: VenueId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no: Option<u32>,
+    /// Затраты шага в валюте сети.
+    pub cost: Decimal,
+    /// Обмен; None — перевод.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub swap: Option<SwapDone>,
 }
 
 /// Коэффициент K валюты на бирже, по которому сделка вошла.
@@ -209,6 +228,7 @@ pub fn entry(core: &Core, d: &crate::core::types::Direction, plan: &Calc) -> Res
         goes: Some(goes(core, plan.cash.as_ref().is_some_and(|c| c.route.is_some()))),
         unpriced: Decimal::ZERO,
         closing: None,
+        steps: vec![],
     };
     let cex = exchange(core, d);
     for v in [&d.buy_on, &d.sell_on] {
@@ -301,6 +321,7 @@ pub fn learn(core: &Core, deal: &mut Deal, venue: &VenueId) {
             goes: Some(goes(core, false)),
             unpriced: Decimal::ZERO,
             closing: None,
+            steps: vec![],
         };
         for v in sides {
             if let Some((main, from)) = source(core, v, &net, cex, &unit.base) {

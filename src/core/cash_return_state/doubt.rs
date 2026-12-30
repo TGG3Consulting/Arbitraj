@@ -94,7 +94,8 @@ pub fn maybe(e: &OpError) -> bool {
 pub fn maybe_sent(p: &UsdtReturn) -> bool {
     match p {
         UsdtReturn::Converting { step: Swap::Human { maybe_sent, .. }, .. } => *maybe_sent,
-        UsdtReturn::Converting { step: Swap::Ready { .. } | Swap::Sent { .. } | Swap::Refused { .. }, .. }
+        UsdtReturn::Converting { step: Swap::Sent { ask, .. }, .. } => ask.is_some(),
+        UsdtReturn::Converting { step: Swap::Ready { .. } | Swap::Refused { .. }, .. }
         | UsdtReturn::NotReturned { .. }
         | UsdtReturn::Pending { .. }
         | UsdtReturn::Retrying { .. }

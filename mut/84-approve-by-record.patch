@@ -1,0 +1,11 @@
+--- a/src/venues/bsc_dex/quote/approve_bundle.rs
++++ b/src/venues/bsc_dex/quote/approve_bundle.rs
+@@ -93,7 +93,7 @@
+     let entries: Option<Vec<_>> = leg.hops.iter().map(|h| q.reg.entry(&h.pool)).collect();
+     let entries = entries?;
+     let all = entries.iter().map(|e| &**e);
+-    if q.tokens.other_cash() {
++    if q.tokens.other_cash() && leg.hops.is_empty() {
+         return graph_legs::sold_for(all, q.tokens.usdt(&q.ctx).ok()?);
+     }
+     graph_legs::sold_token(all)

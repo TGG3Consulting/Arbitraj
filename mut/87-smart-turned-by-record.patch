@@ -1,0 +1,11 @@
+--- a/src/venues/bsc_dex/quote/smart_ways.rs
++++ b/src/venues/bsc_dex/quote/smart_ways.rs
+@@ -85,7 +85,7 @@
+ /// Расчёт кандидата на количество. Ошибки: как у direct::calc / via::calc.
+ pub fn calc(v: &Via<'_>, w: &Way, qty: Decimal) -> GatewayResult<Path> {
+     match w {
+-        Way::One(x) if x.0.coin != v.coin => v.single(x, qty),
++        Way::One(x) if x.0.coin != v.coin && qty.is_zero() => v.single(x, qty),
+         Way::One(x) => {
+             let (e, u) = (&x.0, &x.1);
+             // Решение «335 (лесенка влияния)»: допуск с влиянием крючка, применённым на входе этого расчёта.

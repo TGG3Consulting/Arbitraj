@@ -1,0 +1,10 @@
+--- a/src/venues/bsc_dex/quote/via_pools.rs
++++ b/src/venues/bsc_dex/quote/via_pools.rs
+@@ -154,6 +154,7 @@
+                 m.ticker
+             )),
+             Some(CheckState::Failed { reason }) => Err(format!("{}: {reason}", m.ticker)),
++            _ if self.q.tokens.other_cash() => Ok(()),
+             _ => Err(format!(
+                 "{}: налоги промежуточной монеты не проверены",
+                 m.ticker

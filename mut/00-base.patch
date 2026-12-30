@@ -1,0 +1,8 @@
+--- a/src/venues/bsc_dex/venue_sell_for.rs
++++ b/src/venues/bsc_dex/venue_sell_for.rs
+@@ -1,4 +1,4 @@
+-//! Файл: venues/bsc_dex/venue_sell_for.rs
++//! Файл: venues/bsc_dex/venue_sell_for.rs (база матрицы, без поломки)
+ //! Что делает: решение 770, раздел 6.4 проекта — продажа монеты сделки за валюту возврата R, а не за расчётную монету площадки D (Pair.cash,
+ //! TradeRequest.cash = Cash::Token). Путь тот же: Parts::quoting и настройки площадки, котировка quote::Quoting, сделка exec::trade::trade, факт по
+ //! балансу, исход resolve::trade; другие только цель маршрута, её подпись и промежуточные (tokens_convert.rs sold_for): R из них уходит, D приходит.

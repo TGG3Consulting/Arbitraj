@@ -1,0 +1,11 @@
+--- a/src/core/cash_route_cost.rs
++++ b/src/core/cash_route_cost.rs
+@@ -152,7 +152,7 @@
+         if !r.sold.is_base() {
+             // Монету продали за саму R: выручка в D → в неё, по той же K, что перевела котировку.
+             let k = p.k(from, &r.asset.ticker)?;
+-            (p.sum, p.low) = (p.sum / k, p.low / k);
++            p.sum /= k;
+         }
+     } else {
+         // Выручка в D → в валюту пары продажи: по той же K, что перевела котировку.

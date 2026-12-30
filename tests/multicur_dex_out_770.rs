@@ -19,6 +19,7 @@ use alloy_primitives::{Address, U256};
 use arb::core::types::{Asset, Cash, OwnPx, Pair, Quote, RouteMode, Side, TradeRequest, VenueId};
 use arb::gateway::contract::Venue;
 use arb::gateway::errors::ErrorCode;
+use arb::gateway::quote_purpose::{self, Purpose};
 use arb::gateway::quote_stage::{final_scope, memory_only};
 use arb::secrets::crypto::KdfParams;
 use arb::settings::scope::Scope;
@@ -230,21 +231,26 @@ fn body(q: &Quote) -> Value {
     v
 }
 
+/// Котировка точки подбора объёма: с назначением «подбор» работает память котировок.
+async fn sized(shop: &BscDex, cash: Cash) -> Quote {
+    quote_purpose::scope(Purpose::Size, shop.quote_for_size(&on(cash), Side::Sell, QTY)).await.unwrap()
+}
+
 /// Продажа за R и за расчётную монету не путаются: ни в памяти подбора, ни в книге глубин, ни в отпечатке сигнала.
 #[tokio::test]
 async fn quote_for_r_is_not_cached_as_d() {
     let (p, shop) = shop().await;
     let r = token("BTCB", BTCB);
-    let d1 = shop.quote_for_size(&on(Cash::Base), Side::Sell, QTY).await.unwrap();
+    let d1 = sized(&shop, Cash::Base).await;
     let calcs = p.registry.depth().calcs();
-    let got = shop.quote_for_size(&on(r.clone()), Side::Sell, QTY).await.unwrap();
+    let got = sized(&shop, r.clone()).await;
     assert_eq!((&got.cash, got.fillable_qty), (&r, QTY));
     // Цены пулов записи: CAKE–USDT 2,0544 и CAKE–BTCB 26,806 с комиссией 1 % — такая эта запись; ниже них — комиссия и сдвиг цены.
     let near = |x: Decimal, top: &str| x < top.parse().unwrap() && x > top.parse::<Decimal>().unwrap() * Decimal::new(98, 2);
     assert!(near(d1.avg_price, "2.0555") && near(got.avg_price, "26.806"), "{} {}", d1.avg_price, got.avg_price);
     let last = got.route.as_ref().unwrap().legs.iter().map(|l| l.expected_out).sum::<Decimal>();
     assert!((last / QTY / got.avg_price - Decimal::ONE).abs() < Decimal::new(1, 6), "выход маршрута — в BTCB");
-    let d2 = shop.quote_for_size(&on(Cash::Base), Side::Sell, QTY).await.unwrap();
+    let d2 = sized(&shop, Cash::Base).await;
     assert_eq!(body(&d1), body(&d2));
     assert_eq!(p.registry.depth().calcs(), calcs, "глубина пулов не пересчитана: она — в расчётной монете и при продаже за R");
     assert!(shop.signal_epoch(&on(r)).is_none());

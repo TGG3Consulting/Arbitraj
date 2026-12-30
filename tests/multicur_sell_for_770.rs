@@ -223,69 +223,81 @@ async fn sell(shop: &BscDex, req: TradeRequest) -> GatewayResult<TradeResult> {
     tokio::time::timeout(Duration::from_secs(20), shop.trade(req)).await.expect("итог продажи не пришёл")
 }
 
+/// Тело теста с большим стеком рабочих потоков: путь сделки в отладочной сборке в обычный не помещается.
+fn big<F: Future<Output = ()> + Send + 'static>(body: F) {
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(4).thread_stack_size(32 << 20).enable_all().build().unwrap();
+    rt.block_on(async { tokio::spawn(body).await }).unwrap();
+}
+
 /// Продажа и её факт — в R: одна транзакция, в ней адрес R и минимум в R, расчётной монеты площадки нет.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn sale_for_r_from_request_to_fact() {
-    let (p, node) = shop().await;
-    let shop = BscDex::of(p);
-    let (req, out) = ask(&shop, &node).await;
-    let done = sell(&shop, req.clone()).await.unwrap_or_else(|e| panic!("{e:?}; {:?}", node.calls.lock().unwrap()));
-    assert_eq!((done.filled_qty, &done.request.cash), (req.qty, &r()));
-    assert_eq!((done.avg_price * done.filled_qty).round_dp(12), out.round_dp(12), "выручка — в BTCB");
-    let sent = node.sent.lock().unwrap().clone();
-    assert_eq!(sent.len(), 1);
-    let tx = TxEnvelope::decode_2718(&mut sent[0].as_slice()).unwrap();
-    let data = hex::encode(tx.input());
-    assert!(data.contains(&hex::encode(BTCB)) && data.contains(&hex::encode(CAKE)) && !data.contains(&hex::encode(USDT)));
-    let least = req.worst_price.get() * req.qty * Decimal::from(10u64.pow(18));
-    let least: U256 = least.trunc().normalize().to_string().parse().unwrap();
-    // Минимум — проверка баланса R после обмена: прежний баланс (ответ узла) плюс худшая цена.
-    let check = word(U256::from(10).pow(U256::from(30)) + least);
-    assert!(data.contains(&check[..48]), "минимум {check} не найден");
+#[test]
+fn sale_for_r_from_request_to_fact() {
+    big(async {
+        let (p, node) = shop().await;
+        let shop = BscDex::of(p);
+        let (req, out) = ask(&shop, &node).await;
+        let done = sell(&shop, req.clone()).await.unwrap_or_else(|e| panic!("{e:?}; {:?}", node.calls.lock().unwrap()));
+        assert_eq!((done.filled_qty, &done.request.cash), (req.qty, &r()));
+        assert_eq!((done.avg_price * done.filled_qty).round_dp(12), out.round_dp(12), "выручка — в BTCB");
+        let sent = node.sent.lock().unwrap().clone();
+        assert_eq!(sent.len(), 1);
+        let tx = TxEnvelope::decode_2718(&mut sent[0].as_slice()).unwrap();
+        let data = hex::encode(tx.input());
+        assert!(data.contains(&hex::encode(BTCB)) && data.contains(&hex::encode(CAKE)) && !data.contains(&hex::encode(USDT)));
+        let least = req.worst_price.get() * req.qty * Decimal::from(10u64.pow(18));
+        let least: U256 = least.trunc().normalize().to_string().parse().unwrap();
+        // Минимум — проверка баланса R после обмена: прежний баланс (ответ узла) плюс худшая цена.
+        let check = word(U256::from(10).pow(U256::from(30)) + least);
+        assert!(data.contains(&check[..48]), "минимум {check} не найден");
+    });
 }
 
 /// Исход выясняет новый процесс: список монет пуст, R из промежуточных убрана. Итог — тот же.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn outcome_is_found_without_settings() {
-    let (p, node) = shop().await;
-    let (ctx, wallet) = (p.ctx.clone(), *node.wallet.lock().unwrap());
-    let shop = BscDex::of(p);
-    let (req, _) = ask(&shop, &node).await;
-    let done = sell(&shop, req.clone()).await.unwrap_or_else(|e| panic!("{e:?}"));
-    let chain = done.chain.clone().unwrap();
-    // «Чем найти», как его пишет отправка: контекст обмена и факт транзакции.
-    let mut parse = SwapCtx::swap(wallet, (CAKE, BTCB), (18, 18), &[], None, None);
-    parse.chain = Some(chain.clone());
-    let pend = arb::gateway::pending::PendingRef { parse: serde_json::to_value(parse).ok(), ..swap_ctx::seed(&chain, None) };
-    drop(shop);
-    put(&ctx, "dex.intermediate_enabled", Scope::Venue(VENUE.into()), json!(false)).await;
-    let fresh = Parts::new(ctx);
-    let found = BscDex::of(fresh).resolve_trade(req.clone(), &pend).await.unwrap_or_else(|e| panic!("{e:?}")).expect("квитанция есть");
-    assert_eq!((found.avg_price, found.filled_qty, &found.request.cash), (done.avg_price, done.filled_qty, &r()));
+#[test]
+fn outcome_is_found_without_settings() {
+    big(async {
+        let (p, node) = shop().await;
+        let (ctx, wallet) = (p.ctx.clone(), *node.wallet.lock().unwrap());
+        let shop = BscDex::of(p);
+        let (req, _) = ask(&shop, &node).await;
+        let done = sell(&shop, req.clone()).await.unwrap_or_else(|e| panic!("{e:?}"));
+        let chain = done.chain.clone().unwrap();
+        // «Чем найти», как его пишет отправка: контекст обмена и факт транзакции.
+        let mut parse = SwapCtx::swap(wallet, (CAKE, BTCB), (18, 18), &[], None, None);
+        parse.chain = Some(chain.clone());
+        let pend = arb::gateway::pending::PendingRef { parse: serde_json::to_value(parse).ok(), ..swap_ctx::seed(&chain, None) };
+        drop(shop);
+        put(&ctx, "dex.intermediate_enabled", Scope::Venue(VENUE.into()), json!(false)).await;
+        let fresh = Parts::new(ctx);
+        let found = BscDex::of(fresh).resolve_trade(req.clone(), &pend).await.unwrap_or_else(|e| panic!("{e:?}")).expect("квитанция есть");
+        assert_eq!((found.avg_price, found.filled_qty, &found.request.cash), (done.avg_price, done.filled_qty, &r()));
+    });
 }
 
 /// В учёте — ордер другого исполнителя, который может быть жив: монета под его подписью. Продажа за R отказана до отправки, как и продажа за расчётную монету.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn live_foreign_signature_stops_the_sale() {
-    let (mut p, node) = shop().await;
-    let dir = std::env::temp_dir().join(format!("arb-sell-for-{}", std::process::id()));
-    std::fs::remove_dir_all(&dir).ok();
-    std::fs::create_dir_all(&dir).unwrap();
-    let file = dir.join("t.sqlite");
-    let open = || arb::storage::db::Db::open(&file).unwrap();
-    let add = "INSERT INTO core_state(kind,id,body,updated_at) VALUES('settlement_action','tristero/тест','{','2026-12-30')";
-    open().ledger().write(move |c| c.execute(add, [])).await.unwrap();
-    // Индекс чужих ордеров читается при открытии базы.
-    p.ctx.journal = Journal::new(open(), tokio::sync::broadcast::channel(8).0);
-    let ctx = p.ctx.clone();
-    let shop = BscDex::of(p);
-    let (req, _) = ask(&shop, &node).await;
-    // Tristero работает в сети 42161 (venues/bsc_dex/tristero/accepted.json): в прочих его записи никого не держат. Проверка стоит до газа и узла.
-    put(&ctx, "dex.evm_chain_id", Scope::Venue(VENUE.into()), json!(42161)).await;
-    for cash in [r(), Cash::Base] {
-        let e = sell(&shop, TradeRequest { cash, ..req.clone() }).await.expect_err("вторая продажа");
-        assert_eq!(e.code, ErrorCode::InsufficientBalance, "{e:?}");
-        assert!(e.message.contains("не читается"), "{}", e.message);
-    }
-    assert!(node.sent.lock().unwrap().is_empty());
+#[test]
+fn live_foreign_signature_stops_the_sale() {
+    big(async {
+        let (mut p, node) = shop().await;
+        let dir = std::env::temp_dir().join(format!("arb-sell-for-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("t.sqlite");
+        let open = || arb::storage::db::Db::open(&file).unwrap();
+        let add = "INSERT INTO core_state(kind,id,body,updated_at) VALUES('settlement_action','tristero/тест','{','2026-12-30')";
+        open().ledger().write(move |c| c.execute(add, [])).await.unwrap();
+        // Индекс чужих ордеров читается при открытии базы.
+        p.ctx.journal = Journal::new(open(), tokio::sync::broadcast::channel(8).0);
+        let ctx = p.ctx.clone();
+        let shop = BscDex::of(p);
+        let (req, _) = ask(&shop, &node).await;
+        // Tristero работает в сети 42161 (venues/bsc_dex/tristero/accepted.json): в прочих его записи никого не держат. Проверка стоит до газа и узла.
+        put(&ctx, "dex.evm_chain_id", Scope::Venue(VENUE.into()), json!(42161)).await;
+        for cash in [r(), Cash::Base] {
+            let e = sell(&shop, TradeRequest { cash, ..req.clone() }).await.expect_err("вторая продажа");
+            assert_eq!(e.code, ErrorCode::InsufficientBalance, "{e:?}");
+            assert!(e.message.contains("не читается"), "{}", e.message);
+        }
+        assert!(node.sent.lock().unwrap().is_empty());
+    });
 }

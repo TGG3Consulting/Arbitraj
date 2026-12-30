@@ -139,7 +139,7 @@ pub async fn details(
         let lacking = match u.permit2 {
             None => usize::from(q.allow.erc20(ctx, u.token, wallet, u.router).await? < amount),
             Some(permit2) => {
-                let (_, now) = q.heads.at(ctx).await?;
+                let now = super::approve_gas::block_time(q).await?;
                 let r = q
                     .allow
                     .read(ctx, u.token, wallet, permit2, u.router)

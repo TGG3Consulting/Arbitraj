@@ -4,7 +4,8 @@
 //!    чужие источники в выборе не участвуют, причина названа; продажа за расчётную монету — прежняя. Пулы — запись маршрута CAKE (route_common), роль R
 //!    играет BTCB: у неё в записи свои пулы с CAKE и с обёрткой.
 //! 2. Н1: котировка обмена валюты возврата не ждёт узел: разрешение кошелька, которого нет в памяти, — «газ approve нужен», а
-//! читает его фон в общую память; дальше расчёты берут его оттуда, после транзакции кошелька оно дочитывается само (wallet/allow_cache.rs quiet).
+//!    читает его фон в общую память; дальше расчёты берут его оттуда, после транзакции кошелька оно дочитывается само (wallet/allow_cache.rs quiet).
+//!
 //! Узел — локальный: отвечает на allowance числом теста и помнит запросы.
 //! Кто вызывает: cargo test. От чего зависит: arb::venues::bsc_dex, tests/route_common.
 
@@ -179,11 +180,13 @@ async fn shop() -> (Parts, BscDex) {
     for (k, v) in [
         ("dex.router_mode", json!("graph")), ("dex.swap_mode", json!("direct")), ("dex.gas_mode", json!("legacy")), ("dex.size_quote_memory", json!("on")),
         ("dex.route_paths_ttl_ms", json!(600_000)), ("dex.native_wrapped", json!(route_common::WBNB.to_string())), ("dex.native_ticker", json!("BNB")),
-        ("exec.dex_slippage_pct", json!("1")), ("send.gas_price_markup_pct", json!("0")), ("feed.stale_after_ms", json!(600_000)),
+        ("exec.dex_slippage_pct", json!("1")), ("send.gas_price_markup_pct", json!("0")), ("feed.stale_after_ms", json!(600_000)), ("feed.max_block_age_ms", json!(600_000)),
     ] {
         p.ctx.settings.set(k, Scope::Venue("bsc_dex".into()), Some(v), "тест").await.unwrap();
     }
+    let now = u64::try_from(chrono::Utc::now().timestamp_millis()).unwrap();
     p.heads.observe(100);
+    p.heads.remember_time(100, arb::venues::bsc_dex::node::head_age::BlockTime { secs: now / 1000, millis: now });
     (p.clone(), BscDex::of(p))
 }
 

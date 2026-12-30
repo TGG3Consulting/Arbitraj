@@ -1,9 +1,12 @@
 src/core/ask.rs | dex_dex | 1 | постоянно: круги DEX ↔ DEX
 src/core/ask.rs | foreign | 1 | постоянно: подпись валюты в тексте отказа
 src/core/balance_sell_check.rs | request | 2 | заменит П7.3
+src/core/cash_route.rs | one | 1 | постоянно: продажа на DEX за валюту сети — на DEX она основная
+src/core/cash_route.rs | sold | 1 | постоянно: маршрутов нет — продажа за валюту сети, на DEX она основная
 src/core/cash_route_cost.rs | on_wallet | 1 | постоянно: обмен на кошельке — за валюту сети, на DEX она основная
+src/core/cash_route_sale.rs | homed | 1 | постоянно: направление плана — пара DEX к валюте сети, на DEX она основная
+src/core/cash_route_warm.rs | run | 1 | постоянно: обмен на кошельке — за валюту сети, на DEX она основная
 src/core/cash_unit.rs | name | 1 | постоянно: чтение подписи валюты
-src/core/channel_cost_rate.rs | legacy_rate | 1 | заменит П4.3
 src/core/convert.rs | quote_one | 1 | постоянно: пара газа к основной валюте биржи-источника, цена — через её K
 src/core/credit_expect.rs | units | 2 | постоянно: единицы монеты между площадками — от валюты пары не зависят
 src/core/credit_shortfall.rs | check | 2 | постоянно: единицы монеты между площадками — от валюты пары не зависят
@@ -16,6 +19,7 @@ src/core/dust.rs | dex_reason | 1 | постоянно: пыль на DEX — к
 src/core/evaluate.rs | evaluate | 1 | постоянно: опорная цена — сначала пара к основной валюте, в валюте сети
 src/core/feed_hold.rs | cash_on | 1 | заменит П3.2
 src/core/gas_buy_plan.rs | plan | 2 | постоянно: пара газа к основной валюте биржи
+src/core/gas_cash.rs | pairs | 1 | постоянно: списка валют нет — пара газа к основной валюте биржи, и только если она — валюта сети
 src/core/gas_low.rs | price | 1 | постоянно: пара газа к основной валюте биржи
 src/core/manual_gas.rs | probe | 1 | постоянно: газ продажи на DEX — котировка в валюте сети
 src/core/manual_own/left.rs | line | 1 | заменит П7.3
@@ -51,7 +55,6 @@ src/core/subscribe_pairs.rs | base | 1 | постоянно: прежний сп
 src/core/subscribe_pairs.rs | dex | 1 | постоянно: порядок загрузки — сначала монеты с парой к основной валюте
 src/core/subscribe_pairs.rs | others | 1 | постоянно: сначала монеты без пары к основной валюте
 src/core/subscribe_pairs.rs | wrong_seats | 1 | постоянно: вторая пара монеты — та, у которой есть пара к основной валюте
-src/core/tip_budget.rs | admitted | 1 | заменит П4.3
 src/core/trade_ops.rs | deal_quote | 1 | заменит П7.2
 src/core/trade_ops.rs | sell_quote | 1 | заменит П7.2
 src/core/trade_ops.rs | trade_seen | 1 | заменит П4.4

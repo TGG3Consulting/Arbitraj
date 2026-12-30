@@ -233,8 +233,9 @@ async fn quote_for_r_is_not_cached_as_d() {
     let calcs = p.registry.depth().calcs();
     let got = shop.quote_for_size(&on(r.clone()), Side::Sell, QTY).await.unwrap();
     assert_eq!((&got.cash, got.fillable_qty), (&r, QTY));
-    // Одна CAKE — единицы USDT и стотысячные BTCB.
-    assert!(d1.avg_price > Decimal::ONE && got.avg_price < Decimal::new(1, 3) && got.avg_price > Decimal::ZERO, "{} {}", d1.avg_price, got.avg_price);
+    // Цены пулов записи: CAKE–USDT 2,0544 и CAKE–BTCB 26,806 с комиссией 1 % — такая эта запись; ниже них — комиссия и сдвиг цены.
+    let near = |x: Decimal, top: &str| x < top.parse().unwrap() && x > top.parse::<Decimal>().unwrap() * Decimal::new(98, 2);
+    assert!(near(d1.avg_price, "2.0555") && near(got.avg_price, "26.806"), "{} {}", d1.avg_price, got.avg_price);
     let last = got.route.as_ref().unwrap().legs.iter().map(|l| l.expected_out).sum::<Decimal>();
     assert!((last / QTY / got.avg_price - Decimal::ONE).abs() < Decimal::new(1, 6), "выход маршрута — в BTCB");
     let d2 = shop.quote_for_size(&on(Cash::Base), Side::Sell, QTY).await.unwrap();

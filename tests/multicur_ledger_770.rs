@@ -502,6 +502,8 @@ fn slip_of_equal_sale_is_zero() {
     x.step = Step::Closed;
     assert_eq!(sell_slip::observe(&x).unwrap().pct.round_dp(2), Decimal::ZERO);
     x.cash = None;
+    assert!(sell_slip::observe(&x).is_none(), "вторая валюта без снимка — сравнивать нечего");
+    x.sells[0].request.cash = Cash::Base;
     assert_eq!(sell_slip::observe(&x).unwrap().pct.round_dp(2), d("0.10"), "без снимка — как раньше, цена к цене");
 }
 

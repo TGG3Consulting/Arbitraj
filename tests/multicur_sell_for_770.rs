@@ -265,7 +265,7 @@ async fn tip_sent(net: &str, k: Decimal, rate: Decimal) -> Option<U256> {
     let paid = || node.sent.lock().unwrap().iter().find_map(|raw| {
         let tx = TxEnvelope::decode_2718(&mut raw.as_slice()).unwrap();
         let data = tx.input();
-        (data[..4] == keccak256("executeWithTip(bytes,address,uint256)")[..4]).then(|| {
+        (data.len() >= 100 && data[..4] == keccak256("executeWithTip(bytes,address,uint256)")[..4]).then(|| {
             assert_eq!(Address::from_slice(&data[48..68]), TIP_TO);
             U256::from_be_slice(&data[68..100])
         })

@@ -331,6 +331,7 @@ fn closed_r_stops_before_order() {
         set(&t.core, "risk.auto_resume_check_s", Scope::Global, json!(60)).await;
         for id in ["bingx", "mexc", "bsc_dex"] {
             set(&t.core, "risk.max_errors_in_row", Scope::Venue(id.into()), json!(100)).await;
+            set(&t.core, "venue.symbols_stale_s", Scope::Venue(id.into()), json!(3600)).await;
             set(&t.core, "venue.networks_poll_ms", Scope::Venue(id.into()), json!(3_600_000)).await;
         }
         t.core.inner.risk.lock().unwrap().mode = arb::core::risk::Mode::Running;

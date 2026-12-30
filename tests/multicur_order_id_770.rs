@@ -203,7 +203,17 @@ async fn proof_table_matches_docs() {
             "gate" | "kraken" | "phemex" | "xt" => None,
             _ => unreachable!("{v}"),
         };
-        assert_eq!(bench::venue(&e, v).order_proof().map(|p| [p.window_ms, p.lead_ms, p.memory_ms]), want, "{v}");
+        let x = bench::venue(&e, v);
+        assert_eq!(x.order_proof().map(|p| [p.window_ms, p.lead_ms, p.memory_ms]), want, "{v}");
+        // Повтор ID отклоняет только Bybit: у остальных новая попытка — с новым.
+        assert_eq!(x.order_proof().is_some_and(|p| p.same_id), v == "bybit", "{v}");
+        // Счёт ордера обмена — тот же, что расчётный; OKX расчётного по-прежнему не называет, а этот называет.
+        let (settlement, swap) = (x.settlement_account().ok(), x.swap_account().ok());
+        if v == "okx" {
+            assert!(settlement.is_none() && swap.is_some());
+        } else {
+            assert_eq!(settlement, swap, "{v}");
+        }
     }
 }
 

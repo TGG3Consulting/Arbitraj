@@ -1,6 +1,7 @@
 //! Регрессии единиц, независимых порогов, повтора и восстановления очереди в SQLite.
 use super::*;
 use crate::core::{cash_return_state as st, deal::Step};
+use crate::core::cash_return_state::UsdtReturn;
 use crate::core::types::{Asset, Direction, VenueId};
 use rust_decimal::Decimal;
 use serde_json::json;

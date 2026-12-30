@@ -71,8 +71,8 @@ pub fn later(
 }
 
 /// Что делает: ID сделки по ID вывода (чистая функция): сам ID, если сделка есть; иначе ID без метки попытки возврата
-/// USDT в конце — «u», «u<цифры>» или «m<цифры>» (см. шапку); решение 770: на прежнее «нет» — ещё новые виды (номер части, обмен;
-/// relay_owner.rs new_suffix), самая длинная сделка. Принимает: «есть ли такая сделка», ID вывода.
+/// USDT в конце — «u», «u<цифры>» или «m<цифры>» (см. шапку); решение 770: на прежнее «нет» — ещё метка с номером части («v2u», relay_owner.rs
+/// new_suffix), самая длинная сделка. Обмен на кошельке («x1») — не вывод: нет, как раньше. Принимает: «есть ли такая сделка», ID вывода.
 /// Возвращает: ID сделки; None — не сделка (например, перегон «отдельно» — свой ID). Ошибок нет.
 pub fn deal_key(has: impl Fn(&str) -> bool, id: &str) -> Option<String> {
     if has(id) {
@@ -80,7 +80,7 @@ pub fn deal_key(has: impl Fn(&str) -> bool, id: &str) -> Option<String> {
     }
     old_key(&has, id).or_else(|| {
         let mut cuts = id.char_indices().map(|(i, _)| i).filter(|i| *i > 0).rev();
-        cuts.find(|i| super::relay_owner::new_suffix(&id[*i..]).is_some() && has(&id[..*i])).map(|i| id[..i].to_string())
+        cuts.find(|i| super::relay_owner::new_suffix(&id[*i..]).is_some_and(|t| !t.swap) && has(&id[..*i])).map(|i| id[..i].to_string())
     })
 }
 

@@ -41,9 +41,9 @@ use super::deal_return_cost::Relayed;
 use super::engine::{Core, lk};
 
 /// Что делает: ID вывода куска (номер с 1) общего возврата сделки. Принимает: ID сделки, метку попытки («» — шаг
-/// закрытия, «m<мс>» — «Перегнать»), номер, номер части (решение 770; у первой нет). Ошибок нет.
-pub fn piece_id(deal: &str, tag: &str, n: usize, part: Option<u32>) -> String {
-    super::relay_owner::relay_id(deal, part, &format!("{tag}up{n}"))
+/// закрытия, «m<мс>» — «Перегнать»), номер. У части с номером вместо ID сделки — он же с номером (relay_owner.rs relay_id). Ошибок нет.
+pub fn piece_id(deal: &str, tag: &str, n: usize) -> String {
+    format!("{deal}{tag}up{n}")
 }
 
 /// Метка попытки «m<мс>» для ID вывода («Перегнать», продолжение кусков). Ошибок нет.
@@ -56,11 +56,12 @@ pub(super) fn tag() -> String {
 /// (откуда, куда), сумму общего возврата, сумму куска, итог перегона куска. Возвращает: остаток. Ошибок нет.
 pub fn ok(
     d: &mut Deal,
-    (spot, to): (&Spot, &VenueId),
+    (spot, to): (impl Into<Spot>, &VenueId),
     total: Decimal,
     piece: Decimal,
     r: &Relayed,
 ) -> Decimal {
+    let spot = spot.into();
     let mut acc = d
         .group
         .as_ref()
@@ -91,7 +92,7 @@ pub fn ok(
         };
         (done, None)
     } else {
-        let wait = UsdtReturn::start(rest, spot, to.clone(), None);
+        let wait = UsdtReturn::start(rest, &spot, to.clone(), None);
         (wait, Some(acc))
     };
     if let Some(g) = d.group.as_mut() {
@@ -104,7 +105,8 @@ pub fn ok(
 /// Что делает: кусок не дошёл — «не вернулись» на остаток (этот кусок и не начатые; дошедшие учтены в DealGroup.pieces),
 /// строка в хронологию. Принимает: сделку, откуда, сумму общего возврата, причину, валюту сети (решение 530).
 /// Возвращает: остаток. Ошибок нет.
-pub fn failed(d: &mut Deal, spot: &Spot, total: Decimal, why: st::Why, u: &str) -> Decimal {
+pub fn failed(d: &mut Deal, spot: impl Into<Spot>, total: Decimal, why: st::Why, u: &str) -> Decimal {
+    let spot = spot.into();
     let done = d
         .group
         .as_ref()
@@ -135,7 +137,7 @@ pub(super) async fn run(core: &Core, job: &Job, guard: &mut Guard) {
     let mut sent = Decimal::ZERO;
     for (i, piece) in job.pieces.iter().copied().enumerate() {
         let no = done_n + i + 1;
-        let id = piece_id(&job.deal, &job.tag, no, job.from.no);
+        let id = piece_id(&super::relay_owner::relay_id(&job.deal, job.from.no, ""), &job.tag, no);
         super::withdraw_closed_cash::opened(core, &way.0.at, &format!("Возврат USDT {id}")).await;
         // Решение 770: основную валюту биржи сменили между кусками — остаток ждёт её (продолжит cash_return_retry.rs) или решает человек.
         use super::cash_return_drift::Verdict;

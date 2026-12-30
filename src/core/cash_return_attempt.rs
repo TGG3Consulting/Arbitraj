@@ -34,9 +34,11 @@ pub async fn attempt(
     core: &Core,
     deal: &str,
     cap: Decimal,
-    way: (&Spot, &VenueId),
+    (spot, to): (impl Into<Spot>, &VenueId),
     tag: &str,
 ) -> Result<(Decimal, super::deal_return_cost::Relayed), OpError> {
+    let spot = spot.into();
+    let way = (&spot, to);
     super::withdraw_closed_cash::opened(core, &way.0.at, &format!("Возврат USDT сделки {deal}")).await;
     human_hold::watched(core, deal, &way.0.at, Box::pin(send(core, deal, cap, way, tag))).await
 }

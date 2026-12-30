@@ -76,10 +76,11 @@ pub async fn fail(
     core: &Core,
     deal: &str,
     amount: Decimal,
-    (spot, to): (&Spot, &VenueId),
+    (spot, to): (impl Into<Spot>, &VenueId),
     tries: u64,
     e: &OpError,
 ) -> bool {
+    let spot = spot.into();
     let from = &spot.at;
     let plan = plan(core, from);
     if tries > 0 {
@@ -118,7 +119,7 @@ pub async fn fail(
                 p.every.as_secs()
             ),
         };
-        let state = UsdtReturn::wait_retry(amount, spot, to.clone(), tries, e.to_string());
+        let state = UsdtReturn::wait_retry(amount, &spot, to.clone(), tries, e.to_string());
         // Повтор > 0: строка «попытка N из M — причина» уже в хронологии и журнале (note).
         let shown = if tries == 0 { text.as_str() } else { "" };
         st::set(core, deal, state, shown).await;
@@ -137,7 +138,7 @@ pub async fn fail(
         }
         format!("перегон не состоялся: {e}")
     };
-    st::mark_not_returned(core, deal, amount, spot, st::Why::of(&why, e)).await;
+    st::mark_not_returned(core, deal, amount, &spot, st::Why::of(&why, e)).await;
     false
 }
 

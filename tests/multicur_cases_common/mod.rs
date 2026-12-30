@@ -360,6 +360,14 @@ impl Desk {
         m.apply(MarketEvent::SpotPairs { venue: v(id), tickers, pairs: rules, loaded_at: chrono::Utc::now(), cut: vec![] });
     }
 
+    /// Стакан пары к основной валюте в памяти рынка хуже котировки: покупатели — по `bid`. Это худшая цена плана.
+    pub fn worst(&self, id: &str, bid: &str) {
+        let level = |price: &str| vec![PriceLevel { price: d(price), qty: Decimal::from(DEEP) }];
+        let asset = Asset { chain: None, ticker: X.into(), contract: None };
+        let book = OrderBook { venue: v(id), asset, bids: level(bid), asks: level("2"), exchange_time: None, received_at: chrono::Utc::now(), cash: Cash::Base };
+        self.core.inner.market.write().unwrap().apply(MarketEvent::Book(book));
+    }
+
     /// Направление и валюты его пар; монета — в справочнике, налог 0, σ измерена. DEX — "".
     pub fn way(&self, buy: (&str, &str), sell: (&str, &str)) -> Direction {
         let side = |(id, cur): (&str, &str)| (v(id), if id == self.net.dex { Cash::Base } else { cash(self.main, cur) });

@@ -110,7 +110,9 @@ fn d05_swap_on_wallet() {
         t.price("bingx", X, "USDC", "1.0095");
         let way = t.way(("bsc_dex", ""), ("bingx", "USDC"));
         assert_eq!(routes(&t.cx(&way)), ["— | USDC | USDC→USDT на bsc_dex"]);
-        assert_eq!(sums(&t.plan(&way, "1000").await), all("6.86", "0", "0.201638"));
+        let p = t.plan(&way, "1000").await;
+        assert_eq!(sums(&p), all("6.86", "0", "0.201638"));
+        assert_eq!(cost(&p, CostKind::UsdtReturn), d("0.2997"), "0,30 USDC по K 0,9990");
     });
 }
 

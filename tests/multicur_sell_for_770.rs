@@ -86,14 +86,14 @@ async fn sold_through_net(way: Way) {
     let checks = p.clone();
     let shop = BscDex::of(p);
     let pair = Pair::for_test(&cake(), r());
-    if way != Way::Turned {
+    if !way.turned() {
         let e = shop.quote(&pair, Side::Sell, Decimal::from(QTY)).await.expect_err("налог D не измерен");
         assert!(e.message.contains("USDT: налоги промежуточной монеты не проверены"), "{way:?}: {}", e.message);
         net_tax_measured(&checks).await;
     }
     let (req, out) = ask(&shop, &node, r()).await;
     let hops: Vec<usize> = req.route.as_ref().unwrap().legs.iter().map(|l| l.hops.len()).collect();
-    assert_eq!(hops, [if way == Way::Turned { 1 } else { 2 }], "{way:?}");
+    assert_eq!(hops, [if way.turned() { 1 } else { 2 }], "{way:?}");
     // CAKE — 2 USDT, BTCB — 20 (или 10 CAKE): 1000 CAKE — 100 BTCB без комиссий и сдвига цены.
     assert!(out > Decimal::from(99) && out < Decimal::from(100), "{way:?}: {out}");
     // Платит монета сделки, а не валюта, которой записан пул.
@@ -117,6 +117,16 @@ async fn sold_through_net(way: Way) {
 #[test]
 fn sale_by_pool_recorded_on_the_r_side() {
     on_worker(sold_through_net(Way::Turned));
+}
+
+/// То же без графа: прямая и умная котировки видят этот пул сами.
+#[test]
+fn direct_and_smart_quotes_see_the_pool_of_r_side() {
+    on_worker(async {
+        for way in [Way::TurnedDirect, Way::TurnedSmart] {
+            Box::pin(sold_through_net(way)).await;
+        }
+    });
 }
 
 #[test]

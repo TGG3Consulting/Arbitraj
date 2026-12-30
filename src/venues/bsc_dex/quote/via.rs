@@ -99,6 +99,21 @@ impl Via<'_> {
         route_first::first(&self.q.ctx, &legs, self.side, qty, tax_keep)
     }
 
+    /// Решение 770: путь продажи по одному пулу «монета — R», записанному стороной R, — по токенам шага, а не записи. Принимает: пул с допуском, количество.
+    /// Ошибки: как calc.
+    pub fn single(&self, p: &Ok2, qty: Decimal) -> GatewayResult<Path> {
+        let leg = Leg {
+            entry: p.0.clone(),
+            usable: p.1.clone(),
+            token_in: self.coin,
+            token_out: self.usdt,
+            dec_in: self.coin_dec,
+            dec_out: self.usdt_dec,
+        };
+        let tax_keep = pool_tax::coin_keep(std::slice::from_ref(&leg), self.side, self.taxes);
+        route_calc::eval_from(&self.q.ctx, &[leg], self.side, qty, tax_keep, None)
+    }
+
     /// Хопы пары пулов в порядке исполнения стороны; налог монеты — на её стороне (покупка — выход P2, продажа — вход
     /// P2). Массив длины CLASSIC_MAX_HOPS (ревью t162, Н8). Ошибок нет.
     fn legs(&self, m: &Mid, mid_dec: u8, p1: &Ok2, p2: &Ok2) -> [Leg; CLASSIC_MAX_HOPS] {

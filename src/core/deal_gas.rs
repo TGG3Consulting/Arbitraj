@@ -10,7 +10,7 @@
 //! - газ неудачного вывода из кошелька DEX (откат перевода, отмена, занявшая nonce) — раньше нигде (transfers.rs).
 //!
 //! BNB → USDT — живой ценой BNB, как остальной газ (fills::usdt_in → convert.rs); нет цены — в итог не входит, строка в
-//! хронологию и журнал (как fills.rs). Строка хронологии — что и сколько.
+//! хронологию и журнал, сделка помечена «итог неточный» (Deal.uncounted, как fills.rs). Строка хронологии — что и сколько.
 //! Открытая сделка (у вызывающего своя копия) — charge; закрытая (возврат USDT после закрытия) — charge_closed: итог
 //! сделки, итог дня (daily::settle с −затратой), итог монеты (gas_stats), журнал — как deal_return_cost::after.
 //! Кто вызывает: trade_ops.rs (собирает), transfers.rs (собирает), executor.rs, sell.rs, relay.rs, manual_relay.rs
@@ -200,8 +200,16 @@ pub async fn charge(core: &Core, deal: &mut Deal, venue: &VenueId, list: &mut Ve
                 }
             }
         }
-        Err(e) => warn(core, venue, &deal.id, bnb, &e, &n).await,
+        Err(e) => {
+            deal.uncounted.push(unpriced(bnb, &n));
+            warn(core, venue, &deal.id, bnb, &e, &n).await;
+        }
     }
+}
+
+/// Газ, не вошедший в итог, — пометка сделки «итог неточный», как у комиссии (fills.rs charge; критик правок П8.1, Н3). Ошибок нет.
+fn unpriced(bnb: Decimal, n: &Units) -> String {
+    format!("{} {}: нет живой цены", bnb.normalize(), n.gas)
 }
 
 /// Что делает: как charge, но у сделки в памяти ядра (закрытой — возврат USDT идёт после закрытия): затраты, итог
@@ -246,6 +254,8 @@ pub async fn charge_closed(core: &Core, id: &str, venue: &VenueId, list: &mut Ve
                 if let Some(r) = d.result_usd.as_mut() {
                     *r -= *u;
                 }
+            } else {
+                d.uncounted.push(unpriced(bnb, &n));
             }
             d.clone()
         })

@@ -1324,6 +1324,10 @@ cash_order_prepare.rs, fund_book_core.rs (`close` с тикером), fund_book_
 **П5.2. Просадка, «мало денег», кошелёк.** drawdown_fact.rs, drawdown_ledger.rs (`on_place` — `sold_value`), drawdown_pending.rs, busy_budget.rs, low_cash.rs, reconcile.rs, balances_cache.rs, balances_view.rs, cash_sources.rs. В reconcile.rs и cash_sources.rs новое — только ветка «список задан» (5.1, шаг 0). Тест
 `tests/multicur_drawdown_770.rs`: `sum_of_currencies`, `k_refresh_is_not_a_loss`, `swap_gap_is_not_a_loss`, `second_currency_low_is_told`.
 
+**Уточнено в П5.2.** Новый core/drawdown_cash.rs — деньги биржи по валютам для слепка; файлы проекта прежние, добавлены daily.rs, daily_load.rs, day_view.rs, proceeds_wait.rs, manual_halted.rs, notify/menu.rs, ControlBar.svelte — сделка, ждущая K, вне итога
+дня (судья, 29.12). Чужое на счёте — по K слепка (так оно гасится ровно), своё в пути — по K входа. busy_budget.rs не меняется. `swap_gap_is_not_a_loss` — П6.2 и `pending_plan_includes_swap` — П4.2: обмена ещё нет. `sources_per_currency` — выбор валюты
+перевода, П7.4; суммы по валютам уже отдаются (`Source.sums`).
+
 **П4.2. Маршрут и план.** Новые core/cash_route.rs, core/cash_route_cost.rs; dirctx.rs (выбор R раньше сети вывода :298, замена отказа :197), dirctx_venue.rs:47, 58, net_cash.rs `gate`, net_ready.rs, costs_source.rs `ret` (и докупка, 5.2), core/types/cost.rs (2 вида), convert.rs `usdt_return`, start_reason.rs и no_price.rs (причины на
 экране), intermediate.rs. Тесты `tests/multicur_cases_770.rs` — план всех Д; `d06_context_and_sieve_apply`, `no_route_reason_is_shown`, `below_minimum_is_too_small`, `mode_off_needs_no_route`, `single_currency_bsc_same_refusals`.
 

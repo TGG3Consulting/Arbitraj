@@ -49,7 +49,10 @@ pub fn halted_record_ask(d: &Deal, ask: &Ask) -> ManualRecord {
     let wait = super::proceeds_wait::sums(d);
     let empty = (d.qty <= Decimal::ZERO && rest <= Decimal::ZERO)
         .then(|| match &wait {
-            Some(_) => "монеты проданы — сделка закроется сама, когда появится K".to_string(),
+            Some(_) => match &ask.advice {
+                Some(a) => format!("монеты проданы, но K сам не придёт: {a} — тогда сделка закроется сама"),
+                None => "монеты проданы — сделка закроется сама, когда появится K".to_string(),
+            },
             None => "монет в сделке нет — закройте её «Продано вручную»".to_string(),
         })
         .or_else(|| super::manual_own::stop_book::blocked(&d.id));
@@ -65,6 +68,10 @@ pub fn halted_record_ask(d: &Deal, ask: &Ask) -> ManualRecord {
     }
     if let Some(sums) = &wait {
         text = text.kv("Выручка записана, ждём K", sums);
+        // Критик правок П8.1, Н2: список валют убран, K взять неоткуда — без человека сделка не закроется.
+        if let Some(a) = &ask.advice {
+            text = text.kv("K сам не придёт", a);
+        }
     }
     if rest > Decimal::ZERO {
         text = text.kv(

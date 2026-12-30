@@ -36,6 +36,8 @@ pub struct Ask {
     late: bool,
     /// Решение 770: продано, а K валюты нет — записанная выручка (proceeds_wait.rs sums).
     waits: Option<String>,
+    /// K сам не придёт: что сделать (proceeds_wait.rs advice).
+    pub(in crate::core) advice: Option<String>,
 }
 
 /// Спросит ли бот площадку перед закрытием (late_ask.rs).
@@ -57,7 +59,7 @@ impl Ask {
     pub fn plain(id: &str, ticker: &str, qty: Decimal, at: &VenueId, bot: Decimal, unit: &str) -> Self {
         let bot = (Decimal::ZERO, bot);
         let (deal_id, ticker, unit) = (id.into(), ticker.into(), unit.into());
-        Self { deal_id, ticker, qty, at: at.clone(), unit, bot, back: None, unsure: None, late: false, waits: None }
+        Self { deal_id, ticker, qty, at: at.clone(), unit, bot, back: None, unsure: None, late: false, waits: None, advice: None }
     }
 
     /// Вопрос по сделке: числа — те же функции, что у перегона. Перевода не дождались (решение 621) — площадка вопроса та же, куда
@@ -77,6 +79,7 @@ impl Ask {
         a.bot.0 = d.sells.iter().map(|r| r.filled_qty).sum();
         a.back = Some(plan(core, d, qty, &unit));
         a.waits = crate::core::proceeds_wait::sums(d);
+        a.advice = crate::core::proceeds_wait::advice(core, d);
         a.unsure = d.sale_unsure.then(|| {
             let q = d.unsure_ask.as_ref();
             let sold = q.map_or(&d.at, |q| &q.req.venue);
@@ -136,7 +139,10 @@ impl Ask {
             None => Default::default(),
         };
         let input = match &self.waits {
-            Some(sums) => format!("Сделка {id}. Бот продал все монеты, выручка {sums} уже записана. Ждём K валюты — сделка закроется сама, когда он появится.\nВводить нечего: принимается только 0."),
+            Some(sums) => {
+                let how = self.advice.as_ref().map(|a| format!(" Сам K не придёт: {a}.")).unwrap_or_default();
+                format!("Сделка {id}. Бот продал все монеты, выручка {sums} уже записана. Ждём K валюты — сделка закроется сама, когда он появится.{how}\nВводить нечего: принимается только 0.")
+            }
             None => format!(
                 "Сделка {id}. {bot}.{unsure} Остаток {q} {t} на {v} — вам.\nВведите, сколько {u} вы получили на {v} только за эти {q} {t} (0 — ничего). Выручку бота не вводите.{tail}"
             ),

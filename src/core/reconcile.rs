@@ -169,8 +169,8 @@ async fn once(core: &Core) -> (Vec<Found>, HashSet<String>, CheckedWallets) {
         // Решение 413 (четвёртое ревью С-1, пятое): пауза «баланс не читается» — проверка по тем же счетам, по которым
         // она ставится (account_balances; отметки нет — без запроса).
         if kind == VenueKind::Cex {
-            // Решение 770 (критик П5.1, М2): те же балансы — в память свободных денег: рост остатка снимает «ждёт пополнения» и без панели.
-            super::free_cash::snapshot(core, &v, |cur| b.iter().filter(|x| x.asset == cur).map(|x| x.free).sum());
+            // Решение 770 (критик П5.1, М2): те же балансы — в память свободных денег: рост остатка снимает «ждёт пополнения» и без панели, а чтение — отметку отказа биржи.
+            super::free_cash::round(core, &v, |cur| b.iter().filter(|x| x.asset == cur).map(|x| x.free).sum());
             Box::pin(super::fact_pause::recheck_venue(core, &v)).await;
         }
         all.insert(label.clone(), json!(b));

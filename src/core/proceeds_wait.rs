@@ -12,7 +12,7 @@
 //! - sums — записанная выручка словами: карточка её показывает, а «Продано вручную» принимает только 0 — иначе она вошла бы дважды (О1).
 //!
 //! Списка валют нет ни у одной биржи — вызова нет. Сделку с монетами, взятую человеком и старую запись без снимка валют не трогает.
-//! Кто вызывает: cash_rate_job.rs, ledger.rs (wake); manual_feed.rs, manual_own/{sold, sold_text}.rs (sums). От чего зависит: unsettled.rs (незаконченные сделки), manual_own/claim.rs, proceeds_ledger.rs,
+//! Кто вызывает: cash_rate_job.rs, ledger.rs (wake); manual_feed.rs, manual_own/{sold, sold_text}.rs (sums, advice). От чего зависит: unsettled.rs (незаконченные сделки), manual_own/claim.rs, proceeds_ledger.rs,
 //! ledger.rs, sell_slip.rs, manual.rs (экран), daily.rs (record_stop), manual_own/taken_value.rs.
 //! Настройки: нет.
 
@@ -36,6 +36,22 @@ pub fn sums(d: &Deal) -> Option<String> {
         format!("{} на {}", crate::notify::human::amount(p.raw, &p.quote), crate::notify::human::venue(&p.venue.0))
     };
     waits(d).then(|| d.cash_parts.iter().map(one).collect::<Vec<_>>().join(", "))
+}
+
+/// Что сделать человеку, если K сам не придёт: список валют у биржи убран, а K ей взять неоткуда (cash_rate_job.rs назвал причину). Число тоже не вписать:
+/// валюта должна быть в списке. None — K есть, придёт сам или сделка его не ждёт. Ошибок нет.
+pub fn advice(core: &Core, d: &Deal) -> Option<String> {
+    let cash = d.cash.as_ref().filter(|_| waits(d))?;
+    let sold = d.cash_parts.iter().filter(|p| p.unpriced > Decimal::ZERO).map(|p| (&p.venue, p.quote.as_str()));
+    let bought = (cash.unpriced > Decimal::ZERO).then_some((&d.direction.buy_on, cash.buy.as_str()));
+    let (rates, whys) = (core.inner.cash_rates.all(), core.inner.cash_rates.whys());
+    let stuck = |(v, cur): &(&super::types::VenueId, &str)| {
+        !crate::settings::venue_quotes::is_set(&core.inner.deps.settings, &v.0)
+            && !rates.get(*v).is_some_and(|m| m.contains_key(*cur))
+            && whys.contains_key(&(v.0.clone(), cur.to_string()))
+    };
+    let (v, cur) = sold.chain(bought).find(stuck)?;
+    Some(format!("верните {cur} в список валют {} и задайте K", crate::notify::human::venue(&v.0)))
 }
 
 /// Что делает: закрывает своими задачами сделки, ждавшие K, который уже есть. Не ждёт их. Принимает: ядро. Ошибок нет.

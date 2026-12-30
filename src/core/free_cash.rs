@@ -7,15 +7,17 @@
 //!   Остаток ещё не читали — деньги считаются: иначе пару никто не проверит;
 //! - push: отказ впервые показал, что денег нет, а у монеты на тех же площадках есть пара с деньгами — новый пересчёт монеты сразу. Отказ,
 //!   который ничего нового не показал, пересчёта не ставит — по кругу не ходит;
-//! - yields: расчёты пар идут параллельно, и пара без денег могла закончить раньше — она уступает замок монеты паре с деньгами, если та сейчас
-//!   кандидат (критик П5.1, О1). Такой нет — пробует сама: память могла устареть;
+//! - yields: расчёты пар идут параллельно, и пара без денег могла закончить раньше — она уступает замок монеты паре с деньгами, если ту сейчас
+//!   считают (критик П5.1, О1; критик правок, Н1: строка прошлого прохода не годится — та могла раз за разом отказывать по прибыли). Не
+//!   считают — пробует сама: память могла устареть;
+//! - round: круг сверки прочитал остатки — отметка «биржа отказала» снята: ошибка памяти живёт не дольше ledger.reconcile_interval_s (Н1);
 //! - zero: предпроверка прочитала «свободно 0» — паузу «ждёт пополнения» ставит route_funds_hold.rs;
 //! - остаток вырос между двумя чтениями — пауза этой валюты снимается, как событием поступления (route_funds.rs release_cash).
 //!
 //! Списка валют у биржи нет — памяти нет, всё как раньше. Замок свой, берётся последним: под ним ничего не читается и не ждётся.
-//! Кто вызывает: limits.rs (note), balances_cache.rs, reconcile.rs (snapshot), route_funds_hold.rs (refused, zero), credit_event.rs, ledger.rs (forget),
+//! Кто вызывает: limits.rs (note), balances_cache.rs (snapshot), reconcile.rs (round), route_funds_hold.rs (refused, zero), credit_event.rs, ledger.rs (forget),
 //! evaluate_order.rs (short), executor.rs (short, reads, yields, push).
-//! От чего зависит: ride_guard.rs, signal.rs (State), cash_return_hold.rs, dirctx_venue.rs (правила пары), route_funds.rs, tick_sched.rs, settings/venue_quotes.rs.
+//! От чего зависит: ride_guard.rs, candidates.rs (Inner.queued), cash_return_hold.rs, dirctx_venue.rs (правила пары), route_funds.rs, tick_sched.rs, settings/venue_quotes.rs.
 //! Настройки: venue.quote_list, venue.quote_asset (только чтение).
 
 use std::collections::HashMap;
@@ -101,6 +103,13 @@ pub(super) fn snapshot(core: &Core, v: &VenueId, free: impl Fn(&str) -> Decimal)
     }
 }
 
+/// Круг сверки прочитал балансы биржи: как snapshot, и отметка «биржа отказала» снимается, даже если остаток прежний — денег могло хватить снова
+/// (освободилась бронь). Не хватит — биржа откажет ещё раз. Ошибок нет.
+pub(super) fn round(core: &Core, v: &VenueId, free: impl Fn(&str) -> Decimal) {
+    snapshot(core, v, free);
+    lk(&core.inner.free_cash.0).iter_mut().filter(|((at, _), _)| at == v).for_each(|(_, x)| x.refused = false);
+}
+
 /// Биржа отказала покупке «не хватает средств». Ошибок нет.
 pub(super) fn refused(core: &Core, d: &Direction) {
     if let Some(key) = key(core, d) {
@@ -166,16 +175,18 @@ fn richer(core: &Core, d: &Direction) -> Vec<Direction> {
     all.into_iter().filter(|x| other(x) && !short(core, x)).collect()
 }
 
-/// До замка монеты: у пары нет денег, а другая пара монеты на тех же площадках с деньгами — сейчас кандидат: монета — ей. Только память.
+/// До замка монеты: у пары нет денег, а другую пару монеты на тех же площадках, с деньгами, сейчас считают (Inner.queued): монета — ей. Только память.
 /// Принимает: ядро, направление, может ли пара торговать. Возвращает: причину отказа; None — пара идёт как всегда. Ошибок нет.
 pub fn yields(core: &Core, d: &Direction, open: impl Fn(&Direction) -> bool) -> Option<String> {
     if !short(core, d) {
         return None;
     }
     let all: Vec<Direction> = richer(core, d).into_iter().filter(open).collect();
-    let seen = rd(&core.inner.spreads);
-    let now = |x: &&Direction| seen.get(*x).is_some_and(|v| v.state == super::signal::State::Candidate);
-    let (_, cur) = key(core, all.iter().find(now)?)?;
+    let other = {
+        let queued = lk(&core.inner.queued);
+        all.into_iter().find(|x| queued.contains(x))?
+    };
+    let (_, cur) = key(core, &other)?;
     Some(format!("денег в валюте этой пары на {} нет — монету берёт пара к {cur}", d.buy_on.0))
 }
 

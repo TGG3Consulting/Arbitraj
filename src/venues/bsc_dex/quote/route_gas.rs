@@ -93,6 +93,15 @@ impl<'a> GasUsdt<'a> {
         self
     }
 
+    /// Решение 770: пул «обёртка — валюта сделки» записан её стороной, а прямого и пути через расчётную монету нет, — берётся он. `any` — так бывает у этой
+    /// сделки (venue_convert.rs any_side); у прочих — без изменений. Ошибок нет.
+    pub fn turned(mut self, any: bool) -> Self {
+        if any && self.pools.is_empty() && self.wbnb != self.usdt {
+            self.pools = self.reg.pair_arcs(self.usdt, self.wbnb);
+        }
+        self
+    }
+
     /// Газ пути в USDT. Принимает: ноги пути (у каждой — газ обмена своей стороны пула). Возвращает: USDT.
     /// Ошибки: NoRoute — нет достоверного пула «WBNB — USDT» (rate.rs); BadResponse — сумма не помещается в число.
     pub fn path(&self, legs: &[Leg]) -> GatewayResult<Decimal> {

@@ -14,14 +14,23 @@ use alloy::eips::eip2718::Decodable2718;
 use alloy_primitives::{Address, hex};
 use arb::core::types::{Asset, Cash, OwnPx, PoolRef, Side, TradeRequest, VenueId};
 use arb::gateway::contract::Venue;
+use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::BscDex;
 use multicur_sell_for_common::*;
 use route_common::{BTCB, CAKE};
 use rust_decimal::Decimal;
+use serde_json::{Value, json};
 use stack_depth::on_worker;
 
 async fn converts(way: Way, hops: usize) {
+    converts_with(way, hops, &[]).await;
+}
+
+async fn converts_with(way: Way, hops: usize, set: &[(&'static str, Value)]) {
     let (p, node) = shop_with(way).await;
+    for (k, v) in set {
+        put(&p.ctx, k, Scope::Venue(VENUE.into()), v.clone()).await;
+    }
     let shop = BscDex::of(p);
     let cur = Asset { chain: None, ticker: "BTCB".into(), contract: Some(BTCB) };
     let qty = Decimal::from(QTY);
@@ -66,6 +75,24 @@ fn pool_recorded_on_the_currency_side() {
 #[test]
 fn gas_by_pool_recorded_on_the_currency_side() {
     on_worker(converts(Way::EvenGas, 1));
+}
+
+/// Без графа перевёрнутые пулы видят и прямая, и умная котировка.
+#[test]
+fn quotes_without_graph_see_the_currency_side() {
+    on_worker(async {
+        for swap in ["direct", "smart"] {
+            for (way, hops) in [(Way::EvenTurnedSmall, 1), (Way::EvenTwoSmall, 2)] {
+                Box::pin(converts_with(way, hops, &[("dex.router_mode", json!("classic")), ("dex.swap_mode", json!(swap))])).await;
+            }
+        }
+    });
+}
+
+/// Учёт газа при выборе пути переводит его и по пулу, записанному валютой обмена: котировка не отказывает.
+#[test]
+fn gas_aware_route_by_pool_of_the_currency_side() {
+    on_worker(converts_with(Way::EvenGas, 1, &[("dex.route_gas_aware", json!(true))]));
 }
 
 #[test]

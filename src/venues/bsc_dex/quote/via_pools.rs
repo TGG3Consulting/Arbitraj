@@ -2,7 +2,7 @@
 //! Что делает: пулы и выбор пути через промежуточную монету (решение 52): допуск промежуточной монеты (проверена, без
 //! налогов), пулы шагов P1 «промежуточная — USDT» и P2 «монета — промежуточная» (монета с налогом — только V2, решение
 //! 39; нативная монета сети (dex.native_ticker) со своей стороны — только V2/V3, решение 62), лучшая пара пулов по всем промежуточным монетам. Расчёт пути в паре — quote/via.rs.
-//! Решение 770: при продаже за валюту R пулы шагов берутся в любом виде записи (step, admit).
+//! Решение 770: при продаже за валюту R и в обмене выручки кругов пулы шагов берутся в любом виде записи (step, admit, turned).
 //! Решение 295: обе ноги через промежуточную — пары одного многомонетного пула (одна площадка) — не путь.
 //! Кто вызывает: quote/direct_route.rs, quote/smart.rs, exec/live.rs.
 //! От чего зависит: quote/via.rs, quote/select.rs, check/state.rs, pools/registry.rs, pools/mids.rs.
@@ -94,15 +94,15 @@ impl Via<'_> {
     /// стороной; за расчётную монету — только прежний вид записи. Ошибок нет.
     fn step(&self, a: Address, b: Address) -> Vec<Arc<Entry>> {
         let mut all = self.q.reg.pair_arcs(a, b);
-        if self.q.tokens.other_cash() {
+        if self.q.any_side() {
             all.extend(self.q.reg.pair_arcs(b, a));
         }
         all
     }
 
-    /// Одиночные пулы «монета — R», записанные стороной R: прямую запись котирует классика (quote/mod.rs), эту — нет. Не за R — пусто. Причины — в why.
+    /// Одиночные пулы «монета — R», записанные стороной R: прямую запись котирует классика (quote/mod.rs), эту — нет. Не за R и не обмен выручки — пусто. Причины — в why.
     pub fn turned(&self, keep: &dyn Fn(&Entry) -> bool, why: &mut Vec<String>) -> Vec<Ok2> {
-        if !self.q.tokens.other_cash() || self.side != Side::Sell {
+        if !self.q.any_side() || self.side != Side::Sell {
             return Vec::new();
         }
         let native = self.native();
@@ -120,7 +120,7 @@ impl Via<'_> {
     /// сборки (exec/live.rs). Ошибки (текст): причина.
     fn admit(&self, e: &Entry) -> Result<select::Usable, String> {
         // Прямой вид: «монета — m» или «m — валюта сделки».
-        if !self.q.tokens.other_cash() || e.coin == self.coin || e.usdt == self.usdt {
+        if !self.q.any_side() || e.coin == self.coin || e.usdt == self.usdt {
             return select::usable(self.q, e, self.side, self.usdt_dec);
         }
         let side = if self.side == Side::Sell { Side::Buy } else { Side::Sell };

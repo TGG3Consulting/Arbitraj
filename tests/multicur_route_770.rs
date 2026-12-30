@@ -111,6 +111,8 @@ fn no_route_reason_is_shown() {
         let e = why().await;
         assert!(e.contains("USDC — mexc: депозит USDC в сети BASE не подтверждён"), "{e}");
         assert!(e.contains("USDT — продажа на DEX — только за валюту сети"), "{e}");
+        t.edit("mexc", "USDC", |i| (i.deposit_enabled, i.updated_at) = (true, i.updated_at - chrono::Duration::hours(5)));
+        assert!(why().await.contains("USDC — mexc: справочник сетей (USDC BASE) старше venue.networks_stale_s"), "{}", why().await);
         t.nets(&["USDT", "USDC"]);
         t.core.inner.market.write().unwrap().apply(arb::gateway::events::MarketEvent::Invalidated { venue: v("mexc"), ticker: "USDC".into(), address: None, cash: Cash::Base });
         t.market_with("mexc", |p| p.api_sell = p.ticker != "USDC");
@@ -193,6 +195,23 @@ fn below_minimum_is_too_small() {
         small(costs::evaluate(&t2.core, &t2.cx(&way2), d("1000")).await, "меньше минимума ордера 2000");
         t2.market_with("mexc", |p| p.max_notional = (p.ticker != X).then(|| d("900")));
         assert!(matches!(costs::evaluate(&t2.core, &t2.cx(&way2), d("1000")).await, Err(Fail::TooLarge(_))));
+    });
+}
+
+/// По средней цене выручка проходит минимум вывода, а по худшей цене плана — нет: сделки нет, иначе деньги застряли бы на бирже.
+#[test]
+fn worst_price_must_pass_minimum() {
+    big(async {
+        let (t, way) = pair("route-worst").await;
+        t.edit("bingx", "USDC", |i| i.withdraw_enabled = false);
+        t.edit("bingx", "USDT", |i| i.withdraw_min = Some(d("700")));
+        t.worst("bingx", "0.9");
+        assert!(planned(&t, &way).await.profit_usd > d("5"));
+        t.worst("bingx", "0.5");
+        match decide(&t.core, &way, &Mode::Live).await {
+            Verdict::Reject { reason, .. } => assert!(reason.contains("меньше минимума вывода 700"), "{reason}"),
+            Verdict::Accept(c) => panic!("{}", c.qty),
+        }
     });
 }
 

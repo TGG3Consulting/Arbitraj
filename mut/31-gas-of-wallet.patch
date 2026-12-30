@@ -5,7 +5,7 @@
                  let q = told(x, door.price_own(Side::Sell, self.sum).await)?;
                  deep(x, &q, self.sum)?;
 -                self.costs.extend(q.costs.iter().filter(|c| !c.in_price).cloned());
-+                self.costs.extend(q.costs.iter().take(0)); let _ = (q.costs.iter().filter(|c| !c.in_price).cloned());
++                self.costs.extend(q.costs.iter().filter(|c| c.in_price).cloned());
                  (CostKind::SwapDex, self.sum * q.avg_price, Decimal::ZERO)
              }
          };

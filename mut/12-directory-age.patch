@@ -5,7 +5,7 @@
          unit.rates.ratio(v, cur).map_err(|no| no.to_string())?;
          let i = super::net_ready::cash_row(core, v, &asset, out)?;
 -        super::dirctx_venue::fresh(core, &i).map(|()| i)
-+        Ok(i)
++        Ok::<_, String>(i)
      };
      let out = (!from_dex).then(|| row(sell, true)).transpose()?;
      let into = (!to_dex).then(|| row(buy, false)).transpose()?;

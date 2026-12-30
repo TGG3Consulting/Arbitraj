@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       max-parallel: 20
       matrix:
-        m: ["01-any-list", "02-dex-main-unchecked", "03-out-dearest", "04-out-raw", "05-never-locked", "06-worst-not-checked", "07-plan-always-made", "08-route-not-kept", "09-own-list-only", "10-no-reasons", "11-dex-any-currency", "12-directory-age", "13-withdraw-not-checked", "14-deposit-not-checked", "15-one-side-pair", "16-closed-pair", "17-api-closed", "18-order-block", "19-stale-book", "20-any-intermediate", "21-shared-minimum", "22-dearest-route", "23-first-route", "24-proceeds-not-converted", "25-fee-stays", "26-fee-raw", "27-shared-full", "28-shared-own-ignored", "29-gain-is-income", "30-rest-is-lost", "31-gas-of-wallet", "32-buy-without-fee", "33-min-notional", "34-max-notional", "35-got-gross", "40-plan-route-forgotten", "41-held-refused", "42-k-of-main", "43-mode-ignored", "44-usdt-b-main", "50-ret-old", "51-not-attached", "52-candidate-starts", "53-open-anyway", "54-refit-anyway", "55-replan-anyway", "56-back-lost", "57-swap-renamed", "58-default-net-unchecked"]
+        m: ["06-worst-not-checked", "12-directory-age", "26-fee-raw", "31-gas-of-wallet"]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.97.0

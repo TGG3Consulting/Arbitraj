@@ -288,7 +288,11 @@ fn wrong_memory_does_not_stop_the_pair() {
         t.coins();
         assert_eq!(executor::accepted(core, t.calc(&poor, "9000").await).await, Start::Started);
         until("монета свободна", || !coin_ride::held(core, &CoinKey::of(&asset()))).await;
+        // Остаток прочитан и до, и после отказа один и тот же: снимает отметку сам круг, а не рост остатка.
+        read(&t).await;
         rfh::hold(core, &poor, 0);
+        read(&t).await;
+        assert!(free_cash::short(core, &poor), "чтение перед покупкой отметку не снимает");
         let task = tokio::spawn(arb::core::reconcile::run(core.clone()));
         until("отметка снята", || !free_cash::short(core, &poor)).await;
         task.abort();

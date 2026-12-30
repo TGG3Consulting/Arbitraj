@@ -283,6 +283,10 @@ pub(super) async fn decide_from<K: Kind>(
         );
         choice.qty = c.qty;
     }
+    // Решение 770: что в маршруте возврата не проверено — в тексте плана.
+    if let Some(note) = super::cash_route::note(&cx, &c) {
+        choice.why.push_str(&note);
+    }
     c.size = Some(choice.clone());
     if c.profit_usd < min_usd {
         return reject(

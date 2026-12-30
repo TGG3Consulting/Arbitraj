@@ -1,7 +1,8 @@
 //! Файл: tests/multicur_cases_common/mod.rs
 //! Что делает: решение 770 — стенд случаев Д1–Д13 (проект, 5.3): ядро с биржами bingx и mexc и площадкой DEX одной сети; цены, комиссии,
 //! сети валют и K — числа случая. Всё СОСТАВЛЕНО по таблице проекта: монета 1000 штук, комиссия пары 0,1 %, пары обмена 0,05 %, вывод
-//! монеты 2, вывод валюты 0,30, приход 998. Расчёт, контекст, маршрут и план считает ядро.
+//! монеты 2, вывод валюты 0,30, приход 998. K у бирж РАЗНЫЕ, газ — монетой сети (её цена — на bingx), комиссия обмена — бывает третьей монетой.
+//! Расчёт, контекст, маршрут и план считает ядро; ожидаемые числа — docs/notes/scripts/multicur_770_cases.py. Стенд записывает каждую котировку.
 //! Кто вызывает: tests/multicur_cases_770.rs, multicur_route_770.rs, multicur_refusals_single_770.rs. От чего зависит: arb::core, tests/{t533,t198}_common.
 #![allow(dead_code)]
 
@@ -19,7 +20,7 @@ use arb::core::types::*;
 use arb::gateway::contract::*;
 use arb::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use arb::gateway::events::{MarketEvent, SpotPairState};
-use arb::gateway::frozen::{BookFee, FrozenBook, QuoteSnapshot};
+use arb::gateway::frozen::{FrozenQuote, QuoteSnapshot};
 use arb::gateway::rate_bound::{DexBound, RateBound};
 use arb::settings::scope::Scope;
 use rust_decimal::Decimal;
@@ -50,11 +51,14 @@ pub struct Net {
     pub dex: &'static str,
     pub chain: Option<&'static str>,
     pub d: &'static str,
-    gas: (&'static str, &'static str),
+    /// Монета газа, её цена в USDT, газ обмена и перевода в ней.
+    gas: (&'static str, &'static str, &'static str, &'static str),
 }
 
-pub const BSC: Net = Net { dex: "bsc_dex", chain: None, d: "USDT", gas: ("0.05", "0.02") };
-pub const BASE: Net = Net { dex: "base_dex", chain: Some("base"), d: "USDC", gas: ("0.01", "0.01") };
+pub const BSC: Net = Net { dex: "bsc_dex", chain: None, d: "USDT", gas: ("BNB", "500", "0.0001", "0.00004") };
+pub const BASE: Net = Net { dex: "base_dex", chain: Some("base"), d: "USDC", gas: ("ETH", "2500", "0.000004", "0.000004") };
+/// K бирж к USDT: биржа, USDC, FDUSD.
+const RATES: [(&str, &str, &str); 2] = [("bingx", "0.9990", "0.9980"), ("mexc", "0.9980", "0.9970")];
 
 /// Адрес монеты и валют стенда.
 fn contract(cur: &str) -> Address {
@@ -70,19 +74,122 @@ fn contract(cur: &str) -> Address {
 /// Пара площадки: площадка, монета, валюта пары.
 type Row = (String, String, String);
 
-/// Цены площадок (покупатель, продавец); сколько монеты продаёт площадка.
+/// Чем биржа берёт комиссию пары обмена: не названо — валютой пары.
+#[derive(Clone, Copy)]
+pub enum Fee {
+    /// Монетой скидки: ответ называет сумму в валюте пары и монету.
+    Discount(&'static str),
+    /// Третьей монетой: её количество; цена монеты в валюте пары.
+    Coin(&'static str, &'static str),
+}
+
+/// Один вопрос о цене: площадка, монета, снимок ли (нет — живая котировка), окончательный ли расчёт.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Asked {
+    pub at: String,
+    pub coin: String,
+    pub snap: bool,
+    pub last: bool,
+}
+
+/// Цены площадок (покупатель, продавец); сколько монеты продаёт площадка; комиссии, пределы и записи вопросов.
 #[derive(Default)]
 struct Shelf {
     pairs: Mutex<HashMap<Row, (Decimal, Decimal)>>,
     depth: Mutex<Option<Decimal>>,
+    fees: Mutex<HashMap<&'static str, Fee>>,
+    swap_gas: Mutex<Option<Decimal>>,
+    /// Больше этого кошелёк не меняет: маршрута нет.
+    wall: Mutex<Option<Decimal>>,
+    /// После первого ответа окончательному расчёту цена этой пары станет такой.
+    flip: Mutex<Option<(Row, Decimal)>>,
+    asked: Mutex<Vec<Asked>>,
 }
 
+#[derive(Clone)]
 struct Shop {
     id: &'static str,
     dex: bool,
     main: &'static str,
-    gas: (Decimal, Decimal),
+    /// Монета газа и газ перевода.
+    gas: (&'static str, Decimal),
     shelf: Arc<Shelf>,
+}
+
+/// Снимок стороны: цена и комиссии — те же, что у живой котировки, цена запомнена.
+struct Shot {
+    shop: Shop,
+    on: Pair,
+    side: Side,
+    price: Decimal,
+    book: Option<OrderBook>,
+}
+
+#[async_trait::async_trait]
+impl FrozenQuote for Shot {
+    async fn quote(&self, qty: Decimal) -> GatewayResult<Quote> {
+        self.shop.answer(&self.on, self.side, qty, self.price)
+    }
+    fn book(&self) -> Option<&OrderBook> {
+        self.book.as_ref()
+    }
+    fn taken_at(&self) -> chrono::DateTime<chrono::Utc> {
+        chrono::Utc::now()
+    }
+    fn describe(&self) -> String {
+        format!("стенд {}", self.shop.id)
+    }
+}
+
+impl Shop {
+    fn row(&self, on: &Pair) -> Row {
+        let cur = match on.cash() {
+            Cash::Named(t) => t.to_string(),
+            _ => self.main.to_string(),
+        };
+        (self.id.to_string(), on.ticker.clone(), cur)
+    }
+
+    /// Цена стороны; вопрос записан.
+    fn price(&self, on: &Pair, side: Side, snap: bool) -> GatewayResult<Decimal> {
+        let (row, last) = (self.row(on), arb::gateway::quote_stage::is_final());
+        self.shelf.asked.lock().unwrap().push(Asked { at: self.id.into(), coin: on.ticker.clone(), snap, last });
+        let mut pairs = self.shelf.pairs.lock().unwrap();
+        let Some((bid, ask)) = pairs.get(&row).copied() else {
+            return Err(GatewayError::new(ErrorCode::NoRoute, Some(self.id()), format!("стенд: пары {row:?} нет")));
+        };
+        let mut flip = self.shelf.flip.lock().unwrap();
+        if last && flip.as_ref().is_some_and(|(at, _)| *at == row) {
+            let (at, new) = flip.take().unwrap();
+            pairs.insert(at, (new, new));
+        }
+        Ok(if side == Side::Buy { ask } else { bid })
+    }
+
+    fn answer(&self, on: &Pair, side: Side, qty: Decimal, price: Decimal) -> GatewayResult<Quote> {
+        let (coin, cur) = (on.ticker == X, self.row(on).2);
+        if self.dex && !coin && self.shelf.wall.lock().unwrap().is_some_and(|max| qty > max) {
+            return Err(GatewayError::new(ErrorCode::NoRoute, Some(self.id()), "стенд: пулов на такой объём нет"));
+        }
+        let paid = qty * price;
+        let cost = if self.dex {
+            let gas = self.shelf.swap_gas.lock().unwrap().expect("газ задан");
+            Cost::new(CostKind::Gas, gas, self.gas.0, false)
+        } else {
+            let own = |rate: &str| Cost::new(CostKind::TradeFee, paid * d(rate), cur.clone(), false);
+            match self.shelf.fees.lock().unwrap().get(self.id).filter(|_| !coin) {
+                _ if coin => own("0.001"),
+                None => own("0.0005"),
+                Some(Fee::Discount(t)) => own("0.0005").paid_with(t.to_string()),
+                Some(Fee::Coin(t, price)) => Cost::new(CostKind::TradeFee, paid * d("0.0005") / d(price), *t, false),
+            }
+        };
+        let depth = self.shelf.depth.lock().unwrap().filter(|_| coin && side == Side::Buy).unwrap_or(Decimal::from(DEEP));
+        Ok(Quote {
+            venue: self.id(), asset: on.asset().clone(), side, qty, fillable_qty: qty.min(depth), avg_price: price, costs: vec![cost],
+            route: None, signal_route: None, pick: None, at: chrono::Utc::now(), cash: on.cash().clone(), raw: None,
+        })
+    }
 }
 
 fn unused<T>() -> GatewayResult<T> {
@@ -95,32 +202,18 @@ impl Venue for Shop {
     fn id(&self) -> VenueId { v(self.id) }
     fn kind(&self) -> VenueKind { if self.dex { VenueKind::Dex } else { VenueKind::Cex } }
     fn for_account(&self, _: &DexAccountId) -> GatewayResult<Arc<dyn Venue>> {
-        Ok(Arc::new(Shop { id: self.id, dex: self.dex, main: self.main, gas: self.gas, shelf: self.shelf.clone() }))
+        Ok(Arc::new(self.clone()))
     }
     async fn quote(&self, on: &Pair, side: Side, qty: Decimal) -> GatewayResult<Quote> {
-        let cur = match on.cash() { Cash::Named(t) => t.to_string(), _ => self.main.to_string() };
-        let key = (self.id.to_string(), on.ticker.clone(), cur.clone());
-        let Some((bid, ask)) = self.shelf.pairs.lock().unwrap().get(&key).copied() else {
-            return Err(GatewayError::new(ErrorCode::NoRoute, Some(self.id()), format!("стенд: пары {key:?} нет")));
-        };
-        let price = if side == Side::Buy { ask } else { bid };
-        let fee = if on.ticker == X { d("0.001") } else { d("0.0005") };
-        let cost = if self.dex { Cost::new(CostKind::Gas, self.gas.0, cur, false) } else { Cost::new(CostKind::TradeFee, qty * price * fee, cur, false) };
-        let depth = self.shelf.depth.lock().unwrap().filter(|_| on.ticker == X && side == Side::Buy).unwrap_or(Decimal::from(DEEP));
-        Ok(Quote {
-            venue: self.id(), asset: on.asset().clone(), side, qty, fillable_qty: qty.min(depth), avg_price: price, costs: vec![cost],
-            route: None, signal_route: None, pick: None, at: chrono::Utc::now(), cash: on.cash().clone(), raw: None,
-        })
+        let price = self.price(on, side, false)?;
+        self.answer(on, side, qty, price)
     }
-    /// Снимок стакана биржи — для отсева; у DEX снимка нет.
     async fn quote_snapshot(&self, on: &Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
-        let q = self.quote(on, side, Decimal::ONE).await?;
-        if self.dex { return unused(); }
-        let level = vec![PriceLevel { price: q.avg_price, qty: Decimal::from(5000) }];
+        let price = self.price(on, side, true)?;
+        let level = vec![PriceLevel { price, qty: Decimal::from(5000) }];
         let now = chrono::Utc::now();
         let book = OrderBook { venue: self.id(), asset: on.asset().clone(), bids: level.clone(), asks: level, exchange_time: None, received_at: now, cash: on.cash().clone() };
-        let fee = BookFee { rate: d("0.001"), per_coin: false, asset: q.costs[0].asset.clone(), paid_in: None };
-        Ok(Arc::new(FrozenBook { venue: self.id(), asset: on.asset().clone(), side, book, fee, taken_at: now }))
+        Ok(Arc::new(Shot { shop: self.clone(), on: on.clone(), side, price, book: (!self.dex).then_some(book) }))
     }
     /// Верх курса обмена DEX: цена стенда одна на любой объём.
     fn rate_bound(&self, on: &Pair, side: Side) -> RateBound {
@@ -131,7 +224,7 @@ impl Venue for Shop {
         RateBound::Bound(DexBound { rho: if side == Side::Buy { Decimal::ONE / ask } else { bid }, pools: 1, hops: 1, ..Default::default() })
     }
     async fn withdraw_cost(&self, _: &Asset, _: &str, _: Decimal) -> GatewayResult<Vec<Cost>> {
-        Ok(vec![Cost::new(CostKind::TransferGas, self.gas.1, self.main.to_string(), false)])
+        Ok(vec![Cost::new(CostKind::TransferGas, self.gas.1, self.gas.0, false)])
     }
     async fn balances(&self) -> GatewayResult<Vec<Balance>> {
         let row = |t: &str| Balance { venue: self.id(), asset: t.into(), free: Decimal::from(DEEP), locked: Decimal::ZERO };
@@ -178,7 +271,7 @@ async fn quiet(core: &Core) {
 }
 
 impl Desk {
-    /// Бот сети `net`, основная валюта бирж `main`; `list` — список валют обеих бирж (пусто — списка нет). K(USDC) = 0,9990, K(FDUSD) = 0,9980.
+    /// Бот сети `net`, основная валюта бирж `main`; `list` — список валют обеих бирж (пусто — списка нет); K — RATES.
     pub async fn new(name: &str, net: Net, main: &'static str, list: &[&str]) -> Desk {
         let mut nets = vec![("venue.bsc_network", ["BEP20", "BSC"])];
         if net.chain.is_some() {
@@ -198,14 +291,15 @@ impl Desk {
         desk.tuned().await;
         for id in ["bingx", "mexc", net.dex] {
             let dex = id == net.dex;
-            let shop = Shop { id, dex, main: if dex { net.d } else { main }, gas: (d(net.gas.0), d(net.gas.1)), shelf: desk.shelf.clone() };
+            let shop = Shop { id, dex, main: if dex { net.d } else { main }, gas: (net.gas.0, d(net.gas.3)), shelf: desk.shelf.clone() };
             desk.core.inner.deps.gw.register(Arc::new(shop)).await;
         }
         for id in ["bingx", "mexc"].into_iter().filter(|_| !list.is_empty()) {
             let at = || Scope::Venue(id.into());
             set(&desk.core, "venue.quote_list", at(), json!(list)).await;
             set(&desk.core, "venue.quote_k_manual", at(), json!(true)).await;
-            let k: Vec<&str> = [("USDC", "USDC 0.9990"), ("FDUSD", "FDUSD 0.9980")].into_iter().filter(|(c, _)| list.contains(c)).map(|(_, k)| k).collect();
+            let (_, usdc, fdusd) = RATES.into_iter().find(|(x, ..)| *x == id).unwrap();
+            let k: Vec<String> = [("USDC", usdc), ("FDUSD", fdusd)].into_iter().filter(|(c, _)| list.contains(c)).map(|(c, k)| format!("{c} {k}")).collect();
             set(&desk.core, "venue.quote_k", at(), json!(k)).await;
         }
         if !list.is_empty() {
@@ -219,6 +313,10 @@ impl Desk {
         }
         quiet(&desk.core).await;
         desk.nets(&["USDT", "USDC", "FDUSD"]);
+        *desk.shelf.swap_gas.lock().unwrap() = Some(d(net.gas.2));
+        // Монета газа торгуется на bingx к его основной валюте; цена в USDT одна и та же.
+        let k = if main == "USDC" { d(RATES[0].1) } else { Decimal::ONE };
+        desk.price("bingx", net.gas.0, main, &(d(net.gas.1) / k).to_string());
         desk
     }
 
@@ -243,7 +341,7 @@ impl Desk {
                 set(&self.core, name, Scope::Venue(id.into()), x.clone()).await;
             }
         }
-        for (name, x) in [("exec.dex_slippage_pct", json!("0.5")), ("dex.gas_ticker", json!("GAS")), ("venue.quote_asset", json!(self.net.d))] {
+        for (name, x) in [("exec.dex_slippage_pct", json!("0.5")), ("dex.gas_ticker", json!(self.net.gas.0)), ("venue.quote_asset", json!(self.net.d))] {
             set(&self.core, name, Scope::Venue(self.net.dex.into()), x).await;
         }
         let a = self.core.inner.deps.settings.accounts();
@@ -292,6 +390,31 @@ impl Desk {
         }
         let other = cash.iter().filter(|c| **c != self.net.d).map(|c| ((self.chain(), c.to_string()), contract(c)));
         *self.core.inner.cash_addr.write().unwrap() = other.collect();
+    }
+
+    /// Чем биржа берёт комиссию пар обмена.
+    pub fn fee(&self, id: &'static str, fee: Fee) {
+        self.shelf.fees.lock().unwrap().insert(id, fee);
+    }
+
+    /// Газ одного обмена на кошельке, в монете сети.
+    pub fn swap_gas(&self, gas: &str) {
+        *self.shelf.swap_gas.lock().unwrap() = Some(d(gas));
+    }
+
+    /// Больше этого кошелёк валюту не меняет.
+    pub fn wall(&self, max: &str) {
+        *self.shelf.wall.lock().unwrap() = Some(d(max));
+    }
+
+    /// Цена пары сменится сразу после первого ответа окончательному расчёту.
+    pub fn flip(&self, id: &str, base: &str, cur: &str, price: &str) {
+        *self.shelf.flip.lock().unwrap() = Some(((id.into(), base.into(), cur.into()), d(price)));
+    }
+
+    /// Вопросы о ценах с прошлого вызова.
+    pub fn asked(&self) -> Vec<Asked> {
+        std::mem::take(&mut self.shelf.asked.lock().unwrap())
     }
 
     /// Правит запись валюты у биржи.

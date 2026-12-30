@@ -5,28 +5,31 @@
 //! - R годится, если адрес известен, биржа продажи её выводит, биржа покупки принимает, есть K и каждая нужная пара обмена: до вывода — на бирже продажи,
 //!   после прихода — на бирже покупки или на кошельке DEX (пул через промежуточные монеты). Обменов не больше двух: по одному с каждой стороны.
 //! - Порядок — меньше обменов; дальше цену на сумму плана даёт cash_route_cost.rs. Не годится ни один R — направления нет, причина — по каждому R.
+//! - Есть прямой маршрут (без обмена) — путь через кошелёк DEX не считается: лишних котировок DEX у обычной сделки нет. Пока обмен не включён, при прямом
+//!   маршруте не считается ни один путь с обменом (keep).
 //! - Продажа на DEX — только за валюту сети D: за другую R адаптер продавать не умеет до пакета П4.3.
-//! - attach — маршрут окончательного плана: одна точка на все расчёты (final_depth.rs evaluate); unready — замок обмена до пакета П7.5.
+//! - attach — маршрут в окончательный план: тот самый, чья цена в него вошла (cash_route_final.rs), второго выбора нет.
+//! - unready — замок до пакета П7.5 (LOCKED): план, у которого есть деньги не в валюте сети, сделкой не становится — ни с обменом, ни без него.
 //!
 //! find зовётся, только если список валют задан хоть у одной биржи направления (applies): без списка расчёт прежний.
-//! Кто вызывает: dirctx.rs (find), final_depth.rs (attach), candidates.rs, deal_cash.rs, refit.rs, buy_replan.rs (unready). От чего зависит: quotes.rs,
-//! registry_chains.rs (адрес), net_ready.rs (строка сети биржи), market_read.rs (пара и стакан обмена), intermediate.rs, cash_unit.rs (K), cash_route_cost.rs.
+//! Кто вызывает: dirctx.rs (find), cash_route_final.rs (attach), profit.rs (note), candidates.rs, deal_cash.rs, refit.rs, buy_replan.rs (unready). От чего
+//! зависит: quotes.rs, registry_chains.rs (адрес), net_ready.rs (строка сети биржи), market_read.rs (пара и стакан обмена), intermediate.rs, cash_unit.rs (K).
 //! Настройки: venue.quote_list, venue.quote_asset, venue.book_stale_ms, venue.networks_stale_s, dex.intermediate_enabled, dex.intermediate_tokens — чтение.
 
 use rust_decimal::Decimal;
 use serde::Serialize;
 
-use crate::core::types::{Asset, Cash, ChainId, CoinNetworkInfo, Direction, Side, Unit, VenueId};
+use crate::core::types::{Asset, Cash, ChainId, CoinNetworkInfo, Direction, OwnPx, Side, Unit, VenueId};
 use crate::gateway::events::SpotPairState;
 use crate::notify::human::venue as name;
 use crate::settings::read::At;
 use crate::settings::venue_quotes;
 
-use super::costs::{Calc, Live, Source};
+use super::cash_route_cost::Wallet;
+use super::costs::Calc;
 use super::costs_types::{CashPlan, OwnPlan};
 use super::dirctx::DirCtx;
 use super::engine::Core;
-use super::size::Fail;
 
 /// Один обмен валют маршрута.
 #[derive(Debug, Clone, Serialize)]
@@ -76,7 +79,49 @@ impl Route {
     pub fn swaps(&self) -> impl Iterator<Item = &Swap> {
         self.before.iter().chain(&self.after)
     }
+
+    /// Прямой: обменов нет. Ошибок нет.
+    pub fn straight(&self) -> bool {
+        self.swaps().next().is_none()
+    }
+
+    /// Есть ли обмен на кошельке DEX. Ошибок нет.
+    pub(super) fn on_wallet(&self) -> bool {
+        self.swaps().any(|x| matches!(x.how, How::Wallet(_)))
+    }
 }
+
+/// Какие из годных маршрутов считать. Прямой есть — путь через кошелёк DEX не нужен (котировка DEX стоит времени), а при замке `locked` — и любой обмен: план с
+/// ним сделкой не станет. Ошибок нет.
+pub fn keep(mut all: Vec<Route>, locked: bool) -> Vec<Route> {
+    if all.iter().any(Route::straight) {
+        all.retain(|r| r.straight() || !(locked || r.on_wallet()));
+    }
+    all
+}
+
+/// Маршруты одного расчёта.
+#[derive(Default)]
+pub struct Routes {
+    pub all: Vec<Route>,
+    /// Котировка обмена на кошельке — одна на расчёт (cash_route_cost.rs).
+    pub(super) wallet: Wallet,
+}
+
+impl Routes {
+    /// Принимает: маршруты (find) или один маршрут плана. Ошибок нет.
+    pub fn of(all: Vec<Route>) -> Routes {
+        Routes { all, wallet: Default::default() }
+    }
+
+    /// Есть ли обмен на кошельке DEX: его цену нужно спросить у площадки. Ошибок нет.
+    pub(super) fn on_wallet(&self) -> bool {
+        self.all.iter().any(Route::on_wallet)
+    }
+}
+
+/// Обмена выручки и сделок с деньгами не в валюте сети бот ещё не делает. Снимает пакет П7.5 — вместе с executor.rs `locked`.
+pub const LOCKED: bool = true;
 
 /// Деньги направления: валюта покупки, валюта продажи, валюта сети D и сеть денег сделки.
 pub struct Money<'a> {
@@ -106,8 +151,8 @@ pub(super) fn names(core: &Core, s: &crate::settings::store::Store, dir: &Direct
 
 /// Сеть вывода R у биржи продажи для контекста (О14): комиссия, минимум и максимум — в валюте сети. Маршрутов несколько — с самой низкой комиссией: отсев
 /// (bound_in_parts.rs) вычитает её из верхней границы прибыли, и дороже настоящей она быть не может. None — продажа на DEX. Ошибок нет.
-pub(super) fn out_in_net(all: &[Route], unit: &Unit) -> Option<CoinNetworkInfo> {
-    let rows = all.iter().filter_map(|r| {
+pub(super) fn out_in_net(routes: &Routes, unit: &Unit) -> Option<CoinNetworkInfo> {
+    let rows = routes.all.iter().filter_map(|r| {
         let i = r.out.as_ref()?;
         let k = unit.rates.ratio(&i.venue, &i.asset.ticker).ok()?;
         let x = |sum: Option<Decimal>| sum.map(|sum| k.map_or(sum, |k| sum * k));
@@ -117,46 +162,53 @@ pub(super) fn out_in_net(all: &[Route], unit: &Unit) -> Option<CoinNetworkInfo> 
     rows.min_by_key(|i| (i.withdraw_fee.is_none(), i.withdraw_fee))
 }
 
-/// Обмена валют бот ещё не делает (его включает пакет П7.5): план с обменом сделкой не становится — выручка осталась бы не в той валюте. None —
-/// обмен плану не нужен. Ошибок нет.
+/// Почему план не станет сделкой, пока стоит замок LOCKED: у него есть деньги не в валюте сети — выручка осталась бы не там или не в той валюте, а предпроверка
+/// и ордер в чужой валюте — пакеты П4.4 и П6.2. None — все деньги плана в валюте сети. Ошибок нет.
 pub fn unready(plan: &Calc) -> Option<String> {
-    let r = plan.cash.as_ref()?.route.as_ref()?;
-    let steps: Vec<String> = r.swaps().map(|x| format!("{} → {} на {}", x.give, x.take, name(&x.at.0))).collect();
-    (!steps.is_empty()).then(|| format!("обмен выручки ещё не включён: возврат требует {} (решение 770)", steps.join(", ")))
+    let c = plan.cash.as_ref().filter(|_| LOCKED)?;
+    let route = c.route.as_deref();
+    let steps: Vec<String> = route.into_iter().flat_map(Route::swaps).map(|x| format!("{} → {} на {}", x.give, x.take, name(&x.at.0))).collect();
+    if !steps.is_empty() {
+        return Some(format!("обмен выручки ещё не включён: возврат требует {} (решение 770)", steps.join(", ")));
+    }
+    let d = &plan.direction;
+    let sides = [(&d.buy_on, &d.buy_cash), (&d.sell_on, &d.sell_cash)];
+    let mut other: Vec<&str> = sides.into_iter().filter_map(|(v, cash)| c.unit.name(v, cash).ok()).chain(route.map(|r| r.asset.ticker.as_str())).collect();
+    other.retain(|cur| *cur != c.unit.d());
+    other.dedup();
+    Some(match other.as_slice() {
+        [] => "пара не к основной валюте биржи ещё не подключена (решение 770)".into(),
+        all => format!("сделка с деньгами в {} ещё не подключена: валюта сети — {} (решение 770)", all.join(" и "), c.unit.d()),
+    })
 }
 
-/// Что делает: маршрут окончательного плана — в сам план (Calc.cash). Маршрут прямой и в валюте сети — план прежний. Плана денег у расчёта нет (валюты пар и есть
-/// валюта сети, а возврат — другой), — он создаётся с теми же границами. Маршрутов несколько — тот, чья цена вошла в расчёт. Принимает: ядро, контекст,
-/// расчёт. Ошибки: TooSmall — выручка по худшей цене меньше минимума обмена, вывода или депозита; Stop — цены маршрута или стакана уже нет.
-pub(super) async fn attach(core: &Core, cx: &DirCtx, plan: &mut Calc) -> Result<(), Fail> {
-    let (Some(routes), Some(unit)) = (&cx.cash, &cx.unit) else { return Ok(()) };
-    let live = Live { core, src: None };
-    let q = &plan.sell_quote;
-    let fee: Decimal = q.costs.iter().filter(|c| !c.in_price && c.paid_in.is_none() && c.asset == cx.quote[1]).map(|c| c.amount).sum();
-    let shared = live.shared(&cx.dir);
-    let route = super::cash_route_cost::chosen(core, cx, routes, plan.proceeds - fee, shared).await?;
-    let worst = match &plan.cash {
-        Some(c) => c.own.sell_worst,
-        None => live.worst(&cx.dir, true, plan.sell_qty, q.own_price().get())?,
-    };
-    if !shared && cx.b.info.is_some() {
-        let low = super::ask::unit_px(worst, &cx.dir.sell_on, &cx.dir.sell_cash, cx.unit.as_ref())?;
-        super::cash_route_cost::fits(core, cx, &route, plan.sell_qty * low.get() - fee).await?;
-    }
+/// Маршрут `route`, чья цена вошла в окончательный план, — в сам план (Calc.cash). Маршрут прямой и в валюте сети — план прежний. Плана денег у расчёта нет (валюты
+/// пар и есть валюта сети, а возврат — в обход), — он создаётся с теми же границами; `sell_worst` — худшая цена продажи этого расчёта. Ошибок нет.
+pub(super) fn attach(cx: &DirCtx, plan: &mut Calc, route: Route, sell_worst: OwnPx) {
+    let Some(unit) = &cx.unit else { return };
     if plan.cash.is_none() {
-        if route.swaps().next().is_none() && route.asset.ticker == unit.d() {
-            return Ok(());
+        if route.straight() && route.asset.ticker == unit.d() {
+            return;
         }
-        let own = OwnPlan { buy_worst: plan.own_buy_worst(), spend_max: plan.spend_max, spend_fee: plan.spend_fee, sell_worst: worst };
+        let own = OwnPlan { buy_worst: plan.own_buy_worst(), spend_max: plan.spend_max, spend_fee: plan.spend_fee, sell_worst };
         plan.cash = Some(Box::new(CashPlan { own, route: None, unit: unit.clone() }));
     }
     if let Some(c) = plan.cash.as_mut() {
         c.route = Some(Box::new(route));
     }
-    Ok(())
 }
 
-/// Что делает: все годные маршруты возврата, меньше обменов — раньше. Принимает: ядро, направление, его деньги, курсы расчёта. Ошибки: текст — почему не годится
+/// Оговорка к плану: биржа покупки не сообщила минимум депозита валюты возврата — он не проверен, как и у возврата USDT без списка валют. None — проверен или
+/// не нужен. Принимает: контекст, план. Ошибок нет.
+pub(super) fn note(cx: &DirCtx, plan: &Calc) -> Option<String> {
+    let routes = cx.cash.as_ref()?;
+    let kept = plan.cash.as_ref().and_then(|c| c.route.as_deref());
+    let r = kept.or_else(|| routes.all.iter().find(|r| r.straight()))?;
+    let i = r.into.as_ref().filter(|i| i.deposit_min.is_none())?;
+    Some(format!("; {}: минимальный депозит {} неизвестен — возврат по нему не проверен", name(&i.venue.0), i.asset.ticker))
+}
+
+/// Что делает: годные маршруты возврата, которые стоит считать (keep), меньше обменов — раньше. Принимает: ядро, направление, его деньги, курсы расчёта. Ошибки: текст — почему не годится
 /// ни одна валюта, по каждой.
 pub fn find(core: &Core, dir: &Direction, m: &Money, unit: &Unit) -> Result<Vec<Route>, String> {
     let dex = |v: &VenueId| super::daily_venue::is_dex(core, &v.0);
@@ -184,7 +236,7 @@ pub fn find(core: &Core, dir: &Direction, m: &Money, unit: &Unit) -> Result<Vec<
         return Err(format!("выручку не вернуть {} → {} (сеть {net}): {why}", name(&dir.sell_on.0), name(&dir.buy_on.0)));
     }
     good.sort_by_key(|r| r.swaps().count());
-    Ok(good)
+    Ok(keep(good, LOCKED))
 }
 
 /// Маршрут через одну валюту. Ошибки: чем она не годится.
@@ -197,7 +249,9 @@ fn one(core: &Core, dir: &Direction, m: &Money, unit: &Unit, cur: &str, (from_de
     let (sell, buy) = (&dir.sell_on, &dir.buy_on);
     let row = |v: &VenueId, out: bool| {
         unit.rates.ratio(v, cur).map_err(|no| no.to_string())?;
-        let i = super::net_ready::cash_row(core, v, &asset, out)?;
+        // Причина называет биржу: у биржа ↔ биржа иначе не понять, какая из двух отказала.
+        let named = |e: String| if e.contains(&v.0) { e } else { format!("{}: {e}", v.0) };
+        let i = super::net_ready::cash_row(core, v, &asset, out).map_err(named)?;
         super::dirctx_venue::fresh(core, &i).map(|()| i)
     };
     let out = (!from_dex).then(|| row(sell, true)).transpose()?;

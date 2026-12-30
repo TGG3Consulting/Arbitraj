@@ -14,5 +14,5 @@ pub fn told(r: &Route) -> String {
 
 /// Маршруты контекста словами.
 pub fn routes(cx: &DirCtx) -> Vec<String> {
-    cx.cash.iter().flatten().map(told).collect()
+    cx.cash.iter().flat_map(|r| &r.all).map(told).collect()
 }

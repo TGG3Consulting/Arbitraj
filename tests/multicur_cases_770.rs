@@ -14,18 +14,18 @@ use arb::core::dirctx::DirCtx;
 use arb::core::dry::Mode;
 use arb::core::profit::{Verdict, decide};
 use arb::core::types::*;
-use multicur_cases_common::{BASE, BSC, Desk, X, big, cost, d};
+use multicur_cases_common::{BASE, BSC, Desk, Fee, X, big, cost, d};
 use route::{routes, told};
 use rust_decimal::Decimal;
 
-/// Итог плана до цента и цена обменов на бирже и на кошельке до 6 знаков.
-fn sums(p: &Calc) -> (String, String, String) {
-    let six = |k| cost(p, k).round_dp(6).normalize().to_string();
-    (p.profit_usd.round_dp(2).to_string(), six(CostKind::SwapCex), six(CostKind::SwapDex))
+/// Итог плана и цена возврата без газа (вывод, обмены, разница K), до 6 знаков. Ожидаемые — docs/notes/scripts/multicur_770_cases.py.
+fn sums(p: &Calc) -> (Decimal, Decimal) {
+    let back = [CostKind::UsdtReturn, CostKind::SwapCex, CostKind::SwapDex].map(|k| cost(p, k)).iter().sum::<Decimal>();
+    (p.profit_usd.round_dp(6), back.round_dp(6))
 }
 
-fn all(profit: &str, cex: &str, dex: &str) -> (String, String, String) {
-    (profit.into(), cex.into(), dex.into())
+fn all(profit: &str, back: &str) -> (Decimal, Decimal) {
+    (d(profit), d(back))
 }
 
 /// Полный расчёт сделки: подбор объёма, финальный план с маршрутом.
@@ -55,7 +55,7 @@ fn d01_same_currency() {
             let cx = t.cx(&way);
             assert_eq!(routes(&cx), if list.is_empty() { vec![] } else { vec!["— | USDT | —"] });
             let p = final_plan(&t, &way).await;
-            assert_eq!((p.qty, sums(&p)), (d("1000"), all("6.91", "0", "0")));
+            assert_eq!((p.qty, sums(&p)), (d("1000"), all("6.91", "0")));
             assert!(p.cash.is_none(), "обмена и K нет — плана денег нет");
             plans.push((p.costs.len(), p.profit_usd, p.spend_max, t.plan(&way, "1000").await.profit_usd));
         }
@@ -63,25 +63,26 @@ fn d01_same_currency() {
     });
 }
 
-/// Д3: бот Base, покупка за USDT, выручка в USDC — обмен на бирже покупки. В таблице обмен — 1008,97 USDC и 0,403538; на стенде газ продажи платится самой
-/// валютой сети, поэтому едет на 0,01 меньше: 1008,96 USDC и 0,403534.
+/// Д3: бот Base, покупка за USDT, выручка в USDC — обмен на бирже покупки. Обмен выгоднее K — план эту выгоду не обещает.
 #[test]
 fn d03_buy_in_other_currency() {
     big(async {
         let t = Desk::new("d03", BASE, "USDT", &["USDT", "USDC"]).await;
         t.depth("1000");
         t.price("mexc", X, "USDT", "1");
-        t.price("mexc", "USDC", "USDT", "0.9991");
+        t.price("mexc", "USDC", "USDT", "0.9981");
         t.price("base_dex", X, "USDC", "1.0110");
         let way = t.way(("mexc", "USDT"), ("base_dex", ""));
         assert_eq!(routes(&t.cx(&way)), ["— | USDC | USDC→USDT на mexc"]);
-        assert_eq!(sums(&t.plan(&way, "1000").await), all("6.55", "0.403534", "0"));
+        assert_eq!(sums(&t.plan(&way, "1000").await), all("5.548532", "0.403436"));
         let p = final_plan(&t, &way).await;
-        assert_eq!((p.qty, sums(&p), kept(&p)), (d("1000"), all("6.55", "0.403534", "0"), "— | USDC | USDC→USDT на mexc".into()));
+        assert_eq!((p.qty, sums(&p), kept(&p)), (d("1000"), all("5.548532", "0.403436"), "— | USDC | USDC→USDT на mexc".into()));
         let line = p.costs.iter().find(|l| l.kind == CostKind::SwapCex).unwrap();
         assert_eq!((line.stage, line.asset.as_str()), (arb::core::costs_types::RETURN_STAGE, "USDC"));
         // Комиссия покупки — в валюте пары, границы ордера — в ней же.
         assert_eq!(p.own_spend_max(), d("1001"));
+        t.price("mexc", "USDC", "USDT", "0.9991");
+        assert_eq!(sums(&t.plan(&way, "1000").await), all("5.951968", "0"));
     });
 }
 
@@ -94,8 +95,7 @@ fn d04_sell_in_net_currency() {
         t.price("bingx", X, "USDT", "1.0080");
         let way = t.way(("bsc_dex", ""), ("bingx", "USDT"));
         let p = t.plan(&way, "1000").await;
-        assert_eq!((routes(&t.cx(&way)), sums(&p)), (vec!["— | USDT | —".to_string()], all("6.62", "0", "0")));
-        assert_eq!(cost(&p, CostKind::UsdtReturn), d("0.30"));
+        assert_eq!((routes(&t.cx(&way)), sums(&p)), (vec!["— | USDT | —".to_string()], all("6.622", "0.3")));
     });
 }
 
@@ -111,7 +111,7 @@ fn d05_swap_on_wallet() {
         let way = t.way(("bsc_dex", ""), ("bingx", "USDC"));
         assert_eq!(routes(&t.cx(&way)), ["— | USDC | USDC→USDT на bsc_dex"]);
         let p = t.plan(&way, "1000").await;
-        assert_eq!(sums(&p), all("6.86", "0", "0.201638"));
+        assert_eq!(sums(&p), all("6.860671", "0.501338"));
         assert_eq!(cost(&p, CostKind::UsdtReturn), d("0.2997"), "0,30 USDC по K 0,9990");
     });
 }
@@ -126,14 +126,11 @@ fn d06_swap_before_withdraw() {
         t.price("bingx", "USDC", "USDT", "0.9992");
         let way = t.way(("base_dex", ""), ("bingx", "USDT"));
         assert_eq!(routes(&t.cx(&way)), ["USDT→USDC на bingx | USDC | —"]);
-        let p = t.plan(&way, "1000").await;
-        // Газ обмена и перевода Base — 0,02: таблица проекта складывает 1008,99 − 1000 − 0,02.
-        assert_eq!(sums(&p).0, "8.97");
-        assert!(cost(&p, CostKind::SwapCex) > Decimal::ZERO);
+        assert_eq!(sums(&t.plan(&way, "1000").await), all("8.973174", "1.006806"));
     });
 }
 
-/// Д7: продажа к FDUSD, валюта сети USDT: два обмена — на бирже в USDC и на кошельке.
+/// Д7: продажа к FDUSD, валюта сети USDT: два обмена — на бирже в USDC и на кошельке. Комиссию обмена биржа берёт третьей монетой — BNB.
 #[test]
 fn d07_two_swaps() {
     big(async {
@@ -143,11 +140,11 @@ fn d07_two_swaps() {
         t.price("bsc_dex", "USDC", "USDT", "0.9988");
         t.price("bingx", X, "FDUSD", "1.0110");
         t.price("bingx", "USDC", "FDUSD", "0.9993");
+        t.fee("bingx", Fee::Coin("BNB", "500"));
         let way = t.way(("bsc_dex", ""), ("bingx", "FDUSD"));
         assert_eq!(routes(&t.cx(&way)), ["FDUSD→USDC на bingx | USDC | USDC→USDT на bsc_dex"]);
-        // В таблице — 8,56: USDC на этой бирже дешевле, чем говорит K, и обмен даёт ещё 1,21. План такой доход не обещает: цена обмена — не меньше 0.
-        let p = t.plan(&way, "1000").await;
-        assert_eq!((sums(&p).0.as_str(), cost(&p, CostKind::SwapCex)), ("7.35", Decimal::ZERO));
+        // На деле 8,559011: USDC на bingx дешевле, чем говорит K. Эту выгоду план не обещает — она гасит только потерю на кошельке.
+        assert_eq!(sums(&t.plan(&way, "1000").await), all("7.044331", "0.804691"));
     });
 }
 
@@ -158,16 +155,20 @@ fn d08_cheaper_route_wins() {
         let t = Desk::new("d08", BSC, "USDT", &["USDT", "USDC"]).await;
         t.depth("1000");
         t.price("mexc", X, "USDC", "1");
-        t.price("mexc", "USDC", "USDT", "0.9991");
+        t.price("mexc", "USDC", "USDT", "0.9981");
         t.price("bingx", X, "USDT", "1.0110");
         t.price("bingx", "USDC", "USDT", "0.9993");
         let way = t.way(("mexc", "USDC"), ("bingx", "USDT"));
         assert_eq!(routes(&t.cx(&way)), ["— | USDT | USDT→USDC на mexc", "USDT→USDC на bingx | USDC | —"]);
         let p = final_plan(&t, &way).await;
-        assert_eq!((sums(&p).0.as_str(), kept(&p).as_str()), ("7.07", "— | USDT | USDT→USDC на mexc"));
+        assert_eq!((sums(&p), kept(&p).as_str()), (all("8.066533", "0.904489"), "— | USDT | USDT→USDC на mexc"));
         t.price("mexc", "USDC", "USDT", "0.9999");
         let p = final_plan(&t, &way).await;
-        assert_eq!((sums(&p).0.as_str(), kept(&p).as_str()), ("6.86", "USDT→USDC на bingx | USDC | —"));
+        assert_eq!((sums(&p), kept(&p).as_str()), (all("6.857269", "2.113753"), "USDT→USDC на bingx | USDC | —"));
+        // Комиссия монетой скидки MX: биржа называет её сумму в USDT, из обмена она не вычитается.
+        t.price("mexc", "USDC", "USDT", "0.9981");
+        t.fee("mexc", Fee::Discount("MX"));
+        assert_eq!(sums(&final_plan(&t, &way).await), all("8.066233", "0.904789"));
     });
 }
 
@@ -178,14 +179,15 @@ fn d08_legacy_base_net() {
         let t = Desk::new("d08-base", BASE, "USDC", &["USDT", "USDC"]).await;
         t.depth("1000");
         t.price("mexc", X, "USDC", "1");
-        t.price("mexc", "USDC", "USDT", "0.9991");
+        t.price("mexc", "USDC", "USDT", "0.9981");
         t.price("bingx", X, "USDT", "1.0110");
         let way = t.way(("mexc", "USDC"), ("bingx", "USDT"));
         let cx = t.cx(&way);
         assert_eq!((cx.usdt.ticker.as_str(), cx.usdt.chain), ("USDC", t.chain()));
-        assert_eq!(cx.cash.unwrap()[0].net, "BASE");
+        assert_eq!(cx.cash.unwrap().all[0].net, "BASE");
         // Пара «USDT к USDC» у бирж не заведена: обмен идёт её обратной стороной.
-        assert_eq!(kept(&final_plan(&t, &way).await), "— | USDT | USDT→USDC на mexc");
+        let p = final_plan(&t, &way).await;
+        assert_eq!((sums(&p), kept(&p).as_str()), (all("7.6777", "0.3003"), "— | USDT | USDT→USDC на mexc"));
     });
 }
 
@@ -200,22 +202,37 @@ fn d09_without_list_nothing_new() {
         let way = t.way(("mexc", "USDC"), ("base_dex", ""));
         assert!(t.cx(&way).cash.is_none() && t.cx(&way).unit.is_none());
         let p = final_plan(&t, &way).await;
-        assert_eq!(sums(&p), all("6.96", "0", "0"));
+        assert_eq!(sums(&p), all("6.95998", "0"));
         assert!(serde_json::to_value(&p).unwrap().get("cash").is_none());
     });
 }
 
-/// Д10: перегон на биржу, где пара только к USDC: обмен — на бирже покупки. Газа перевода с DEX (0,02) в плане биржа → биржа нет.
+/// Д10: перегон на биржу, где пара только к USDC: обмен — на бирже покупки. Дошедшие USDC стоят по её K — 0,9980, а не по 0,9990 биржи продажи. Газа
+/// перевода с DEX в плане биржа → биржа нет.
 #[test]
 fn d10_other_exchange_in_usdc() {
     big(async {
         let t = Desk::new("d10", BSC, "USDT", &["USDT", "USDC"]).await;
         t.price("mexc", X, "USDT", "1");
-        t.price("mexc", "USDC", "USDT", "0.9989");
+        t.price("mexc", "USDC", "USDT", "0.9981");
         t.price("bingx", X, "USDC", "1.0040");
         let way = t.way(("mexc", "USDT"), ("bingx", "USDC"));
         assert_eq!(routes(&t.cx(&way)), ["— | USDC | USDC→USDT на mexc"]);
-        assert_eq!(sums(&t.plan(&way, "1000").await).0, "-1.91");
+        assert_eq!(sums(&t.plan(&way, "1000").await), all("-2.710697", "1.699715"));
+    });
+}
+
+/// Обмена нет, а K бирж разные: обе пары к USDC, валюта сети USDT. По K биржи продажи вышла бы прибыль 0,69 — на деле убыток.
+#[test]
+fn different_k_is_a_loss() {
+    big(async {
+        let t = Desk::new("d-k", BSC, "USDT", &["USDT", "USDC"]).await;
+        t.price("mexc", X, "USDC", "1");
+        t.price("bingx", X, "USDC", "1.0040");
+        let way = t.way(("mexc", "USDC"), ("bingx", "USDC"));
+        assert_eq!(routes(&t.cx(&way)), ["— | USDC | —"]);
+        let p = t.plan(&way, "1000").await;
+        assert_eq!((sums(&p), cost(&p, CostKind::SwapCex)), (all("-0.309372", "1.30039"), Decimal::ZERO));
     });
 }
 
@@ -229,15 +246,11 @@ fn d12_two_returns() {
         t.price("bsc_dex", "USDC", "USDT", "0.9988");
         t.price("bingx", X, "USDT", "1.0080");
         t.price("bingx", X, "USDC", "1.0095");
-        let mut left = Decimal::ZERO;
-        for (cur, qty, route) in [("USDT", "600", "— | USDT | —"), ("USDC", "400", "— | USDC | USDC→USDT на bsc_dex")] {
+        let parts = [("USDT", "600", "— | USDT | —", all("3.8252", "0.3")), ("USDC", "400", "— | USDC | USDC→USDT на bsc_dex", all("2.492485", "0.380319"))];
+        for (cur, qty, route, want) in parts {
             let way = t.way(("bsc_dex", ""), ("bingx", cur));
-            let p = t.plan(&way, qty).await;
-            assert_eq!(routes(&t.cx(&way)), [route]);
-            // Покупка и перевод монеты — одни на обе части: их газ считается один раз.
-            left += p.profit_usd + d("0.07");
+            assert_eq!((routes(&t.cx(&way)), sums(&t.plan(&way, qty).await)), (vec![route.to_string()], want));
         }
-        assert_eq!((left - d("0.07")).round_dp(2), d("6.39"));
     });
 }
 
@@ -253,11 +266,11 @@ fn d13b_closed_withdraw_goes_around() {
         t.price("bingx", X, "USDT", "1.0100");
         t.price("bingx", "USDC", "USDT", "0.9992");
         let way = t.way(("bsc_dex", ""), ("bingx", "USDT"));
-        assert_eq!(routes(&t.cx(&way)), ["— | USDT | —", "USDT→USDC на bingx | USDC | USDC→USDT на bsc_dex"]);
-        assert_eq!(kept(&final_plan(&t, &way).await), "нет", "открыт — едет прямо, хотя путь через USDC есть");
+        assert_eq!(routes(&t.cx(&way)), ["— | USDT | —"], "прямой путь есть — кошелёк не считается");
+        assert_eq!(kept(&final_plan(&t, &way).await), "нет", "открыт — едет прямо");
         t.edit("bingx", "USDT", |i| i.withdraw_enabled = false);
         let p = final_plan(&t, &way).await;
-        assert_eq!((p.qty, sums(&p).0.as_str()), (d("1000"), "7.66"));
+        assert_eq!((p.qty, sums(&p)), (d("1000"), all("7.662403", "1.207597")));
         assert_eq!(kept(&p), "USDT→USDC на bingx | USDC | USDC→USDT на bsc_dex");
         assert!(cost(&p, CostKind::SwapCex) > Decimal::ZERO && cost(&p, CostKind::SwapDex) > Decimal::ZERO);
         let own = &p.cash.as_ref().unwrap().own;

@@ -52,6 +52,7 @@ fn entry(k: &str) -> Option<Box<DealCash>> {
         sell: "USDT".into(),
         dex_out: None,
         back: None,
+        goes: None,
         unpriced: Decimal::ZERO,
         closing: None,
     }))

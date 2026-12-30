@@ -139,16 +139,15 @@ pub(super) async fn evaluate(
         o.buy = qty;
         o.clear();
     }
+    // Решение 770: есть маршруты возврата — маршрут, чья цена вошла в расчёт, остаётся в плане. Списка валют нет — маршрутов нет, расчёт прежний.
+    if let Some(routes) = &cx.cash {
+        return Box::pin(super::cash_route_final::evaluate(core, cx, routes, qty, capture)).await;
+    }
     let src = Live { core, src: None };
-    let mut plan = crate::gateway::quote_stage::final_scope(super::costs::evaluate_observed(
+    crate::gateway::quote_stage::final_scope(super::costs::evaluate_observed(
         cx, qty, &src, None, capture,
     ))
-    .await?;
-    // Решение 770: маршрут возврата — в план. Списка валют нет — маршрутов нет, план прежний.
-    if cx.cash.is_some() {
-        Box::pin(super::cash_route::attach(core, cx, &mut plan)).await?;
-    }
-    Ok(plan)
+    .await
 }
 
 fn cex_pair(kinds: &[(VenueId, VenueKind)], sides: [&VenueId; 2]) -> bool {

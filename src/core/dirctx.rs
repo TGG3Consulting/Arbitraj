@@ -33,7 +33,7 @@ use crate::gateway::events::SpotPairState;
 use crate::settings::read::At;
 use crate::settings::store::Store;
 
-use super::cash_route::Route;
+use super::cash_route::{Route, Routes};
 use super::costs_types::CashPlan;
 use super::deal::Deal;
 use super::dirctx_venue as venue;
@@ -80,7 +80,7 @@ pub struct DirCtx {
     /// у DEX — None. Решение 770: есть маршруты — вывод валюты возврата с самой низкой комиссией, в валюте сети.
     pub usdt_b: Option<CoinNetworkInfo>,
     /// Решение 770: маршруты возврата выручки, меньше обменов — раньше (cash_route.rs). None — списка валют нет или возврат не в каждой сделке.
-    pub cash: Option<Vec<Route>>,
+    pub cash: Option<Routes>,
     /// Налог перевода монеты при выводе с биржи A, % (решение 118, Я-3, transfer_tax.rs); у DEX на A — None (налог
     /// даёт шлюз DEX в стоимости перевода).
     pub transfer_tax: Option<Decimal>,
@@ -286,14 +286,21 @@ impl DirCtx {
         let mode = s
             .text("usdt_return.mode", At::default())
             .map_err(|e| e.message)?;
-        // Решение 770 (О14): маршрут возврата — раньше сети вывода. У идущей сделки и решения о входе без годного маршрута — прежний возврат валюты сети.
+        // Решение 770 (О14): маршрут возврата — раньше сети вывода. Решение о входе: маршрут — из плана; в плане его нет — деньги едут прямо, в валюте сети: тот же
+        // возврат, что без списка, другие маршруты не ищутся. Так же у идущей сделки, если годного маршрута нет.
         let cash = match (&own, &at_m) {
-            (Some(_), Moment::Decided { cash: Some(CashPlan { route: Some(r), .. }), .. }) if cx_return(&mode) => Some(vec![Route::clone(r)]),
+            (Some(_), Moment::Decided { cash: Some(CashPlan { route: Some(r), .. }), .. }) if cx_return(&mode) => Some(Routes::of(vec![Route::clone(r)])),
+            (Some(_), Moment::Decided { .. }) if cx_return(&mode) => {
+                if foreign {
+                    return Err("в плане нет маршрута возврата, а деньги сделки — не в валюте сети".into());
+                }
+                None
+            }
             (Some((buy, sell)), _) if cx_return(&mode) => {
                 let money = super::cash_route::Money { buy, sell, d: &net, chain: usdt_chain.as_ref() };
                 let unit = unit.as_ref().ok_or("курсы валют бирж не собраны")?;
                 match super::cash_route::find(core, dir, &money, unit) {
-                    Ok(all) => Some(all),
+                    Ok(all) => Some(Routes::of(all)),
                     Err(why) if matches!(at_m, Moment::Entry) || foreign => return Err(why),
                     Err(_) => None,
                 }

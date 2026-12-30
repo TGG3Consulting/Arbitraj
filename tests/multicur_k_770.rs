@@ -273,6 +273,7 @@ async fn one_calc_one_k_and_deal_keeps_entry_k() {
         sell: "USDC".into(),
         dex_out: None,
         back: None,
+        goes: None,
         unpriced: Decimal::ZERO,
         closing: None,
     };

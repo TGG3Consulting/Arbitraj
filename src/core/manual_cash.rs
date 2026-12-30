@@ -32,6 +32,7 @@ use super::cash_return_parts::Spot;
 use super::cash_return_state::{self as st, Button, Label, UsdtReturn, doubt};
 use super::deal::Deal;
 use super::engine::{Core, lk};
+use super::manual_own::human_sale;
 
 /// Записи «USDT не вернулись» сделки — по одной на каждую часть возврата в этом состоянии (решение 227). Принимает:
 /// сделку. Возвращает: записи (пусто — ни одной такой части). Ошибок нет.
@@ -56,7 +57,8 @@ fn usdt_record(core: &Core, d: &Deal, part: &UsdtReturn) -> Option<ManualRecord>
     let block = retry_block(d, at, &d.direction.buy_on);
     let unit = super::quote_unit::of(core, at);
     // Решение 587: у части с вводом «Продано вручную» вопрос называет ввод, вложенное в остаток и всю сумму.
-    let human = super::manual_own::sold_back::retry(d, at, amount, &unit);
+    let own = human_sale::holder(d, &spot, &human_sale::main_of(core, at));
+    let human = if own { super::manual_own::sold_back::retry(d, at, amount, &unit) } else { String::new() };
     // Решение 224: «Перегнать» недоступна — текст её не предлагает, только доступное.
     let maybe = doubt::maybe_sent(part).then(|| doubt::token(d, &spot));
     let mut todo = super::manual_cash_credit::retry_words(maybe.is_some()).1;

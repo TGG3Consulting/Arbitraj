@@ -40,7 +40,7 @@ pub async fn attempt(
     let spot = spot.into();
     let way = (&spot, to);
     super::withdraw_closed_cash::opened(core, &way.0.at, &format!("Возврат USDT сделки {deal}")).await;
-    human_hold::watched(core, deal, &way.0.at, Box::pin(send(core, deal, cap, way, tag))).await
+    human_hold::watched(core, deal, way.0, Box::pin(send(core, deal, cap, way, tag))).await
 }
 
 /// Тело attempt (параметры, итог и ошибки — те же).

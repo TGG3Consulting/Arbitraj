@@ -7,7 +7,7 @@
 //! СВОЁ (сделки этой пары) — деньги, ушедшие с площадки покупки и ещё не вернувшиеся на неё:
 //! - закрыта / «Беру на себя» с незаконченным возвратом: выручка, ждущая общего возврата группы (Deal.group.wait) +
 //!   незаконченные части возврата («идёт», «ждёт повтора», «не вернулись» — без принятых площадкой выводов; решения
-//!   138, 227; drawdown_pending.rs unreturned) — её итог уже в итоге дня;
+//!   138, 227; drawdown_pending.rs unreturned) — её итог уже в итоге дня; обмен валют на площадке покупки (решение 770) — нет: деньги на счёте;
 //! - остановлена (Halted): вложено + её оценка в итоге дня (решения 53, 152) − выручка продаж на самой площадке
 //!   покупки (она уже на счёте);
 //! - идёт (покупка, перевод, продажа, застрявшая, ждёт человека): вложено − выручка продаж на площадке покупки (итог
@@ -165,8 +165,8 @@ pub(super) fn count_in(core: &Core, p: &str, pl: &Place, quote: &str, money: Opt
         *foreign.entry(id).or_default() += a;
     }
     for (cur, x) in c.missing.iter_mut() {
-        let h = super::cash_return_hold::held(core, &pl.venue, pl.acc.as_ref(), cur);
-        *x -= h.lines.iter().filter(|(id, _, _)| others.contains(id)).map(|l| l.2).sum::<Decimal>();
+        let there = super::cash_return_hold::lying(core, &pl.venue, pl.acc.as_ref(), cur);
+        *x -= there.iter().filter(|(id, _)| others.contains(id)).map(|l| l.1).sum::<Decimal>();
     }
     c.missing.retain(|(_, x)| !x.is_zero());
     c.foreign_usd = foreign.values().copied().sum();

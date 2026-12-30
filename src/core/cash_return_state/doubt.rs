@@ -18,7 +18,7 @@ use crate::core::deal::Deal;
 use crate::core::op_error::OpError;
 use crate::core::types::VenueId;
 
-use super::UsdtReturn;
+use super::{Swap, UsdtReturn};
 
 /// Просьба к человеку, когда перевод мог уйти.
 pub const CHECK: &str = "проверьте на обеих площадках, ушёл ли перевод";
@@ -90,8 +90,22 @@ pub fn maybe(e: &OpError) -> bool {
     e.outcome_unknown() || !e.withdraw_unsent()
 }
 
-/// Мог ли уйти перевод части «не вернулись»: поле записи; у старой записи без поля — слова причины. Ошибок нет.
+/// Могли ли деньги части уйти, а бот не знает: перевод части «не вернулись» или ордер обмена, о котором решает человек. Ошибок нет.
 pub fn maybe_sent(p: &UsdtReturn) -> bool {
+    match p {
+        UsdtReturn::Converting { step: Swap::Human { maybe_sent, .. }, .. } => *maybe_sent,
+        UsdtReturn::Converting { step: Swap::Ready { .. } | Swap::Sent { .. } | Swap::Refused { .. }, .. }
+        | UsdtReturn::NotReturned { .. }
+        | UsdtReturn::Pending { .. }
+        | UsdtReturn::Retrying { .. }
+        | UsdtReturn::Done { .. }
+        | UsdtReturn::Manual { .. } => relay_maybe_sent(p),
+    }
+}
+
+/// Мог ли уйти перевод части «не вернулись»: поле записи; у старой записи без поля — слова причины. Отметку «мог уйти» (Doubt) ставит только он:
+/// неясный ордер обмена перевода не касается. Ошибок нет.
+fn relay_maybe_sent(p: &UsdtReturn) -> bool {
     match p {
         UsdtReturn::NotReturned { maybe_sent, why, .. } => {
             maybe_sent.unwrap_or_else(|| why.contains("ушёл ли перевод") || why.contains("мог уйти"))
@@ -124,7 +138,7 @@ fn accepted(d: &Deal, spot: &Spot) -> Option<String> {
 pub fn settle(d: &Deal, spot: impl Into<Spot>, why: Why) -> (String, bool) {
     let spot = spot.into();
     let old = found(d, &spot);
-    let before = old.is_some() || part(d, &spot).is_some_and(maybe_sent);
+    let before = old.is_some() || part(d, &spot).is_some_and(relay_maybe_sent);
     let relay = accepted(d, &spot).or_else(|| old.and_then(|x| x.accepted.clone()));
     let mut text = why.text.to_string();
     if let Some(r) = &relay {
@@ -153,7 +167,7 @@ pub fn track(d: &mut Deal, state: &mut UsdtReturn) {
     if state.finished() {
         return d.usdt_doubt.retain(|x| x.spot() != spot);
     }
-    let before = found(d, &spot).is_some() || part(d, &spot).is_some_and(maybe_sent);
+    let before = found(d, &spot).is_some() || part(d, &spot).is_some_and(relay_maybe_sent);
     if let UsdtReturn::NotReturned { maybe_sent, .. } = state {
         if before {
             *maybe_sent = Some(true);

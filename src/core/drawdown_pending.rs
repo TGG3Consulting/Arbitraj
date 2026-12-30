@@ -66,8 +66,14 @@ fn wait(d: &Deal) -> Decimal {
 }
 
 /// Что делает: не вернулось — ждущая общего возврата выручка + незаконченные части («не вернулись» — без принятых
-/// площадкой выводов, см. шапку), в валюте сети. Принимает: сделку. Ошибок нет.
+/// площадкой выводов, см. шапку), в валюте сети. Решение 770: обмен на площадке покупки (после прихода или на месте) — не здесь: его деньги уже
+/// дома и есть в факте. Принимает: сделку. Ошибок нет.
 pub fn unreturned(d: &Deal) -> Decimal {
+    left(d, false)
+}
+
+/// Сколько возврата не закончено, в валюте сети. `home` — считать и обмен, чьи деньги уже на площадке покупки: они дома, но затраты ещё впереди. Ошибок нет.
+fn left(d: &Deal, home: bool) -> Decimal {
     let mut sum = wait(d);
     for p in super::cash_return_parts::all(d) {
         sum += match p.label() {
@@ -76,6 +82,7 @@ pub fn unreturned(d: &Deal) -> Decimal {
                 let (sent, _) = super::cash_accepted::sent_of(d, p);
                 in_net(d, at, p.cur(), (amount - sent).max(Decimal::ZERO))
             }
+            Label::Swaps { at, .. } if !home && *at == d.direction.buy_on => Decimal::ZERO,
             // Обмен: неотданное и уже полученное — по своим K; ожидаемое от ордера не считается дважды.
             Label::Swaps { left, give, got, take, at, .. } => in_net(d, at, Some(give), left) + in_net(d, at, Some(take), got),
             Label::Going { .. } | Label::Waits { .. } => whole(d, p),
@@ -109,7 +116,7 @@ pub fn pending_cost(d: &Deal) -> Decimal {
     if !matches!(d.step, Step::Closed | Step::TakenOver) {
         return Decimal::ZERO;
     }
-    let left = unreturned(d);
+    let left = left(d, true);
     let total = wait(d)
         + super::cash_return_parts::all(d)
             .into_iter()

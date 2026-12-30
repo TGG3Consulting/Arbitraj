@@ -6,6 +6,7 @@
 //! Проверка механизма, не запись: суммы и сделки составлены. Прежнее поведение одной валюты — tests/multicur_old_db_770.rs.
 //! Кто вызывает: cargo test. От чего зависит: tests/{multicur_money,multicur_net,t533}_common, arb::core.
 
+mod multicur_ledger_common;
 mod multicur_money_common;
 mod multicur_net_common;
 mod t533_common;
@@ -17,14 +18,18 @@ use arb::core::cash_return_state::converting::{Money, WaitFor};
 use arb::core::cash_return_state::{Button, Swap, UsdtReturn, Why, doubt, mark_not_returned, set};
 use arb::core::credit_watch::register;
 use arb::core::deal::{Deal, Step};
+use arb::core::cash_return_retry::fail as retry_fail;
 use arb::core::ledger::finish;
+use arb::core::manual_own::human_hold as hold;
 use arb::core::manual_own::human_sale::HumanSale;
 use arb::core::relay_owner::{is_relay, owner, relay_id, spot};
 use arb::core::types::*;
 use arb::core::withdraw_after::deal_key;
-use arb::core::{Core, cash_return_hold_view, deal_card, deal_closed, deal_return_cost, deposit_warm_busy, drawdown_pending, feed_hold, manual_cash, net_hold, unsettled};
+use arb::core::{Core, cash_return_hold_view, fund_book_cmd, deal_card, deal_closed, deal_return_cost, deposit_warm_busy, drawdown_pending, feed_hold, manual_cash, net_hold, unsettled};
+use arb::gateway::fund_book::{self, Dest, Key, Sent, Step as BookStep};
 use arb::gateway::pending::PendingRef;
 use chrono::{DateTime, Utc};
+use multicur_ledger_common::fill;
 use multicur_money_common::{d, deal, done, keep, lost, pending, retrying, two, usdc, way};
 use multicur_net_common::{ETHEREUM, big};
 use rust_decimal::Decimal;
@@ -176,8 +181,18 @@ fn swap_holds_both_currencies() {
     big(async {
         let (core, _) = two("770-state-hold").await;
         let human = swap(steps().pop().unwrap(), None);
-        let usdc = Money { at: &v("mexc"), cur: Some("USDC"), amount: d("200") };
-        assert_eq!(human.holding(), [usdc, Money { at: &v("mexc"), cur: Some("USDT"), amount: d("99") }]);
+        let at = v("mexc");
+        let money = |cur, amount, coming| Money { at: &at, cur: Some(cur), amount: d(amount), coming: d(coming) };
+        assert_eq!(human.holding(), [money("USDC", "200", "0"), money("USDT", "99", "0")]);
+        assert_eq!(swap(steps().swap_remove(2), None).holding(), [money("USDC", "200", "0"), money("USDT", "297", "198")]);
+        // Ордер мог исполниться — «мог уйти»; отметки перевода это не ставит: вывода не было.
+        for (i, step) in steps().into_iter().enumerate() {
+            assert_eq!(doubt::maybe_sent(&swap(step.clone(), None)), i == 4, "{step:?}");
+            let mut x = deal("a1", to("bingx", "mexc"), vec![swap(step, None)]);
+            put(&mut x, swap(Swap::Ready { why: None }, None));
+            put(&mut x, pending("mexc", "bingx", "99", None));
+            assert!(x.usdt_doubt.is_empty());
+        }
         assert!(human.human().is_some_and(|x| x.amount == d("200") && x.cur == Some("USDC")) && !human.can_press(Button::Return));
         assert!([lost("mexc", "1", None)].iter().all(|p| p.human().is_some()) && [pending("mexc", "bingx", "1", None), swap(Swap::Ready { why: None }, None)].iter().all(|p| p.human().is_none()));
         let x = deal("a1", to("bingx", "mexc"), vec![human]);
@@ -253,9 +268,7 @@ fn hash_and_input_belong_to_one_part() {
         // «Продано вручную» на 40 не подтверждено: оно в USDT — в резерве USDT его нет, USDC не тронут.
         let mut x = twins(|sum, cur| lost("mexc", sum, cur));
         x.id = "a2".into();
-        x.human_sales = vec![HumanSale {
-            venue: v("mexc"), qty: d("1"), amount: d("40"), share: d("40"), hold: false, seen: false, saved: false, by: "человек".into(), at: Utc::now(),
-        }];
+        x.human_sales = vec![input("40", false)];
         keep(&core, &[deal("a1", to("bingx", "mexc"), vec![done("mexc", "bingx", "1")]), x]).await;
         assert_eq!(sums(), [d("60"), d("100")]);
     });
@@ -315,6 +328,130 @@ fn button_key_names_the_part() {
     });
 }
 
+/// Две части «не вернулись» одной биржи в одной валюте: у каждой строки резерва — свой ключ, и он ведёт к своей части. Порядок частей не важен.
+#[test]
+fn equal_parts_have_their_own_keys() {
+    big(async {
+        for turned in [false, true] {
+            let (core, _) = two(&format!("770-state-same-{turned}")).await;
+            let mut all_parts = vec![lost("mexc", "100", None), numbered(lost("mexc", "40", None), 2)];
+            if turned {
+                all_parts.reverse();
+            }
+            keep(&core, &[deal("a1", to("bingx", "mexc"), all_parts)]).await;
+            let mut rows: Vec<_> = cash_return_hold_view::rows(&core).into_iter().map(|r| (r.amount, r.key.unwrap())).collect();
+            rows.sort();
+            let want = if turned { [(d("40"), "a1"), (d("100"), "a1@mexc")] } else { [(d("40"), "a1@mexc#2"), (d("100"), "a1")] };
+            assert_eq!(rows, want.map(|(x, k)| (x, k.to_string())), "{turned}");
+            let now = core.inner.deals.lock().unwrap().get("a1").cloned().unwrap();
+            for (sum, k) in rows {
+                assert_eq!(by_key(&now, parse(&k).1.as_ref()).unwrap().amount(), sum, "{k}");
+            }
+        }
+    });
+}
+
+fn input(sum: &str, hold: bool) -> HumanSale {
+    HumanSale { venue: v("mexc"), qty: d("1"), amount: d(sum), share: d(sum), hold, seen: hold, saved: false, by: "человек".into(), at: Utc::now() }
+}
+
+/// Ввод человека — в основной валюте площадки, у первой части в ней. Попытка части в USDC его отметок не ставит и не снимает, а попытка его части — как прежде.
+#[test]
+fn attempt_touches_only_its_own_input() {
+    big(async {
+        let (core, _) = two("770-state-input").await;
+        let (usdt, usdc) = (Spot::from(&v("mexc")), Spot { at: v("mexc"), no: Some(2) });
+        let read = || core.inner.deals.lock().unwrap().get("a1").map(|d| (d.human_sales[0].seen, d.human_sales[0].hold)).unwrap();
+        let sum = || held(&core, &v("mexc"), None, "USDT").amount;
+        let refused = || arb::core::op_error::OpError::from("баланса нет".to_string());
+        for first in [true, false] {
+            let start = async |hold: bool| {
+                let mut x = twins(|sum, cur| pending("mexc", "bingx", sum, cur));
+                if !first {
+                    // Часть с вводом — вторая: первая в USDC.
+                    x = deal("a1", to("bingx", "mexc"), vec![pending("mexc", "bingx", "100", Some("USDC")), numbered(pending("mexc", "bingx", "100", None), 2)]);
+                }
+                x.human_sales = vec![input("40", hold)];
+                keep(&core, &[x]).await;
+            };
+            let (own, other) = if first { (&usdt, &usdc) } else { (&usdc, &usdt) };
+            start(true).await;
+            assert!(hold::at(&core, Some("a1"), own) && !hold::at(&core, Some("a1"), other));
+            // Часть в USDC: денег не видно, попытка сорвалась — ввод подтверждён, как был; резерв USDT цел.
+            let was = hold::begin(&core, "a1", other).await.unwrap();
+            assert_eq!(read(), (true, true), "начало попытки");
+            hold::seen(&core, Some("a1"), other, d("100"), Err(refused())).await.unwrap_err();
+            hold::end(&core, "a1", other, was, &refused());
+            assert_eq!((read(), sum()), ((true, true), d("100")));
+            // Видны USDC — неподтверждённый ввод в USDT этим не подтверждён.
+            start(false).await;
+            assert_eq!(sum(), d("60"));
+            hold::seen(&core, Some("a1"), other, d("100"), Ok(d("100"))).await.unwrap();
+            assert_eq!((read(), sum()), ((false, false), d("60")));
+            assert_eq!(hold::slack(&core, Some("a1"), other, d("100")), Decimal::ZERO);
+            // Своя часть — как прежде: видна — в резерве, сорвалась — нет.
+            hold::seen(&core, Some("a1"), own, d("100"), Ok(d("100"))).await.unwrap();
+            assert_eq!((read(), sum()), ((true, true), d("100")));
+            hold::seen(&core, Some("a1"), own, d("100"), Err(refused())).await.unwrap_err();
+            assert_eq!((read(), sum()), ((false, false), d("60")));
+            // Повтор: чужая часть повторяется сама, своя ждёт человека.
+            set(&core, "a1", UsdtReturn::start(d("100"), other, v("bingx"), None), "").await;
+            for (name, n) in [("usdt.return_retry_s", 3600), ("usdt.return_retries_max", 5)] {
+                t533_common::set(&core, name, arb::settings::scope::Scope::Global, serde_json::json!(n)).await;
+            }
+            assert!(retry_fail(&core, "a1", d("100"), (other, &v("bingx")), 0, &refused()).await, "часть в USDC ждёт повтора");
+            assert!(!retry_fail(&core, "a1", d("100"), (own, &v("bingx")), 0, &refused()).await, "часть с вводом — человеку");
+        }
+    });
+}
+
+/// Кнопки двух частей разом: каждая берёт свою; второе нажатие той же части деньги второй раз не решает.
+#[test]
+fn two_parts_are_claimed_apart() {
+    big(async {
+        let (core, _) = two("770-state-claim").await;
+        let press = |k: &str| ManualAction::UsdtReturnedManually { deal_id: k.into(), usdt: Some("90".into()) };
+        keep(&core, &[twins(|sum, cur| lost("mexc", sum, cur))]).await;
+        let (a, b) = (press("a1"), press("a1@mexc#2"));
+        let (one, two) = tokio::join!(manual_cash::command(&core, &a, "тест"), manual_cash::command(&core, &b, "тест"));
+        for r in [one, two] {
+            let text = r.unwrap().unwrap();
+            assert!(text.contains("перегнано вручную"), "{text}");
+        }
+        let now = core.inner.deals.lock().unwrap().get("a1").cloned().unwrap();
+        assert!(parts::all_done(&now));
+        let mut x = twins(|sum, cur| lost("mexc", sum, cur));
+        x.id = "a2".into();
+        keep(&core, &[x]).await;
+        let (a, b) = (press("a2@mexc#2"), press("a2@mexc#2"));
+        let (one, two) = tokio::join!(manual_cash::command(&core, &a, "тест"), manual_cash::command(&core, &b, "тест"));
+        let took = [one, two].into_iter().filter(|r| matches!(r, Some(Ok(t)) if t.contains("перегнано вручную"))).count();
+        assert_eq!(took, 1);
+        let now = core.inner.deals.lock().unwrap().get("a2").cloned().unwrap();
+        assert!(part(&now, &Spot::from(&v("mexc"))).unwrap().human().is_some(), "первая часть не тронута");
+    });
+}
+
+/// Перевод на счёт вывода нашёлся в истории биржи — продолжается часть в валюте записи, хотя она на площадке вторая.
+#[test]
+fn fund_book_resumes_the_part_of_its_currency() {
+    big(async {
+        let (core, _) = two("770-state-book").await;
+        let mut x = twins(|sum, cur| lost("mexc", sum, cur));
+        x.id = "770-book-part".into();
+        keep(&core, &[x]).await;
+        let key = Key { relay: "770-book-part".into(), venue: "mexc".into(), ticker: "USDC".into() };
+        let sent = Sent { asked: d("100"), client_id: "c1".into(), at: 0, from: "SPOT".into(), to: "FUND".into(), dest: Dest::WithdrawAcc };
+        fund_book::set(&key, |_| Some(BookStep::Unknown { last: Box::new(BookStep::Moving { sent, prev: None }), why: "нет ответа".into() })).unwrap();
+        let got = fund_book_cmd::command(&core, &ManualAction::FundCheck { key: key.id() }, "тест").await.unwrap().unwrap();
+        // Перегон не основной валюты ещё закрыт (П6.4): отказ говорит о USDC — нажата вторая часть, а не первая.
+        assert!(got.contains("выручка получена в USDC"), "{got}");
+        let now = core.inner.deals.lock().unwrap().get("770-book-part").cloned().unwrap();
+        assert!(all(&now).iter().all(|p| p.can_press(Button::Return)));
+        fund_book::set(&key, |_| Some(BookStep::Done)).unwrap();
+    });
+}
+
 /// Прежние ID перегона: оба разбора отвечают как до решения 770 (ответы — из прежнего кода; «{сделка}up2» они и раньше понимали по-разному).
 #[test]
 fn old_ids_answer_same() {
@@ -370,18 +507,32 @@ fn new_ids_belong_to_deal() {
     }
 }
 
-/// Закрытие сделки одной валюты: часть без номера, ID перевода — прежний.
+/// Закрытие сделки одной валюты с выручкой: часть есть, номера у неё нет, ключ — ID сделки, вывод ушёл с прежним ID.
 #[test]
 fn ordinary_close_has_no_number() {
     big(async {
-        let (core, _) = two("770-state-close").await;
-        let mut x = deal("a1", to("bingx", "mexc"), vec![]);
-        x.step = Step::Selling;
-        x.at = v("mexc");
+        let (core, _) = ETHEREUM.core("770-state-close", false).await;
+        t533_common::set(&core, "usdt_return.mode", arb::settings::scope::Scope::Global, serde_json::json!("per_trade")).await;
+        let mut x = deal("770close", to("mexc", "bingx"), vec![]);
+        (x.step, x.at, x.dex_account) = (Step::Selling, v("bingx"), None);
+        let coin = x.direction.asset.clone();
+        x.buy = Some(fill("mexc", &coin, Cash::Base, Side::Buy, "100", "9", &[]));
+        x.sells = vec![fill("bingx", &coin, Cash::Base, Side::Sell, "100", "10", &[])];
+        (x.invested, x.proceeds) = (d("900"), d("1000"));
+        x.cash_parts = vec![arb::core::proceeds_ledger::CashPart { venue: v("bingx"), quote: "USDT".into(), raw: d("1000"), ledger: d("1000"), unpriced: Decimal::ZERO }];
         keep(&core, &[x.clone()]).await;
         finish(&core, &mut x, Step::Closed, "продано").await;
-        let now = core.inner.deals.lock().unwrap().get("a1").cloned().unwrap();
-        assert!(all(&now).iter().all(|p| p.spot().no.is_none()));
-        assert!(all(&now).is_empty() || is_relay("a1", "a1u"));
+        let relays = || multicur_net_common::RELAYS.lock().unwrap().iter().filter(|id| id.starts_with("770close")).cloned().collect::<Vec<_>>();
+        for _ in 0..500 {
+            if !relays().is_empty() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert_eq!(relays(), ["770closeu"]);
+        let now = core.inner.deals.lock().unwrap().get("770close").cloned().unwrap();
+        let [p] = all(&now)[..] else { panic!("часть одна: {:?}", all(&now)) };
+        assert_eq!((p.spot(), key(&now, p.spot())), (Spot::from(&v("bingx")), "770close".to_string()));
+        assert!(!serde_json::to_string(p).unwrap().contains("\"no\""));
     });
 }

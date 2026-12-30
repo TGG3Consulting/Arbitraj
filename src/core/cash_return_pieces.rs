@@ -154,7 +154,7 @@ pub(super) async fn run(core: &Core, job: &Job, guard: &mut Guard) {
         }
         // Решение 587: у сделки с вводом человека — сначала запись в базу, повтор только видимых денег (human_hold.rs).
         let one = Box::pin(super::cash_return::relay_try(core, &id, &way.0.at, way.1, job.acc.as_ref(), piece, own));
-        let res = Box::pin(super::manual_own::human_hold::watched(core, &job.deal, &way.0.at, one)).await;
+        let res = Box::pin(super::manual_own::human_hold::watched(core, &job.deal, way.0, one)).await;
         match res {
             Ok(r) => {
                 sent += piece;

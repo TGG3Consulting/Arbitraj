@@ -18,6 +18,7 @@ use serde::Serialize;
 use crate::core::types::{DexAccountId, VenueId};
 use crate::gateway::contract::VenueKind;
 
+use super::cash_return_parts::Spot;
 use super::cash_return_state::Button;
 use super::engine::{Core, lk};
 
@@ -71,15 +72,11 @@ fn places(core: &Core) -> BTreeSet<(String, Option<String>, Option<String>)> {
     out.into_iter().map(own).collect()
 }
 
-/// Ключ части «не вернулись» сделки на площадке (cash_return_parts::key); None — там не «не вернулись». Решение 770: частей там может быть
-/// несколько — та, чья валюта `cur` (None — основная площадки) и чей номер назван в строке резерва `what`. Ошибок нет.
-fn not_returned_key(core: &Core, deal: &str, v: &VenueId, cur: Option<&str>, what: &str) -> Option<String> {
-    let main = super::quote_unit::of(core, v);
+/// Ключ части «не вернулись» (cash_return_parts::key) — по месту самой части из строки резерва; None — строка не о ней. Ошибок нет.
+fn not_returned_key(core: &Core, deal: &str, spot: Option<&Spot>) -> Option<String> {
     let deals = lk(&core.inner.deals);
     let d = deals.get(deal)?;
-    let named = |no: Option<u32>| no.is_none_or(|n| what.ends_with(&format!("(часть {n})")));
-    let mut all = super::cash_return_parts::all(d).into_iter().filter(|p| p.can_press(Button::Return) && p.venue() == v);
-    let p = all.find(|p| p.cur().unwrap_or(&main) == cur.unwrap_or(&main) && named(p.spot().no))?;
+    let p = super::cash_return_parts::part(d, spot?).filter(|p| p.can_press(Button::Return))?;
     Some(super::cash_return_parts::key(d, p.spot()))
 }
 
@@ -100,12 +97,12 @@ pub fn rows(core: &Core) -> Vec<Row> {
         let wallet = if cex { None } else { wallet };
         let acc = wallet.clone().map(DexAccountId);
         let ticker = cur.clone().unwrap_or_else(|| super::quote_unit::of(core, &v));
-        let h = super::cash_return_hold::held(core, &v, acc.as_ref(), &ticker);
-        for (deal, what, amount) in h.lines {
+        for r in super::cash_return_hold::rows_except(core, &v, acc.as_ref(), &ticker, None) {
+            let (deal, what, amount) = (r.deal, r.what, r.amount);
             if !seen.insert((venue.clone(), deal.clone(), what.clone(), cur.clone())) {
                 continue;
             }
-            let key = not_returned_key(core, &deal, &v, cur.as_deref(), &what);
+            let key = not_returned_key(core, &deal, r.spot.as_ref());
             out.push(Row {
                 venue: venue.clone(),
                 wallet: wallet.clone(),

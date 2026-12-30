@@ -26,6 +26,7 @@ use crate::gateway::urgency::{self, Urgency};
 use super::cash_return_parts::Spot;
 use super::cash_return_state as st;
 use super::engine::{Core, lk};
+use super::manual_own::human_sale;
 
 /// Начатый возврат: запускается после того, как закрытая сделка сохранена в учёте (иначе итог перегона мог бы
 /// записаться в старую копию сделки раньше закрытия).
@@ -51,7 +52,7 @@ impl Job {
         let Some(e) = refused else {
             return self.start(core);
         };
-        let why = super::manual_own::human_sale::no_record(e);
+        let why = human_sale::no_record(e);
         self.refused(core, &why).await;
     }
 
@@ -81,7 +82,9 @@ impl Job {
         super::cash_return_retry::plan(core, &self.from.at)?;
         let why = super::withdraw_closed_cash::refusal(core, &self.from.at)?;
         // Часть с вводом «Продано вручную» сам бот не повторяет (решение 587) — она ждёт на месте.
-        let own = lk(&core.inner.deals).get(&self.deal).is_some_and(|d| d.human_sales.iter().all(|h| h.venue != self.from.at));
+        let main = human_sale::main_of(core, &self.from.at);
+        let free = |d: &super::deal::Deal| d.human_sales.iter().all(|h| h.venue != self.from.at) || !human_sale::holder(d, &self.from, &main);
+        let own = lk(&core.inner.deals).get(&self.deal).is_some_and(free);
         own.then_some(why)
     }
 

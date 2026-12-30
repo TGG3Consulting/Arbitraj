@@ -41,9 +41,11 @@ use rust_decimal::Decimal;
 use crate::core::types::{DexAccountId, VenueId};
 use crate::gateway::contract::VenueKind;
 
+use super::cash_return_parts::Spot;
 use super::cash_return_state::Label;
 use super::deal::Deal;
 use super::engine::{Core, lk};
+use super::manual_own::human_sale;
 
 /// Резерв площадки: сумма и за кем.
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -68,8 +70,19 @@ struct Line {
     what: String,
     pending: bool,
     accepted: Vec<String>,
-    /// Решение 770: номер части — чей вывод узнаётся по хешу.
-    no: Option<u32>,
+    /// Решение 770: часть, чьи это деньги, — по ней узнаётся хеш вывода и кнопка на экране. None — резерв не части.
+    spot: Option<Spot>,
+    /// Сколько из суммы ещё не пришло (ждём от ордера обмена): в резерве есть, на счёте нет.
+    coming: Decimal,
+}
+
+/// Строка резерва части — для экрана и просадки.
+pub(super) struct Row {
+    pub deal: String,
+    pub what: String,
+    pub amount: Decimal,
+    pub coming: Decimal,
+    pub spot: Option<Spot>,
 }
 
 /// Какая валюта спрошена и какая у площадки основная (у частей без валюты в записи — она).
@@ -94,12 +107,11 @@ fn of_deal(d: &Deal, venue: &VenueId, money: Of, initial_funding: bool) -> Vec<L
         what: what.to_string(),
         pending,
         accepted: vec![],
-        no: None,
+        spot: None,
+        coming: Decimal::ZERO,
     };
     // Ревью 4 Б2, ревью 5 Н1: принятый площадкой вывод части — деньги уже списаны (и у «не вернулись» после перезапуска).
     // Решение 587: ввод «Продано вручную» с hold = нет — не в резерве: бот не знает, есть ли эти деньги на счёте.
-    // Решение 770: ввод человека — в основной валюте площадки: вычитается из первой же части в ней, один раз.
-    let mut human = if money.cur == money.main { super::manual_own::human_sale::unproven(d, venue) } else { Decimal::ZERO };
     // Требование Тиграна 18.11: что ждёт — словами (монета, откуда → куда, куда возврат и почему).
     let r = super::deal_words::route(&d.direction);
     let to = |v: &VenueId| crate::notify::human::venue(&v.0);
@@ -149,19 +161,23 @@ fn of_deal(d: &Deal, venue: &VenueId, money: Of, initial_funding: bool) -> Vec<L
                     );
                     (w, false, true)
                 }
-                Label::Swaps { give, take, step, .. } => (format!("{r}: обмен выручки {give} → {take}: {}", step.words()), false, false),
+                Label::Swaps { give, take, step, .. } => (format!("{r}: обмен выручки {give} → {take}, здесь {}: {}", m.cur.unwrap_or_default(), step.words()), false, false),
                 Label::Back { .. } | Label::ByHand { .. } => continue,
             };
             let mut l = line(m.amount, &what, pending);
-            l.no = p.spot().no;
-            if let Some(n) = l.no {
+            let spot = p.spot();
+            if let Some(n) = spot.no {
                 l.what.push_str(&format!(" (часть {n})"));
             }
+            l.coming = m.coming;
             if sent {
                 let (gone, ids) = super::cash_accepted::sent_of(d, p);
-                l.amount = (l.amount - gone - std::mem::take(&mut human)).max(Decimal::ZERO);
+                // Решение 770: ввод человека — у одной части (human_sale.rs holder).
+                let human = if human_sale::holder(d, &spot, money.main) { human_sale::unproven(d, venue) } else { Decimal::ZERO };
+                l.amount = (l.amount - gone - human).max(Decimal::ZERO);
                 l.accepted = ids;
             }
+            l.spot = Some(spot);
             out.push(l);
         }
     }
@@ -196,9 +212,21 @@ pub fn held_except(
     cur: &str,
     own: Option<&str>,
 ) -> Held {
+    let mut out = Held::default();
+    for l in rows_except(core, venue, acc, cur, own) {
+        out.amount += l.amount;
+        out.lines.push((l.deal.clone(), l.what.clone(), l.amount));
+        out.deals.push((l.deal, l.what));
+    }
+    out.deals.sort();
+    out
+}
+
+/// Строки резерва (held_except) с местом части, по сделке и тексту. Принимает и возвращает: как held_except. Ошибок нет.
+pub(super) fn rows_except(core: &Core, venue: &VenueId, acc: Option<&DexAccountId>, cur: &str, own: Option<&str>) -> Vec<Row> {
     let ids = super::unsettled::ids(core);
     if ids.is_empty() {
-        return Held::default();
+        return vec![];
     }
     let cex = super::trade_ops::kind(core, venue) == Ok(VenueKind::Cex);
     let main = super::quote_unit::of(core, venue);
@@ -236,21 +264,22 @@ pub fn held_except(
                 .list
                 .values()
                 .filter(|e| e.from == *venue && e.tx.is_some() && !l.accepted.contains(&e.deal))
-                .filter(|e| super::relay_owner::is_relay(&l.deal, &e.deal) && super::relay_owner::spot(&l.deal, &e.deal, venue).no == l.no)
+                .filter(|e| super::relay_owner::is_relay(&l.deal, &e.deal) && l.spot.as_ref() == Some(&super::relay_owner::spot(&l.deal, &e.deal, venue)))
                 .map(|e| e.amount)
                 .sum();
             l.amount = (l.amount - hashed).max(Decimal::ZERO);
         }
     }
-    let mut out = Held::default();
-    for l in lines.into_iter().filter(|l| l.amount > Decimal::ZERO) {
-        out.amount += l.amount;
-        out.lines.push((l.deal.clone(), l.what.clone(), l.amount));
-        out.deals.push((l.deal, l.what));
-    }
-    out.deals.sort();
-    out.lines.sort();
+    let row = |l: Line| Row { deal: l.deal, what: l.what, amount: l.amount, coming: l.coming, spot: l.spot };
+    let mut out: Vec<Row> = lines.into_iter().filter(|l| l.amount > Decimal::ZERO).map(row).collect();
+    out.sort_by(|a, b| (&a.deal, &a.what, a.amount).cmp(&(&b.deal, &b.what, b.amount)));
     out
+}
+
+/// Чужие деньги, которые сейчас лежат на счёте: (сделка, сумма) — резерв без ожидаемого от ордеров обмена. Для просадки: в факте ожидаемого нет.
+/// Принимает: как held. Ошибок нет.
+pub(super) fn lying(core: &Core, venue: &VenueId, acc: Option<&DexAccountId>, cur: &str) -> Vec<(String, Decimal)> {
+    rows_except(core, venue, acc, cur, None).into_iter().map(|l| (l.deal, l.amount - l.coming)).collect()
 }
 
 /// Что делает: своя сделка перегона USDT по его ID (relay_owner.rs; ищется среди набора unsettled — у перегона часть

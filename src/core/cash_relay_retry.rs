@@ -22,6 +22,7 @@ use crate::gateway::errors::ErrorCode;
 use crate::settings::read::At;
 
 use super::engine::Core;
+use super::cash_return_parts::Spot;
 use super::manual_own::human_hold;
 use super::op_error::OpError;
 
@@ -63,6 +64,7 @@ async fn attempts_loop(
     let pause = Duration::from_millis(int("usdt_return.retry_pause_ms").unwrap_or(0));
     // Решение 405 (ревью 3, Н3): своя сделка перегона — её резерв наш; резерв других не трогаем.
     let own = super::cash_return_hold::owner_of(core, id);
+    let spot = own.as_deref().map_or_else(|| Spot::from(from), |d| super::relay_owner::spot(d, id, from));
     let mut n = 0;
     loop {
         n += 1;
@@ -76,9 +78,9 @@ async fn attempts_loop(
         let ready = if staged.is_some() {
             Ok(amount)
         } else {
-            Box::pin(wait_balance(core, (from, acc), (id, asset), amount, own.as_deref())).await
+            Box::pin(wait_balance(core, (&spot, acc), (id, asset), amount, own.as_deref())).await
         };
-        let budget = Box::pin(human_hold::seen(core, own.as_deref(), from, amount, ready)).await?;
+        let budget = Box::pin(human_hold::seen(core, own.as_deref(), &spot, amount, ready)).await?;
         match super::transfers::send_as(core, id, from, to, asset, budget, acc, gas).await {
             Ok(r) => return Ok(r),
             Err(e) if e.code == Some(ErrorCode::SwapReverted) && n < attempts => {
@@ -109,16 +111,17 @@ async fn attempts_loop(
 /// Ждёт, пока на свободном балансе площадки появится сумма (не дольше usdt_return.balance_wait_ms, опрос раз в
 /// usdt_return.balance_poll_ms). Решение 405 (ревью 3, Н3): свободное — за вычетом резерва возвратов ДРУГИХ сделок
 /// (cash_return_hold.rs held_except; своя — `own`); не задано ожидание — одна проверка, только если резерв других есть (иначе
-/// сразу дальше, без запроса баланса — как раньше). Принимает: ядро, (площадка, счёт DEX), (ID перегона, тикер), сумму,
+/// сразу дальше, без запроса баланса — как раньше). Принимает: ядро, (место части, счёт DEX), (ID перегона, тикер), сумму,
 /// свою сделку.
 /// Ошибка: сумма так и не появилась (текст с балансом и резервом) — вывод не уходил (повтор по текущей логике).
 async fn wait_balance(
     core: &Core,
-    (venue, acc): (&VenueId, Option<&DexAccountId>),
+    (spot, acc): (&Spot, Option<&DexAccountId>),
     (id, asset): (&str, &Asset),
     amount: Decimal,
     own: Option<&str>,
 ) -> Result<Decimal, OpError> {
+    let venue = &spot.at;
     let ticker = &asset.ticker;
     let s = &core.inner.deps.settings;
     let wait = match (
@@ -129,7 +132,7 @@ async fn wait_balance(
         _ => None,
     };
     let reserved = |c: &Core| super::cash_return_hold::held_except(c, venue, acc, ticker, own);
-    if wait.is_none() && reserved(core).amount.is_zero() && !human_hold::at(core, own, venue) {
+    if wait.is_none() && reserved(core).amount.is_zero() && !human_hold::at(core, own, spot) {
         return Ok(amount);
     }
     let (wait, poll) = wait.unwrap_or((0, 0));
@@ -142,7 +145,7 @@ async fn wait_balance(
                 .flatten()
         })
         .map_or(amount, |a| a.debit);
-    let slack = human_hold::slack(core, own, venue, amount);
+    let slack = human_hold::slack(core, own, spot, amount);
     let started = Instant::now();
     loop {
         let h = reserved(core);

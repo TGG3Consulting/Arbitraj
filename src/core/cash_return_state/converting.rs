@@ -85,6 +85,8 @@ pub struct Money<'a> {
     pub at: &'a VenueId,
     pub cur: Option<&'a str>,
     pub amount: Decimal,
+    /// Сколько из суммы ещё не пришло: ждём от отправленного ордера обмена. На счёте этих денег нет.
+    pub coming: Decimal,
 }
 
 /// Кнопка части.
@@ -269,15 +271,15 @@ impl UsdtReturn {
     pub fn holding(&self) -> Vec<Money<'_>> {
         match self {
             Self::Pending { amount, from: at, cur, .. } | Self::Retrying { amount, from: at, cur, .. } | Self::NotReturned { amount, at, cur, .. } => {
-                vec![Money { at, cur: cur.as_deref(), amount: *amount }]
+                vec![Money { at, cur: cur.as_deref(), amount: *amount, coming: Decimal::ZERO }]
             }
             Self::Converting { amount, give, take, at, given, got, step, .. } => {
                 let expect = match step {
                     Swap::Sent { expect, .. } => *expect,
                     Swap::Ready { .. } | Swap::Refused { .. } | Swap::Human { .. } => Decimal::ZERO,
                 };
-                let give = Money { at, cur: Some(give), amount: (*amount - *given).max(Decimal::ZERO) };
-                vec![give, Money { at, cur: Some(take), amount: *got + expect }]
+                let give = Money { at, cur: Some(give), amount: (*amount - *given).max(Decimal::ZERO), coming: Decimal::ZERO };
+                vec![give, Money { at, cur: Some(take), amount: *got + expect, coming: expect }]
             }
             Self::Done { .. } | Self::Manual { .. } => vec![],
         }

@@ -103,7 +103,7 @@ pub async fn fail(
         format!(
             "перегон не состоялся: {e} — вывод мог уйти (нет ответа или он не разобран), повтора нет — проверьте обе площадки"
         )
-    } else if let Some(t) = super::manual_own::human_hold::no_retry(core, deal, from) {
+    } else if let Some(t) = super::manual_own::human_hold::no_retry(core, deal, &spot) {
         format!("перегон не состоялся: {e}; {t}")
     } else if let Some(p) = plan.filter(|p| tries < p.max) {
         let text = match tries {

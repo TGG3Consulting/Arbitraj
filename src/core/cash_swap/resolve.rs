@@ -23,7 +23,7 @@ use crate::gateway::order_proof::{OrderFound, OrderProof};
 use crate::settings::read::At;
 use crate::storage::journal::Level;
 
-use super::run::{Key, LOG, Local, call, client, edit, poll, read, rest, same};
+use super::run::{Key, LOG, Local, call, client, edit, read, rest, same};
 use super::wake::Event;
 use super::{send, settle};
 
@@ -195,9 +195,9 @@ impl Hunt {
         if self.absent < 2 { Absent::Early } else { Absent::Proven }
     }
 
-    /// Сбой запроса: в журнал — один раз на причину. Закрытые секреты — не попытка. Ошибок нет.
+    /// Сбой запроса: в журнал — один раз на причину. Вопрос до биржи не дошёл — не попытка. Ошибок нет.
     async fn failed(&mut self, core: &Core, key: &Key, c: &Change, e: &GatewayError) {
-        if e.code != ErrorCode::SecretsLocked {
+        if !matches!(e.code, ErrorCode::SecretsLocked | ErrorCode::Unreachable | ErrorCode::RateLimited | ErrorCode::VenueNotConnected) {
             self.missed += 1;
         }
         if crate::core::reject_shape::changed(&mut self.last, &e.message, e.code == ErrorCode::RateLimited) {
@@ -209,7 +209,7 @@ impl Hunt {
     /// Пора звать человека: вышел risk.outcome_max_s, а без него — не нашли дважды. Ошибок нет.
     fn over(&self, core: &Core, v: &VenueId) -> bool {
         let max = core.inner.deps.settings.integer("risk.outcome_max_s", At { venue: Some(&v.0), coin: None });
-        self.missed > 0 && max.map_or(self.missed >= 2, |max| self.started.elapsed() >= Duration::from_secs(max))
+        max.map_or(self.missed >= 2, |max| self.started.elapsed() >= Duration::from_secs(max))
     }
 }
 

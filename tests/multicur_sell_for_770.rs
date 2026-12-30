@@ -13,7 +13,7 @@ mod stack_depth;
 use alloy::consensus::{Transaction, TxEnvelope};
 use alloy::eips::eip2718::Decodable2718;
 use alloy_primitives::{Address, U256, hex, keccak256};
-use arb::core::types::{Cash, Pair, PresellOutcome, Side, TradeRequest};
+use arb::core::types::{Asset, Cash, Pair, PresellOutcome, Side, TradeRequest};
 use arb::gateway::contract::Venue;
 use arb::gateway::errors::ErrorCode;
 use arb::gateway::tip_budget::{self, Gross, ProfitBudget};
@@ -96,13 +96,18 @@ fn sending_records_the_currency_of_the_sale() {
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(2)).await;
             };
+            wait(&node, |n| !n.sent.lock().unwrap().is_empty(), "обмен в канале").await;
             node.mined.store(true, std::sync::atomic::Ordering::SeqCst);
             row
         };
-        let (done, (asked, pend)) = tokio::join!(sell(&shop, req.clone()), saved);
+        let (done, (asked, mut pend)) = tokio::join!(sell(&shop, req.clone()), saved);
         let done = done.unwrap_or_else(|e| panic!("{e:?}"));
         assert_eq!((&asked.cash, asked.qty), (&r(), req.qty));
-        assert_eq!(SwapCtx::of(&pend).and_then(|x| x.tokens), Some((CAKE, BTCB)));
+        let mut parse = SwapCtx::of(&pend).expect("контекст разбора");
+        assert_eq!(parse.tokens, Some((CAKE, BTCB)));
+        // Факта транзакции в строке до отправки нет: с ним исход засчитывает бот, без него — человек; у продажи за расчётную монету — так же.
+        parse.chain = done.chain.clone();
+        pend.parse = serde_json::to_value(parse).ok();
         drop(shop);
         let fresh = Parts::new(ctx);
         let millis = chrono::Utc::now().timestamp_millis() as u64;
@@ -235,11 +240,16 @@ async fn wait(node: &Node, ok: fn(&Node) -> bool, what: &str) {
 }
 
 /// Чаевые, ушедшие в канал при продаже за R через исполнитель: прибыль 10 и цена газа 600 — в валюте сети, выход плана — `k` за единицу R, `rate` — курс,
-/// который ядро положило в бюджет. None — обмен ушёл без чаевых.
-async fn tip_sent(k: Decimal, rate: Decimal) -> Option<U256> {
+/// который ядро положило в бюджет, `net` — тикер валюты сети. None — обмен ушёл без чаевых.
+async fn tip_sent(net: &str, k: Decimal, rate: Decimal) -> Option<U256> {
     let (p, node) = shop_with(Way::Tipped).await;
     node.mined.store(false, std::sync::atomic::Ordering::SeqCst);
     net_tax_measured(&p).await;
+    for name in ["venue.quote_asset", "dex.net_currency"] {
+        put(&p.ctx, name, Scope::Venue(VENUE.into()), json!(net)).await;
+    }
+    put(&p.ctx, "venue.enabled", Scope::Venue(VENUE.into()), json!(true)).await;
+    p.tokens.set(&[Asset { chain: None, ticker: net.into(), contract: Some(USDT) }, cake()]);
     let shop = BscDex::of(p);
     let (out, _events) = tokio::sync::mpsc::channel(1024);
     shop.attach_place(out, false).await.unwrap();
@@ -276,17 +286,17 @@ async fn tip_sent(k: Decimal, rate: Decimal) -> Option<U256> {
     }
 }
 
-/// Чаевые от прибыли при продаже за R — как у продажи за валюту сети: 2 % от 10 по цене газа 600, при любом курсе R. Ступень матрицы берётся по прибыли в
-/// валюте сети. Курс в бюджет не положен — выход в R принят за убыток, чаевых нет.
+/// Чаевые от прибыли при продаже за R — как у продажи за валюту сети: 2 % от 10 по цене газа 600, при любом курсе R — и больше, и меньше единицы (Т2 критика:
+/// исполнитель считает только недобор, лишнее умножение видно лишь при курсе ниже 1). Ступень матрицы берётся по прибыли в валюте сети; сеть с валютой USDC — так же. Курс в бюджет не положен — выход в R принят за убыток, чаевых нет.
 #[test]
 fn tips_do_not_depend_on_the_rate() {
     on_worker(async {
         let want = U256::from(333_333_333_333_333u64);
-        for k in [1, 20] {
-            let tip = Box::pin(tip_sent(Decimal::from(k), Decimal::from(k))).await.unwrap_or_else(|| panic!("K {k}: чаевых нет"));
-            assert!(tip.abs_diff(want) <= U256::from(2), "K {k}: {tip}");
+        for (net, k) in [("USDT", Decimal::ONE), ("USDT", Decimal::from(20)), ("USDT", Decimal::new(5, 1)), ("USDC", Decimal::new(5, 1))] {
+            let tip = Box::pin(tip_sent(net, k, k)).await.unwrap_or_else(|| panic!("{net}, K {k}: чаевых нет"));
+            assert!(tip.abs_diff(want) <= U256::from(2), "{net}, K {k}: {tip}");
         }
-        assert_eq!(Box::pin(tip_sent(Decimal::from(20), Decimal::ONE)).await, None);
+        assert_eq!(Box::pin(tip_sent("USDT", Decimal::from(20), Decimal::ONE)).await, None);
     });
 }
 

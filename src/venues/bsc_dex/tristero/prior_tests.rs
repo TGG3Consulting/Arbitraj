@@ -182,21 +182,35 @@ async fn filled_order_is_given_to_the_deal_once_and_the_remainder_sells_anew() {
     assert!(pending(&again, DEAL).await.unwrap().is_none());
 }
 
-/// Узел: голова позже срока ордера, nonce Permit2 не погашен. Возвращает адрес.
-async fn node(time: u64) -> String {
-    use axum::{Json, Router, routing::post};
+type Reply = Box<dyn Fn(&str, &Value) -> Value + Send + Sync>;
+
+/// Узел с ответами `reply` (метод, параметры) и настройки к нему.
+async fn node(p: &Parts, reply: Reply) {
+    use axum::{Json, Router, extract::State, routing::post};
     let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/", server.local_addr().unwrap());
-    let answer = move |Json(q): Json<Value>| async move {
+    let answer = |State(f): State<std::sync::Arc<Reply>>, Json(q): Json<Value>| async move {
         let result = match q["method"].as_str().unwrap() {
-            "eth_getBlockByNumber" => json!({"hash": B256::repeat_byte(9), "number": "0x64", "timestamp": format!("{time:#x}")}),
-            "eth_call" => json!(B256::ZERO),
-            other => panic!("лишний запрос {other}"),
+            "eth_chainId" => json!("0xa4b1"),
+            method => f(method, &q["params"]),
         };
         Json(json!({"jsonrpc": "2.0", "id": q["id"], "result": result}))
     };
-    tokio::spawn(async move { axum::serve(server, Router::new().route("/", post(answer))).await.unwrap() });
-    url
+    let app = Router::new().route("/", post(answer)).with_state(std::sync::Arc::new(reply));
+    tokio::spawn(async move { axum::serve(server, app).await.unwrap() });
+    let own = Scope::Venue(p.ctx.place.id.to_string());
+    for (key, scope, value) in [
+        ("bsc.node_http_url", own.clone(), json!(url)), ("bsc.node_http_rps", own.clone(), json!(1000)), ("http.timeout_ms", Scope::Global, json!(3000)),
+        ("http.body_idle_ms", Scope::Global, json!(5000)), ("http.total_ms", Scope::Global, json!(8000)), ("http.max_body_bytes", Scope::Global, json!(2_000_000)),
+        ("send.deposit_confirmations", own, json!(1)),
+    ] {
+        p.ctx.settings.set(key, scope, Some(value), "test").await.unwrap();
+    }
+}
+
+fn other_cash(r: &TradeRequest) -> TradeRequest {
+    let other = crate::core::types::Cash::Token(Box::new(("X".into(), alloy_primitives::Address::repeat_byte(7))));
+    TradeRequest { cash: other, ..r.clone() }
 }
 
 /// Решение 770: записанный ордер был за расчётную монету, новый запрос — за другую валюту. Поручение узнано, итог — в валюте ордера.
@@ -207,15 +221,55 @@ async fn fact_is_in_the_currency_of_the_recorded_order() {
     let r = request(&p, 5);
     let m = marker(&p, &r, 300);
     record(&p, &r, &m).await;
-    let url = node(m.order.q.deadline + 3600).await;
-    let own = Scope::Venue(p.ctx.place.id.to_string());
-    for (key, scope, value) in [
-        ("bsc.node_http_url", own.clone(), json!(url)), ("bsc.node_http_rps", own, json!(1000)), ("http.timeout_ms", Scope::Global, json!(3000)),
-        ("http.body_idle_ms", Scope::Global, json!(5000)), ("http.total_ms", Scope::Global, json!(8000)), ("http.max_body_bytes", Scope::Global, json!(2_000_000)),
-    ] {
-        p.ctx.settings.set(key, scope, Some(value), "test").await.unwrap();
-    }
-    let other = crate::core::types::Cash::Token(Box::new(("X".into(), alloy_primitives::Address::repeat_byte(7))));
-    let done = super::recovery::reconcile(&p, TradeRequest { cash: other, ..r }, &m.pending()).await.unwrap().unwrap();
+    // Голова позже срока ордера, nonce Permit2 не погашен.
+    let time = m.order.q.deadline + 3600;
+    node(&p, Box::new(move |method, _| match method {
+        "eth_getBlockByNumber" => json!({"hash": B256::repeat_byte(9), "number": "0x64", "timestamp": format!("{time:#x}")}),
+        "eth_call" => json!(B256::ZERO),
+        x => panic!("лишний запрос {x}"),
+    })).await;
+    let done = super::recovery::reconcile(&p, other_cash(&r), &m.pending()).await.unwrap().unwrap();
     assert!(done.filled_qty.is_zero() && done.request.cash.is_base(), "{:?}", done.request.cash);
+}
+
+/// То же, ордер ИСПОЛНЕН: узел отвечает записью исполнения (fills.json). Новый запрос за другую валюту второй раз не продаёт и получает факт в валюте ордера —
+/// и через prior, и через разбор исхода.
+#[tokio::test]
+async fn filled_order_is_given_in_its_own_currency() {
+    let dir = directory("tristero-paid-filled", 42161);
+    let p = open(&dir).await;
+    let r = request(&p, 5);
+    let (f, mut m) = (fills().swap_remove(0), marker(&p, &r, 300));
+    // Срок и блок отправки — записи: голова узла стоит сразу за исполнением.
+    (m.order, m.start) = (f.order.clone(), f.block - 4);
+    m.digest = m.order.digest();
+    record(&p, &r, &m).await;
+    let raw = super::fills_tests::json_file("fills.json")["fills"][0].clone();
+    let (block, hash) = (f.block, f.hash);
+    node(&p, Box::new(move |method, q| {
+        let number = |x: &Value| x.as_str().and_then(|s| u64::from_str_radix(s.trim_start_matches("0x"), 16).ok()).unwrap_or(block + 4);
+        match method {
+            "eth_blockNumber" => json!(format!("{:#x}", block + 4)),
+            "eth_getBlockByNumber" => {
+                let n = number(&q[0]);
+                let id = if n == block { raw["receipt"]["blockHash"].clone() } else { json!(B256::from(U256::from(n))) };
+                json!({"hash": id, "number": format!("{n:#x}"), "timestamp": raw["timestamp"].as_u64().map(|t| format!("{t:#x}")), "transactions": [hash]})
+            }
+            // nonceBitmap по блокам — из записи; блок, названный хешем, — голова.
+            "eth_call" => raw["bitmaps"][number(&q[1]).to_string()].clone(),
+            "eth_getLogs" => raw["receipt"]["logs"].clone(),
+            "eth_getTransactionByHash" => raw["tx"].clone(),
+            "eth_getTransactionReceipt" => {
+                let mut x = raw["receipt"].clone();
+                (x["transactionIndex"], x["effectiveGasPrice"]) = (json!("0x0"), json!("0x1"));
+                x
+            }
+            x => panic!("лишний запрос {x}"),
+        }
+    })).await;
+    let new = other_cash(&r);
+    for done in [prior(&p, &new).await.unwrap().unwrap(), super::recovery::reconcile(&p, new.clone(), &m.pending()).await.unwrap().unwrap()] {
+        assert_eq!((done.status, done.filled_qty, done.venue_ref), (TradeStatus::Filled, Decimal::from(5), hash.to_string()));
+        assert!(done.avg_price > Decimal::ZERO && done.request.cash.is_base(), "{:?}", done.request.cash);
+    }
 }

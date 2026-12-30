@@ -518,6 +518,7 @@ fn row_19_buy_bound() {
         t.price("bsc_dex", X, "USDT", "1");
         t.price("mexc", X, "USDC", "1.0200");
         t.price("mexc", X, "USDT", "1.0100");
+        t.price("bsc_dex", "USDC", "USDT", "0.9990");
         let at = arb::settings::scope::Scope::Venue("bsc_dex".into());
         t533_common::set(&t.core, buy_bound::MAX, at, serde_json::json!("20")).await;
         let way = t.way(("bsc_dex", ""), ("mexc", "USDC"));

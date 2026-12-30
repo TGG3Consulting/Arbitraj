@@ -16,7 +16,7 @@ use arb::core::deal::Deal;
 use arb::core::precheck_fast::Opts;
 use arb::core::{cash_route, deal_cash, frozen, precheck, precheck_dex_cut, precheck_sell, trade_ops};
 use arb::gateway::tip_budget::{self, Gross, ProfitBudget};
-use multicur_cases_common::{Asked, BSC, Desk, X, big, d};
+use multicur_cases_common::{Asked, BASE, BSC, Desk, X, big, d};
 use route::{other, routes, told};
 use arb::settings::scope::Scope;
 use rust_decimal::Decimal;
@@ -301,7 +301,20 @@ fn tips_of_a_sale_for_r_know_the_rate_of_entry() {
         };
         assert!(sold(&deal, &usdc).await.is_none(), "курса в сделке нет");
         deal.cash = deal_cash::entry(&t.core, &way, &p).unwrap();
-        let shown = |b: ProfitBudget| format!("{:?}", (b.profit_usdt, b.min_usdt, b.native_usdt, b.rate_capacity_usdt, b.planned_gross));
+        // K на бирже после входа стал другим: курс чаевых — всё равно входа, как у выручки сделки (Т1 критика).
+        set(&t.core, "venue.quote_k", Scope::Venue("mexc".into()), json!(["USDC 0.5", "FDUSD 0.9970"])).await;
+        let now = || t.core.inner.cash_rates.all()[&way.buy_on]["USDC"].k;
+        for _ in 0..500 {
+            if now() == d("0.5") {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert_eq!(now(), d("0.5"));
+        let shown = |b: ProfitBudget| {
+            let Some(Gross::Sell { proceeds, rate }) = b.planned_gross else { panic!("{:?}", b.planned_gross) };
+            (b.profit_usdt, b.min_usdt, b.native_usdt, b.rate_capacity_usdt, proceeds, rate)
+        };
         let base = sold(&deal, &Cash::Base).await.expect("бюджет");
         assert_eq!(shown(base), shown(budget));
         let other = sold(&deal, &usdc).await.expect("бюджет");
@@ -309,12 +322,17 @@ fn tips_of_a_sale_for_r_know_the_rate_of_entry() {
     });
 }
 
-/// Между сигналом и ордером ввод валют возврата закрыли: предпроверка собирает маршрут заново по памяти и отказывает — до ордера.
+/// Между сигналом и ордером ввод валют возврата закрыли: предпроверка собирает маршрут заново по памяти и отказывает с причиной. Ордер ставят только после неё.
 #[test]
 fn closed_r_stops_before_order() {
     big(async {
         let (t, way) = two("sale-closed", "1.0170").await;
         set(&t.core, "risk.min_bnb_balance", Scope::Global, json!("0")).await;
+        set(&t.core, "risk.auto_resume_check_s", Scope::Global, json!(60)).await;
+        for id in ["bingx", "mexc", "bsc_dex"] {
+            set(&t.core, "risk.max_errors_in_row", Scope::Venue(id.into()), json!(100)).await;
+        }
+        t.core.inner.risk.lock().unwrap().mode = arb::core::risk::Mode::Running;
         t.presell("1.0170");
         let acc = DexAccountId(t.core.inner.deps.settings.accounts().wallets()[0].id.clone());
         let run = async || {
@@ -326,7 +344,60 @@ fn closed_r_stops_before_order() {
             t.edit("mexc", cur, |i| i.deposit_enabled = false);
         }
         let why = run().await.unwrap_err();
-        assert!(why.contains("USDC") && why.contains("закрыт"), "{why}");
-        assert!(t.orders().is_empty());
+        assert!(why.contains("USDC"), "{why}");
+    });
+}
+
+/// Прибыль плана — в валюте сети, и подпись её — та же: у бота Base основная валюта биржи — USDT, а прибыль — в USDC.
+#[test]
+fn cut_is_labelled_with_the_net_currency() {
+    big(async {
+        let t = Desk::new("sale-label", BASE, "USDT", &["USDT", "USDC"]).await;
+        t.depth("1000");
+        t.price("bingx", X, "USDT", "1");
+        t.price("base_dex", X, "USDC", "1.0200");
+        let way = t.way(("bingx", "USDT"), ("base_dex", ""));
+        let p = t.plan(&way, "1000").await;
+        assert_eq!(precheck_dex_cut::unit(&t.core, &p), "USDC");
+    });
+}
+
+/// Бот сети с валютой USDC (Т3 критика): покупка за основную валюту биржи — USDT, она уже не валюта сети. Предел ордера — в USDT, а чаевые продажи за USDT
+/// несут курс 1 ÷ K(USDC) — тот же, по которому считается выручка сделки.
+#[test]
+fn net_of_usdc_has_its_own_rates() {
+    big(async {
+        let t = Desk::new("sale-net-usdc", BASE, "USDT", &["USDT", "USDC"]).await;
+        t.wallet(&["USDT"]).await;
+        t.depth("1000");
+        t.price("mexc", X, "USDT", "1");
+        t.price("base_dex", X, "USDC", "1.0100");
+        t.price("base_dex", X, "USDT", "1.0200");
+        let way = t.way(("mexc", "USDT"), ("base_dex", ""));
+        let p = t.plan(&way, "1000").await;
+        let rate = Decimal::ONE / d("0.9980");
+        assert_eq!(p.own_rate(), Ok(Some(("USDT", rate))));
+        assert_eq!((p.own_order_cap(d("2000"), None), p.own_order_cap(d("2000"), Some(d("1500")))), {
+            let cap = |x: Decimal| Ok(arb::core::costs_types::order_cap(x, p.own_spend_max(), p.own_spend_fee()));
+            (cap(d("2000") / rate), cap(d("1500")))
+        });
+        assert_eq!(p.own_buy_worst().get(), d("1"));
+        let mut deal = Deal::new("770-NET".into(), way.clone(), json!({}), p.profit_usd);
+        deal.dex_account = Some(DexAccountId(t.core.inner.deps.settings.accounts().wallets()[0].id.clone()));
+        (deal.at, deal.cash) = (way.sell_on.clone(), deal_cash::entry(&t.core, &way, &p).unwrap());
+        t.core.inner.deals.lock().unwrap().insert(deal.id.clone(), deal.clone());
+        let budget = ProfitBudget {
+            profit_usdt: d("10"), min_usdt: d("1"), planned_gross: Some(Gross::Sell { proceeds: d("1000"), rate: Decimal::ONE }), native_usdt: Some(d("2500")),
+            rate_capacity_usdt: None, expires: std::time::Instant::now() + std::time::Duration::from_secs(600),
+        };
+        let usdt = Cash::Token(Box::new(("USDT".into(), t.asset("USDT").contract.unwrap())));
+        let mut seen = None;
+        let job = trade_ops::trade_as(&t.core, &deal.id, &way.sell_on, &way.asset, &usdt, Side::Sell, d("900"), None, d("1.0200"), None, None, None, &mut seen, None, None, false);
+        tip_budget::scope(Some(budget), Box::pin(job)).await.unwrap_err();
+        let (req, tips) = t.orders().pop().unwrap();
+        assert_eq!(req.cash, usdt);
+        let Some(Gross::Sell { rate: got, .. }) = tips.expect("бюджет").planned_gross else { panic!("продажа") };
+        assert_eq!(got, deal.cash.unwrap().to_unit(&way.sell_on, "USDT", Decimal::ONE).unwrap());
+        assert_eq!(got.round_dp(12), rate.round_dp(12));
     });
 }

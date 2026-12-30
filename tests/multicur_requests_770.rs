@@ -67,7 +67,7 @@ fn withdraw_hold_is_own_currency() {
             run(&t, &dir, fast(parallel, balance)).await.unwrap_or_else(|e| panic!("{what}: {e}"));
             hold(&t, "USDT", "30");
             let why = run(&t, &dir, fast(parallel, balance)).await.unwrap_err();
-            assert!(why.contains("можно вывести 250 − 60 = 190 USDC меньше покупки"), "{what}: {why}");
+            assert!(why.contains("можно вывести 250 − 60.0 = 190.0 USDC меньше покупки"), "{what}: {why}");
         }
     });
 }
@@ -79,7 +79,7 @@ fn held_coin_is_valued_in_own_currency() {
         let t = Two::new("req-coin").await;
         *t.d1.till.usdc.lock().unwrap() = d("250");
         let held = async |dir: Direction, free: &str| {
-            hold(&t, COIN, "1000000");
+            hold(&t, COIN, "400000");
             let why = run(&t, &dir, fast(false, false)).await.unwrap_err();
             let (_, tail) = why.split_once(&format!("можно вывести {free} − ")).unwrap_or_else(|| panic!("{why}"));
             d(tail.split(' ').next().unwrap())
@@ -145,6 +145,8 @@ fn free_is_known_in_both_currencies() {
         let t = Two::new("req-free").await;
         *t.d1.till.usdc.lock().unwrap() = d("250");
         let dir = ways(usdc(), BASE);
+        // Списки валют бирж ядро собирает первым расчётом.
+        t.calc(&dir, "9000").await;
         let got = precheck_balance::read(t.core(), &dir, None).await.unwrap();
         assert_eq!(got, Read::Got { free: d("125"), quote: "USDT".into(), own: d("250") });
         let got = precheck_balance::read(t.core(), &way(), None).await.unwrap();

@@ -90,6 +90,15 @@ pub fn no_order(e: &GatewayError) -> bool {
     e.code == ErrorCode::BadResponse && !e.server_error && e.message.starts_with("Poloniex, код 21301:")
 }
 
+/// Решение 770: отказ ордера обмена по существу (шапка файла): меньше минимума, масштаб числа, обслуживание, торговля заморожена или закрыта счёту, объём
+/// слишком двигает цену. Остальное — незнакомый код: ордер ищут. Ошибок нет.
+pub fn firm(e: &GatewayError) -> bool {
+    let codes = [
+        "21322", "21330", "21350", "21335", "21336", "21337", "21340", "21341", "21351", "21352", "21353", "21354", "21356",
+    ];
+    crate::venues::own_id::named(e, "Poloniex, код ", &codes)
+}
+
 /// Отказ по операции: ордер — OrderRejected, вывод — WithdrawRejected, остальное — BadResponse. Ошибок нет.
 pub fn rejected(op: Op) -> ErrorCode {
     match op {

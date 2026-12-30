@@ -117,6 +117,12 @@ pub fn no_order(e: &GatewayError) -> bool {
     e.code == ErrorCode::BadResponse && !e.server_error && e.message.starts_with("OKX, код 51603:")
 }
 
+/// Решение 770: отказ ордера обмена по существу (шапка файла): 51001 пары нет, 51020 меньше минимума, 51121 не кратно шагу, 50102 и 50112 время запроса.
+/// Остальное — незнакомый код: ордер ищут. Ошибок нет.
+pub fn firm(e: &GatewayError) -> bool {
+    crate::venues::own_id::named(e, "OKX, код ", &["51001", "51020", "51121", "50102", "50112"])
+}
+
 /// Отказ по операции: ордер — OrderRejected, вывод — WithdrawRejected, остальное — BadResponse. Ошибок нет.
 pub fn rejected(op: Op) -> ErrorCode {
     match op {

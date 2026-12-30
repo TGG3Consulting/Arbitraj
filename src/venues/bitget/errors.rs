@@ -94,6 +94,12 @@ pub fn no_order(e: &GatewayError) -> bool {
     e.code == ErrorCode::BadResponse && !e.server_error && ["31007", "40109", "43001"].iter().any(|c| e.message.starts_with(&format!("Bitget, код {c} (")))
 }
 
+/// Решение 770: отказ ордера обмена по существу. Полного перечня кодов у Bitget нет (шапка файла), и среди названных отказов ордера с кодом OrderRejected нет ни
+/// одного: цена вне диапазона и дубль ID — свои коды. Любой другой код — ордер ищут. Ошибок нет.
+pub fn firm(_: &GatewayError) -> bool {
+    false
+}
+
 /// Отказ по операции: ордер — OrderRejected, вывод — WithdrawRejected, остальное — BadResponse. Ошибок нет.
 pub fn rejected(op: Op) -> ErrorCode {
     match op {

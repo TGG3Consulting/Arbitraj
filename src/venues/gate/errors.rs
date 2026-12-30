@@ -104,6 +104,21 @@ fn clock(msg: &str, op: Op, raw: &str) -> GatewayError {
     GatewayError::new(rejected(op), Some(venue()), text).with_raw(raw)
 }
 
+/// Решение 770: отказ ордера обмена по существу — метки спота из шапки файла: точность, валюта, пара, сумма меньше или больше предела; REQUEST_EXPIRED — время
+/// запроса. ORDER_EXISTS, REPEATED_CREATION и DUPLICATE_REQUEST отказом не считаются: ордер, может быть, уже есть. Остальное — незнакомая метка: ордер
+/// ищут. Ошибок нет.
+pub fn firm(e: &GatewayError) -> bool {
+    let labels = ["INVALID_PRECISION", "INVALID_CURRENCY", "INVALID_CURRENCY_PAIR", "AMOUNT_TOO_LITTLE", "AMOUNT_TOO_MUCH"];
+    let label = raw_label(e);
+    label.as_deref().is_some_and(|l| l == "REQUEST_EXPIRED" || labels.contains(&l))
+}
+
+/// Метка из сырого ответа. None — ответа или метки нет. Ошибок нет.
+fn raw_label(e: &GatewayError) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(e.raw.as_deref()?).ok()?;
+    v.get("label")?.as_str().map(str::to_string)
+}
+
 /// Ордер или вывод: запрос мог дойти, а ясного итога нет — «результат неизвестен» (OutcomeUnknown, решение 64): ядро
 /// такую операцию не повторяет. Op::Other и остальные коды — как есть. Ошибок нет.
 pub fn unsure(e: GatewayError, op: Op) -> GatewayError {

@@ -422,3 +422,60 @@ async fn number_of_found_order_is_told() {
         assert_eq!(s.orders().len(), 1, "{v}");
     }
 }
+
+/// Ответ биржи на ордер с этим кодом отказа.
+fn coded(v: &str, code: &str) -> (u16, serde_json::Value) {
+    let n = code.parse::<i64>().unwrap_or_default();
+    match v {
+        "binance" | "mexc" => (400, json!({"code": n, "msg": "refused"})),
+        "bybit" => (200, json!({"retCode": n, "retMsg": "refused", "result": {}, "time": 1})),
+        "okx" => (200, json!({"code": "1", "msg": "", "data": [{"ordId": "", "clOrdId": "x", "sCode": code, "sMsg": "refused"}]})),
+        "htx" => (200, json!({"status": "error", "err-code": code, "err-msg": "refused", "data": null})),
+        "bitget" => (400, json!({"code": code, "msg": "refused", "data": null})),
+        "poloniex" => (400, json!({"code": n, "message": "refused"})),
+        "kucoin" => (200, json!({"code": code, "msg": "refused"})),
+        "bingx" => (200, json!({"code": n, "msg": "refused", "data": {}})),
+        "gate" => (400, json!({"label": code, "message": "refused"})),
+        "kraken" => (200, json!({"error": [code]})),
+        "phemex" => (200, json!({"code": n, "msg": "refused", "data": null})),
+        _ => (200, json!({"rc": 1, "mc": code, "ma": [], "result": null})),
+    }
+}
+
+/// Отказ ордера обмена — только названный код: новый ID после него безопасен. Незнакомый код и дубль, которого from_code не выделяет, — «исход неизвестен» с «чем
+/// найти». У обычного ордера те же ответы — прежний отказ.
+#[tokio::test]
+async fn only_named_code_is_a_refusal() {
+    for v in MULTI {
+        let (known, unknown): (&[&str], &[&str]) = match v {
+            "binance" => (&["-2010", "-1013", "-1021", "-1100", "-1199"], &["-1099", "-1200", "-987654"]),
+            "bybit" => (&["10002", "-1"], &["100021", "987654"]),
+            "okx" => (&["51001", "51020", "51121", "50102"], &["510200", "98765"]),
+            "htx" => (&["order-value-min-error", "order-disabled"], &["order-disabled-x", "made-up"]),
+            "bitget" => (&["43008"], &["98765", "00001"]),
+            "poloniex" => (&["21322", "21336", "21354", "21356"], &["213561", "98765"]),
+            "mexc" => (&["700003", "10073", "11444"], &["987654"]),
+            "kucoin" => (&["400002", "102429"], &["987654"]),
+            "bingx" => (&["100202", "100441"], &["100400", "987654"]),
+            "gate" => (&["AMOUNT_TOO_LITTLE", "INVALID_CURRENCY_PAIR", "REQUEST_EXPIRED"], &["ORDER_EXISTS", "REPEATED_CREATION", "DUPLICATE_REQUEST", "MADE_UP"]),
+            "kraken" => (&["EGeneral:Invalid arguments:volume", "EAPI:Invalid nonce", "EOrder:Insufficient funds"], &["EMade:Up"]),
+            "phemex" => (&["11053", "11056", "11115"], &["10001", "11033", "19999", "98765"]),
+            _ => (&["AUTH_105", "ORDER_008"], &["ORDER_0081", "MADE_UP"]),
+        };
+        let s = shop("named", v).await;
+        let (req, saved) = s.x.prepare_order(s.ask(&on(v), Side::Buy)).await.unwrap();
+        for (code, firm) in known.iter().map(|c| (c, true)).chain(unknown.iter().map(|c| (c, false))) {
+            s.e.srv.on(bench::case(v).place, Some(coded(v, code)));
+            let e = s.x.trade(req.clone()).await.unwrap_err();
+            assert_eq!((e.code != ErrorCode::OutcomeUnknown, e.unsent), (firm, false), "{v} {code}: {e:?}");
+            assert_eq!(e.pending.map(|p| p.client_id), (!firm).then(|| saved.client_id.clone()), "{v} {code}");
+            let e = s.x.trade(TradeRequest { client_id: None, ..req.clone() }).await.unwrap_err();
+            assert_ne!(e.code, ErrorCode::OutcomeUnknown, "{v} {code}, обычный: {e:?}");
+        }
+    }
+    // Несколько ошибок в одном ответе: одна незнакомая — уже не отказ.
+    let s = shop("named-two", "kraken").await;
+    let (req, _) = s.x.prepare_order(s.ask(&on("kraken"), Side::Buy)).await.unwrap();
+    s.e.srv.on(bench::case("kraken").place, Some((200, json!({"error": ["EAPI:Invalid nonce", "EMade:Up"]}))));
+    assert_eq!(s.x.trade(req).await.unwrap_err().code, ErrorCode::OutcomeUnknown);
+}

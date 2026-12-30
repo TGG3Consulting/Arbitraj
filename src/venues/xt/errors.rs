@@ -117,6 +117,12 @@ fn clock(mc: &str, ma: &str, op: Op, raw: &str) -> GatewayError {
     GatewayError::new(rejected(op), Some(venue()), text).with_raw(raw)
 }
 
+/// Решение 770: отказ ордера обмена по существу: AUTH_105 — время запроса (from_code), ORDER_008 — точность числа (range.rs). Остальное — незнакомый код: ордер
+/// ищут. Ошибок нет.
+pub fn firm(e: &GatewayError) -> bool {
+    crate::venues::own_id::named(e, "XT, код ", &["AUTH_105", "ORDER_008"])
+}
+
 /// Ордер или вывод: запрос мог дойти, а ясного итога нет — «результат неизвестен» (OutcomeUnknown, решение 64):
 /// ядро такую операцию не повторяет. Остальное — как есть. Ошибок нет.
 pub fn unsure(e: GatewayError, op: Op) -> GatewayError {

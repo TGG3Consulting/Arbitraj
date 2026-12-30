@@ -120,6 +120,13 @@ pub fn from_funding(status: u16, raw: &str, op: Op) -> GatewayError {
     .with_raw(raw)
 }
 
+/// Решение 770: отказ ордера обмена по существу (шапка файла): неверные параметры и неверный nonce. Ошибок в ответе может быть несколько — названа должна быть
+/// каждая. Остальное — незнакомая строка: ордер ищут. Ошибок нет.
+pub fn firm(e: &GatewayError) -> bool {
+    let all = e.message.strip_prefix(PREFIX).unwrap_or_default();
+    all.split("; ").all(|x| x.starts_with("EGeneral:Invalid arguments") || x.starts_with("EAPI:Invalid nonce"))
+}
+
 /// Ответ спот REST без понятного тела. 5XX — сторона Kraken. Принимает: статус, сырой ответ. Возвращает: GatewayError.
 pub fn from_http(status: u16, raw: &str) -> GatewayError {
     let (code, text) = match status {

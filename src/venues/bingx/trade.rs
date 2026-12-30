@@ -79,7 +79,7 @@ pub async fn trade(
     } else {
         post.await
     }
-    .map_err(|e| crate::venues::own_id::refused(e, &req).pending(pending.clone()))?;
+    .map_err(|e| crate::venues::own_id::refused(e, &req, super::errors::firm).pending(pending.clone()))?;
     // Решение 231 (Тигран, 08.11): HTTP успешен, а orderId нет — ордер мог быть принят, итог неизвестен (как у MEXC
     // trade.rs, решение 118): не BadResponse (по нему правила шлюза могли бы повторить — второй ордер), а OutcomeUnknown
     // с «чем найти» — ядро выяснит ордер по newClientOrderId (resolve.rs).

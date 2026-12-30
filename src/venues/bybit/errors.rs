@@ -122,6 +122,12 @@ pub fn low(e: &GatewayError) -> Low {
     if ours { after(e, "lower than") } else { Low::No }
 }
 
+/// Решение 770: отказ ордера обмена по существу: 10002 и −1 — время запроса (from_code). Минимум, шаг и статус пары подготовка проверяет сама, а кодов
+/// таблицы у них здесь не названо. Остальное — незнакомый код: ордер ищут. Ошибок нет.
+pub fn firm(e: &GatewayError) -> bool {
+    crate::venues::own_id::named(e, "Bybit, код ", &["10002", "-1"])
+}
+
 /// Код отказа по операции: ордер — OrderRejected, вывод — WithdrawRejected, остальное — BadResponse. Ошибок нет.
 fn rejected(op: Op) -> ErrorCode {
     match op {

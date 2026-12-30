@@ -13,7 +13,10 @@ use arb::core::cash_return_state::UsdtReturn;
 use arb::core::deal::{Deal, Step};
 use arb::core::deal_cash::{self, DealCash, Rate};
 use arb::core::types::*;
-use arb::core::{Core, cash_rate, cash_rate_job, deal_gas, deal_return_cost, drawdown_fact, drawdown_ledger, gas_stats, ledger, manual_own, proceeds_ledger, sell_slip};
+use arb::core::{
+    Core, cash_rate, cash_rate_job, cash_return_parts, deal_gas, deal_return_cost, drawdown_fact, drawdown_ledger, gas_stats, ledger, manual_feed, manual_own,
+    proceeds_ledger, quotes, sell_slip,
+};
 use arb::gateway::events::{MarketEvent, SpotPairState};
 use arb::settings::read::At;
 use arb::settings::scope::Scope;
@@ -67,6 +70,16 @@ fn cents(x: Decimal) -> Decimal {
 
 fn near(x: Decimal, want: &str) {
     assert_eq!(x.round_dp(8), d(want), "{x}");
+}
+
+async fn until(what: &str, ok: impl Fn() -> bool) {
+    for _ in 0..500 {
+        if ok() {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("не дождались: {what}");
 }
 
 /// Список валют биржи и K человека; ждёт, пока K в памяти.
@@ -125,6 +138,7 @@ fn fee_ticker_of_second_pair() {
             x.spent = Decimal::ZERO;
             let had = x.qty;
             sell(&c, &mut x, fill("mexc", &a, cur("USDC"), Side::Sell, "50", "1", &[(ticker, amount)])).await;
+            assert!(x.timeline.iter().any(|t| t.1.contains("50 по 1 USDC (")), "цена — с валютой пары: {:?}", x.timeline.last());
             assert_eq!((x.proceeds, x.spent, had - x.qty), (d("49.95"), d(spent), d("50") + d(coins)), "продажа, {ticker}");
             assert!(x.uncounted.is_empty());
         }
@@ -153,6 +167,11 @@ fn fee_of_other_currency_is_deducted() {
         let log = journal(&c).await;
         assert!(log.iter().any(|l| l.contains("итог неточный — комиссия не учтена: 0.4 на BingX")), "{log:?}");
         assert!(serde_json::to_value(&x).unwrap()["uncounted"].is_array());
+        // Третья монета без живой цены в итог не вошла — тоже неточный (М3).
+        let mut x = deal("o4", &BASE, ("bingx", cur("USDT")), ("base_dex", B));
+        x.cash = snap();
+        buy(&c, &mut x, fill("bingx", &a, cur("USDT"), Side::Buy, "100", "1", &[("NOPE", "0.4")])).await;
+        assert_eq!((x.spent, x.uncounted.as_slice()), (Decimal::ZERO, ["0.4 NOPE: нет живой цены".to_string()].as_slice()));
         // Бот с одной валютой: та же пометка; учёт прочих комиссий прежний.
         let mut x = deal("o3", &BASE, ("bingx", B), ("base_dex", B));
         buy(&c, &mut x, fill("bingx", &a, B, Side::Buy, "100", "1", &[("", "0.4"), ("USDC", "0.1")])).await;
@@ -180,6 +199,9 @@ fn cash_parts_written() {
         x.cash_parts.remove(0);
         x.proceeds = d("399.6");
         assert_eq!(proceeds_ledger::cash(&x), Ok(d("400")), "одна валюта — её сырая сумма");
+        // Последние знаки деления на K — не вторая валюта (М5).
+        x.proceeds += d("0.0000000000000000000000001");
+        assert!(proceeds_ledger::cash(&x).is_ok());
         // Продано до появления снимка: выручка в D без части — тоже своя валюта.
         x.proceeds += d("50");
         let e = proceeds_ledger::cash(&x).unwrap_err();
@@ -230,6 +252,14 @@ fn sale_without_rate_closes_when_rate_comes() {
         assert!(drawdown_on(&x, "mexc").is_zero());
         assert!(x.timeline.iter().any(|t| t.1.contains("нет K для USDC") && t.1.contains("закроется сама")), "{:?}", x.timeline);
         assert!(!x.is_open() && c.inner.exposure.lock().unwrap().per_coin.is_empty(), "лимита не держит");
+        // Выручка видна на карточке; второй раз её не записать: принимается только 0 (критик П8.1, О1).
+        let card = manual_feed::halted_record_ask(&x, &manual_own::sold_text::Ask::of(&c, &x));
+        assert!(card.text.contains("Выручка записана, ждём K") && card.text.contains("100.00 USDC на MEXC"), "{}", card.text);
+        let ask = card.buttons.iter().find(|b| b.code == "sold_man").and_then(|b| b.input.clone()).unwrap();
+        assert!(ask.contains("100.00 USDC на MEXC") && ask.contains("только 0"), "{ask}");
+        let e = manual_own::sold::sold_manually(&c, "w1", "100", Some(&v("mexc")), "тест").await.unwrap_err();
+        assert!(e.contains("100.00 USDC на MEXC уже записана, ждём K"), "{e}");
+        assert_eq!((now(&c, "w1").step, now(&c, "w1").human_sales.len(), now(&c, "w1").proceeds), (Step::Halted, 0, Decimal::ZERO));
         // Нажатие человека без K ничего не портит: сделка ждёт дальше.
         manual_own::sold::sold_manually(&c, "w1", "0", Some(&v("mexc")), "тест").await.unwrap();
         // Другую человек взял себе — она уже не ждёт.
@@ -243,8 +273,14 @@ fn sale_without_rate_closes_when_rate_comes() {
         listed(&c, "bingx", "USDT", "0.5").await;
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
         assert_eq!((now(&c, "w1").step, now(&c, "w1").result_usd), (Step::Halted, None));
+        // Паузу направления поставила остановка; закрытие по приходу K второй не ставит (О2). Срок паузы у стенда не задан: каждая — запись.
+        let pauses = async || journal(&c).await.iter().filter(|l| l.contains("signal.route_cooldown_s")).count();
+        let had = pauses().await;
+        assert!(had > 0);
         listed(&c, "mexc", "USDT", "0.999").await;
         closes(&c, "w1").await;
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        assert_eq!(pauses().await, had);
         assert_eq!((now(&c, "w2").step, now(&c, "w2").proceeds), (Step::TakenOver, Decimal::ZERO));
         assert_eq!(now(&c, "w3").step, Step::Halted);
         // Следующий K записанного не меняет.
@@ -310,6 +346,63 @@ fn third_venue_learns_once_and_list_removal_changes_nothing() {
         deal_cash::learn(&c, &mut y, &v("mexc"));
         assert!(y.cash.is_none());
     });
+}
+
+/// K валюты дописан позже K самой D: отношение — нынешнее, а не из двух моментов (М6).
+#[test]
+fn late_rate_keeps_its_ratio() {
+    big(async {
+        let c = core(&BASE, "770-late-k", true).await;
+        listed(&c, "mexc", "USDC", "0.8").await;
+        set(&c, "venue.quote_list", Scope::Venue("mexc".into()), json!(["USDC", "USDT", "FDUSD"])).await;
+        set(&c, "venue.quote_k", Scope::Venue("mexc".into()), json!(["USDC 0.8", "FDUSD 0.6"])).await;
+        until("K(FDUSD)", || c.inner.cash_rates.all().get(&v("mexc")).is_some_and(|m| m.contains_key("FDUSD"))).await;
+        let mut x = deal("m6", &BASE, ("mexc", B), ("base_dex", B));
+        x.cash = entry("USDC", &[("mexc", "USDC"), ("base_dex", "USDC")], &[("USDC", "0.5")]);
+        deal_cash::learn(&c, &mut x, &v("mexc"));
+        assert_eq!(deal_cash::value(&x, &v("mexc"), &cur("FDUSD"), d("10")), Ok(d("7.5")), "0,6 / 0,8");
+        assert_eq!(deal_cash::value(&x, &v("mexc"), &cur("USDT"), d("10")), Ok(d("20")), "записанное прежнее: 1 / 0,5");
+    });
+}
+
+/// Список валют убрали, а сделка в другой валюте не кончилась: её K держится, и ждущая сделка закрывается; кончилась — K больше не нужен
+/// (критики П1.2, М5; П8.1, М2).
+#[test]
+fn removed_list_keeps_rate_for_running_deals() {
+    big(async {
+        let c = core(&ETHEREUM, "770-unlist", true).await;
+        listed(&c, "mexc", "USDT", "0.999").await;
+        let mut x = deal("h1", &ETHEREUM, ("bingx", B), ("mexc", cur("USDC")));
+        x.step = Step::Transfer;
+        ledger::save(&c, &x).await;
+        c.inner.deps.settings.set("venue.quote_list", Scope::Venue("mexc".into()), None, "тест").await.unwrap();
+        let has = || c.inner.cash_rates.all().get(&v("mexc")).is_some_and(|m| m.contains_key("USDC"));
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert!(has() && quotes::need_k(&c, &v("mexc")) == ["USDC"]);
+        assert!(quotes::need_k(&c, &v("bingx")).is_empty(), "другая биржа без списка — как раньше");
+        // Продана, а в её снимке K нет: берёт удержанный.
+        x.cash = entry("USDT", &[("bingx", "USDT"), ("mexc", "USDT")], &[]);
+        let a = coin(Some(ETHEREUM.chain()));
+        sell(&c, &mut x, fill("mexc", &a, cur("USDC"), Side::Sell, "100", "1", &[])).await;
+        ledger::finish(&c, &mut x, Step::Closed, "составлено").await;
+        assert_eq!((x.step, x.proceeds), (Step::Closed, d("99.9")));
+        x.usdt_return = Some(UsdtReturn::Manual { amount: d("100"), at: v("mexc"), to: v("bingx"), by: "составлено".into(), credited: None, cur: Some("USDC".into()), no: None });
+        ledger::save(&c, &x).await;
+        assert!(quotes::need_k(&c, &v("mexc")).is_empty(), "держать нечего");
+    });
+}
+
+/// «Итог на момент отказа» возврата: затраты дошедших частей — в валюте сети, как и сам итог (М4).
+#[test]
+fn result_at_failure_is_in_unit() {
+    let mut x = deal("m4", &BASE, ("bingx", B), ("mexc", cur("USDT")));
+    x.cash = entry("USDC", &[("bingx", "USDC"), ("mexc", "USDC")], &[("USDC", "0.5")]);
+    (x.result_usd, x.return_cost_usd) = (Some(d("5")), Some(Decimal::ZERO));
+    // Прежняя часть этой же площадки кончилась с затратами 1 USDT = 2 USDC и ещё не вошла в итог.
+    x.usdt_return = Some(UsdtReturn::Manual { amount: d("10"), at: v("mexc"), to: v("bingx"), by: "составлено".into(), credited: Some(d("9")), cur: Some("USDT".into()), no: None });
+    cash_return_parts::put(&mut x, UsdtReturn::NotReturned { result_at_failure: None, amount: d("10"), at: v("mexc"), why: "составлено".into(), maybe_sent: None, cur: Some("USDT".into()), no: None });
+    let Some(UsdtReturn::NotReturned { result_at_failure, .. }) = &x.usdt_return else { panic!("{:?}", x.usdt_return) };
+    assert_eq!(*result_at_failure, Some(d("5")), "своя прежняя часть вычтена целиком");
 }
 
 /// Смена K и удаление списка между продажей и закрытием и после него чисел сделки и дня не меняет.

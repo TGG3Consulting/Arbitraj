@@ -103,6 +103,8 @@ async fn charge(
                 deal.id, c.amount, c.asset
             );
             // Решение 164: в хронологии — коротко; подробности (все площадки и причины) — в журнале.
+            // Решение 770 (критик П8.1, М3): в итог не вошла — итог неточный, как и у комиссии без названия.
+            deal.uncounted.push(format!("{} {}: нет живой цены", c.amount.normalize(), c.asset));
             deal.note(format!(
                 "Комиссия {} {} не пересчитана в USDT — нет живой цены {}; итог сделки без неё",
                 crate::notify::human::qty(c.amount),
@@ -186,7 +188,7 @@ pub async fn trade(core: &Core, deal: &mut Deal, r: &TradeResult) {
         r.request.side,
         v.0,
         r.filled_qty,
-        r.avg_price,
+        super::quote_unit::px(r),
         crate::core::types::Fee::text(&r.fees)
     ));
 }

@@ -45,8 +45,13 @@ pub fn halted_record_ask(d: &Deal, ask: &Ask) -> ManualRecord {
     // Решение 413 (шестое ревью, Б-1, С-2): остаток «не присвоено» — отдельной строкой; с ним «Продать сейчас» доступна
     // (решит его по факту), «Продано вручную» — за количество с остатком (остаток к человеку).
     let rest = super::credit_fact::rest(d).unwrap_or_default();
+    // Решение 770 (критик П8.1, О1): продано, а K валюты нет — выручка уже записана, ждёт перевода в валюту сети.
+    let wait = super::proceeds_wait::sums(d);
     let empty = (d.qty <= Decimal::ZERO && rest <= Decimal::ZERO)
-        .then(|| "монет в сделке нет — закройте её «Продано вручную»".to_string())
+        .then(|| match &wait {
+            Some(_) => "монеты проданы — сделка закроется сама, когда появится K".to_string(),
+            None => "монет в сделке нет — закройте её «Продано вручную»".to_string(),
+        })
         .or_else(|| super::manual_own::stop_book::blocked(&d.id));
     let full = last_note(d);
     // Решение 236: выручка продаж бота — видна в записи (ввод «Продано вручную» к ней прибавляется).
@@ -57,6 +62,9 @@ pub fn halted_record_ask(d: &Deal, ask: &Ask) -> ManualRecord {
     text = super::manual_rows::problem_figures(text, d.invested, d.provisional_usd, None);
     if d.proceeds > Decimal::ZERO {
         text = text.kv("Выручка бота", usd(d.proceeds));
+    }
+    if let Some(sums) = &wait {
+        text = text.kv("Выручка записана, ждём K", sums);
     }
     if rest > Decimal::ZERO {
         text = text.kv(

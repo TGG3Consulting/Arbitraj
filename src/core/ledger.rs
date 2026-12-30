@@ -215,10 +215,6 @@ pub async fn finish_paused(core: &Core, deal: &mut Deal, step: Step, why: &str, 
     // Решение 236: возврат USDT идёт — deal.closed ждёт его конца (факт с затратами возврата; cash_return_state::set).
     let held = wants && super::deal_closed::hold(deal, step, why);
     save(core, deal).await;
-    // Решение 770: K мог прийти, пока сделка сохранялась, — тогда его событие её ещё не видело.
-    if step == Step::Halted && deal.cash.as_ref().is_some_and(|c| c.closing.is_some()) {
-        super::proceeds_wait::wake(core);
-    }
     super::withdraw_recovery::ended(core, &deal.id); // Решение 695: сделка в сверке могла ждать монеты этой.
     // Решение 414: сделка сохранена с частями возврата — её затраты дальше по учёту ядра (отметку снимает Drop охраны,
     // и при панике выше — финальное ревью t199).
@@ -264,11 +260,15 @@ pub async fn finish_paused(core: &Core, deal: &mut Deal, step: Step, why: &str, 
         super::gas_stats::record_result(core, &d.asset, r).await;
     }
     super::daily_commit::announce(core, &trip).await;
-    if !pause || won {
-        return;
+    if pause && !won {
+        // Пауза направления — route_pause.rs (та же функция у отклонённой продажи на бирже, решение 293).
+        super::route_pause::after_close(core, deal).await;
     }
-    // Пауза направления — route_pause.rs (та же функция у отклонённой продажи на бирже, решение 293).
-    super::route_pause::after_close(core, deal).await;
+    // Решение 770: K мог прийти, пока сделка сохранялась, — его событие её ещё не видело. Последним: закрытие идёт своей задачей, и её записи
+    // не должны опередить записи остановки (критик П8.1, М1).
+    if step == Step::Halted && deal.cash.as_ref().is_some_and(|c| c.closing.is_some()) {
+        super::proceeds_wait::wake(core);
+    }
     // Замок монеты (решение 118, Я-2) снимает тот, кто его взял (executor.rs, manual_halted.rs): закрытие другой
     // сделки той же монеты (например «Продано вручную» у остановленной) не должно снимать замок идущей.
 }

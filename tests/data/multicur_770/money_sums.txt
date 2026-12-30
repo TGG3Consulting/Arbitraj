@@ -1,23 +1,30 @@
 src/core/ask.rs | quote_in | 2 | 0 | в D: сама дверь — здесь цена пары и переводится
-src/core/balance_sell_report.rs | sold_text | 2 | 0 | текст: сумма продажи в валюте её пары, с подписью
+src/core/balance_sell_report.rs | sold_text | 3 | 0 | текст: сумма продажи в валюте её пары, с подписью
 src/core/buy_bound.rs | model | 1 | 0 | котировка: от двери, в валюте расчёта
 src/core/buy_replan.rs | accepted_note | 2 | 0 | текст: средняя цена плана до и после
+src/core/cash_return_deal.rs | sell_fee | 1 | 0 | сырое: комиссия продажи в основной валюте биржи; валюта пары — пакет П6.2
+src/core/cash_return_parts.rs | amount_at | 1 | 0 | сырое: комиссия продажи в валюте части; пара к другой валюте — пакет П6.2
 src/core/cash_return_parts.rs | sold_at | 1 | 0 | сырое: сколько денег лежит на бирже, в валюте части; комиссия — пакет П6.2
 src/core/cash_return_state/rounds.rs | next | 0 | 1 | не сумма: затраты кругов поиска вывода, не сделки
+src/core/channel_cost_recovery.rs | spend | 0 | 2 | в D: газ и чаевые по цене, которой их записал fills.rs
 src/core/convert.rs | quote_one | 2 | 0 | котировка: цена монеты затрат от двери, уже через K источника
 src/core/costs.rs | evaluate_observed | 4 | 0 | котировка: расчёт плана, цены от двери
 src/core/costs_exit.rs | calculate | 3 | 0 | котировка: расчёт плана, цены от двери
 src/core/costs_types.rs | own_fee_at_worst | 1 | 0 | сырое: комиссия в валюте пары — для брони
 src/core/costs_types.rs | quote_fee_at_worst | 1 | 0 | котировка: комиссия по худшей цене, валюта котировки
-src/core/cycle_fact.rs | filled | 0 | 2 | круг: деньги — курсом круга
-src/core/cycle_fact_flash.rs | enter | 0 | 2 | круг: деньги — курсом круга
+src/core/cycle_fact.rs | filled | 1 | 4 | круг: деньги — курсом круга
+src/core/cycle_fact.rs | spend | 0 | 4 | круг: газ и чаевые — курсом круга
+src/core/cycle_fact_flash.rs | enter | 0 | 3 | круг: деньги — курсом круга
 src/core/deal_book.rs | spend | 0 | 1 | в D: сумму переводит вызывающий: fills.rs, deal_gas.rs
 src/core/deal_cash/fact.rs | bought | 1 | 1 | в D: вложено; K нет — сырая сумма ждёт в снимке
 src/core/deal_cash/fact.rs | fill_price | 2 | 0 | в D: перевод цены исполнения
+src/core/deal_cash/fact.rs | net_value | 1 | 0 | в D: выручка за вычетом комиссий; без снимка — одна валюта
 src/core/deal_cash/fact.rs | price_at | 2 | 0 | в D: перевод цены покупки в валюту пары места
 src/core/deal_cash/fact.rs | sold_value | 1 | 0 | в D: перевод суммы исполнения
+src/core/dust.rs | under_gas | 1 | 0 | не сумма: количество газовой монеты, а не деньги сделки
 src/core/executor.rs | run | 3 | 0 | текст: план, цена исполнения; опорная цена ордера — плана
-src/core/fills.rs | trade | 2 | 0 | сырое: сумма продажи — в proceeds_ledger.rs, он и переводит; цена — в хронологию
+src/core/fills.rs | charge | 0 | 2 | в D: деньги — по K входа, третья монета — живой ценой через K
+src/core/fills.rs | trade | 1 | 1 | в D: сумму продажи переводит proceeds_ledger.rs, комиссию в USDT — usdt_value
 src/core/gas_buy_plan.rs | plan | 3 | 0 | сырое: покупка газа: правила пары и лимит биржи
 src/core/manual_outcome.rs | sold | 1 | 0 | текст: цена исполнения
 src/core/manual_own/late_ask.rs | first | 1 | 0 | сырое: порог пыли — в валюте пары продажи
@@ -34,7 +41,8 @@ src/core/proceeds_deal.rs | run | 1 | 0 | круг: обмен выручки к
 src/core/proceeds_ledger.rs | add | 0 | 2 | в D: выручка: часть (площадка, валюта) переводится здесь
 src/core/proceeds_ledger.rs | reprice | 0 | 2 | в D: сумма, ждавшая K
 src/core/proceeds_quote.rs | assess | 1 | 0 | круг: обмен выручки круга
-src/core/proceeds_settle.rs | settle | 1 | 2 | круг: обмен выручки круга
+src/core/proceeds_settle.rs | gas_of | 1 | 2 | круг: газ обмена выручки круга
+src/core/proceeds_settle.rs | settle | 1 | 3 | круг: обмен выручки круга
 src/core/quote_unit.rs | fill | 1 | 0 | текст: сырая сумма с валютой пары
 src/core/quote_unit.rs | fill_usd | 1 | 0 | текст: сырая сумма с валютой пары
 src/core/quote_unit.rs | px | 2 | 0 | текст: цена с валютой пары

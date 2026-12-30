@@ -200,7 +200,9 @@ async fn tigran_example_1000_pause_at_35_reset_965() {
 
 #[tokio::test]
 async fn ledger_snapshot_own_in_flight_minus_foreign_on_same_account() {
-    let (core, _st) = core_at(&dir("dd-ledger"), "5", "30").await;
+    let (core, st) = core_at(&dir("dd-ledger"), "5", "30").await;
+    // Решение 770: возврат без валюты в записи — в основной валюте биржи; без неё слепок в живом боте не снимается (drawdown_fact.rs quote).
+    st.set("venue.quote_asset", Scope::Venue("mexc".into()), Some(json!("USDT")), "тест").await.unwrap();
     // Своё: идущая сделка MEXC → DEX, вложено 500 (пример Тиграна), монеты на продаже.
     let mut own = deal(359, "own");
     own.invested = d("500");

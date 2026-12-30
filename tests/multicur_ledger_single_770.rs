@@ -28,6 +28,10 @@ fn same(name: &str, got: &[String]) {
         println!("@@ledger_{name}\n{got}@@");
         return;
     }
+    // Единственное намеренное отличие (критик П8.1, М3): монета без живой цены помечает итог неточным — в записи сделки и в журнале.
+    let marks = [r#","uncounted":["0.1 NOPRICE: нет живой цены"]"#, "; итог неточный — комиссия не учтена: 0.1 NOPRICE: нет живой цены"];
+    assert_eq!(got.contains(marks[0]), got.contains("NOPRICE"), "{name}: пометка есть там, где была такая комиссия");
+    let got = marks.iter().fold(got, |s, m| s.replace(m, ""));
     let was = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
     for (i, (a, b)) in got.lines().zip(was.lines()).enumerate() {
         assert_eq!(a, b, "{name}, строка {i}");

@@ -15,6 +15,7 @@ use std::time::Duration;
 use arb::core::cash_return_state::UsdtReturn;
 use arb::core::deal::Step;
 use arb::core::executor::{self, Start};
+use arb::core::signal::State;
 use arb::core::types::*;
 use arb::core::coin_key::CoinKey;
 use arb::core::{calc_pulse, coin_ride, credit_event, evaluate_order, free_cash, ledger, limits, route_funds as rf, route_funds_hold as rfh};
@@ -210,6 +211,74 @@ fn growth_in_snapshot_releases_wait() {
         };
         credit_event::on_change(core, come).await;
         assert!(!free_cash::short(core, &b) && rf::waiting(&b).is_none());
+        rf::clear();
+    });
+}
+
+/// Стенд, где пары к USDT и к USDC — кандидаты последнего прохода; сделки разрешены.
+async fn candidates(name: &str) -> Two {
+    let t = Two::new(name).await;
+    for (k, x) in [("dry.enabled", json!(true)), ("signal.min_hold_ms", json!(0)), ("signal.min_hold_updates", json!(1)), ("signal.anomaly_spread_pct", json!("1000"))] {
+        t.d1.r.s.set(k, None, x).await;
+    }
+    t.coins();
+    t.eval(&["bingx", "poloniex"]).await;
+    for x in [way(), ways(usdc(), usdc())] {
+        assert_eq!(t.view(&x).state, State::Candidate, "{x:?}");
+    }
+    t.d1.r.s.set("dry.enabled", None, json!(false)).await;
+    t
+}
+
+/// Расчёты пар идут параллельно, бедная закончила первой: монету она уступает, только если богатая сейчас кандидат и может торговать. Иначе —
+/// пробует сама: память могла устареть (критик П5.1, О1). Сама богатая не уступает никому.
+#[test]
+fn poor_pair_yields_only_to_a_candidate() {
+    alone(async {
+        let t = candidates("yield").await;
+        let (core, poor, rich) = (t.core(), way(), ways(usdc(), usdc()));
+        let any = |_: &Direction| true;
+        assert!(free_cash::yields(core, &poor, any).is_none(), "остатков ещё не читали");
+        money(&t, "0", "500");
+        read(&t).await;
+        let why = free_cash::yields(core, &poor, any).expect("богатая — кандидат");
+        assert!(why.contains("пара к USDC"), "{why}");
+        assert!(free_cash::yields(core, &rich, any).is_none());
+        assert!(free_cash::yields(core, &poor, |x| x.buy_cash == BASE).is_none(), "богатой торговать нельзя");
+        for x in core.inner.spreads.write().unwrap().values_mut().filter(|x| x.direction.buy_cash == usdc()) {
+            x.state = State::Below;
+        }
+        assert!(free_cash::yields(core, &poor, any).is_none(), "у богатой прибыли нет");
+        // До П7.5 вторая валюта не торгует — уступать некому, основная идёт как раньше, хотя пара к USDC снова кандидат.
+        for x in core.inner.spreads.write().unwrap().values_mut().filter(|x| x.direction == rich) {
+            x.state = State::Candidate;
+        }
+        t.coins();
+        assert!(free_cash::yields(core, &poor, any).is_some());
+        assert_eq!(executor::accepted(core, t.calc(&poor, "9000").await).await, Start::Started);
+        until("монета свободна", || !coin_ride::held(core, &CoinKey::of(&asset()))).await;
+    });
+}
+
+/// Панель закрыта, события прихода не было: паузу снимает круг сверки — по балансам, которые он и так прочитал (критик П5.1, М2).
+#[test]
+fn growth_in_reconcile_releases_wait() {
+    alone(async {
+        let t = Two::new("round").await;
+        let core = t.core();
+        t.d1.r.s.set("venue.balance_events", Some("bingx"), json!(true)).await;
+        t.d1.r.s.set("ledger.reconcile_interval_s", None, json!(1)).await;
+        let b = ways(usdc(), usdc());
+        rf::clear();
+        t.eval(&["bingx"]).await;
+        money(&t, "50", "0");
+        read(&t).await;
+        assert!(rfh::hold(core, &b, shim::epoch(&b)).is_some());
+        money(&t, "50", "7");
+        let task = tokio::spawn(arb::core::reconcile::run(core.clone()));
+        until("пауза снята", || rf::waiting(&b).is_none()).await;
+        task.abort();
+        assert!(!free_cash::short(core, &b));
         rf::clear();
     });
 }

@@ -89,6 +89,11 @@ pub async fn accepted(core: &Core, calc: Calc) -> Start {
     accepted_with_depth(core, calc, None).await
 }
 
+/// Решение 770, временный замок (снимет П7.5): вторая валюта считается и видна, но сделки по ней нет. Ошибок нет.
+fn locked(d: &Direction) -> bool {
+    !d.buy_cash.is_base() || !d.sell_cash.is_base()
+}
+
 /// Принятый торговый сигнал передаёт исполнителю остаток права на уменьшение при потере глубины.
 pub(super) async fn accepted_with_depth(
     core: &Core,
@@ -100,8 +105,7 @@ pub(super) async fn accepted_with_depth(
         return Start::Dry(why);
     }
     let d = calc.direction.clone();
-    // Решение 770, временный замок (снимет П7.5): вторая валюта считается и видна, но сделки по ней нет.
-    if !d.buy_cash.is_base() || !d.sell_cash.is_base() {
+    if locked(&d) {
         return Start::NotTradable("валюта пары ещё не подключена".into());
     }
     let refused = {
@@ -116,6 +120,10 @@ pub(super) async fn accepted_with_depth(
     }
     // Решение 770: у биржи со списком валют направление, ждущее пополнения, до замка монеты не доходит.
     if let Some(why) = super::route_funds_hold::waits(core, &d) {
+        return Start::NotTradable(why);
+    }
+    // Решение 770: денег в валюте пары нет, а другая пара монеты с деньгами — кандидат: монета — ей.
+    if let Some(why) = super::free_cash::yields(core, &d, |x| !locked(x)) {
         return Start::NotTradable(why);
     }
     let key = super::coin_key::CoinKey::of(&d.asset);
@@ -160,10 +168,8 @@ pub(super) async fn accepted_with_depth(
             &mut g.slot,
         )
         .await;
-        // Решение 770: монета свободна; денег в валюте пары не оказалось — вторая пара монеты не ждёт следующего кадра.
-        let core = g.core.clone();
-        drop(g);
-        super::free_cash::push(&core, &d, short);
+        // Решение 770: замок монеты снят; денег в валюте пары не оказалось — вторая пара монеты не ждёт следующего кадра.
+        super::free_cash::push(g, &d, short);
     };
     tokio::spawn(urgency::scope(
         Urgency::Trade,

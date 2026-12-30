@@ -1,18 +1,21 @@
 //! Файл: core/free_cash.rs
 //! Что делает: решение 770, П5.1 — память свободных денег биржи со списком валют: по каждой валюте последний прочитанный остаток. Запросов
-//! сама не делает и таймеров не имеет: пишут её чтение баланса перед покупкой (limits.rs free_now) и снимок панели (balances_cache.rs).
+//! сама не делает и таймеров не имеет: пишут её чтение баланса перед покупкой (limits.rs free_now), снимок панели (balances_cache.rs) и круг
+//! сверки (reconcile.rs) — все по уже прочитанному.
 //! - short: у пары нет денег в её валюте — «свободно минус резерв возвратов», то же число, что у предпроверки (limits.rs buy_free), меньше
 //!   наименьшего ордера пары, или биржа только что отказала «не хватает средств». Такая пара идёт после пары с деньгами (evaluate_order.rs).
 //!   Остаток ещё не читали — деньги считаются: иначе пару никто не проверит;
 //! - push: отказ впервые показал, что денег нет, а у монеты на тех же площадках есть пара с деньгами — новый пересчёт монеты сразу. Отказ,
 //!   который ничего нового не показал, пересчёта не ставит — по кругу не ходит;
+//! - yields: расчёты пар идут параллельно, и пара без денег могла закончить раньше — она уступает замок монеты паре с деньгами, если та сейчас
+//!   кандидат (критик П5.1, О1). Такой нет — пробует сама: память могла устареть;
 //! - zero: предпроверка прочитала «свободно 0» — паузу «ждёт пополнения» ставит route_funds_hold.rs;
 //! - остаток вырос между двумя чтениями — пауза этой валюты снимается, как событием поступления (route_funds.rs release_cash).
 //!
 //! Списка валют у биржи нет — памяти нет, всё как раньше. Замок свой, берётся последним: под ним ничего не читается и не ждётся.
-//! Кто вызывает: limits.rs, balances_cache.rs (note), route_funds_hold.rs (refused, zero), credit_event.rs, ledger.rs (forget),
-//! evaluate_order.rs (short), executor.rs (short, reads, push).
-//! От чего зависит: cash_return_hold.rs, dirctx_venue.rs (правила пары), route_funds.rs, tick_sched.rs, settings/venue_quotes.rs.
+//! Кто вызывает: limits.rs (note), balances_cache.rs, reconcile.rs (snapshot), route_funds_hold.rs (refused, zero), credit_event.rs, ledger.rs (forget),
+//! evaluate_order.rs (short), executor.rs (short, reads, yields, push).
+//! От чего зависит: ride_guard.rs, signal.rs (State), cash_return_hold.rs, dirctx_venue.rs (правила пары), route_funds.rs, tick_sched.rs, settings/venue_quotes.rs.
 //! Настройки: venue.quote_list, venue.quote_asset (только чтение).
 
 use std::collections::HashMap;
@@ -25,6 +28,7 @@ use crate::settings::read::At;
 use crate::settings::venue_quotes;
 
 use super::engine::{Core, lk, rd};
+use super::ride_guard::RideGuard;
 
 /// Одна валюта биржи.
 #[derive(Debug, Clone, Default)]
@@ -86,6 +90,17 @@ pub(super) fn note(core: &Core, v: &VenueId, ticker: &str, free: Decimal) {
     }
 }
 
+/// Прочитаны балансы торгового счёта целиком: каждая валюта списка. Принимает: ядро, биржу, свободно по тикеру (строки нет — 0). Ошибок нет.
+pub(super) fn snapshot(core: &Core, v: &VenueId, free: impl Fn(&str) -> Decimal) {
+    if !listed(core, v) {
+        return;
+    }
+    let at = At { venue: Some(&v.0), coin: None };
+    for cur in venue_quotes::list(&core.inner.deps.settings, at).unwrap_or_default() {
+        note(core, v, &cur, free(&cur));
+    }
+}
+
 /// Биржа отказала покупке «не хватает средств». Ошибок нет.
 pub(super) fn refused(core: &Core, d: &Direction) {
     if let Some(key) = key(core, d) {
@@ -141,18 +156,36 @@ fn least(core: &Core, d: &Direction) -> Decimal {
     p.min_notional.unwrap_or_default().max(by_qty)
 }
 
-/// Сделки нет: если отказ впервые показал, что денег в валюте пары нет, а у монеты на тех же площадках есть пара с деньгами, — пересчёт монеты
-/// сразу. Звать, когда монета свободна. Принимает: ядро, направление, было ли «денег нет» до попытки. Ошибок нет.
-pub(super) fn push(core: &Core, d: &Direction, before: bool) {
-    if before || !short(core, d) {
-        return;
-    }
+/// Другие пары монеты на тех же площадках с другой валютой покупки, в которой есть деньги. Ошибок нет.
+fn richer(core: &Core, d: &Direction) -> Vec<Direction> {
     let all = {
         let coins = rd(&core.inner.coins);
         super::ticker_index::find(core, &coins, &d.asset).map(|c| c.directions()).unwrap_or_default()
     };
     let other = |x: &Direction| x.buy_on == d.buy_on && x.sell_on == d.sell_on && x.buy_cash != d.buy_cash;
-    if all.iter().any(|x| other(x) && !short(core, x)) {
-        super::tick_sched::schedule_set(core, d.asset.clone(), [d.buy_on.clone()].into());
+    all.into_iter().filter(|x| other(x) && !short(core, x)).collect()
+}
+
+/// До замка монеты: у пары нет денег, а другая пара монеты на тех же площадках с деньгами — сейчас кандидат: монета — ей. Только память.
+/// Принимает: ядро, направление, может ли пара торговать. Возвращает: причину отказа; None — пара идёт как всегда. Ошибок нет.
+pub fn yields(core: &Core, d: &Direction, open: impl Fn(&Direction) -> bool) -> Option<String> {
+    if !short(core, d) {
+        return None;
+    }
+    let all: Vec<Direction> = richer(core, d).into_iter().filter(open).collect();
+    let seen = rd(&core.inner.spreads);
+    let now = |x: &&Direction| seen.get(*x).is_some_and(|v| v.state == super::signal::State::Candidate);
+    let (_, cur) = key(core, all.iter().find(now)?)?;
+    Some(format!("денег в валюте этой пары на {} нет — монету берёт пара к {cur}", d.buy_on.0))
+}
+
+/// Сделки нет: если отказ впервые показал, что денег в валюте пары нет, а у монеты на тех же площадках есть пара с деньгами, — пересчёт монеты
+/// сразу. Замок монеты снимает сам и до пересчёта: иначе тот попал бы на занятую монету (критик П5.1, М1). Принимает: замок монеты сделки,
+/// направление, было ли «денег нет» до попытки. Ошибок нет.
+pub(super) fn push(ride: RideGuard, d: &Direction, before: bool) {
+    let core = ride.core.clone();
+    drop(ride);
+    if !before && short(&core, d) && !richer(&core, d).is_empty() {
+        super::tick_sched::schedule_set(&core, d.asset.clone(), [d.buy_on.clone()].into());
     }
 }

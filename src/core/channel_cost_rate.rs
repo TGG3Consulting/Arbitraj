@@ -39,54 +39,14 @@ pub(super) async fn pin_rate(core: &Core, id: &str, charge: &Charge) -> bool {
         .await
         .is_ok()
 }
-/// Use liquidity actually present in a fresh physical USDT book. No gateway I/O or invented peg.
+/// Use liquidity actually present in a fresh physical book. No gateway I/O or invented peg.
 fn legacy_rate(core: &Core, charge: &Charge) -> Option<rust_decimal::Decimal> {
-    use crate::gateway::tip_budget::ProfitBudget;
-    use crate::settings::read::At;
-    use rust_decimal::Decimal;
     let amount = charge.gas.checked_add(charge.tip)?;
     if amount.is_zero() {
-        return Some(Decimal::ONE);
+        return Some(rust_decimal::Decimal::ONE);
     }
     let gas = crate::core::gas_ticker::at(&core.inner.deps.settings, &charge.venue).ok()?;
-    // Решение 530: книги бирж в валюте сети площадки DEX чаевых (раньше — зашитый USDT).
+    // Решение 530: книги бирж — в валюте сети площадки DEX чаевых (раньше — зашитый USDT); решение 770 — и других валют, через K (gas_cash.rs).
     let cash = crate::core::net_cash::of_venue(core, &charge.venue).ok()?;
-    // Решение 770: и книги других валют биржи — через K (gas_cash.rs); списков валют нет — как раньше.
-    let unit = crate::core::cash_rate::unit(core, &cash, false);
-    let books = core.cex_ids().into_iter().flat_map(|venue| {
-        let pairs = crate::core::gas_cash::of(core, &venue, &cash, unit.as_ref());
-        pairs.into_iter().map(move |(pair, k)| (venue.clone(), pair, k))
-    });
-    for (venue, pair, k) in books {
-        let Ok(ms) = core.inner.deps.settings.integer(
-            "venue.book_stale_ms",
-            At {
-                venue: Some(&venue.0),
-                coin: None,
-            },
-        ) else {
-            continue;
-        };
-        let market = crate::market_rd!(core.inner.market);
-        let Some(book) = crate::core::ask::own_book(&market, &venue, &gas, &pair) else {
-            continue;
-        };
-        if ProfitBudget::deadline(book.at(), ms).is_none() {
-            continue;
-        }
-        let mut left = amount;
-        let mut total = Decimal::ZERO;
-        for ask in book.rows(crate::core::types::Side::Buy) {
-            if ask.price <= Decimal::ZERO || ask.qty <= Decimal::ZERO {
-                break;
-            }
-            let qty = left.min(ask.qty);
-            total = total.checked_add(qty.checked_mul(ask.price)?)?;
-            left -= qty;
-            if left.is_zero() {
-                return total.checked_mul(k)?.checked_div(amount);
-            }
-        }
-    }
-    None
+    crate::core::gas_cash::price(core, &gas, &cash, amount)
 }

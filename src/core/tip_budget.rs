@@ -19,7 +19,7 @@ fn buy_share(core: &Core, venue: &VenueId, gross: Option<(super::types::Side, De
             || core.inner.deps.settings.decimal("send.buy_tip_share_pct", at).is_ok())
 }
 
-pub(super) fn admitted(
+pub fn admitted(
     core: &Core,
     venue: &VenueId,
     direction: &Direction,
@@ -64,12 +64,7 @@ pub(super) fn admitted(
     // Решение 530: книги бирж в валюте сети площадки DEX (раньше — зашитый USDT).
     let cash = super::net_cash::of_venue(core, venue).ok()?;
     // Решение 770: и книги других валют биржи — через K (gas_cash.rs); списков валют нет — как раньше.
-    let unit = super::cash_rate::unit(core, &cash, false);
-    let books = core.cex_ids().into_iter().flat_map(|cex| {
-        let pairs = super::gas_cash::of(core, &cex, &cash, unit.as_ref());
-        pairs.into_iter().map(move |(pair, k)| (cex.clone(), pair, k))
-    });
-    for (cex, pair, k) in books {
+    for (cex, pair, k) in super::gas_cash::books(core, &cash) {
         let Some(ttl) = limit("venue.book_stale_ms", &cex) else {
             continue;
         };

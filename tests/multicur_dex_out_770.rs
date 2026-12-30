@@ -233,7 +233,7 @@ async fn minimum_is_in_r() {
     let r = token("BTCB", BTCB);
     let quote = shop.quote(&on(r.clone()), Side::Sell, QTY).await.unwrap();
     let req = TradeRequest {
-        venue: VenueId("bsc_dex".into()), asset: cake(), side: Side::Sell, qty: QTY, worst_price: OwnPx::new(quote.avg_price * Decimal::new(99, 2)),
+        venue: VenueId("bsc_dex".into()), asset: cake(), side: Side::Sell, qty: QTY, worst_price: OwnPx::for_test(quote.avg_price * Decimal::new(99, 2)),
         deal_id: "тест".into(), route: quote.route.clone(), exit_position: true, remeasure: None, cash: r.clone(), client_id: None,
     };
     let q = venue_sell_for::quoting(&p, &r, Side::Sell).unwrap().unwrap();
@@ -260,7 +260,7 @@ async fn foreign_sources_are_skipped_with_reason() {
     let mut route = q.route.clone().unwrap();
     route.mode = RouteMode::Rfq(Default::default());
     let req = TradeRequest {
-        venue: VenueId("bsc_dex".into()), asset: cake(), side: Side::Sell, qty: QTY, worst_price: OwnPx::new(q.avg_price), deal_id: "тест".into(),
+        venue: VenueId("bsc_dex".into()), asset: cake(), side: Side::Sell, qty: QTY, worst_price: OwnPx::for_test(q.avg_price), deal_id: "тест".into(),
         route: Some(route), exit_position: true, remeasure: None, cash: r.clone(), client_id: None,
     };
     let e = shop.dex_presell(&req).await.err().unwrap();

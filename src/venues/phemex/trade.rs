@@ -52,12 +52,14 @@ pub async fn trade(
     let pending = super::resolve::pending(&p, chrono::Utc::now().timestamp(), &req.cash);
     let path = "/spot/orders/create";
     let placed = rest::signed(ctx, Method::PUT, path, p.query.clone(), None, Op::Trade).await;
+    let mut told = false;
     match placed {
         // Решение 770: отказ в bizError — тем же правилом, что отказ в code ниже.
         Ok(d) => {
             accepted(&d).map_err(|e| crate::venues::own_id::refused(e, &req))?;
             if let Some(id) = num::text_opt(&d, "orderID") {
                 crate::gateway::order_mark::placed(&id);
+                told = true;
             }
         }
         // Ордер мог быть принят — ищем по своему clOrdID (settle); не найден — OutcomeUnknown оттуда же.
@@ -68,10 +70,16 @@ pub async fn trade(
             );
             ctx.log(Level::Warn, "venue.trade", m).await;
         }
-        Err(e) => return Err(crate::venues::own_id::refused(e, &req)),
+        Err(e) => return Err(crate::venues::own_id::refused(e, &req).pending(pending)),
     }
     let state = match order_state::settle(ctx, &p).await {
-        Ok(s) => s,
+        Ok(s) => {
+            // Решение 770: ответ на постановку потерян, ордер найден по clOrdID — номер ядру отсюда.
+            if let Some(id) = num::text_opt(&s, "orderID").filter(|_| !told) {
+                crate::gateway::order_mark::placed(&id);
+            }
+            s
+        }
         Err(e) => return Err(e.pending(pending)),
     };
     order_state::result(ctx, req, &state, &p, &symbols.scales()).map_err(|e| e.pending(pending))

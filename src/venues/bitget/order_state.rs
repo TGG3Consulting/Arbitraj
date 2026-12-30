@@ -189,17 +189,24 @@ async fn cancel(ctx: &Ctx, symbol: &str, id: Id<'_>) -> GatewayResult<Value> {
 /// Строк в ответе history-orders — предел страницы: https://www.bitget.com/docs/catalog/classic-spot-trade/classic-spot-trade#get-history-orders
 const HISTORY: usize = 100;
 
-/// Решение 770: есть ли ордер с этим своим ID — без отмены и ожидания (Venue::find_order). Два чтения: orderInfo по clientOid и история ордеров пары с момента
-/// отправки (по clientOid она не отбирает — сверяем сами). «Нет» — оба прочитаны, и ордера нет ни там, ни там. Принимает: окружение, «чем найти», когда
-/// отправлен. Ошибки: не прочитали; страница истории полна — ордер мог остаться за ней.
+/// Решение 770: есть ли ордер с этим своим ID — без отмены и ожидания (Venue::find_order). Два чтения:
+/// - orderInfo по clientOid. Находит ордер только за последние 2 часа (https://www.bitget.com/legacy-docs/classic/changelog), а что отвечает на неизвестный ID,
+///   страница не говорит: пустой data или код «ордера нет» (errors.rs no_order) — ещё не «нет», другой код — не прочитали;
+/// - история ордеров пары с момента отправки, 90 дней. По clientOid она не отбирает — сверяем сами. Доказывает она: отдаёт ли история открытые ордера, не сказано,
+///   но наш ордер открытым не остаётся — order_rules.rs пропускает только ioc и fok.
+///
+/// Принимает: окружение, «чем найти», когда отправлен. Возвращает: «нет» — оба прочитаны, и ордера нет ни там, ни там. Ошибки: не прочитали; страница
+/// истории полна — ордер мог остаться за ней.
 pub async fn find(ctx: &Ctx, p: &PendingRef, sent: chrono::DateTime<Utc>) -> GatewayResult<OrderFound> {
     let (symbol, client) = asked(p)?;
     let there = |s: &Value| OrderFound::there(client, num::text_opt(s, "clientOid"), num::text_opt(s, "orderId"));
     let one = vec![Id::Client(client).param()];
-    match rest::signed(ctx, Method::GET, "/api/v2/spot/trade/orderInfo", one, None, Op::Other).await? {
-        Value::Array(a) if a.is_empty() => {}
-        Value::Array(a) => return there(&a[0]),
-        other => return Err(super::errors::bad("orderInfo: data не массив", &other.to_string())),
+    match rest::signed(ctx, Method::GET, "/api/v2/spot/trade/orderInfo", one, None, Op::Other).await {
+        Ok(Value::Array(a)) if a.is_empty() => {}
+        Ok(Value::Array(a)) => return there(&a[0]),
+        Ok(other) => return Err(super::errors::bad("orderInfo: data не массив", &other.to_string())),
+        Err(e) if super::errors::no_order(&e) => {}
+        Err(e) => return Err(e),
     }
     let q = vec![
         ("symbol", symbol.to_string()),

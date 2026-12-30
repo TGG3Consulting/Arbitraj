@@ -77,7 +77,7 @@ pub async fn trade(
                 None => return Err(e.pending(pending)),
             }
         }
-        Err(e) => return Err(crate::venues::own_id::refused(e, &req)),
+        Err(e) => return Err(crate::venues::own_id::refused(e, &req).pending(pending)),
     };
     crate::gateway::order_mark::placed(&order_id);
     let state = match reply {

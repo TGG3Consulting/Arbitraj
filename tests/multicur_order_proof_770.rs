@@ -111,7 +111,7 @@ fn only_reads(s: &Shop, n: usize, want: usize) {
     assert!(new.iter().zip(&known).all(|(got, path)| got.starts_with(path)), "{}: {new:?}", s.v);
 }
 
-/// Одним проходом: лимит запросов ставит паузу биржи на весь процесс, поэтому он — последним.
+/// Лимит запросов ставит паузу биржи на весь процесс — он в tests/multicur_order_limit_770.rs.
 #[tokio::test]
 async fn absent_only_when_exchange_says_so() {
     for v in NAMED {
@@ -151,6 +151,14 @@ async fn absent_only_when_exchange_says_so() {
                 assert!(got.is_err(), "{v}, {what}, чтение {at}: {got:?}");
             }
         }
+        // «Ордера нет» в теле ответа о сбое биржи — не ответ на вопрос.
+        for status in [500, 503] {
+            for at in 0..all {
+                set(&s, Some((at, absent(v)[at].clone().map(|(_, body)| (status, body)))));
+                let got = ask(&s, now).await;
+                assert!(got.is_err(), "{v}, HTTP {status}, чтение {at}: {got:?}");
+            }
+        }
         // На вопрос о своём ID пришла запись о другом: это не «нет» и не наш ордер. Чужие строки истории Bitget и Poloniex — обычное дело: она всей пары.
         set(&s, Some((0, record(v, "b987654321d770"))));
         assert_eq!(ask(&s, now).await.unwrap_err().code, ErrorCode::BadResponse, "{v}");
@@ -163,9 +171,6 @@ async fn absent_only_when_exchange_says_so() {
         if ["bitget", "poloniex"].contains(&v) {
             history(&s, now).await;
         }
-
-        set(&s, Some((0, Some((429, json!({}))))));
-        assert_eq!(ask(&s, now).await.unwrap_err().code, ErrorCode::RateLimited, "{v}");
     }
 }
 
@@ -179,6 +184,19 @@ async fn history(s: &Shop, now: DateTime<Utc>) {
         (0..n).map(row).collect()
     };
     let sent = now - Duration::hours(5);
+    if v == "bitget" {
+        // Коды «ордера нет» ничего не доказывают без истории: она прочитана — «нет», не прочитана — ответа нет, нашла — ордер есть.
+        for code in ["31007", "40109", "43001"] {
+            let no = Some((400, json!({"code": code, "msg": "Order does not exist", "data": null})));
+            for (second, want) in [(list(v, vec![]), Some(OrderFound::Absent)), (Some((500, json!({}))), None), (record(v, ID), Some(OrderFound::There("71".into())))] {
+                set(s, Some((0, no.clone())));
+                s.e.srv.on(path, second);
+                let n = s.e.srv.frames().len();
+                assert_eq!(ask(s, sent).await.ok(), want, "{code}");
+                only_reads(s, n, 2);
+            }
+        }
+    }
     set(s, Some((1, list(v, rows(full - 1)))));
     assert_eq!(ask(s, sent).await.unwrap(), OrderFound::Absent, "{v}: строки других ордеров");
     let q = s.e.srv.last(path);

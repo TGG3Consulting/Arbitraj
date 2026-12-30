@@ -18,6 +18,6 @@ jobs:
         with:
           shared-key: multicur-770
       - run: sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
-      - run: cargo test --locked --no-fail-fast --test multicur_order_proof_770 --test multicur_order_once_770 --test multicur_order_id_770 --test multicur_order_bytes_770 --test multicur_orders_770 --test own_order_619 --test settings_before_send_guard --test own_px_guard_770 --test cash_base_guard_770 --test cash_tag_guard_770 --test ask_door_guard_770 --test quote_asset_reads_guard_770 --test sell_band_guard_521
+      - run: cargo test --locked --no-fail-fast --test multicur_order_proof_770 --test multicur_order_limit_770 --test multicur_order_once_770 --test multicur_order_id_770 --test multicur_order_bytes_770 --test multicur_orders_770 --test own_order_619 --test settings_before_send_guard --test own_px_guard_770 --test cash_base_guard_770 --test cash_tag_guard_770 --test ask_door_guard_770 --test quote_asset_reads_guard_770 --test sell_band_guard_521
       - if: always()
         run: cargo test --locked --lib -- order_ own_id unsent trade errors

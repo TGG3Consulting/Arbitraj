@@ -114,7 +114,7 @@ pub fn low(e: &GatewayError) -> Low {
 
 /// Решение 770: на запрос ордера биржа ответила 51603 «Order does not exist» (Error Code, https://www.okx.com/docs-v5/en/) — не сбой чтения. Ошибок нет.
 pub fn no_order(e: &GatewayError) -> bool {
-    e.code == ErrorCode::BadResponse && e.message.starts_with("OKX, код 51603:")
+    e.code == ErrorCode::BadResponse && !e.server_error && e.message.starts_with("OKX, код 51603:")
 }
 
 /// Отказ по операции: ордер — OrderRejected, вывод — WithdrawRejected, остальное — BadResponse. Ошибок нет.

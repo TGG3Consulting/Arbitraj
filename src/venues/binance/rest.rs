@@ -120,6 +120,7 @@ async fn send(
         }
         match crate::gateway::http::exchange_full(req, lim).await {
             Ok(r) => {
+                let status = r.status.as_u16();
                 // Решение 513: 403 — WAF (rest-api «LIMITS»): общая пауза адаптера, журнал и уведомление; первый ответ не
                 // 403 — снятие (gateway/waf_block.rs).
                 let waf = crate::gateway::waf_block::after_reply(
@@ -145,7 +146,7 @@ async fn send(
                     }
                     e
                 });
-                return parsed.map_err(|e| errors::unsure(e, op));
+                return parsed.map_err(|e| errors::unsure(e, op).answered(status));
             }
             // Резерв — только если запрос точно не дошёл; иначе ордер или вывод мог исполниться — не повторяем.
             Err(f) if f.not_sent() || (op == Op::Other && f.is_timeout()) => {

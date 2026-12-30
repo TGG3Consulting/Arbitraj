@@ -115,7 +115,6 @@ pub fn prepare(
         pair_a: None,
         pair_b: None,
         usdt_b: None,
-        cash: None,
         transfer_tax: None,
         sell_max: None,
         band_a: None,

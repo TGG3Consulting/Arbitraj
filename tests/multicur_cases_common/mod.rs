@@ -2,7 +2,7 @@
 //! Что делает: решение 770 — стенд случаев Д1–Д13 (проект, 5.3): ядро с биржами bingx и mexc и площадкой DEX одной сети; цены, комиссии,
 //! сети валют и K — числа случая. Всё СОСТАВЛЕНО по таблице проекта: монета 1000 штук, комиссия пары 0,1 %, пары обмена 0,05 %, вывод
 //! монеты 2, вывод валюты 0,30, приход 998. Расчёт, контекст, маршрут и план считает ядро.
-//! Кто вызывает: tests/multicur_cases_770.rs, tests/multicur_route_770.rs. От чего зависит: arb::core, tests/{t533,t198}_common.
+//! Кто вызывает: tests/multicur_cases_770.rs, multicur_route_770.rs, multicur_refusals_single_770.rs. От чего зависит: arb::core, tests/{t533,t198}_common.
 #![allow(dead_code)]
 
 use std::collections::HashMap;
@@ -11,7 +11,6 @@ use std::sync::{Arc, Mutex};
 use alloy_primitives::Address;
 use arb::core::Core;
 use arb::core::cash_rate_job;
-use arb::core::cash_route::{Route, Swap};
 use arb::core::costs::{self, Calc};
 use arb::core::dirctx::DirCtx;
 use arb::core::registry::{CoinEntry, PairSide, Presence};
@@ -182,9 +181,15 @@ impl Desk {
         if net.chain.is_some() {
             nets.push(("venue.base_network", ["BASE", "BASE"]));
         }
-        let core = core(&format!("770-cases-{name}"), false, main, &nets, &[(net.dex, net.chain.unwrap_or("bsc"), net.d)]).await;
-        if net.chain.is_none() {
-            set(&core, "dex.default_chain", Scope::Global, json!("bsc")).await;
+        let mut dexes = vec![(net.dex, net.chain.unwrap_or("bsc"), net.d)];
+        if net.chain.is_some() {
+            dexes.push(("bsc_dex", "bsc", "USDT"));
+        }
+        let core = core(&format!("770-cases-{name}"), false, main, &nets, &dexes).await;
+        set(&core, "dex.default_chain", Scope::Global, json!("bsc")).await;
+        if net.chain.is_some() {
+            // Бот Base на старой базе: сеть по умолчанию — BSC, её площадка выключена.
+            set(&core, "venue.enabled", Scope::Venue("bsc_dex".into()), json!(false)).await;
         }
         let desk = Desk { core, net, main, shelf: Default::default() };
         desk.tuned().await;
@@ -447,15 +452,4 @@ impl Desk {
 /// Сумма статей вида `kind` в валюте сети.
 pub fn cost(plan: &Calc, kind: CostKind) -> Decimal {
     plan.costs.iter().filter(|l| l.kind == kind).filter_map(|l| l.usdt).sum()
-}
-
-/// Маршрут словами: «обмен до | валюта возврата | обмен после».
-pub fn told(r: &Route) -> String {
-    let step = |x: &Option<Swap>| x.as_ref().map_or("—".into(), |x| format!("{}→{} на {}", x.give, x.take, x.at.0));
-    format!("{} | {} | {}", step(&r.before), r.asset.ticker, step(&r.after))
-}
-
-/// Маршруты контекста словами.
-pub fn routes(cx: &DirCtx) -> Vec<String> {
-    cx.cash.iter().flatten().map(told).collect()
 }

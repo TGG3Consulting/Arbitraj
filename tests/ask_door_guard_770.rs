@@ -53,8 +53,7 @@ const SAME_NAME: [(&str, &str, usize, &str); 13] = [
 ];
 
 /// Кому нужна котировка в валюте пары: файл, метод, сколько, почему перевод здесь не нужен.
-const OWN: [(&str, &str, usize, &str); 8] = [
-    ("src/core/cash_route_cost.rs", "price_own", 4, "обмен валют: сумма в валюте пары, переводит сам — по K"),
+const OWN: [(&str, &str, usize, &str); 7] = [
     ("src/core/costs_quote.rs", "price_own", 2, "источник расчёта: переводят costs.rs и costs_exit.rs"),
     ("src/core/profit.rs", "price_own", 2, "только исполнимый объём"),
     ("src/core/side_quote.rs", "price_own", 1, "цены сигнала: переводит prices.rs"),

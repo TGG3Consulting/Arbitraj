@@ -9,8 +9,7 @@
 //!
 //! Кошелёк DEX берёт K биржи направления: при записи снимка её строки повторяются под именем площадки DEX.
 //! Кто вызывает: core/deal.rs (поле Deal.cash); executor.rs (open, renew), relay.rs, manual_relay.rs, fills.rs, proceeds_ledger.rs (learn).
-//! `back` — маршрут возврата плана (cash_route.rs); `dex_out` заполняет пакет П4.3.
-//! Замок (до П7.5): план с обменом валют сделку не открывает.
+//! `dex_out`, `back` заполняет пакет П4.2.
 //! От чего зависит: core/types (Asset, VenueId, Cash), cash_unit.rs (перевод), cash_rate.rs (память K), net_cash.rs (валюта сети).
 //! Настройки: через cash_rate.rs и net_cash.rs — venue.quote_asset, venue.quote_list, dex.net_currency.
 
@@ -21,7 +20,6 @@ use serde::{Deserialize, Serialize};
 use crate::core::types::{Asset, Cash, Mains, Unit, VenueId};
 
 use super::cash_rate;
-use super::cash_route::How;
 use super::cash_unit::{self, NoRate, Rates};
 use super::costs::Calc;
 use super::deal::Deal;
@@ -99,20 +97,6 @@ pub struct SwapPlan {
     pub buy: bool,
 }
 
-impl Back {
-    /// Маршрут плана — в запись сделки. Ошибок нет.
-    fn of(r: &super::cash_route::Route) -> Back {
-        let swap = |x: &super::cash_route::Swap| {
-            let (base, buy) = match &x.how {
-                How::Pair { base, buy, .. } => (base.clone(), *buy),
-                How::Wallet(asset) => (asset.ticker.clone(), false),
-            };
-            SwapPlan { at: x.at.clone(), give: x.give.clone(), take: x.take.clone(), base, buy }
-        };
-        Back { cur: r.asset.ticker.clone(), asset: r.asset.clone(), net: r.net.clone(), before: r.before.as_ref().map(swap), after: r.after.as_ref().map(swap) }
-    }
-}
-
 impl DealCash {
     /// Основная валюта площадки. Ошибки: NoRate — площадки в снимке нет.
     fn main(&self, venue: &VenueId) -> Result<&str, NoRate> {
@@ -188,7 +172,7 @@ pub fn entry(core: &Core, d: &crate::core::types::Direction, plan: &Calc) -> Res
         main: vec![],
         sell: String::new(),
         dex_out: None,
-        back: plan.cash.as_ref().and_then(|c| c.route.as_deref()).map(Back::of),
+        back: None,
         unpriced: Decimal::ZERO,
         closing: None,
     };
@@ -210,10 +194,6 @@ pub fn entry(core: &Core, d: &crate::core::types::Direction, plan: &Calc) -> Res
 
 /// Снимок — в открытую сделку, до её первой записи. Ошибки: как у entry, текстом причины закрытия.
 pub fn open(core: &Core, deal: &mut Deal, plan: &Calc) -> Result<(), String> {
-    // План мог смениться при пересчёте уже под замком монеты: обмена валют в нём быть не должно, пока он не включён (П7.5).
-    if let Some(why) = super::cash_route::unready(plan) {
-        return Err(format!("{why} — ордер не ставился"));
-    }
     deal.cash = entry(core, &deal.direction, plan).map_err(|e| format!("валюты сделки не записаны: {e} — ордер не ставился"))?;
     Ok(())
 }

@@ -58,8 +58,6 @@ pub async fn plan(
     );
     let purpose = crate::gateway::quote_purpose::Purpose::Precheck;
     match crate::gateway::quote_purpose::scope(purpose, work).await {
-        // Решение 770: пересчёт дал план с обменом валют — ордера нет, пока обмен не включён (П7.5).
-        Verdict::Accept(c) if super::cash_route::unready(&c).is_some() => Err(super::cash_route::unready(&c).unwrap_or_default()),
         Verdict::Accept(c) if c.spend_max <= cap && c.sell_qty <= checked.sell_qty => Ok(c),
         Verdict::Accept(c) if c.spend_max <= cap => Err(format!(
             "продажа {} больше проверенной предпроверкой {}",

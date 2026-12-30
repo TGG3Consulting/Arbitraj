@@ -102,7 +102,13 @@ pub fn of_deal(core: &Core, d: &Deal, at: &VenueId) -> Result<String, String> {
 /// отказа; биржа ↔ биржа (решение 770, С7) — в какой сети какая валюта не принимается.
 pub fn gate(core: &Core, d: &Direction, tag: Option<&ChainId>, quote: &str) -> Result<String, String> {
     let dex = dex_of_tag(core, tag)?;
-    let net = of_cycle(core, &dex)?;
+    let net = match net_currency::of(&core.inner.deps.settings, &dex.0) {
+        Ok(n) => n,
+        Err(e) => {
+            warn_unset(core, &dex);
+            return Err(e);
+        }
+    };
     if net != quote {
         let is_dex = |v: &VenueId| super::daily_venue::is_dex(core, &v.0);
         if let Some(c) = tag
@@ -120,12 +126,6 @@ pub fn gate(core: &Core, d: &Direction, tag: Option<&ChainId>, quote: &str) -> R
         ));
     }
     Ok(net)
-}
-
-/// Что делает: валюта сети денег направления, у биржи которого задан список валют (решение 770): валюты пар с ней не сверяются — как вернётся выручка,
-/// решает маршрут (cash_route.rs). Не задана — уведомление (как gate). Принимает: ядро, сеть. Ошибки: текст причины.
-pub fn of_route(core: &Core, tag: Option<&ChainId>) -> Result<String, String> {
-    of_cycle(core, &dex_of_tag(core, tag)?)
 }
 
 /// Что делает: валюта сети площадки DEX для цикла DEX ↔ DEX; не задана — уведомление (как gate).

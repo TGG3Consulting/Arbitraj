@@ -154,7 +154,6 @@ impl Recording {
             return_per_trade: true,
             pair_a: Some(pair_a),
             pair_b: Some(pair_b),
-            cash: None,
             usdt_b: Some(ret),
             transfer_tax: Some(Decimal::ZERO),
             sell_max: None,

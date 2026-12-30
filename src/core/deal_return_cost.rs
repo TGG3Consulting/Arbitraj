@@ -24,6 +24,7 @@ use rust_decimal::Decimal;
 use crate::core::types::{Cost, VenueId};
 use crate::storage::journal::Level;
 
+use super::cash_return_parts::Spot;
 use super::cash_return_state::UsdtReturn;
 use super::deal::Deal;
 use super::engine::Core;
@@ -44,9 +45,10 @@ pub struct Relayed {
 }
 
 impl Relayed {
-    /// Что делает: состояние части «вернулись» по итогу перегона. Принимает: запрошенную сумму, откуда, куда.
+    /// Что делает: состояние части «вернулись» по итогу перегона. Принимает: запрошенную сумму, место части, куда.
     /// Возвращает: UsdtReturn::Done с sent и fee_usd. Ошибок нет.
-    pub fn done(&self, amount: Decimal, from: VenueId, to: VenueId) -> UsdtReturn {
+    pub fn done(&self, amount: Decimal, spot: impl Into<Spot>, to: VenueId) -> UsdtReturn {
+        let Spot { at: from, no } = spot.into();
         UsdtReturn::Done {
             amount,
             credited: self.credited,
@@ -55,7 +57,7 @@ impl Relayed {
             sent: Some(self.sent),
             fee_usd: self.fee_usd,
             cur: None,
-            no: None,
+            no,
             cost: None,
             swaps: vec![],
             rest: None,
@@ -96,7 +98,11 @@ pub fn part_cost(p: &UsdtReturn) -> Option<Decimal> {
             fee_usd,
             ..
         } => Some(sent.unwrap_or(*amount) - *credited + fee_usd.unwrap_or_default()),
-        _ => None,
+        UsdtReturn::Manual { credited: None, .. }
+        | UsdtReturn::Pending { .. }
+        | UsdtReturn::Retrying { .. }
+        | UsdtReturn::Converting { .. }
+        | UsdtReturn::NotReturned { .. } => None,
     }
 }
 
@@ -110,7 +116,11 @@ pub(super) fn value(d: &Deal, p: &UsdtReturn) -> Option<Decimal> {
         UsdtReturn::Done { cost: Some(c), .. } => return Some(*c),
         UsdtReturn::Done { amount, credited, from, to, sent, fee_usd, .. } => (sent.unwrap_or(*amount), *credited, from, to, *fee_usd),
         UsdtReturn::Manual { amount, credited: Some(c), at, to, .. } => (*amount, *c, at, to, None),
-        _ => return None,
+        UsdtReturn::Manual { credited: None, .. }
+        | UsdtReturn::Pending { .. }
+        | UsdtReturn::Retrying { .. }
+        | UsdtReturn::Converting { .. }
+        | UsdtReturn::NotReturned { .. } => return None,
     };
     let cur = match p.cur() {
         Some(c) => c,
@@ -134,11 +144,11 @@ pub fn known(d: &Deal) -> Decimal {
     }
 }
 
-/// Что делает: возврат ещё идёт — есть часть «идёт» или «ждёт повтора». Принимает: сделку. Ошибок нет.
+/// Что делает: возврат ещё идёт — есть часть «идёт» или «ждёт повтора»; решение 770: и пока выручка меняется на другую валюту. Принимает: сделку. Ошибок нет.
 pub fn in_progress(d: &Deal) -> bool {
     super::cash_return_parts::all(d)
         .iter()
-        .any(|p| matches!(p, UsdtReturn::Pending { .. } | UsdtReturn::Retrying { .. }))
+        .any(|p| p.in_progress())
 }
 
 /// Что делает: части без известной стоимости возврата («не вернулись», «перегнано вручную» без ответа человека —
@@ -146,11 +156,13 @@ pub fn in_progress(d: &Deal) -> bool {
 pub fn unknown_parts(d: &Deal) -> usize {
     super::cash_return_parts::all(d)
         .iter()
-        .filter(|p| {
-            matches!(
-                p,
-                UsdtReturn::NotReturned { .. } | UsdtReturn::Manual { credited: None, .. }
-            )
+        .filter(|p| match p {
+            UsdtReturn::NotReturned { .. } | UsdtReturn::Manual { credited: None, .. } => true,
+            UsdtReturn::Manual { credited: Some(_), .. }
+            | UsdtReturn::Pending { .. }
+            | UsdtReturn::Retrying { .. }
+            | UsdtReturn::Converting { .. }
+            | UsdtReturn::Done { .. } => false,
         })
         .count()
 }

@@ -9,7 +9,7 @@
 use rust_decimal::Decimal;
 
 use crate::core::cash_return_deal as ret;
-use crate::core::cash_return_state::UsdtReturn;
+use crate::core::cash_return_state::{Label, UsdtReturn};
 use crate::core::deal::Deal;
 use crate::core::engine::Core;
 use crate::core::cash_return_state::doubt::maybe_sent;
@@ -94,13 +94,16 @@ pub(super) fn states(d: &Deal, unit: &str) -> String {
     let to = hu::venue(&d.direction.buy_on.0);
     let word = |p: &UsdtReturn| {
         let at = hu::venue(&p.venue().0);
-        match p {
-            UsdtReturn::Pending { amount, .. } => format!("{} {at} → {to}: перевод начат", hu::amount(*amount, unit)),
-            UsdtReturn::Retrying { amount, .. } => format!("{} {at} → {to}: ждёт повтора", hu::amount(*amount, unit)),
-            UsdtReturn::Done { credited, .. } => format!("{} {at} → {to}: вернулись", hu::amount(*credited, unit)),
-            UsdtReturn::Manual { amount, .. } => format!("{} {at}: перегнано вручную", hu::amount(*amount, unit)),
-            UsdtReturn::NotReturned { amount, why, .. } => {
-                format!("{} на {at} — ждут кнопки «{}»: {why}", hu::amount(*amount, unit), retry_words(maybe_sent(p)).0)
+        match p.label() {
+            Label::Going { amount, .. } => format!("{} {at} → {to}: перевод начат", hu::amount(amount, unit)),
+            Label::Waits { amount, .. } => format!("{} {at} → {to}: ждёт повтора", hu::amount(amount, unit)),
+            Label::Swaps { left, give, take, at, step, .. } => {
+                format!("{} на {}: обмен в {take}, {}", hu::amount(left, give), hu::venue(&at.0), step.words())
+            }
+            Label::Back { credited, .. } => format!("{} {at} → {to}: вернулись", hu::amount(credited, unit)),
+            Label::ByHand { amount, .. } => format!("{} {at}: перегнано вручную", hu::amount(amount, unit)),
+            Label::Lost { amount, why, .. } => {
+                format!("{} на {at} — ждут кнопки «{}»: {why}", hu::amount(amount, unit), retry_words(maybe_sent(p)).0)
             }
         }
     };

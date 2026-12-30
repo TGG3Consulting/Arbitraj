@@ -28,7 +28,7 @@ use std::collections::BTreeMap;
 use rust_decimal::Decimal;
 use serde::Deserialize;
 
-use super::cash_return_state::UsdtReturn;
+use super::cash_return_state::{Label, UsdtReturn};
 use super::deal::{Deal, Step};
 use super::engine::{Core, lk};
 use crate::core::types::VenueId;
@@ -47,14 +47,13 @@ fn in_net(d: &Deal, venue: &VenueId, cur: Option<&str>, sum: Decimal) -> Decimal
     super::deal_cash::value_in(d, venue, cur, sum).unwrap_or_default()
 }
 
-/// Сумма части возврата, в её валюте. Ошибок нет.
-fn amount(p: &UsdtReturn) -> Decimal {
-    match p {
-        UsdtReturn::Pending { amount, .. }
-        | UsdtReturn::Done { amount, .. }
-        | UsdtReturn::NotReturned { amount, .. }
-        | UsdtReturn::Retrying { amount, .. }
-        | UsdtReturn::Manual { amount, .. } => *amount,
+/// Вся часть в валюте сети: перевод — в её валюте, обмен — в отдаваемой, там, где деньги лежат. Ошибок нет.
+fn whole(d: &Deal, p: &UsdtReturn) -> Decimal {
+    match p.label() {
+        Label::Swaps { give, at, .. } => in_net(d, at, Some(give), p.amount()),
+        Label::Going { .. } | Label::Waits { .. } | Label::Lost { .. } | Label::Back { .. } | Label::ByHand { .. } => {
+            in_net(d, p.venue(), p.cur(), p.amount())
+        }
     }
 }
 
@@ -67,18 +66,27 @@ fn wait(d: &Deal) -> Decimal {
 }
 
 /// Что делает: не вернулось — ждущая общего возврата выручка + незаконченные части («не вернулись» — без принятых
-/// площадкой выводов, см. шапку), в валюте сети. Принимает: сделку. Ошибок нет.
+/// площадкой выводов, см. шапку), в валюте сети. Решение 770: обмен на площадке покупки (после прихода или на месте) — не здесь: его деньги уже
+/// дома и есть в факте. Принимает: сделку. Ошибок нет.
 pub fn unreturned(d: &Deal) -> Decimal {
+    left(d, false)
+}
+
+/// Сколько возврата не закончено, в валюте сети. `home` — считать и обмен, чьи деньги уже на площадке покупки: они дома, но затраты ещё впереди. Ошибок нет.
+fn left(d: &Deal, home: bool) -> Decimal {
     let mut sum = wait(d);
     for p in super::cash_return_parts::all(d) {
-        match p {
-            _ if p.finished() => {}
-            UsdtReturn::NotReturned { amount, at, .. } => {
-                let (sent, _) = super::cash_accepted::sent_of(d, at, *amount);
-                sum += in_net(d, at, p.cur(), (*amount - sent).max(Decimal::ZERO));
+        sum += match p.label() {
+            Label::Back { .. } | Label::ByHand { .. } => Decimal::ZERO,
+            Label::Lost { amount, at, .. } => {
+                let (sent, _) = super::cash_accepted::sent_of(d, p);
+                in_net(d, at, p.cur(), (amount - sent).max(Decimal::ZERO))
             }
-            _ => sum += in_net(d, p.venue(), p.cur(), amount(p)),
-        }
+            Label::Swaps { at, .. } if !home && *at == d.direction.buy_on => Decimal::ZERO,
+            // Обмен: неотданное и уже полученное — по своим K; ожидаемое от ордера не считается дважды.
+            Label::Swaps { left, give, got, take, at, .. } => in_net(d, at, Some(give), left) + in_net(d, at, Some(take), got),
+            Label::Going { .. } | Label::Waits { .. } => whole(d, p),
+        };
     }
     sum
 }
@@ -108,11 +116,11 @@ pub fn pending_cost(d: &Deal) -> Decimal {
     if !matches!(d.step, Step::Closed | Step::TakenOver) {
         return Decimal::ZERO;
     }
-    let left = unreturned(d);
+    let left = left(d, true);
     let total = wait(d)
         + super::cash_return_parts::all(d)
             .into_iter()
-            .map(|p| in_net(d, p.venue(), p.cur(), amount(p)))
+            .map(|p| whole(d, p))
             .sum::<Decimal>();
     if left <= Decimal::ZERO || total <= Decimal::ZERO {
         return Decimal::ZERO;

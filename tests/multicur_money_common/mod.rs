@@ -98,6 +98,9 @@ impl Venue for Place {
         unused()
     }
     async fn trade(&self, _: TradeRequest) -> GatewayResult<TradeResult> { unused() }
+    async fn transfer_lookup(&self, _: &arb::gateway::fund_lookup::TransferQuery) -> GatewayResult<arb::gateway::fund_lookup::Found> {
+        Ok(arb::gateway::fund_lookup::Found::Done { op_id: "op1".into() })
+    }
     async fn withdraw(&self, _: WithdrawRequest) -> GatewayResult<Transfer> { unused() }
     async fn withdrawal_status(&self, _: &str) -> GatewayResult<Transfer> { unused() }
     async fn check_connection(&self) -> GatewayResult<ConnectionCheck> { unused() }

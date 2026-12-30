@@ -23,6 +23,8 @@ use crate::t533_common::{core, feed, set, v};
 /// Хеш прежнего вывода.
 pub const HASH: &str = "0x3263576c6e5102aa5d25fcfbf93717423687652f2a6dbd04d205523318f20835";
 pub const SUM: i64 = 1000;
+/// ID выводов, которые бот просил у стенда, — всех тестов файла: искать по своей сделке.
+pub static RELAYS: Mutex<Vec<String>> = Mutex::new(vec![]);
 
 /// Что просил бот: (что, площадка, сеть у площадки, сеть монеты).
 pub type Asked = Arc<Mutex<Vec<(&'static str, String, String, Option<String>)>>>;
@@ -124,6 +126,7 @@ impl Venue for Till {
     fn finds_withdrawal_by_transfer(&self) -> bool { true }
     async fn withdraw(&self, r: WithdrawRequest) -> GatewayResult<Transfer> {
         self.note("вывод", &r.network, &r.asset);
+        RELAYS.lock().unwrap().push(r.deal_id.clone());
         Err(GatewayError::new(ErrorCode::WithdrawRejected, Some(self.id()), "составлено: вывод отклонён"))
     }
     async fn resolve_withdraw(&self, r: WithdrawRequest, _: &PendingRef) -> GatewayResult<Option<Transfer>> {

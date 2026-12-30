@@ -27,6 +27,7 @@ use crate::core::types::VenueId;
 use crate::settings::read::At;
 use crate::storage::journal::Level;
 
+use super::cash_return_parts::Spot;
 use super::cash_return_state::{self as st, UsdtReturn};
 use super::deal::Deal;
 use super::engine::Core;
@@ -124,6 +125,7 @@ pub(super) async fn start_parts(
             }
         };
         let unit = cur.clone().unwrap_or_else(|| super::quote_unit::of(core, &from));
+        // Валюта части не важна: её сумма уже включает ввод человека (cash_return_parts.rs amount_at), и сомнение о нём ведёт к человеку, а не к отправке.
         let doubt = || super::manual_own::human_sale::block(deal, &from, amount, &unit);
         if let Some(why) = return_block(core, deal, &from, &to).or_else(doubt) {
             not_returned_in(core, deal, (amount, cur), &from, st::Why::unsent(&why)).await;
@@ -145,19 +147,12 @@ pub(super) async fn start_parts(
             .deps
             .log(Level::Info, "core.usdt_return", Some(&from.0), text, None)
             .await;
-        let state = UsdtReturn::Pending {
-            amount,
-            from: from.clone(),
-            to: to.clone(),
-            cur,
-            no: None,
-            unasked: false,
-        };
-        super::cash_return_parts::put(deal, state);
+        let spot = Spot::from(&from);
+        super::cash_return_parts::put(deal, UsdtReturn::start(amount, &spot, to.clone(), cur));
         jobs.push(Job {
             deal: deal.id.clone(),
             amount,
-            from,
+            from: spot,
             to: to.clone(),
             acc: acc.clone(),
             pieces: vec![],

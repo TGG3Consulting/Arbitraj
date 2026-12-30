@@ -122,7 +122,7 @@ fn part_keys_and_all_done() {
     parts::put(&mut x, p("bitget"));
     assert_eq!(parts::key(&x, &v("bsc_dex")), "s2JCT");
     assert_eq!(parts::key(&x, &v("bitget")), "s2JCT@bitget");
-    assert_eq!(parts::parse("s2JCT@bitget"), ("s2JCT", Some(v("bitget"))));
+    assert_eq!(parts::parse("s2JCT@bitget"), ("s2JCT", Some(parts::Spot::from(&v("bitget")))));
     assert_eq!(parts::parse("s2JCT"), ("s2JCT", None));
     let done = |at: &str| UsdtReturn::Done {
         amount: d("1"),

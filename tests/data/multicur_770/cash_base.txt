@@ -30,6 +30,8 @@ src/core/manual_relay_targets.rs | targets_for | 1 | заменит П7.2
 src/core/market_state.rs | apply | 1 | постоянно: список tickers события — пары к основной валюте
 src/core/native.rs | minus_sell_gas | 1 | постоянно: газ продажи на DEX — котировка в валюте сети
 src/core/precheck_sell.rs | request | 1 | заменит П4.4
+src/core/precheck_withdraw.rs | current | 1 | постоянно: валюта покупки не названа — основная
+src/core/precheck_withdraw.rs | held | 1 | заменит П7.3
 src/core/presence.rs | cex | 1 | заменит П3.1
 src/core/prices.rs | for_books | 2 | постоянно: единицы монеты двух площадок, от валюты пары не зависят
 src/core/proceeds_deal.rs | run | 3 | постоянно: выручка кругов DEX ↔ DEX

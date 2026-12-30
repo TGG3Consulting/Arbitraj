@@ -33,6 +33,8 @@ pub struct Till {
     pub usdc: Mutex<Decimal>,
     pub nets: Mutex<Vec<CoinNetworkInfo>>,
     pub hold: Mutex<Option<WithdrawHold>>,
+    /// Решение 770: запросы денег по порядку — «балансы» и «удержания <валюта>».
+    pub money_asked: Mutex<Vec<String>>,
     pub band: Mutex<Option<PriceBand>>,
     /// Стакан потока устарел: снимок — только по REST.
     pub stale: AtomicBool,
@@ -150,6 +152,7 @@ impl Venue for Buyer {
     }
     async fn balances(&self) -> GatewayResult<Vec<Balance>> {
         let row = |asset: &str, free: Decimal| Balance { venue: self.id(), asset: asset.into(), free, locked: Decimal::ZERO };
+        self.till.money_asked.lock().unwrap().push("балансы".into());
         let mut all = self.lane.balances().await?;
         all.push(row("USDT", *self.till.usdt.lock().unwrap()));
         all.push(row("BNB", Decimal::ONE));
@@ -159,7 +162,8 @@ impl Venue for Buyer {
         }
         Ok(all)
     }
-    async fn withdraw_hold(&self, _: &str) -> GatewayResult<WithdrawHold> {
+    async fn withdraw_hold(&self, cur: &str) -> GatewayResult<WithdrawHold> {
+        self.till.money_asked.lock().unwrap().push(format!("удержания {cur}"));
         Ok(self.till.hold.lock().unwrap().clone().unwrap_or_else(|| WithdrawHold::of(vec![])))
     }
     async fn withdraw(&self, req: WithdrawRequest) -> GatewayResult<Transfer> {

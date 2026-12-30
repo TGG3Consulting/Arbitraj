@@ -444,7 +444,9 @@ async fn steps(
                 balance: fast.balance.is_some(),
                 acc,
             };
-            let (marks, src, r) = super::precheck_par::sides(core, d, par).await;
+            // Решение 770: удержания вывода внутри спрашиваются в валюте пары покупки.
+            let sides = super::precheck_par::sides(core, d, par);
+            let (marks, src, r) = super::precheck_withdraw::paying(core, d, sides).await;
             // Пометка «шли одновременно» — только если запросы были (вид площадки A не найден — шагов нет).
             let note = if fast.balance.is_some() {
                 PAR_NOTE_BAL
@@ -609,7 +611,7 @@ async fn steps(
             // расчётом, у которого записан выбор объёма (best с size — так помечается только он); прочие отказы
             // пересчёта (делистинг, закрытые входы, налоги, нет цены, бюджет, отказ подбора и финальной котировки) —
             // прежним текстом: по типу Verdict::Reject их от «не про баланс» не отличить.
-            (Verdict::Reject { reason, best }, Some(Read::Got { free, quote }), Some(c))
+            (Verdict::Reject { reason, best }, Some(Read::Got { free, quote, .. }), Some(c))
                 if super::precheck_balance::by_thresholds(best.as_ref()) =>
             {
                 return Err(super::precheck_balance::short_reject(
@@ -665,11 +667,13 @@ async fn steps(
     // Решение 266: удержания получены заранее (precheck.parallel) — здесь только решение; время шага — запрос + решение.
     // Часть 4: свободный баланс для этой проверки — уже прочитанный (один запрос баланса на сделку).
     let a_cex = super::trade_ops::kind(core, &d.buy_on) == Ok(VenueKind::Cex);
+    // Решение 770: удержания и сумма покупки — в валюте пары, и свободное для них — тоже.
+    let own = read.as_ref().and_then(Read::own);
     match held {
         Some((got, ms)) => {
             let at = Instant::now();
             let r = match got {
-                Ok(g) => super::precheck_withdraw::settle(core, &d.buy_on, g, &c, free).await,
+                Ok(g) => super::precheck_withdraw::settle(core, &d.buy_on, g, &c, own).await,
                 Err(e) => Err(e),
             };
             let ms = ms + at.elapsed().as_millis();
@@ -680,8 +684,9 @@ async fn steps(
         None if free.is_some() && a_cex => {
             let at = Instant::now();
             let a = &d.buy_on;
-            let r = match super::precheck_withdraw::fetch(core, a, false).await {
-                Ok(g) => super::precheck_withdraw::settle(core, a, g, &c, free).await,
+            let got = super::precheck_withdraw::fetch(core, a, false);
+            let r = match super::precheck_withdraw::paying(core, d, got).await {
+                Ok(g) => super::precheck_withdraw::settle(core, a, g, &c, own).await,
                 Err(e) => Err(e),
             };
             t.mark(format!("удержания вывода {}", d.buy_on.0), at);

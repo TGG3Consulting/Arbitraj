@@ -1,8 +1,0 @@
---- a/src/storage/cex_funds_held.sql
-+++ b/src/storage/cex_funds_held.sql
-@@ -9,5 +9,4 @@
-     OR instr(json_extract(body,'$.usdt_return_parts'),'"not_returned"') > 0
-     OR instr(json_extract(body,'$.usdt_return_parts'),'"retrying"') > 0
-     OR instr(json_extract(body,'$.usdt_return_parts'),'"converting"') > 0
--    OR json_extract(body,'$.cash.closing') IS NOT NULL
- ) ELSE 1 END

@@ -214,12 +214,12 @@ pub fn on_account(core: &Core, deal: &Deal, v: &VenueId) -> Others {
     out
 }
 
-/// Выручка других сделок, которая ждёт возврата на этом счёте в валюте, совпавшей с монетой сделки (решение 770). Монета — не деньги по адресу
-/// или она и есть основная валюта площадки — ничего. Ошибок нет.
+/// Выручка других сделок, которая ждёт возврата на этом счёте в валюте, совпавшей с монетой сделки (решение 770). Монета — не деньги по адресу —
+/// ничего. Ошибок нет.
 fn returns(core: &Core, deal: &Deal, v: &VenueId, out: &mut Others) {
     let coin = deal.asset_at(v);
     let known = super::registry_chains::cash_of(core, coin.chain.as_ref(), &coin.ticker).ok();
-    if coin.contract.is_none() || known != coin.contract || super::quote_unit::of(core, v) == coin.ticker {
+    if coin.contract.is_none() || known != coin.contract {
         return;
     }
     let h = super::cash_return_hold::held_except(core, v, deal.dex_account.as_ref(), &coin.ticker, Some(&deal.id));

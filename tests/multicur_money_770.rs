@@ -174,6 +174,10 @@ fn r_on_wallet_not_sold_as_coin() {
         let o = other(&mine);
         assert_eq!((o.qty, o.deals.clone()), (d("300"), vec![("a1".to_string(), d("300"))]));
         assert_eq!(remain_others::own_qty(d("500"), d("700"), &o), remain_others::Own::Qty(d("400")));
+        // Монета сделки — основная валюта: её чужой возврат — в основной.
+        let chain = Some(ETHEREUM.chain());
+        let main = core.inner.usdt_other.read().unwrap()[&ETHEREUM.chain()];
+        assert_eq!(other(&coin(Asset { chain, ticker: "USDT".into(), contract: Some(main) })).qty, d("40"));
         // Тот же тикер с другим адресом — не деньги.
         let fake = Asset { contract: multicur_money_common::coin(None).contract, ..usdc(&core) };
         assert_eq!(other(&coin(fake)).qty, d("0"));

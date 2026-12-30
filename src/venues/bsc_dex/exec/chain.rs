@@ -15,7 +15,7 @@
 use alloy_primitives::{Address, Bytes};
 use rust_decimal::Decimal;
 
-use crate::core::types::{PoolKind, TradeRequest};
+use crate::core::types::{PoolKind, Side, TradeRequest};
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 
 use super::super::ctx::Ctx;

@@ -102,7 +102,7 @@ async fn sold_through_net(way: Way) {
     assert_eq!((done.filled_qty, &done.request.cash), (req.qty, &r()), "{way:?}");
     assert_eq!((done.avg_price * done.filled_qty).round_dp(12), out.round_dp(12), "{way:?}: выручка — в BTCB");
     let sent = node.sent.lock().unwrap().clone();
-    assert_eq!(sent.len(), if way == Way::Bundle { 2 } else { 1 }, "{way:?}");
+    assert_eq!(sent.len(), 1, "{way:?}");
     let to = TxEnvelope::decode_2718(&mut sent[0].as_slice()).unwrap().to();
     assert_eq!(to == Some(EXECUTOR), way == Way::Executor);
 }

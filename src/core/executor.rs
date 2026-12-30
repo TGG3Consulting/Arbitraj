@@ -51,7 +51,7 @@
 //! пересчёт — в уведомление deal.replanned.
 //! Настройки: через вызываемые модули.
 
-use crate::core::types::{Direction, Side};
+use crate::core::types::Direction;
 use crate::gateway::cpu_budget::{self, Tier};
 use crate::gateway::urgency::{self, Urgency};
 use crate::storage::journal::Level;
@@ -217,6 +217,12 @@ pub fn buy_gate(core: &Core) -> Result<(), String> {
         )),
         None => Ok(()),
     }
+}
+
+/// Строка хронологии о лимите покупки на бирже. Решение 770: обе цены — в валюте пары, как в ордере; пара не к валюте сети — с её тикером. Ошибок нет.
+pub fn limit_note(plan: &Calc) -> String {
+    let cur = plan.own_rate().map_or(String::new(), |(cur, _)| format!(" {cur}"));
+    format!("Лимит покупки = худший уровень плана {}{cur} (план avg {}{cur})", plan.own_buy_worst(), plan.buy_quote.own_price())
 }
 
 /// Ведёт сделку до конца или до передачи в режим застрявшей монеты. Принимает: ядро, направление, момент решения
@@ -414,24 +420,25 @@ async fn run(
             old.round_dp(4)
         )
     };
-    let (cap, free) = match bal.as_ref().map(|b| &b.read) {
-        Some(Read::Got { free, quote, .. }) => {
+    // Решение 770: `own` — свободно в валюте пары: с ней сверяется ордер.
+    let (cap, free, own) = match bal.as_ref().map(|b| &b.read) {
+        Some(Read::Got { free, quote, own }) => {
             let cap = budget.min(*free);
             deal.note(before(*free, quote, cap));
-            (cap, Some(*free))
+            (cap, Some(*free), Some(*own))
         }
         Some(Read::Missed(why)) => {
             deal.note(super::precheck_balance::missed_note(&d, why));
-            (budget, None)
+            (budget, None, None)
         }
         None => {
             let at = ts.at();
             let free = super::limits::buy_cap(core, &d, budget, deal.dex_account.as_ref()).await;
             ts.mark(at, || format!("свободный баланс {}", d.buy_on.0));
             match free {
-                Ok((cap, free, q)) => {
-                    deal.note(before(free, &q, cap));
-                    (cap, Some(free))
+                Ok(x) => {
+                    deal.note(before(x.free, &x.quote, x.cap));
+                    (x.cap, Some(x.free), Some(x.own))
                 }
                 Err(why) => {
                     let why = format!("перед покупкой: {why} — ордер не ставился");
@@ -503,10 +510,7 @@ async fn run(
     // Покупка на A. Решение 262 (ТЗ «Покупка на A»): у биржи лимит IOC — худший уровень стакана плана (после refit —
     // нового плана), не текущий стакан; у DEX — граница решения 591 (buy_bound_read.rs) или как раньше.
     if super::trade_ops::kind(core, &d.buy_on) == Ok(crate::gateway::contract::VenueKind::Cex) {
-        deal.note(format!(
-            "Лимит покупки = худший уровень плана {} (план avg {})",
-            plan.own_buy_worst(), plan.buy_quote.avg_price
-        ));
+        deal.note(limit_note(&plan));
     }
     if deal.at.0 == "bingx"
         && let Err(why) = buy_gate(core)
@@ -539,20 +543,8 @@ async fn run(
             }
         };
         bound.notes.into_iter().for_each(|n| deal.note(n));
-        let trade = super::trade_ops::trade(
-            core,
-            &deal.id,
-            &d.buy_on,
-            &d.asset,
-            Side::Buy,
-            plan.qty,
-            plan.buy_quote.route.clone(),
-            plan.buy_quote.avg_price,
-            bound.worst,
-            // Решение 219: предел «количество × худшая цена» — за вычетом доли комиссии в котируемой монете.
-            Some(plan.order_cap(cap)),
-            Some(&mut gas),
-        );
+        // Решение 770: цены, предел и валюта ордера — пары (trade_ops.rs buy).
+        let trade = super::trade_ops::buy(core, &deal.id, &d, &plan, bound.worst, (cap, own), &mut gas);
         let evidence = bound.tips.map(|_| {
             (
                 core.clone(),

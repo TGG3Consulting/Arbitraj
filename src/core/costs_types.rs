@@ -197,6 +197,21 @@ impl Calc {
         order_cap(cap, self.spend_max, self.spend_fee)
     }
 
+    /// Решение 770: тикер валюты пары покупки и её цена в валюте сети. None — это одна валюта: переводить нечего. Ошибок нет.
+    pub fn own_rate(&self) -> Option<(&str, Decimal)> {
+        let (unit, d) = (&self.cash.as_ref()?.unit, &self.direction);
+        let k = unit.ratio(&d.buy_on, &d.buy_cash).ok()??;
+        Some((unit.name(&d.buy_on, &d.buy_cash).ok()?, k))
+    }
+
+    /// Решение 770: order_cap в валюте пары — с ним сверяется ордер, его цена тоже в ней. Принимает: предел списания в валюте сети, свободно на счёте в
+    /// валюте пары (None — не прочитано). Валюта одна — order_cap. Ошибок нет.
+    pub fn own_order_cap(&self, cap: Decimal, free: Option<Decimal>) -> Decimal {
+        let Some((_, k)) = self.own_rate() else { return self.order_cap(cap) };
+        let own = cap / k;
+        order_cap(free.map_or(own, |f| own.min(f)), self.own_spend_max(), self.own_spend_fee())
+    }
+
     /// Выбор исполнителя DEX (решение 123, «лучший из двух»): тексты адаптера из обеих котировок — для хронологии
     /// сделки («; DEX покупка: KyberSwap … → свой»). Ядро текст не разбирает. Возвращает: строку (пусто — выбора не
     /// было). Ошибок нет.

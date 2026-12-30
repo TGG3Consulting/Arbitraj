@@ -103,7 +103,7 @@ pub fn admitted(
                         min_pct: pct,
                     }
                 } else {
-                    Gross::Sell { proceeds: value }
+                    Gross::Sell { proceeds: value, rate: Decimal::ONE }
                 }
             }),
             native_usdt: Some(price),

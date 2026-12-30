@@ -385,6 +385,7 @@ async fn snapshot_forgotten_after_order() {
         "20261109000000001BTC",
         &xt(),
         &btc(),
+        &arb::core::types::Cash::Base,
         Side::Sell,
         qty,
         None,

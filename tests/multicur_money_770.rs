@@ -12,6 +12,7 @@ mod t533_common;
 
 use arb::core::cash_return_hold::held;
 use arb::core::cash_return_state::UsdtReturn;
+use arb::core::limits::Cap;
 use arb::core::types::*;
 use arb::core::{Core, cash_holds, cash_return_hold_view, free_cash, fund_book_core, limits, ledger, remain_others, route_funds};
 use arb::gateway::fund_book::{self, Key, Step};
@@ -46,10 +47,10 @@ fn usdt_balance_does_not_buy_in_usdc() {
         purse.put("bingx", "USDT", "1000");
         let err = limits::buy_cap(&core, &b, d("700"), None).await.unwrap_err();
         assert_eq!(err, "на bingx свободно 0 USDC");
-        assert_eq!(limits::buy_cap(&core, &a, d("700"), None).await.unwrap(), (d("700"), d("1000"), "USDT".into()));
+        assert_eq!(limits::buy_cap(&core, &a, d("700"), None).await.unwrap(), Cap { cap: d("700"), free: d("1000"), quote: "USDT".into(), own: d("1000") });
         // 300 USDC по K 0,5 — 150 в валюте сети: расчёт идёт в ней.
         purse.put("bingx", "USDC", "300");
-        assert_eq!(limits::buy_cap(&core, &b, d("700"), None).await.unwrap(), (d("150"), d("150"), "USDT".into()));
+        assert_eq!(limits::buy_cap(&core, &b, d("700"), None).await.unwrap(), Cap { cap: d("150"), free: d("150"), quote: "USDT".into(), own: d("300") });
         // Возврат USDT покупке за USDC не мешает; возврат USDC — мешает, и отказ говорит о USDC.
         keep(&core, &[deal("a1", to("mexc", "bingx"), vec![pending("bingx", "mexc", "900", None)])]).await;
         assert_eq!(limits::buy_free(&core, &b, None).await.unwrap().0, d("150"));

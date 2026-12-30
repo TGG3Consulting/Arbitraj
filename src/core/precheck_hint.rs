@@ -218,12 +218,9 @@ pub(super) async fn alternative(
         Vec::new()
     } else {
         let market = crate::market_rd!(core.inner.market);
-        super::ask::unit_book(&market, &cx.dir.sell_on, &cx.b.ticker, &cx.dir.sell_cash)?
-            .rows(Side::Sell)
-            .iter()
-            .take(64)
-            .cloned()
-            .collect()
+        // Решение 770: точки кривой — в валюте сети, и строки стакана пары — тоже. Нет K — подсказки нет, идёт полный расчёт.
+        let (v, cash) = (&cx.dir.sell_on, &cx.dir.sell_cash);
+        super::ask::unit_rows(&market, v, &cx.b.ticker, cash, Side::Sell, 64, cx.unit.as_ref())?
     };
     let model = Model {
         keep,

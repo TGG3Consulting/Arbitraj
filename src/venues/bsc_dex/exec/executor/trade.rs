@@ -243,7 +243,9 @@ pub async fn trade(
     let budget = crate::gateway::tip_budget::current().and_then(|mut budget| {
         let got = observed?;
         // Решение 530: расчётная монета площадки = валюте её сети (dex.net_currency).
-        if net_cash.as_deref() != Some(qa.as_str()) { return None; }
+        // Решение 770: продажа за другую валюту — бюджет всё равно в валюте сети, выход переводит курс бюджета.
+        let home = if q.tokens.other_cash() { ctx.text("venue.quote_asset").ok()? } else { qa.clone() };
+        if net_cash.as_deref() != Some(home.as_str()) { return None; }
 
         match req.side {
             Side::Buy => {
@@ -252,8 +254,8 @@ pub async fn trade(
                 budget = budget.after_buy(cost)?;
             }
             Side::Sell => {
-                let crate::gateway::tip_budget::Gross::Sell { proceeds } = budget.planned_gross? else { return None; };
-                let shortfall = proceeds.checked_sub(got)?.max(Decimal::ZERO);
+                let crate::gateway::tip_budget::Gross::Sell { proceeds, rate } = budget.planned_gross? else { return None; };
+                let shortfall = proceeds.checked_sub(got.checked_mul(rate)?)?.max(Decimal::ZERO);
                 budget.profit_usdt = budget.profit_usdt.checked_sub(shortfall)?;
             }
         }

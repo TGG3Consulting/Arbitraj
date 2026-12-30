@@ -307,10 +307,13 @@ async fn held_usdt(
 
 /// Цена удержанной монеты в валюте покупки (решение 770). Курсов нет — живая цена, как раньше. Есть — цена в валюте сети: у валюты со своим K на A
 /// это K, у монеты — живая цена; затем делится на K валюты покупки. Принимает: ядро, биржи по порядку, биржу A, удержание, чем платит покупка.
-/// Ошибки: нет живой цены, нет K валюты покупки.
+/// Ошибки: нет живой цены, нет K валюты покупки; покупка за вторую валюту, а курсов нет совсем.
 async fn own_price(core: &Core, cex: &[VenueId], a: &VenueId, h: &HoldItem, pay: &Paying) -> Result<Decimal, String> {
     let live = super::convert_at::price_at(core, cex, a, &h.asset, None, h.amount, pay.unit.as_ref());
-    let Some(unit) = &pay.unit else { return live.await };
+    let Some(unit) = &pay.unit else {
+        // Живая цена — не в валюте покупки: без курсов её не перевести, а сложить как есть — чужие суммы (судья, С1).
+        return if pay.cash.is_base() { live.await } else { Err("курсов валют нет — цену не перевести в валюту покупки".into()) };
+    };
     let own = unit.ratio(a, &pay.cash).map_err(|e| e.to_string())?;
     let net = match unit.ratio(a, &Cash::Named(h.asset.as_str().into())) {
         Ok(k) => k.unwrap_or(Decimal::ONE),

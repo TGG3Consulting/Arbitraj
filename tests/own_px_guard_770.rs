@@ -24,7 +24,7 @@ const PLACES: &[(&str, &str, usize, &str)] = &[
     ("src/core/ask.rs", OWN_BOOK, 2, "дверь: стакан из памяти рынка и сырой стакан снимка"),
     ("src/core/ask.rs", SAME, 1, "лимит ордера: берут own, unit без курсов не читают (worst.rs)"),
     ("src/core/ask.rs", UNIT, 1, "дверь: цена пары через K"),
-    ("src/core/ask.rs", UNIT_BOOK, 2, "дверь: приведённый стакан снимка; стакан пары к валюте сети"),
+    ("src/core/ask.rs", UNIT_BOOK, 1, "дверь: приведённый стакан снимка"),
     ("src/core/buy_bound_read.rs", OWN, 1, "граница покупки на DEX: валюта сети и есть валюта пары"),
     ("src/core/card.rs", OWN_BOOK, 1, "карточка: показ стакана биржи"),
     ("src/core/costs_types.rs", OWN, 1, "плана денег нет — валюта одна"),

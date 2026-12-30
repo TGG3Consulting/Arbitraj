@@ -166,6 +166,7 @@ async fn sell(core: &Core, v: &VenueId, account: &str, ticker: &str) -> Result<S
         &id,
         v,
         &a,
+        &req.cash,
         Side::Sell,
         qty,
         None,

@@ -22,7 +22,7 @@ use std::sync::Arc;
 use rust_decimal::Decimal;
 
 use crate::core::types::{
-    Asset, Cash, DexRoute, Direction, OrderBook, OwnBook, OwnPx, Pair, Px, Quote, RawQuote, Side, Unit, UnitBook, UnitPx, VenueId,
+    Asset, Cash, DexRoute, Direction, OrderBook, OwnBook, OwnPx, Pair, PriceLevel, Px, Quote, RawQuote, Side, Unit, UnitBook, UnitPx, VenueId,
 };
 use crate::gateway::contract::{LocalSellOrder, Venue};
 use crate::gateway::deep_book::Asked;
@@ -370,10 +370,12 @@ pub fn own_book<'m>(m: &'m MarketState, v: &VenueId, ticker: &str, cash: &Cash) 
     m.book_raw(v, ticker, cash).map(OwnBook::new)
 }
 
-/// Стакан пары к основной валюте, где она и есть валюта сети. None — стакана нет или пара к другой валюте: её курсов вызывающие ещё не дают
-/// (чаевые и цена канала — пакет П4.3, подсказка объёма — П4.4). Ошибок нет.
-pub fn unit_book<'m>(m: &'m MarketState, v: &VenueId, ticker: &str, cash: &Cash) -> Option<UnitBook<'m>> {
-    m.book_raw(v, ticker, cash).filter(|_| cash.is_base()).map(UnitBook::same)
+/// Первые `n` строк стороны стакана пары, цены — в валюте сети: для подсказки объёма (precheck_hint.rs). Принимает ещё единицу расчёта (None — валюта
+/// одна). None — стакана или K нет. Ошибок нет.
+pub fn unit_rows(m: &MarketState, v: &VenueId, ticker: &str, cash: &Cash, side: Side, n: usize, unit: Option<&Unit>) -> Option<Vec<PriceLevel>> {
+    let book = own_book(m, v, ticker, cash)?;
+    let net = |x: &PriceLevel| Some(PriceLevel { price: unit_sum(x.price, v, cash, unit).ok()?, qty: x.qty });
+    book.rows(side).iter().take(n).map(net).collect()
 }
 
 /// Лучшая цена стакана в валюте сети. Принимает ещё единицу расчёта (None — валюта одна). None — нет уровней или K. Ошибок нет.

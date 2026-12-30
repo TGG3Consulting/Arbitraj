@@ -328,7 +328,7 @@ impl Ask<'_> {
     pub async fn view / rest_view / deep_view(&self, side, …) -> GatewayResult<View>;   // снимок: price(), unit() -> UnitBook, own() -> OwnBook, upper(), asked()
 }
 pub fn price_after(venue, &Quote, &[AheadSell]);  pub fn local_order(on, &Cash, qty, worst: OwnPx, best_bid: OwnPx) -> LocalSellOrder;
-pub fn unit_best / unit_book (рынок, площадка, тикер, &Cash, …);           // память рынка → UnitPx, UnitBook
+pub fn unit_best / unit_rows (рынок, площадка, тикер, &Cash, …);           // память рынка → UnitPx, UnitBook
 pub fn own_best / own_book / own_deepest / px_deepest (…);                 // память рынка → OwnPx, OwnBook, Px
 ```
 - У методов двери **свои имена**, ни одно не совпадает с методом площадки: сторож отличает обход по тексту.
@@ -457,7 +457,7 @@ pub fn own_best / own_book / own_deepest / px_deepest (…);                 // 
 | 15 | Затраты возврата и обмена (факт) | `Done.cost` в момент завершения шага | deal_return_cost.rs берёт готовое |
 | 16 | Просадка: баланс места и «своё» | `drawdown_fact::usdt` — сумма по валютам, один и тот же K с обеих сторон; `on_place` (drawdown_ledger.rs:53–59) — через `sold_value` | — |
 | 17 | Резерв чужих возвратов в просадке | drawdown_ledger.rs:133 | сам резерв для покупки — в своей валюте, без K |
-| 18 | Чаевые, цена канала | `ask::unit_book` в tip_budget.rs:78, channel_cost_rate.rs:72 | swap_send.rs — бюджет уже в D |
+| 18 | Чаевые, цена канала | `gas_cash::books` в tip_budget.rs и channel_cost_rate.rs: цена × K; продажа за R — курс в `Gross::Sell.rate` (tip_budget.rs `sold_at`) | swap_send.rs, executor/trade.rs — бюджет уже в D, переводится только выход обмена |
 | 19 | Граница покупки на DEX | buy_bound_read.rs:58: уровни продажи × отношение | buy_bound.rs |
 | 20 | Пол выхода DEX при продаже за R | remeasure.rs:74 `floor_in(…, rate)` — курс уже параметр | — |
 | 21 | Сравнение целей: перегон, частичная покупка, ручные кнопки | `value_at` (core/relay_value.rs:122) возвращает D | relay.rs, partial.rs, manual_relay.rs |
@@ -1366,7 +1366,7 @@ exec/presell.rs, exec/verify_gate.rs, exec/dry_swap.rs, exec/swap_send.rs; core:
   venue_convert.rs `any_side` (продажа за R или Ctx.convert) — live.rs, approve_bundle.rs; `in_currency` берёт и пул «валюта — обёртка». Тест convert_turned_pool_770.rs. Сторону записи во вселенной выбирает pools/universe_sides.rs `of`: при заданных dex_dex.rate_step_pct, dex_dex.rate_lost_s,
   dex.graph_background и закреплённой расчётной монете она всегда встречная (кроме видов universe_pmm.rs `handles`); без них встречный — token1 по адресу, и расчётная монета бывает coin.
 - **Налог D** как промежуточной — настоящий замер check/service_tax.rs (pools/market.rs запускает его при подписке); до первого замера путь через D закрыт с причиной.
-- **Временно, до П4.4: бюджета прибыли для чаевых** у продажи за R нет (venue_sell_for.rs `trade`): выход в R, бюджет в D, K адаптер не знает. Матрица чаевых поэтому не действует; остаются постоянные чаевые канала. swap_send.rs не менялся. В П4.4 ядро переводит весь ProfitBudget в R (суммы ÷ K входа R) до адаптера, и чаевые равны обычной продаже (решение судьи 30.12).
+- **Чаевые от прибыли** у продажи за R — как у обычной (П4.4). Бюджет ядра остаётся в D, а `Gross::Sell` несёт курс R на входе в сделку (trade_ops.rs `tips`, gateway/tip_budget.rs `sold_at`); адаптер переводит им только выход обмена (swap_send.rs, executor/trade.rs). Делить весь бюджет на K нельзя: ступени матрицы чаевых заданы в D, а `native_usdt` записывается как цена газа в затраты сделки (tip_variants/outcome.rs) — обе суммы стали бы другими.
 - **Верх курса** (`rate_bound`), отпечаток сигнала и память подбора у продажи за R не действуют: они посчитаны в D.
 - **Сравнение валют продажи** не ждёт ни узел, ни биржу: снимок пулов «без узла», разрешения из памяти, формы с симуляцией кошелька исключены, газ перевода не считается — он у всех один. Оно идёт рядом с окончательным расчётом основной валюты;
   второй окончательный расчёт — только если на снимке лучше другая, и берётся план с большей прибылью. Есть прямой возврат с продажей за D — другие валюты не считаются вовсе, и после снятия замка (cash_route.rs `keep`).
@@ -1442,7 +1442,7 @@ balance_sell_check.rs, manual_feed.rs, manual_outcome.rs, types/control.rs. Те
 |---|---|---|
 | costs_quote.rs | П0.2, П4.1 | вызывает `quote`, `quote_fills` контракта; П4.1 — `worst` отдаёт цену пары вместо `Px::same` (О1 № 21) |
 | costs_source.rs | П0.2, П4.1, П4.2 | один из входов котировок; цена возврата из маршрута, и у докупки |
-| costs_types.rs, costs.rs, **costs_exit.rs** | П0.1, П0.2, П4.1, П4.2 (costs_types.rs и строка сборки плана в costs.rs) | план денег и границы в валюте пары; П4.2 — поле `CashPlan.route`; худшая цена приходит парой `Px` (costs.rs:123, costs_exit.rs:131); формула не меняется |
+| costs_types.rs, costs.rs, **costs_exit.rs** | П0.1, П0.2, П4.1, П4.2 (costs_types.rs и строка сборки плана в costs.rs), П4.4 (costs_types.rs — только новые `own_rate` и `own_order_cap`: предел ордера в валюте пары; решение судьи 30.12) | план денег и границы в валюте пары; П4.2 — поле `CashPlan.route`; худшая цена приходит парой `Px` (costs.rs:123, costs_exit.rs:131); формула не меняется |
 | exec_book.rs, exec_book_fail.rs, exec_book_flight.rs | П0.2, П0.3, П4.1 | ключ стакана ордера: иначе цена чужой пары; сырой стакан рядом с приведённым |
 | trade_ops.rs, worst.rs | П0.1, П0.2, П0.3 и П0.4 (trade_ops.rs, строка вызова), П4.1, П4.4 | литерал запроса; валюта ордера; `Px` из одного уровня; D в курсах (:510) |
 | executor.rs | П0.2 (тип `Calc.buy_worst`), П0.4, П3.1, П3.3, П4.4, П7.5 | временный замок; «ждёт пополнения» до замка; сырой предел брони; снимок сделки |

@@ -22,6 +22,7 @@ use arb::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use arb::gateway::events::{MarketEvent, SpotPairState};
 use arb::gateway::frozen::{FrozenQuote, QuoteSnapshot};
 use arb::gateway::rate_bound::{DexBound, RateBound};
+use arb::gateway::tip_budget::{self, ProfitBudget};
 use arb::settings::scope::Scope;
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
@@ -114,6 +115,11 @@ struct Shelf {
     /// Живая окончательная котировка этой пары — отказ.
     shut: Mutex<Option<Row>>,
     asked: Mutex<Vec<Asked>>,
+    /// Предпроверка продажи на DEX: выход за монету, в валюте запроса; не задан — площадка её не умеет. И её запросы.
+    presell: Mutex<Option<Decimal>>,
+    presold: Mutex<Vec<TradeRequest>>,
+    /// Ордера и бюджет чаевых, с которым каждый дошёл до площадки.
+    orders: Mutex<Vec<(TradeRequest, Option<ProfitBudget>)>>,
     /// Сколько раз окончательный расчёт спросил газ перевода с кошелька.
     moves: Mutex<usize>,
 }
@@ -256,7 +262,18 @@ impl Venue for Shop {
         let row = |t: &str| Balance { venue: self.id(), asset: t.into(), free: Decimal::from(DEEP), locked: Decimal::ZERO };
         Ok(["USDT", "USDC", "FDUSD"].map(row).to_vec())
     }
-    async fn trade(&self, _: TradeRequest) -> GatewayResult<TradeResult> { unused() }
+    async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
+        self.shelf.orders.lock().unwrap().push((req, tip_budget::current()));
+        unused()
+    }
+    async fn dex_presell(&self, req: &TradeRequest) -> GatewayResult<PresellOutcome> {
+        self.shelf.presold.lock().unwrap().push(req.clone());
+        let Some(price) = *self.shelf.presell.lock().unwrap() else { return unused() };
+        let out = req.qty * price;
+        Ok(PresellOutcome::Done(Box::new(DexPresell {
+            wallet: "0x01".into(), form: "прямой".into(), block: 1, coins: req.qty, out, expected: out, min_legs: vec![out], funding: None, gas_swap: 1, by_quoter: None,
+        })))
+    }
     async fn withdraw(&self, _: WithdrawRequest) -> GatewayResult<Transfer> { unused() }
     async fn withdrawal_status(&self, _: &str) -> GatewayResult<Transfer> { unused() }
     async fn check_connection(&self) -> GatewayResult<ConnectionCheck> { unused() }
@@ -436,6 +453,20 @@ impl Desk {
     /// Цена обмена на кошельке падает на `step` за каждую единицу объёма.
     pub fn slope(&self, step: &str) {
         *self.shelf.slope.lock().unwrap() = d(step);
+    }
+
+    /// Выход предпроверки продажи на DEX за монету — в валюте, за которую продаём.
+    pub fn presell(&self, price: &str) {
+        *self.shelf.presell.lock().unwrap() = Some(d(price));
+    }
+
+    pub fn presold(&self) -> Vec<TradeRequest> {
+        self.shelf.presold.lock().unwrap().clone()
+    }
+
+    /// Ордера, дошедшие до площадок, и бюджет чаевых каждого.
+    pub fn orders(&self) -> Vec<(TradeRequest, Option<ProfitBudget>)> {
+        self.shelf.orders.lock().unwrap().clone()
     }
 
     /// Объёмы обмена на кошельке с прошлого вызова.

@@ -109,7 +109,7 @@ pub async fn read(core: &Core, d: &Direction, acc: Option<&DexAccountId>) -> Res
             Err(super::limits::zero_text(&d.buy_on, &quote, &h, None))
         }
         Ok((free, quote, h)) => {
-            let own = h.free.map_or(free, |f| super::cash_return_hold::spendable(f, &h));
+            let own = super::limits::own_left(free, &h);
             Ok(Read::Got { free, quote, own })
         }
         Err(why) if super::limits::no_rate(core, d) => Err(why),

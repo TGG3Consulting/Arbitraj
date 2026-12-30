@@ -12,7 +12,9 @@ use arb::core::costs::Calc;
 use arb::core::dry::Mode;
 use arb::core::profit::{Verdict, decide};
 use arb::core::types::*;
-use arb::core::{cash_route, deal_cash, frozen};
+use arb::core::deal::Deal;
+use arb::core::{cash_route, deal_cash, frozen, precheck_dex_cut, precheck_sell, trade_ops};
+use arb::gateway::tip_budget::{self, Gross, ProfitBudget};
 use multicur_cases_common::{Asked, BSC, Desk, X, big, d};
 use route::{other, routes, told};
 use arb::settings::scope::Scope;
@@ -240,5 +242,68 @@ fn return_currencies_are_warmed_before_deals() {
             assert!(all.iter().all(|q| q.at == "bsc_dex" && q.snap && !q.last));
             assert_eq!(t.sized().len(), want.len());
         }
+    });
+}
+
+/// Предпроверка продажи спрашивает то, что решил план: продажа за USDC, минимум в USDC. Выход симуляции — в USDC, в план он входит по K один раз.
+#[test]
+fn sale_uses_its_pair_everywhere() {
+    big(async {
+        let (t, way) = two("sale-check", "1.0170").await;
+        let p = planned(&t, &way).await;
+        let usdc = Cash::Token(Box::new(("USDC".into(), t.asset("USDC").contract.unwrap())));
+        let req = precheck_sell::request(&t.core, &way, &p).unwrap();
+        assert_eq!((&req.cash, req.worst_price.get()), (&usdc, d("1.0170") * d("0.995")));
+        assert_eq!(precheck_dex_cut::unit(&t.core, &p), "USDT");
+        t.presell("1.0120");
+        let c = precheck_sell::check(&t.core, &way, p.clone()).await.unwrap();
+        assert_eq!(t.presold().iter().map(|x| x.cash.clone()).collect::<Vec<_>>(), [usdc]);
+        let out = p.sell_qty * d("1.0120") * d("0.9980");
+        assert_eq!((c.proceeds, c.profit_usd), (out, p.profit_usd + out - p.proceeds));
+        assert!(c.profit_usd < p.profit_usd);
+        // Продажа за валюту сети: перевода нет.
+        let (t, way) = two("sale-check-net", "1.0140").await;
+        let p = planned(&t, &way).await;
+        let req = precheck_sell::request(&t.core, &way, &p).unwrap();
+        assert_eq!((&req.cash, req.worst_price.get()), (&Cash::Base, d("1.0130") * d("0.995")));
+        t.presell("1.0120");
+        let c = precheck_sell::check(&t.core, &way, p.clone()).await.unwrap();
+        assert_eq!(c.proceeds, p.sell_qty * d("1.0120"));
+    });
+}
+
+/// Чаевые от прибыли при продаже за R: до площадки доходит тот же бюджет в валюте сети и курс входа для выхода обмена. Курса в сделке нет — бюджета нет.
+#[test]
+fn tips_of_a_sale_for_r_know_the_rate_of_entry() {
+    big(async {
+        let (t, way) = two("sale-tips", "1.0170").await;
+        let p = planned(&t, &way).await;
+        let mut deal = Deal::new("770-TIPS".into(), way.clone(), json!({}), p.profit_usd);
+        deal.dex_account = Some(DexAccountId(t.core.inner.deps.settings.accounts().wallets()[0].id.clone()));
+        deal.at = way.sell_on.clone();
+        let budget = ProfitBudget {
+            profit_usdt: d("10"), min_usdt: d("1"), planned_gross: Some(Gross::Sell { proceeds: d("1000"), rate: Decimal::ONE }), native_usdt: Some(d("500")),
+            rate_capacity_usdt: Some(d("100")), expires: std::time::Instant::now() + std::time::Duration::from_secs(600),
+        };
+        let usdc = Cash::Token(Box::new(("USDC".into(), t.asset("USDC").contract.unwrap())));
+        let sold = async |deal: &Deal, cash: &Cash| {
+            t.core.inner.deals.lock().unwrap().insert(deal.id.clone(), deal.clone());
+            let before = t.orders().len();
+            let (at, coin, mut seen) = (&way.sell_on, &way.asset, None);
+            let job = trade_ops::trade_as(&t.core, &deal.id, at, coin, cash, Side::Sell, d("900"), None, d("1.0170"), None, None, None, &mut seen, None, None, false);
+            tip_budget::scope(Some(budget), Box::pin(job)).await.unwrap_err();
+            let mut all = t.orders().split_off(before);
+            assert_eq!(all.len(), 1);
+            let (req, tips) = all.pop().unwrap();
+            assert_eq!(&req.cash, cash);
+            tips
+        };
+        assert!(sold(&deal, &usdc).await.is_none(), "курса в сделке нет");
+        deal.cash = deal_cash::entry(&t.core, &way, &p).unwrap();
+        let shown = |b: ProfitBudget| format!("{:?}", (b.profit_usdt, b.min_usdt, b.native_usdt, b.rate_capacity_usdt, b.planned_gross));
+        let base = sold(&deal, &Cash::Base).await.expect("бюджет");
+        assert_eq!(shown(base), shown(budget));
+        let other = sold(&deal, &usdc).await.expect("бюджет");
+        assert_eq!(shown(other), shown(budget.sold_at(d("0.9980"))));
     });
 }

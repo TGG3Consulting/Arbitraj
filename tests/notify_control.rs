@@ -44,6 +44,7 @@ fn src(end: End, usdt: Option<&str>) -> Source {
         label: end.key(),
         end,
         usdt: usdt.map(d),
+        sums: vec![],
         error: None,
     }
 }

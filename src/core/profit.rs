@@ -81,6 +81,23 @@ pub async fn decide_pre(
     decide_capped(core, d, mode, None, None, pre, None).await
 }
 
+/// Решение 770: подбор за основную валюту продажи на DEX отказал — тот же расчёт за следующую. Принимает: контекст основной валюты, её отказ; прочее — как у
+/// decide_from. Других валют нет (в том числе всегда у бота без списка валют и при прямом возврате с продажей за валюту сети) — отказ основной как есть; не
+/// вышло и у следующей — причины обеих. Ошибок нет.
+async fn next_cash<K: Kind>(
+    core: &Core,
+    d: &Direction,
+    mode: &super::dry::Mode,
+    cap: Option<Decimal>,
+    cx: DirCtx,
+    outer_from: Option<std::time::Instant>,
+    (reason, best): (String, Option<Calc>),
+) -> Verdict {
+    let Some((next, cur)) = super::cash_route_sale::next(cx) else { return Verdict::Reject { reason, best } };
+    let other = Box::pin(decide_from::<K>(core, d, mode, cap, None, Some(Box::new(next)), outer_from)).await;
+    super::cash_route_sale::both((reason, best), &cur, other)
+}
+
 /// То же, но бюджет не больше `cap` (решение 103: свободный баланс A прямо перед ордером меньше бюджета — объём
 /// подбирается заново под свободный остаток, refit.rs). Принимает: ядро, направление, режим, предел, объём кандидата
 /// (решение 266: пересчёт предпроверки при precheck.fast_recalc = да — precheck_fast.rs; None — как раньше), готовый
@@ -204,8 +221,7 @@ pub(super) async fn decide_from<K: Kind>(
         Err(e) => {
             // Решение 770: у основной валюты продажи на DEX объёма нет — считается следующая; её нет — прежний отказ.
             drop(curve);
-            let Some(next) = super::cash_route_sale::next(cx) else { return reject(e.to_string(), None) };
-            return Box::pin(decide_from::<K>(core, d, mode, cap, None, Some(Box::new(next)), outer_from)).await;
+            return Box::pin(next_cash::<K>(core, d, mode, cap, cx, outer_from, (e.to_string(), None))).await;
         }
     };
     let mut choice = found.choice;
@@ -232,7 +248,9 @@ pub(super) async fn decide_from<K: Kind>(
             .first()
             .map_or(super::net_cash::UNSET_LABEL, String::as_str);
         let text = super::size_early::reason(s, choice.profit, min_usd, &choice.why, unit);
-        return reject(text, Some(found.best.data));
+        // Решение 770: у основной валюты продажи на DEX прибыль мала — то же: до сравнения валют (cash_route_sale.rs pick) подбор не дошёл.
+        drop(curve);
+        return Box::pin(next_cash::<K>(core, d, mode, cap, cx, outer_from, (text, Some(found.best.data)))).await;
     }
     // Решение 111: фильтр финальной котировки (kyber.final_gate_usd). У направления с DEX при exec.via_kyber = да
     // финальная котировка — запрос к KyberSwap (лимит запросов); своя математика заведомо минусовая — не тратим запрос.

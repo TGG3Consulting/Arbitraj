@@ -15,7 +15,10 @@ use arb::core::types::*;
 use arb::core::{cash_route, deal_cash, frozen};
 use multicur_cases_common::{Asked, BSC, Desk, X, big, d};
 use route::{other, routes, told};
+use arb::settings::scope::Scope;
 use rust_decimal::Decimal;
+use serde_json::json;
+use t533_common::set;
 
 async fn planned(t: &Desk, way: &Direction) -> Calc {
     match decide(&t.core, way, &Mode::Live).await {
@@ -79,9 +82,39 @@ fn other_currency_replaces_main_without_pools() {
         let p = planned(&t, &way).await;
         assert_eq!((p.qty, p.profit_usd.round_dp(6), kept(&p)), (d("1000"), d("12.842446"), "— | USDC | USDC→FDUSD на mexc".to_string()));
         assert_eq!(p.direction, way);
-        // Нет пути ни у одной — отказ, а не бесконечный перебор.
+        // Нет пути ни у одной — отказ, а не бесконечный перебор; в причине обе валюты.
         t.no_price("bsc_dex", X, "USDC");
-        assert!(matches!(decide(&t.core, &way, &Mode::Live).await, Verdict::Reject { .. }));
+        let Verdict::Reject { reason, .. } = decide(&t.core, &way, &Mode::Live).await else { panic!("пути нет ни у одной") };
+        let at = |cur: &str| reason.find(&format!("пары (\"bsc_dex\", \"XCOIN\", \"{cur}\") нет")).unwrap_or_else(|| panic!("{cur}: {reason}"));
+        let next = reason.find("; следующая валюта продажи, USDC: ").unwrap_or_else(|| panic!("{reason}"));
+        assert!(at("USDT") < next && next < at("USDC"), "{reason}");
+    });
+}
+
+/// Основная валюта отказана ранним выходом подбора «ниже порога», до сравнения валют: считается следующая. Мала прибыль и у неё — отказ с причинами обеих
+/// и лучшим из двух расчётом. Одна валюта продажи — прежний отказ, второго подбора нет.
+#[test]
+fn poor_main_currency_yields_to_next() {
+    big(async {
+        let (t, way) = two("sale-early", "1.0170").await;
+        set(&t.core, "size.early_exit_margin_usd", Scope::Global, json!("0")).await;
+        t.price("bsc_dex", X, "USDT", "0.9900");
+        let p = planned(&t, &way).await;
+        assert_eq!((p.qty, p.profit_usd.round_dp(6), kept(&p)), (d("1000"), d("12.842446"), "— | USDC | USDC→FDUSD на mexc".to_string()));
+        assert_eq!(p.direction, way);
+        t.price("bsc_dex", X, "USDC", "0.9950");
+        let Verdict::Reject { reason, best } = decide(&t.core, &way, &Mode::Live).await else { panic!("прибыли нет ни у одной") };
+        let (main, next) = reason.split_once("; следующая валюта продажи, USDC: ").unwrap_or_else(|| panic!("{reason}"));
+        assert!([main, next].iter().all(|x| x.contains("ранний выход подбора")), "{reason}");
+        assert_eq!(kept(&best.unwrap()), "— | USDC | USDC→FDUSD на mexc", "лучший расчёт — у валюты с большей прибылью");
+        // Те же цены, но валюта продажи одна.
+        let t = Desk::new("sale-early-one", BSC, "USDT", &["USDT", "USDC"]).await;
+        set(&t.core, "size.early_exit_margin_usd", Scope::Global, json!("0")).await;
+        t.depth("1000");
+        t.price("mexc", X, "USDT", "1");
+        t.price("bsc_dex", X, "USDT", "0.9900");
+        let Verdict::Reject { reason, .. } = decide(&t.core, &t.way(("mexc", "USDT"), ("bsc_dex", "")), &Mode::Live).await else { panic!("прибыли нет") };
+        assert!(reason.contains("ранний выход подбора") && !reason.contains("следующая валюта"), "{reason}");
     });
 }
 
@@ -116,7 +149,7 @@ fn main_currency_without_pools_is_named() {
         t.price("bsc_dex", X, "USDT", "1.0110");
         let way = t.way(("mexc", "USDC"), ("bsc_dex", ""));
         let Verdict::Reject { reason, .. } = decide(&t.core, &way, &Mode::Live).await else { panic!("пулов X/USDC нет") };
-        assert!(reason.contains("пары (\"bsc_dex\", \"XCOIN\", \"USDC\") нет"), "{reason}");
+        assert!(reason.contains("пары (\"bsc_dex\", \"XCOIN\", \"USDC\") нет") && !reason.contains("следующая валюта"), "{reason}");
     });
 }
 

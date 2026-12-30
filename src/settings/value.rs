@@ -2,7 +2,7 @@
 //! Что делает: проверка значения настройки по её типу, ограничению, вариантам и верхней границе.
 //! Область значения (Scope) — в settings/scope.rs, здесь переэкспортируется для старых путей.
 //! Кто вызывает: settings/store.rs при каждой записи; api/settings.rs (разбор области из запроса).
-//! От чего зависит: settings/schema.rs, settings/scope.rs, settings/venue_quotes.rs, rust_decimal, reqwest::Url, alloy-primitives.
+//! От чего зависит: settings/schema.rs, settings/scope.rs, rust_decimal, reqwest::Url, alloy-primitives.
 //! Адреса (Kind::Url): https/wss — любой хост; http/ws — только адрес-петля (решение 121, часть A1).
 //! Настройки: нет.
 
@@ -55,10 +55,6 @@ pub fn validate(def: &SettingDef, scope: &Scope, value: &Value) -> Result<Value,
         // Решение 561: строки ТИКЕР=ЧИСЛО с точным 1/ЧИСЛО (settings/ticker_units.rs).
         super::ticker_units::NAME => return super::ticker_units::validate(value),
         _ => {}
-    }
-    // Решение 770: список валют биржи и строки «ТИКЕР число».
-    if let Some(checked) = super::venue_quotes::validate(def.name, value) {
-        return checked;
     }
     match def.kind {
         Kind::Decimal => {

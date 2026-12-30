@@ -48,13 +48,11 @@ pub async fn trade(
         Some(p) => p,
         None => order_rules::ready(ctx, symbols, &req).await?,
     };
-    crate::venues::own_id::unchanged(&req, p.qty).map_err(|e| ctx.tag(e))?;
-    let pending = super::resolve::pending(&p, chrono::Utc::now().timestamp(), &req.cash);
+    let pending = super::resolve::pending(&p, chrono::Utc::now().timestamp());
     let path = "/spot/orders/create";
     let placed = rest::signed(ctx, Method::PUT, path, p.query.clone(), None, Op::Trade).await;
     match placed {
-        // Решение 770: отказ в bizError — тем же правилом, что отказ в code ниже.
-        Ok(d) => accepted(&d).map_err(|e| crate::venues::own_id::refused(e, &req))?,
+        Ok(d) => accepted(&d)?,
         // Ордер мог быть принят — ищем по своему clOrdID (settle); не найден — OutcomeUnknown оттуда же.
         Err(e) if e.code == ErrorCode::OutcomeUnknown => {
             let m = format!(
@@ -63,7 +61,7 @@ pub async fn trade(
             );
             ctx.log(Level::Warn, "venue.trade", m).await;
         }
-        Err(e) => return Err(crate::venues::own_id::refused(e, &req)),
+        Err(e) => return Err(e),
     }
     let state = match order_state::settle(ctx, &p).await {
         Ok(s) => s,
@@ -89,16 +87,4 @@ pub fn accepted(data: &Value) -> Result<(), GatewayError> {
         Op::Trade,
         &data.to_string(),
     ))
-}
-
-/// Решение 770: ордер обмена до отправки — те же правила и округление, что у trade; ордера нет. Возвращает: запрос со своим ID для trade и «чем найти» для
-/// базы. Ошибки: как у проверки ордера — ордер не ставился.
-pub async fn prepare(
-    ctx: &Ctx,
-    symbols: &Symbols,
-    req: TradeRequest,
-) -> GatewayResult<(TradeRequest, crate::gateway::pending::PendingRef)> {
-    let p = order_rules::ready(ctx, symbols, &req).await?;
-    let found = super::resolve::pending(&p, chrono::Utc::now().timestamp(), &req.cash);
-    Ok(crate::venues::own_id::prepared(req, found))
 }

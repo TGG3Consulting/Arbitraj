@@ -11,23 +11,21 @@
 //! version — «when the request version number is consistent with the response content version, the list will not be
 //! returned»; перечень состояний пары — publicModule.md «Symbol state»: ONLINE, OFFLINE, DELISTED.
 
+use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 
-use crate::core::types::{Cash, Pair};
-use crate::gateway::by_pair::{ByPair, Skipped, name};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::SpotPairState;
 use crate::gateway::symbols_quote::LoadedQuote;
-use crate::storage::journal::Level;
 
 use super::ctx::{Ctx, ID};
 pub use super::range::Range;
 use super::rest;
-use super::symbols_parse::parse_all;
+use super::symbols_parse::parse_list;
 
 /// Состояния пары из перечня publicModule.md по порядку; код — номер в перечне (ONLINE = 1). Это перечень
 /// документации, не настройка.
@@ -90,17 +88,16 @@ impl SymbolRules {
 /// Справочник и его версия, когда получен (для срока — Instant, для ядра — время UTC).
 #[derive(Default)]
 struct State {
-    map: Arc<ByPair<SymbolRules>>,
+    map: Arc<HashMap<String, SymbolRules>>,
     version: Option<String>,
     loaded: Option<(Instant, DateTime<Utc>)>,
 }
 
-/// Справочник пар (ключ — тикер ядра и валюта пары, решение 770). Дешёво клонируется.
+/// Справочник пар (ключ — тикер ядра). Дешёво клонируется.
 #[derive(Clone, Default)]
 pub struct Symbols {
     st: Arc<RwLock<State>>,
-    skipped: Skipped,
-    /// Решения 542, 770: валюты, с которыми справочник загружен и которые нужны ядру (gateway/symbols_quote.rs).
+    /// Решение 542: валюта, с которой справочник загружен (gateway/symbols_quote.rs).
     pub quote: LoadedQuote,
 }
 
@@ -111,13 +108,13 @@ pub fn unchanged_empty(n: usize, got: &Option<String>, had: &Option<String>) -> 
 }
 
 impl Symbols {
-    /// Загружает пары к основной валюте биржи и к валютам, нужным ядру (решение 770), — с версией прежнего ответа. Возвращает: число пар.
-    /// Ошибки: связь, ответ XT, настройки. Неразборчивые пары к другим валютам — в журнал (при изменении списка).
+    /// Загружает пары с котируемой монетой venue.quote_asset (с версией прежнего ответа). Возвращает: число пар.
+    /// Ошибки: связь, ответ XT, настройки.
     pub async fn refresh(&self, ctx: &Ctx) -> GatewayResult<usize> {
-        let quotes = self.quote.needed(&ctx.quote_asset()?);
-        // Решения 542, 770: версия — только к справочнику, в котором есть все эти валюты. Версия у XT — всего ответа, не пар одной
-        // валюты: после смены валют с прежней версией XT списка не пришлёт, и остались бы пары прежних.
-        let same = self.quote.holds(&quotes);
+        let quote = ctx.text("venue.quote_asset")?;
+        let same = self.quote.is(&quote);
+        // Решение 542: версия — только к справочнику этой же валюты. Версия у XT — всего ответа, не пар одной валюты:
+        // после смены venue.quote_asset с прежней версией XT списка не пришлёт, и остались бы пары прежней валюты.
         let version = self
             .st
             .read()
@@ -128,8 +125,8 @@ impl Symbols {
         let p = version.map(|v| vec![("version", v)]).unwrap_or_default();
         let data = rest::public_heavy(ctx, "/v4/public/symbol", p).await?;
         let c = ctx.clone();
-        let q = quotes.clone();
-        let (version, map, skipped) = tokio::task::spawn_blocking(move || parse_all(&data, &q))
+        let q = quote.clone();
+        let parsed = tokio::task::spawn_blocking(move || parse_list(&data, &q))
             .await
             .map_err(|e| {
                 c.tag(GatewayError::new(
@@ -138,43 +135,37 @@ impl Symbols {
                     format!("разбор /v4/public/symbol прерван: {e}"),
                 ))
             })??;
-        let (n, fresh) = {
-            let mut st = self.st.write().unwrap_or_else(|p| p.into_inner());
-            // 06.11.2026 (живой бот, 21:05:55): ответ с той же версией дал «нет пары ONLINE» у всех 282 монет — XT прислал
-            // пустой список symbols, а не убрал поле. Документация («the list will not be returned») не говорит, как именно.
-            // Пустой список при той же версии, что у прежнего справочника, — «без изменений», как отсутствие поля.
-            let map = map.filter(|m| !(same && unchanged_empty(m.len(), &version, &st.version)));
-            let fresh = map.is_some();
-            match map {
-                Some(map) => st.map = Arc::new(map),
-                // Список не прислан (или пуст при той же версии): прежний справочник верен. Его ещё не было или в нём нет нужной
-                // валюты (решения 542, 770: прежний не годится) — ошибка, метка валют прежняя (rules — «перечитывается»).
-                None if st.loaded.is_some() && same => {}
-                None => {
-                    return Err(super::errors::bad(
-                        "справочник пар без списка symbols при первом запросе или после смены venue.quote_asset",
-                        "",
-                    ));
-                }
-            }
-            st.version = version;
-            st.loaded = Some((Instant::now(), Utc::now()));
-            (st.map.len(), fresh)
-        };
-        // Список не прислан — в справочнике прежние валюты, метка прежняя.
-        if fresh {
-            self.quote.set_all(quotes.into_iter().map(|(_, q)| q).collect());
-            if let Some(m) = self.skipped.news(&skipped) {
-                let _ = ctx.journal.write(Level::Warn, "venue.symbols", Some(ID), m, None).await;
+        let mut st = self.st.write().unwrap_or_else(|p| p.into_inner());
+        // 06.11.2026 (живой бот, 21:05:55): ответ с той же версией дал «нет пары ONLINE» у всех 282 монет — XT прислал
+        // пустой список symbols, а не убрал поле. Документация («the list will not be returned») не говорит, как именно.
+        // Пустой список при той же версии, что у прежнего справочника, — «без изменений», как отсутствие поля.
+        let map = parsed
+            .map
+            .filter(|m| !(same && unchanged_empty(m.len(), &parsed.version, &st.version)));
+        match map {
+            Some(map) => st.map = Arc::new(map),
+            // Список не прислан (или пуст при той же версии): прежний справочник верен. Его ещё не было или он другой
+            // валюты (решение 542: прежний не годится) — ошибка, метка валюты прежняя (get — «перечитывается»).
+            None if st.loaded.is_some() && same => {}
+            None => {
+                return Err(super::errors::bad(
+                    "справочник пар без списка symbols при первом запросе или после смены venue.quote_asset",
+                    "",
+                ));
             }
         }
+        st.version = parsed.version;
+        st.loaded = Some((Instant::now(), Utc::now()));
+        let n = st.map.len();
+        drop(st);
+        self.quote.set(&quote);
         Ok(n)
     }
 
-    /// Ставит разобранный справочник (тесты на записанных ответах); карта по одному тикеру — пары к основной валюте. Ошибок нет.
-    pub fn load(&self, map: impl Into<ByPair<SymbolRules>>, at: DateTime<Utc>) {
+    /// Ставит разобранный справочник (тесты на записанных ответах). Ошибок нет.
+    pub fn load(&self, map: HashMap<String, SymbolRules>, at: DateTime<Utc>) {
         let mut st = self.st.write().unwrap_or_else(|p| p.into_inner());
-        st.map = Arc::new(map.into());
+        st.map = Arc::new(map);
         st.loaded = Some((Instant::now(), at));
     }
 
@@ -187,30 +178,21 @@ impl Symbols {
             .map(|(_, at)| at)
     }
 
-    /// Перечитывает справочник, если он не загружен, старше venue.symbols_refresh_s, загружен для другой
-    /// venue.quote_asset (решение 542 — сразу, не по сроку) или без валюты, нужной ядру. Ошибки: как у refresh.
+    /// Перечитывает справочник, если он не загружен, старше venue.symbols_refresh_s или загружен для другой
+    /// venue.quote_asset (решение 542 — сразу, не по сроку). Ошибки: как у refresh.
     pub async fn ensure_fresh(&self, ctx: &Ctx) -> GatewayResult<()> {
-        self.reread_if(ctx, self.quote.stale(&ctx.settings, ID)).await
-    }
-
-    /// То же перед ордером и коридором пары: нужна свежесть справочника и валюта этой пары. Нехватка другой валюты ордер не задерживает —
-    /// её дочитает подписка (решение 770). Ошибки: как у refresh.
-    pub async fn ensure_pair(&self, ctx: &Ctx, cash: &Cash) -> GatewayResult<()> {
-        self.reread_if(ctx, self.quote.check_pair(&ctx.settings, ID, cash).is_err()).await
-    }
-
-    /// Перечитывает, если справочник чужой (`foreign`), не загружен или старше срока. Ошибки: как у refresh.
-    async fn reread_if(&self, ctx: &Ctx, foreign: bool) -> GatewayResult<()> {
         let max_age = Duration::from_secs(ctx.int("venue.symbols_refresh_s")?);
         let loaded = self.st.read().unwrap_or_else(|p| p.into_inner()).loaded;
-        if foreign || loaded.is_none_or(|(at, _)| at.elapsed() >= max_age) {
+        if loaded.is_none_or(|(at, _)| at.elapsed() >= max_age)
+            || self.quote.stale(&ctx.settings, ID)
+        {
             self.refresh(ctx).await?;
         }
         Ok(())
     }
 
     /// Справочник целиком (указатель, без копии). Ошибок нет.
-    fn all(&self) -> Arc<ByPair<SymbolRules>> {
+    fn all(&self) -> Arc<HashMap<String, SymbolRules>> {
         self.st
             .read()
             .unwrap_or_else(|p| p.into_inner())
@@ -218,35 +200,30 @@ impl Symbols {
             .clone()
     }
 
-    /// Правила пары: тикер монеты и валюта пары (решение 770). Ошибка BadResponse — такой пары у XT нет.
+    /// Правила пары по тикеру. Ошибка BadResponse — такой пары у XT нет.
     /// Решение 542: справочник загружен для другой venue.quote_asset — StaleData «перечитывается», правил нет.
-    pub fn rules(&self, ctx: &Ctx, ticker: &str, cash: &Cash) -> GatewayResult<SymbolRules> {
-        self.quote.check_pair(&ctx.settings, ID, cash)?;
-        self.all().get(ticker, cash).cloned().ok_or_else(|| {
+    pub fn get(&self, ctx: &Ctx, ticker: &str) -> GatewayResult<SymbolRules> {
+        self.quote.check(&ctx.settings, ID)?;
+        self.all().get(ticker).cloned().ok_or_else(|| {
             ctx.tag(GatewayError::new(
                 ErrorCode::BadResponse,
                 None,
-                format!("Пары {} нет в справочнике XT", name(ticker, cash)),
+                format!("Пары {ticker} нет в справочнике XT"),
             ))
         })
     }
 
-    /// Правила пары к основной валюте по тикеру. Ошибки: как у rules.
-    pub fn get(&self, ctx: &Ctx, ticker: &str) -> GatewayResult<SymbolRules> {
-        self.rules(ctx, ticker, &Cash::Base)
+    /// Ставка тейкера пары (takerFeeRate). None — пары нет или ставки нет. Ошибок нет.
+    pub fn taker_fee(&self, ticker: &str) -> Option<Decimal> {
+        self.all().get(ticker).and_then(|r| r.taker_fee)
     }
 
-    /// Ставка тейкера пары (takerFeeRate) — у каждой пары монеты своя (решение 770). None — пары нет или ставки нет. Ошибок нет.
-    pub fn taker_fee(&self, on: &Pair) -> Option<Decimal> {
-        self.all().get(&on.ticker, on.cash()).and_then(|r| r.taker_fee)
-    }
-
-    /// Состояние пары монеты для ядра (MarketEvent::SpotPairs). Принимает: пару, timeInForce из настройки
+    /// Состояние пары монеты для ядра (MarketEvent::SpotPairs). Принимает: тикер, timeInForce из настройки
     /// venue.order_time_in_force (None — не задан) — для признака «XT не примет наш ордер» (решение 254,
     /// order_rules::order_block). None — пары нет. Ошибок нет.
-    pub fn state(&self, on: &Pair, tif: Option<&str>) -> Option<SpotPairState> {
-        self.all().get(&on.ticker, on.cash()).map(|r| SpotPairState {
-            ticker: on.ticker.clone(),
+    pub fn state(&self, ticker: &str, tif: Option<&str>) -> Option<SpotPairState> {
+        self.all().get(ticker).map(|r| SpotPairState {
+            ticker: ticker.to_string(),
             status: r.status,
             online: r.status == STATE_ONLINE,
             api_buy: r.api_buy,
@@ -261,13 +238,12 @@ impl Symbols {
             // — данные), но опорная цена («latest transaction price») ответом ticker/price документацией не
             // подтверждена; до живой записи (docs/TASKS.md) не гадаем, поведение как до решения 392.
             price_band: None,
-            cash: on.cash().clone(),
         })
     }
 
     /// Символ XT пары монеты. None — пары нет. Ошибок нет.
-    pub fn symbol_of(&self, on: &Pair) -> Option<String> {
-        self.all().get(&on.ticker, on.cash()).map(|r| r.symbol.clone())
+    pub fn symbol_of(&self, ticker: &str) -> Option<String> {
+        self.all().get(ticker).map(|r| r.symbol.clone())
     }
 }
 

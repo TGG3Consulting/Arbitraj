@@ -35,8 +35,7 @@ use super::super::exec::tip_gate;
 use super::super::pools::depth_key::Prep;
 use super::super::pools::registry::{Entry, Registry};
 use super::super::pools::v4_native_gate::Gate;
-pub use super::pool_role::Role;
-pub use super::select_gate::{usable_via, usable_via_role, usable_via_with};
+pub use super::select_gate::{usable_via, usable_via_with};
 use super::super::tokens::Tokens;
 use super::Quoting;
 use super::hook_curve::HookCurve;
@@ -52,7 +51,7 @@ pub struct Usable {
     /// наибольшее по лесенке стороны (верхняя оценка там, где сумма неизвестна); у шага пути (quote/path.rs Hop) —
     /// влияние, применённое на его входе (quote/direct.rs, quote/route_calc.rs: hook.pct_at / hook.settle).
     pub hook_pct: Decimal,
-    /// Налог обмена на эту сторону (оба конца пула, решение 750) ИМЕННО в этом пуле, % (решение 146, PoolFacts.taxes): покупка —
+    /// Налог монеты пула (Entry.coin) на эту сторону ИМЕННО в этом пуле, % (решение 146, PoolFacts.taxes): покупка —
     /// налог покупки, продажа — налог продажи. Котировка берёт его на шаге монеты (quote/route_calc.rs coin_keep,
     /// quote/steps.rs, quote/direct.rs calc).
     pub tax_pct: Decimal,
@@ -81,19 +80,6 @@ pub fn usable_with(
     usdt_decimals: u8,
     prep: Option<&Prep>,
 ) -> Result<Usable, String> {
-    usable_role(q, e, side, usdt_decimals, prep, Role::Whole)
-}
-
-/// Решение 750: то же, что usable_with, с ролью пула в сделке (quote/pool_role.rs): `side` — сторона пула, пороги входа — по роли.
-/// Принимает и возвращает: как usable_with. Ошибки: как usable_with.
-pub fn usable_role(
-    q: &Quoting,
-    e: &Entry,
-    side: Side,
-    usdt_decimals: u8,
-    prep: Option<&Prep>,
-    role: Role,
-) -> Result<Usable, String> {
     let (ctx, checks) = (&q.ctx, &q.checks);
     // Решение 583 (F, Н8): статический допуск — общий с отбором кругов (quote/select_static.rs, quote/cycle_grade.rs);
     // порядок и тексты прежние: недостоверный, пустой; предел газа Solidly; спит; …; DEX, Infinity Stable, banned, крючок.
@@ -113,13 +99,12 @@ pub fn usable_role(
     // Спящий пул (при ws слушается только добавление ликвидности — состояние может быть старым) — не котируется;
     // глубину не посчитать (не задана настройка, нет курса) — как раньше, причина.
     super::select_static::sleep(e)?;
-    // Решение 770: глубина — в расчётной монете площадки и при продаже за другую валюту.
     let shallow = deep_side_with(
         ctx,
         &q.reg,
-        q.tokens.home(),
+        &q.tokens,
         e,
-        q.tokens.home_dec(ctx, usdt_decimals)?,
+        usdt_decimals,
         Need::Side(side),
         prep,
     )?;
@@ -139,7 +124,7 @@ pub fn usable_role(
     // проверок DEX и banned — без смены поведения (чтение без побочных действий).
     let facts: std::sync::Arc<PoolFacts> = checks.pool_arc(&e.pool.reference);
     // DEX подключена и вид не менялся, Infinity Stable, banned, крючок — quote/select_static.rs tail (порядок прежний).
-    let (hook_pct, hook) = super::select_static::tail(ctx, e, &facts, side, role)?;
+    let (hook_pct, hook) = super::select_static::tail(ctx, e, &facts, side)?;
     // Сверка с квотером обязательна для всех пулов, с крючком тоже (check/quoter_cycle.rs), — своей стороны
     // (решение 73: стороны сверяются независимо).
     match facts.quoter.side(side) {
@@ -160,7 +145,7 @@ pub fn usable_role(
         Side::Sell => facts.gas_sell,
     }
     .ok_or("газ обмена не измерен пробным обменом")?;
-    let tax_pct = super::pool_tax::usable(ctx, &facts, side, role)?;
+    let tax_pct = super::pool_tax::usable(ctx, &facts, side)?;
     Ok(Usable {
         one_share_only:facts.taxes.as_ref().is_some_and(|t|t.one_share_only),
         gas,

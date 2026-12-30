@@ -16,7 +16,6 @@
 //! cpu::run (работа под quote_timing::timed — этапы в потоке счёта), после работы (газ разрешений, обёртки, чаевые);
 //! запись dex.quote_timing — после хвоста (priced_at — прежнее тело priced, порядок шагов и ошибок тот же). Не задана /
 //! нет — пустой Outer: часов нет, timed без замера.
-//! Решение 770: продажа за валюту R (venue_sell_for.rs) идёт этим же путём: usdt() и подпись — её, глубина и граф — в расчётной монете площадки.
 //! Кто вызывает: mod.rs (контракт quote).
 //! От чего зависит: quote/direct.rs, quote/smart_quote.rs, quote/costs.rs, quote/gas.rs, check/state.rs,
 //! pools/registry.rs, tokens.rs, node/heads.rs, wallet/approve.rs, send/mod.rs (минимум газа и чаевые каналов),
@@ -165,7 +164,6 @@ pub mod hook_code_gate;
 pub mod hook_curve;
 pub mod hook_rule;
 pub mod hook_settle;
-pub mod mid_gate;
 pub mod mixed_quoter;
 pub mod mixed_quoter_calls;
 mod nami_routes;
@@ -180,7 +178,6 @@ pub mod pmm_ladder;
 pub mod pool_after;
 pub mod cl_after;
 pub mod pool_quote;
-pub mod pool_role;
 pub mod pool_tax;
 pub mod probe_quote;
 pub mod quote_timing;
@@ -352,8 +349,7 @@ impl Quoting {
         let out = super::node::kept_read::scope(work).await;
         // Итог — замыкание: без замера Outcome не строится (решение 312).
         tm.finish(|| Outcome::of(&out));
-        // Решение 770: продажа за другую валюту сети — цена подписана ею.
-        out.map(|q| self.tokens.marked(q))
+        out
     }
 
     /// Тело priced под замером `tm` (решение 312: только часы вокруг шагов). Принимает и ошибки: как priced.
@@ -402,7 +398,7 @@ impl Quoting {
             .await?
             .max(super::send::planned_floor(ctx)?);
         tm.add(Part::Gas, t);
-        let usdt_ticker = self.tokens.cash_label(ctx)?;
+        let usdt_ticker = ctx.text("venue.quote_asset")?;
         // Выбор маршрута — счёт CPU: вне рабочих потоков tokio (quote/cpu.rs, решение 129 часть 2), срок расчёта
         // ядра срабатывает вовремя. Логика выбора — quote/routing.rs (перенесена без изменений).
         let ambient_stamp=self.heads.ambient_stamp();

@@ -122,7 +122,6 @@ pub(super) async fn commit(core: &Core, date: NaiveDate, mut book: Book) -> Trip
         r.day.result_usd = book.final_usd + prov;
         r.day.provisional = book.provisional.clone();
         r.day.unpriced = book.unpriced.clone();
-        r.day.waits_k = book.waits_k.clone();
         r.day.limit_reset = book.limit_reset.clone();
         r.day.net_resets = book.net_resets.clone();
         r.day.pairs = pairs;

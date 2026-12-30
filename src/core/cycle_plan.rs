@@ -63,8 +63,6 @@ pub fn direction(core: &Core, c: &DexCycle) -> Result<Direction, String> {
         },
         buy_on: c.venue.clone(),
         sell_on: c.venue.clone(),
-        buy_cash: crate::core::types::Cash::Base,
-        sell_cash: crate::core::types::Cash::Base,
     })
 }
 

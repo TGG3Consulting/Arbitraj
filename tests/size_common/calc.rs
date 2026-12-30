@@ -26,8 +26,6 @@ pub fn direction() -> Direction {
         },
         buy_on: VenueId("bingx".into()),
         sell_on: VenueId("bsc_dex".into()),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     }
 }
 
@@ -45,8 +43,6 @@ fn quote(venue: &str, side: Side, qty: Decimal, avg: Decimal) -> Quote {
         signal_route: None,
         pick: None,
         at: Utc::now(),
-        cash: arb::core::types::Cash::Base,
-        raw: None,
     }
 }
 
@@ -59,7 +55,6 @@ fn deepest_ask(rec: &Rec, qty: Decimal) -> Decimal {
         asks: rec.asks.clone(),
         exchange_time: None,
         received_at: Utc::now(),
-        cash: arb::core::types::Cash::Base,
     };
     arb::gateway::frozen::deepest(&book, Side::Buy, qty).expect("глубины записи хватает")
 }
@@ -95,10 +90,9 @@ pub fn calc(rec: &Rec, qty: Decimal) -> Calc {
         at: Utc::now(),
         spend_max: spent,
         // Решение 262: худший уровень покупки — самый глубокий нужный уровень записанных asks.
-        buy_worst: arb::core::types::UnitPx::for_test(deepest_ask(rec, qty)),
+        buy_worst: deepest_ask(rec, qty),
         buy_band: false,
         spend_fee: Decimal::ZERO,
         size: None,
-        cash: None,
     }
 }

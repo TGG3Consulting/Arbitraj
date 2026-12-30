@@ -7,7 +7,7 @@
 use alloy_primitives::Address;
 
 use crate::core::types::{
-    Cash, CoinCheck, ExitGap, PoolCheck, PoolRef, SendChannelStats, VenueId, WalletQueue,
+    CoinCheck, ExitGap, PoolCheck, PoolRef, SendChannelStats, VenueId, WalletQueue,
     WalletQueueState,
 };
 
@@ -21,8 +21,6 @@ pub enum Touched {
         first: bool,
         received_at: chrono::DateTime<chrono::Utc>,
         exchange_time: Option<chrono::DateTime<chrono::Utc>>,
-        /// Валюта пары (решение 770).
-        cash: Cash,
     },
     /// Новое состояние пула. `first` — пул встречен впервые. `pool` — какой пул (решение 245: пулы маршрута сделки).
     /// `block` — номер блока состояния (Pool.block; решение 322 — в запись core.signal_hold).

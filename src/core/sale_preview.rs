@@ -2,7 +2,7 @@
 use rust_decimal::Decimal;
 
 use super::{deal::Deal, engine::Core, manual_price, manual_price_exec, sale_price};
-use crate::core::types::{ManualAction, Side};
+use crate::core::types::ManualAction;
 use crate::notify::human;
 
 impl ManualAction {
@@ -18,7 +18,7 @@ impl ManualAction {
     }
 }
 
-/// A direct CEX snapshot only for a user-requested preview. No changes to the shared order cache. Решение 751: мало — самый полный.
+/// A direct CEX snapshot only for a user-requested preview. No changes to the shared order cache.
 pub(super) async fn rest_book(
     core: &Core,
     deal: &Deal,
@@ -35,16 +35,15 @@ pub(super) async fn rest_book(
         .map_err(|e| e.message)?;
     let asset = super::venue_ticker::on_venue(core, deal.held_asset(), &deal.at);
     // Решение 513: нет локальной предпосылки (ставки комиссии пары) — HTTP не отправляется.
-    let ask = super::ask::Ask::of_coin(adapter.as_ref(), asset, &crate::core::types::Cash::Base, None);
-    ask.rest_ready()
+    adapter
+        .rest_book_prerequisite(&asset)
         .map_err(|e| format!("REST-стакан не запрошен: {}", e.message))?;
     let snap = crate::gateway::patience::exec_scope(
-        ask.rest_view(Side::Sell),
+        adapter.quote_rest(&asset, crate::core::types::Side::Sell),
     )
     .await
     .map_err(|e| e.message)?;
-    let first = super::exec_book::Book { snap, rest: true };
-    Ok(Some(super::deep_book::enough(core, &deal.at, deal.held_asset(), &crate::core::types::Cash::Base, deal.qty, first, true).await))
+    Ok(Some(super::exec_book::Book { snap, rest: true }))
 }
 
 /// Что делает: решение 661 — сколько из q монет уйдёт дешевле цены покупки (E из sell_rest.rs, после комиссии продажи).
@@ -59,13 +58,12 @@ pub(super) async fn below_cost(
     let super::sell_rest::Cost::Per(e) = super::sell_rest::cost(core, deal) else {
         return None;
     };
-    let quote = book.snap.price(q).await.ok()?;
+    let quote = book.snap.quote(q).await.ok()?;
     let k = super::sell_split::share(core, deal, &quote)?;
-    let bids = book.snap.unit()?;
-    let levels = bids.rows(Side::Sell);
+    let levels = &book.snap.book()?.bids;
     let all = quote.fillable_qty.min(q);
     let (got, _, _) = super::sell_split::walk(levels, q, e / k);
-    let sum = |x: Decimal| bids.walk(Side::Sell, x).1 * k;
+    let sum = |x: Decimal| crate::gateway::frozen::walk(levels, x).1 * k;
     (got < all).then(|| (all - got, sum(all) - sum(got), e))
 }
 
@@ -104,7 +102,6 @@ impl Core {
             Some(b) => tail_text(self, &position, qty, b).await,
             None => None,
         };
-        let last = book.as_ref().and_then(|b| super::deep_book_text::last_row(b, qty)); // Решение 751.
         let value = manual_price::scenario(
             self,
             &position,
@@ -126,15 +123,14 @@ impl Core {
             "до возможного возврата выручки"
         };
         Ok(format!(
-            "Если продать {} {} здесь ({}) {}: {}{}. {}{}",
+            "Если продать {} {} здесь ({}) {}: {}{}. {}",
             qty.normalize(),
             position.direction.asset.ticker,
             position.at.0,
             settlement,
             human::signed_usd(value),
             tail.map_or(String::new(), |t| format!(" ({t})")),
-            pnl_text(&position, value, prior_cash),
-            last.map_or(String::new(), |t| format!(". {t}"))
+            pnl_text(&position, value, prior_cash)
         ))
     }
 }

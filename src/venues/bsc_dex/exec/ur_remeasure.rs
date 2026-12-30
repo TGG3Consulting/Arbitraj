@@ -72,7 +72,7 @@ pub async fn check(
             account,
             deal: req.deal_id.clone(),
         });
-        env.wake.sale(a, req.route.as_ref(), by); // решение 750: и монеты перевёрнутых пулов маршрута
+        env.wake.coins_by(&[a], by);
         let msg = format!(
             "{} {}: откат продажи выхода «мало на выходе» ({name}) — монета в перепроверку налогов (решения 247 п. Б, 248); общие — кошельком «Пробы», для продажи сделки — кошельком сделки «{}»",
             req.deal_id,
@@ -153,7 +153,7 @@ pub async fn measure(
         return Err(add(orig, "пере-замер: выход не число"));
     };
     let seen = req.remeasure.as_ref().and_then(|r| r.tax_seen_pct);
-    let unit = exit_gap::sold_in(ctx, req);
+    let unit = super::super::place_label::quote(ctx);
     let (bound, head) = bound_text_in(exp, real, seen, &unit);
     // Решения 248, 609, 614: граница по замеру и налог той же пробы — ядру (закрыть ли монету для входа).
     let tax = reads.and_then(|r| r.tax(&res[n + 1..e], exec, &res[e + 2..]));

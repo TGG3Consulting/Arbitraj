@@ -30,7 +30,7 @@ use super::registry_build::{Networks, Part};
 pub fn build(
     core: &Core,
     venues: &[(VenueId, VenueKind)],
-    quote: &HashMap<VenueId, super::quotes::Quotes>,
+    quote: &HashMap<VenueId, String>,
     bsc_network: &HashMap<VenueId, String>,
     usdt: Option<alloy_primitives::Address>,
     nets: &Networks,

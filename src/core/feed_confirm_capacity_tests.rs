@@ -17,7 +17,6 @@ use std::collections::{HashMap, HashSet};
 
 use super::feed_confirm::{QuietCfg, apply};
 use super::feed_watch_logic::{Action, Cfg, State, decide};
-use crate::core::types::{Cash, Pair};
 use crate::gateway::feed_health::{BookVersion, ConnHealth, FeedHealth, PairHealth};
 
 /// Шаг прохода (мс) — секунда (feed_watch.rs SECOND_MS при подтверждении).
@@ -60,7 +59,7 @@ fn snap(now: i64, pairs: &[(String, i64)]) -> FeedHealth {
             pairs: pairs
                 .iter()
                 .map(|(t, l)| PairHealth {
-                    pair: Pair::for_test_coin(t),
+                    ticker: t.clone(),
                     last_ms: Some(*l),
                     since_ms: 0,
                     last_id: Some(1),
@@ -85,7 +84,7 @@ fn run(per_s: i64, n: usize, hot_last: Option<i64>, steady: i64, to: i64) -> Run
     let c = gate(per_s);
     let mut st = State::default();
     if hot_last.is_some() {
-        st.needed = HashSet::from([("HOT".to_string(), Cash::Base)]);
+        st.needed = HashSet::from(["HOT".to_string()]);
     }
     let none = HashMap::new();
     let quiet: Vec<String> = (0..n).map(|i| format!("Q{i}")).collect();
@@ -103,7 +102,7 @@ fn run(per_s: i64, n: usize, hot_last: Option<i64>, steady: i64, to: i64) -> Run
         let checks: Vec<String> = decide(&snap(t, &pairs(t)), t, &c, &none, &mut st)
             .into_iter()
             .filter_map(|a| match a {
-                Action::Check { pair, .. } => Some(pair.ticker.clone()),
+                Action::Check { ticker, .. } => Some(ticker),
                 _ => None,
             })
             .collect();
@@ -116,12 +115,12 @@ fn run(per_s: i64, n: usize, hot_last: Option<i64>, steady: i64, to: i64) -> Run
                         id: Some(1),
                         ..Default::default()
                     });
-                    for a in apply(&h, "m1", &Pair::for_test_coin(tk), r, t, x, &c, &mut st) {
+                    for a in apply(&h, "m1", tk, r, t, x, &c, &mut st) {
                         if let Action::Confirmed {
-                            pair, until_ms, ..
+                            ticker, until_ms, ..
                         } = a
                         {
-                            until.insert(pair.ticker.clone(), until_ms);
+                            until.insert(ticker, until_ms);
                         }
                     }
                 }
@@ -202,7 +201,7 @@ fn pause_or_slow_pass_never_stretches_confirmation() {
             id: Some(1),
             ..Default::default()
         });
-        let a = apply(&h, "m1", &Pair::for_test_coin("A"), r, 40_000, 40_100, &c, &mut st);
+        let a = apply(&h, "m1", "A", r, 40_000, 40_100, &c, &mut st);
         let [Action::Confirmed { until_ms, .. }] = &a[..] else {
             panic!("{a:?}");
         };
@@ -215,7 +214,7 @@ fn pause_or_slow_pass_never_stretches_confirmation() {
         id: Some(1),
         ..Default::default()
     });
-    let a = apply(&h, "m1", &Pair::for_test_coin("A"), r, 40_000, 40_100, &c, &mut st);
+    let a = apply(&h, "m1", "A", r, 40_000, 40_100, &c, &mut st);
     assert!(
         matches!(
             &a[..],
@@ -267,7 +266,7 @@ fn spare_newer_book_resubscribes_like_plain() {
         id: Some(2),
         ..Default::default()
     });
-    let a = apply(&h(43_100), "m1", &Pair::for_test_coin("X"), r, 43_000, 43_100, &c, &mut st);
+    let a = apply(&h(43_100), "m1", "X", r, 43_000, 43_100, &c, &mut st);
     assert!(
         matches!(
             &a[..],

@@ -10,8 +10,7 @@
 //! монете), minSz («sz ≥ minSz AND sz is a multiple of lotSz»), maxLmtSz («The maximum order quantity of a single limit
 //! order»; спот — базовая монета), maxLmtAmt («Max USD amount for a single limit order» — в USD, не в USDT: правилами не
 //! сверяется, отказ даст биржа), state (live, suspend, preopen, test «can't be traded», rebase «can't be traded during
-//! rebasing», post_only «only post-only orders are accepted»), ruleType (normal, pre_market), groupId («Instrument trading
-//! fee group ID … instType and groupId should be used together to determine a trading fee group» — ставка пары, fees.rs). Минимальной суммы ордера в
+//! rebasing», post_only «only post-only orders are accepted»), ruleType (normal, pre_market). Минимальной суммы ордера в
 //! справочнике нет — есть код 51020 «Your order should meet or exceed the minimum order amount» (отказ биржи).
 
 use std::collections::HashMap;
@@ -50,25 +49,6 @@ pub fn parse_list(
         }
     }
     Ok((map, skipped))
-}
-
-/// Что известно о паре ответа и без её правил.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Listed {
-    /// «state/ruleType», правило то же, что у parse.
-    pub state: String,
-    /// groupId — группа ставок комиссии (fees.rs). None — в ответе нет.
-    pub group: Option<String>,
-}
-
-/// instId → состояние и группа ставок всех пар ответа, в любой валюте (решение 770). Пара без instId или state — пропуск. Ошибок нет.
-pub fn listed(data: &Value) -> HashMap<String, Listed> {
-    let one = |s: &Value| {
-        let rule = num::text_opt(s, "ruleType").unwrap_or_else(|| "normal".into());
-        let state = format!("{}/{rule}", num::text_opt(s, "state")?);
-        Some((num::text_opt(s, "instId")?, Listed { state, group: num::text_opt(s, "groupId") }))
-    };
-    data.as_array().into_iter().flatten().filter_map(one).collect()
 }
 
 /// Что делает: решение 662 — предел суммы рыночного ордера в котируемой монете. Официально (Get instruments,

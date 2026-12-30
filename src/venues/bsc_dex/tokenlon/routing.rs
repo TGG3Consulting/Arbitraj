@@ -89,9 +89,7 @@ async fn candidate(p:&Parts,asset:&Asset,side:Side,qty:Decimal,firm:bool)->Resul
     let mut q=Quote {venue:c.venue(),asset:asset.clone(),side,qty,fillable_qty:qty,
         avg_price:observed.and_then(|r|if buy {Decimal::ONE.checked_div(r)}else{Some(r)}).unwrap_or(Decimal::ZERO),
         costs:vec![Cost::new(CostKind::Gas,estimate,ticker.clone(),false)],signal_route:None,at:Utc::now(),pick:Some(super::LABEL.into()),
-        route:Some(DexRoute {mode:RouteMode::RfqIndicative,legs:vec![],block:head.number,gas_units:0,executable:false,exec_note:Some(super::LABEL.into())}),
-        cash: crate::core::types::Cash::Base,
-        raw: None,};
+        route:Some(DexRoute {mode:RouteMode::RfqIndicative,legs:vec![],block:head.number,gas_units:0,executable:false,exec_note:Some(super::LABEL.into())})};
     if !firm {return Ok((q,None));}
     c.bound().map_err(|x|e("счёт",x))?;
     let key=wallet::signer::signer(c).map_err(|x|e("ключ кошелька",x))?;

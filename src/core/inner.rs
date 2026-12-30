@@ -55,16 +55,10 @@ pub struct Inner {
     pub coins: RwLock<super::coin_book::CoinBook>,
     /// (площадка, тикер) → монета для тика стакана (решение 118, Я-9, ticker_index.rs).
     pub tickers: RwLock<super::ticker_index::TickerIndex>,
-    /// Тикеры монет незаконченных сделок, записанные в учёт (ticker_kept.rs).
-    pub deal_tickers: Mutex<super::ticker_kept::State>,
     /// Адрес USDT сети по умолчанию (решение 430; BSC) или причина, почему его нет.
     pub usdt: RwLock<Result<Address, String>>,
     /// Решение 430: адреса USDT сетей не по умолчанию (registry_chains.rs); адрес сети по умолчанию — `usdt`.
     pub usdt_other: RwLock<HashMap<crate::core::types::ChainId, Address>>,
-    /// Решение 770: адреса других валют списков бирж по сетям (registry_chains.rs cash_of). Одна валюта — пусто.
-    pub cash_addr: RwLock<super::registry_chains::CashAddr>,
-    /// Решение 770: коэффициенты K валют бирж (cash_rate.rs). Списка валют нет — пусто.
-    pub cash_rates: super::cash_rate::CashRates,
     pub blacklist: RwLock<Blacklist>,
     /// Пулы, исключённые по крючку (чтобы уведомлять только о новых).
     pub excluded_pools: Mutex<HashSet<(VenueId, String)>>,
@@ -172,8 +166,6 @@ pub struct Inner {
     /// Решение 414: пары «площадка × тип направления», у которых сейчас идёт снятие слепка баланса для лимита просадки
     /// (core/drawdown_snap.rs) — вторая задача на ту же пару не запускается. Блокировка: берётся отдельно.
     pub draw_busy: Mutex<HashSet<String>>,
-    /// Решение 770: идущие запросы остатков бирж для слепков — один на биржу (drawdown_cash.rs).
-    pub(super) draw_reads: Mutex<HashMap<VenueId, super::drawdown_cash::Reading>>,
     /// Решение 414 (повторное ревью t199): плановые затраты возврата закрываемых сейчас сделок (ID → Cur) — от итога
     /// дня до сохранения сделки в ledger::finish (core/drawdown_pending.rs). Блокировка: берётся отдельно.
     pub draw_closing: Mutex<std::collections::BTreeMap<String, super::drawdown_pending::Cur>>,
@@ -193,8 +185,6 @@ pub struct Inner {
     pub balance_sells: Mutex<HashSet<super::coin_key::CoinKey>>,
     /// Решение 176: память панели «Балансы» (биржи и кошельки DEX) — её читает Telegram (balances_cache.rs).
     pub bal_cache: super::balances_cache::Cache,
-    /// Решение 770: свободные деньги бирж со списком валют — последнее чтение (free_cash.rs).
-    pub free_cash: super::free_cash::Memory,
     /// Решение 176: идущие ручные переводы USDT по отправителю (повторное нажатие — «уже идёт»; ход — для экрана).
     pub usdt_moves: super::cash_transfer::Moves,
     /// Статистика газа по монете (gas_stats.rs).
@@ -256,8 +246,6 @@ pub struct Inner {
     pub withdraw_limit: super::withdraw_limit::State,
     /// Решение 238: снимки стакана по REST для ордера (exec_book.rs) — котировка и худшая цена видят один снимок.
     pub exec_books: super::exec_book::Cache,
-    /// Решение 751: самые полные стаканы бирж для продажи (deep_book.rs) — отдельно от exec_books.
-    pub deep_books: super::deep_book_mem::Cache,
     /// Решение 267: замер «что было выгодно, пока монета занята сделкой» — очередь теневых расчётов, отметки
     /// направлений и сводки (busy_calc.rs); при window.busy_calc = нет / не задана — пусто.
     pub busy_calc: super::busy_calc::State,
@@ -304,11 +292,8 @@ impl Inner {
             kinds: RwLock::new(kinds),
             coins: RwLock::default(),
             tickers: RwLock::default(),
-            deal_tickers: Mutex::default(),
             usdt: RwLock::new(Err("справочник бирж ещё не загружен".into())),
             usdt_other: RwLock::new(HashMap::new()),
-            cash_addr: RwLock::new(HashMap::new()),
-            cash_rates: Default::default(),
             blacklist: RwLock::default(),
             excluded_pools: Mutex::default(),
             told_blocks: Mutex::default(),
@@ -357,7 +342,6 @@ impl Inner {
             rides_live: Default::default(),
             unsettled: Mutex::default(),
             draw_busy: Mutex::default(),
-            draw_reads: Mutex::default(),
             draw_closing: Mutex::default(),
             manual_waits: Mutex::default(),
             manual_waits_live: Default::default(),
@@ -365,7 +349,6 @@ impl Inner {
             queue_wake: Notify::new(),
             balance_sells: Mutex::default(),
             bal_cache: Default::default(),
-            free_cash: super::free_cash::Memory::default(),
             usdt_moves: Default::default(),
             gas: Mutex::default(),
             alerts: Mutex::default(),
@@ -398,7 +381,6 @@ impl Inner {
             delist: Default::default(),
             withdraw_limit: Default::default(),
             exec_books: Default::default(),
-            deep_books: Default::default(),
         }
     }
 }

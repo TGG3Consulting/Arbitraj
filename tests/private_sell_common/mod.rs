@@ -25,10 +25,8 @@ use crate::private_buy_common::{Fate, Wire, coin, posts_until};
 /// Продажа выхода сделки `deal`.
 pub fn exit(env: &Env, deal: &str) -> TradeRequest {
     TradeRequest {
-        venue: env.ctx.venue(), asset: coin(0x70), side: Side::Sell, qty: Decimal::ONE, worst_price: arb::core::types::OwnPx::for_test(Decimal::ONE),
+        venue: env.ctx.venue(), asset: coin(0x70), side: Side::Sell, qty: Decimal::ONE, worst_price: Decimal::ONE,
         deal_id: deal.into(), route: None, exit_position: true, remeasure: None,
-        cash: arb::core::types::Cash::Base,
-        client_id: None,
     }
 }
 
@@ -43,7 +41,7 @@ pub async fn attempt(env: &Env, nonces: &Nonces, req: TradeRequest, tag: u8) -> 
         return result::result(&env.ctx, req, done, Address::ZERO, (Address::ZERO, Address::ZERO), (18, 18), &[]);
     }
     Ok(TradeResult {
-        filled_qty: req.qty, avg_price: req.worst_price.get(), request: req, status: TradeStatus::Filled, fees: Vec::new(),
+        filled_qty: req.qty, avg_price: req.worst_price, request: req, status: TradeStatus::Filled, fees: Vec::new(),
         venue_ref: done.chain.hash.to_string(), chain: Some(done.chain), finished_at: chrono::Utc::now(), executor: None,
     })
 }

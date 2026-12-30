@@ -30,8 +30,7 @@ use super::state::{ApiError, AppState, CHANGED_BY_UI};
 
 /// Каталог настроек и событий. Ошибок нет.
 pub async fn schema() -> Json<Value> {
-    // Решение 770: служебная отметка списка валют биржи человеку не показывается.
-    let settings: Vec<_> = catalog::all().filter(|d| d.name != crate::settings::venue_quotes::FIXED).collect();
+    let settings: Vec<_> = catalog::all().collect();
     // Решение 628: events_on — события, которые уходят, пока не выключены явно (подпись на экране «Уведомления»).
     // Решение 585: l1_unused — настройки, не используемые площадкой с dex.gas_mode = eip1559_l1 (подпись в интерфейсе).
     Json(json!({
@@ -47,7 +46,7 @@ pub async fn schema() -> Json<Value> {
 pub async fn values(State(st): State<AppState>) -> Json<Value> {
     let items: Vec<Value> = st
         .settings
-        .shown()
+        .all()
         .into_iter()
         .map(|(name, scope, value)| json!({ "name": name, "scope": scope, "value": value }))
         .collect();

@@ -20,9 +20,8 @@
 //! а не площадке; снимается сама по чистым кругам этого кошелька. Постановка паузы площадке или кошельку — отдельное
 //! короткое сообщение risk.reconcile_paused (чат «Неудачные» и «Общий»).
 //! Решение 413 (ревью t198): ждущие доли остановленные сделки биржи подтверждаются по балансу круга (credit_halted.rs).
-//! Решение 770: у биржи со списком валют «мало денег» — по каждой валюте (low_cash.rs each); без списка — как раньше.
 //! Кто вызывает: core/engine.rs (задача run).
-//! От чего зависит: engine.rs, wait.rs, free_cash.rs, reconcile_pause.rs, reconcile_wallet.rs, cash_return.rs, precheck.rs (BNB), deal.rs,
+//! От чего зависит: engine.rs, wait.rs, reconcile_pause.rs, reconcile_wallet.rs, cash_return.rs, precheck.rs (BNB), deal.rs,
 //! reconcile/ledger_alarm.rs, cash_transfer/find.rs (решение 613), reconcile_confirm.rs, reconcile_key.rs (ключ монеты: биржа — тикер, DEX — адрес; решение 211, ревью В2).
 //! Настройки: ledger.reconcile_interval_s, ledger.reconcile_confirm_rounds, alert.min_usdt (через low_cash.rs),
 //! risk.min_bnb_balance, venue.quote_asset.
@@ -169,16 +168,11 @@ async fn once(core: &Core) -> (Vec<Found>, HashSet<String>, CheckedWallets) {
         // Решение 413 (четвёртое ревью С-1, пятое): пауза «баланс не читается» — проверка по тем же счетам, по которым
         // она ставится (account_balances; отметки нет — без запроса).
         if kind == VenueKind::Cex {
-            // Решение 770 (критик П5.1, М2): те же балансы — в память свободных денег: рост остатка снимает «ждёт пополнения» и без панели, а чтение — отметку отказа биржи.
-            super::free_cash::round(core, &v, |cur| b.iter().filter(|x| x.asset == cur).map(|x| x.free).sum());
             Box::pin(super::fact_pause::recheck_venue(core, &v)).await;
         }
         all.insert(label.clone(), json!(b));
         // Решение 140: у кошелька DEX нет строки USDT — «нет данных», не 0: ни алерта, ни перегона «отдельно».
-        // Решение 770: у биржи со списком валют «мало» — по каждой; в перегон «отдельно» её деньги не идут: он копит одну валюту.
-        if kind == VenueKind::Cex && crate::settings::venue_quotes::is_set(&deps.settings, &v.0) {
-            super::low_cash::each(core, &v, &label, &b).await;
-        } else if let Ok(q) = deps.settings.text("venue.quote_asset", at)
+        if let Ok(q) = deps.settings.text("venue.quote_asset", at)
             && let Some(f) = super::low_cash::free_of(kind, &b, &q)
         {
             // Решение 530: в перегон «отдельно» — только площадки, чья расчётная валюта — валюта их сети (как accepts в

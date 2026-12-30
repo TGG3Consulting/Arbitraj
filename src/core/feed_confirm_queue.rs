@@ -37,10 +37,9 @@
 //! (State, Cfg, Action), feed_confirm.rs (CheckSt, Bucket), gateway/feed_health.rs.
 //! Настройки: значения приходят в Cfg (читает feed_watch.rs).
 
-use crate::core::types::Pair;
 use crate::gateway::feed_health::PairHealth;
 
-use super::feed_watch_logic::{Action, Cfg, Key, State};
+use super::feed_watch_logic::{Action, Cfg, State};
 
 /// Счётчики сторожа площадки с запуска (сводка журнала показывает прирост с прошлой сводки, feed_watch_log.rs).
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
@@ -78,11 +77,10 @@ pub(super) enum Kind {
     Plain,
 }
 
-/// Пара, которую пора спросить: ключ (соединение, пара), сама пара, срок ожидания, ранняя ли проверка (до порога мёртвой пары или
+/// Пара, которую пора спросить: (соединение, тикер), срок ожидания, ранняя ли проверка (до порога мёртвой пары или
 /// нужная — повторная сверка первого «книга новее» без переподписки), нужна ли торговле (приоритет, счётчики).
 pub(super) struct Want {
-    pub key: Key,
-    pub pair: Pair,
+    pub key: (String, String),
     pub order: i64,
     pub early: bool,
     pub need: bool,
@@ -121,7 +119,7 @@ fn from(p: &PairHealth) -> i64 {
 /// venue.quiet_confirm_min_ms, вид проверки. Ошибок нет.
 pub(super) fn wanted(
     st: &State,
-    key: &Key,
+    key: &(String, String),
     p: &PairHealth,
     now: i64,
     c: &Cfg,
@@ -154,7 +152,6 @@ pub(super) fn wanted(
     };
     Some(Want {
         key: key.clone(),
-        pair: p.pair.clone(),
         order: if need { since - min_ms } else { since },
         early,
         need,
@@ -191,7 +188,7 @@ pub(super) fn serve(
         }
         out.push(Action::Check {
             conn: w.key.0,
-            pair: w.pair,
+            ticker: w.key.1,
         });
     }
 }

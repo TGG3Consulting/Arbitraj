@@ -16,8 +16,7 @@
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use crate::core::types::{Pair, VenueId};
-use crate::gateway::by_pair;
+use crate::core::types::{Asset, VenueId};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
@@ -30,23 +29,23 @@ use super::standby_emit::Link;
 use super::symbols::Symbols;
 use super::ws;
 
-/// Пара соединения: монета и валюта (решение 770), имя WebSocket и знаки цены/количества (формат чек-суммы стакана).
+/// Пара соединения: монета, имя WebSocket и знаки цены/количества (формат чек-суммы стакана).
 #[derive(Debug, Clone)]
 pub struct Sub {
-    pub asset: Pair,
+    pub asset: Asset,
     pub wsname: String,
     pub price_dp: u32,
     pub lot_dp: u32,
 }
 
-/// Подписывается на стаканы пар (решение 770: монета и валюта), порядок — ядра: по нему же идёт круг ставок. Монеты без торгуемой пары Kraken пропускаются с записью в журнал.
+/// Подписывается на стаканы монет. Монеты без торгуемой пары Kraken пропускаются с записью в журнал.
 /// Возвращает: задачи соединений, снимок пар и имена пар REST (для обновления комиссий).
 /// Ошибки: NotConfigured (настройки), справочник пар.
 pub async fn subscribe(
     ctx: &Ctx,
     symbols: &Symbols,
     books: &Books,
-    assets: Vec<Pair>,
+    assets: Vec<Asset>,
     out: mpsc::Sender<MarketEvent>,
 ) -> GatewayResult<(Vec<JoinHandle<()>>, Snapshot, Vec<String>)> {
     let per_conn = ctx.int("venue.ws_symbols_per_conn")? as usize;
@@ -57,14 +56,12 @@ pub async fn subscribe(
     ws::config(ctx).map_err(|m| bad(ctx, m))?;
     let standby = ws::standby_depth(ctx).map_err(|m| bad(ctx, m))?.is_some();
     symbols.ensure_fresh(ctx).await?;
-    let snap = Snapshot::of_pairs(symbols, &assets);
-    // Решение 770: пара обмена и пары к другой валюте — отдельными записями (gateway/by_pair.rs).
-    let missing = by_pair::missing_main(&ctx.journal, &ctx.settings, super::ctx::ID, &assets, &snap.missing).await;
-    if !missing.is_empty() {
+    let snap = Snapshot::build(symbols, &assets);
+    if !snap.missing.is_empty() {
         let m = format!(
             "Kraken: нет торгуемой пары для {} монет: {}",
-            missing.len(),
-            missing.join(", ")
+            snap.missing.len(),
+            snap.missing.join(", ")
         );
         ctx.log(Level::Warn, "venue.subscribe", m).await;
     }
@@ -79,7 +76,7 @@ pub async fn subscribe(
         .books
         .iter()
         .filter_map(|(a, _)| {
-            all.get(&a.ticker, a.cash()).map(|r| Sub {
+            all.get(&a.ticker).map(|r| Sub {
                 asset: a.clone(),
                 wsname: r.wsname.clone(),
                 price_dp: r.price_decimals,

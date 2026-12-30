@@ -16,7 +16,7 @@ use rust_decimal::Decimal;
 
 use super::feed_confirm::{QuietCfg, Verdict, apply, verdict};
 use super::feed_watch_logic::{Action, Cfg, State, decide};
-use crate::core::types::{Pair, PriceLevel};
+use crate::core::types::PriceLevel;
 use crate::gateway::feed_health::{
     BookPrint, BookPrints, BookVersion, ConnHealth, FeedHealth, PairHealth,
 };
@@ -43,7 +43,7 @@ fn cfg() -> Cfg {
 /// Пара без номера книги (MEXC, Bitget: номер в учёт свежести не передаётся).
 fn pair(last: Option<i64>) -> PairHealth {
     PairHealth {
-        pair: Pair::for_test_coin("CAKE"),
+        ticker: "CAKE".into(),
         last_ms: last,
         since_ms: 0,
         last_id: None,
@@ -159,7 +159,7 @@ fn apply_confirmed_and_lost_by_content() {
     let mut st = State::default();
     let check = Action::Check {
         conn: "market-1".into(),
-        pair: Pair::for_test_coin("CAKE"),
+        ticker: "CAKE".into(),
     };
     // Молчит 30 с после прогрева — проверка по REST.
     assert_eq!(
@@ -171,7 +171,7 @@ fn apply_confirmed_and_lost_by_content() {
     let out = apply(
         &health(40_100, Some(10_000)),
         "market-1",
-        &Pair::for_test_coin("CAKE"),
+        "CAKE",
         r,
         40_000,
         40_100,
@@ -182,7 +182,7 @@ fn apply_confirmed_and_lost_by_content() {
         out,
         vec![Action::Confirmed {
             conn: "market-1".into(),
-            pair: Pair::for_test_coin("CAKE"),
+            ticker: "CAKE".into(),
             until_ms: 73_000,
             log: true,
         }]
@@ -196,7 +196,7 @@ fn apply_confirmed_and_lost_by_content() {
     let out = apply(
         &health(70_100, Some(10_000)),
         "market-1",
-        &Pair::for_test_coin("CAKE"),
+        "CAKE",
         Ok(ver(rest, Some(a.clone()))),
         70_000,
         70_100,
@@ -219,7 +219,7 @@ fn fresh_frame_during_request_ignores_answer() {
     let out = apply(
         &health(40_100, Some(40_050)),
         "market-1",
-        &Pair::for_test_coin("CAKE"),
+        "CAKE",
         Ok(ver(rest, Some(ours))),
         40_000,
         40_100,

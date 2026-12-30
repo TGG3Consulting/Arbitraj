@@ -5,7 +5,7 @@
 //! вводу, который не помещается в счёт (fits), строка об оставшихся монетах (left.rs).
 //! Кто вызывает: core/commands.rs (SoldManually) через manual_halted.rs.
 //! От чего зависит: claim.rs, late_ask.rs, sold_check.rs, sold_text.rs, human_sale.rs, left.rs, ledger.rs (finish),
-//! proceeds_ledger.rs, proceeds_wait.rs, credit_fact.rs, coin_ride.rs, manual_wait.rs, manual.rs (persist).
+//! proceeds_ledger.rs, credit_fact.rs, coin_ride.rs, manual_wait.rs, manual.rs (persist).
 //! Настройки: manual.sold_max_over_pct — через sold_check.rs; risk.outcome_poll_s — через late_ask.rs.
 
 use std::str::FromStr;
@@ -34,7 +34,6 @@ pub fn fits(d: &Deal, got: Decimal) -> Result<(), String> {
 /// Принимает: id сделки, выручку (строка, ≥ 0), площадку вопроса, кто. Возвращает: текст. Ошибки: сумма, сделки нет, запись у другой кнопки,
 /// количество изменилось; решение 236 — ввод больше стоимости остатка по рынку больше чем на manual.sold_max_over_pct %;
 /// бот нашёл свою продажу части монет — остаток другой, ввести снова.
-/// Решение 770: сделка ждёт K — принимается только 0.
 /// Решение 621: at — площадка, которую назвал вопрос; сменилась или не названа — отказ, деньги не записаны.
 pub async fn sold_manually(core: &Core, deal_id: &str, usdt: &str, at: Option<&VenueId>, who: &str) -> Result<String, String> {
     let got = Decimal::from_str(usdt.trim().replace(',', ".").as_str())
@@ -51,12 +50,6 @@ pub async fn sold_manually(core: &Core, deal_id: &str, usdt: &str, at: Option<&V
     };
     let snap = look()?;
     fits(&snap, got)?;
-    // Решение 770 (критик П8.1, О1): монет нет, выручка бота записана и ждёт K — ввод прибавился бы к ней второй раз.
-    if got > Decimal::ZERO
-        && let Some(sums) = crate::core::proceeds_wait::sums(&snap)
-    {
-        return Err(format!("выручка {sums} уже записана, ждём K — сделка закроется сама. Ввод {got} не записан: здесь принимается только 0"));
-    }
     claim::same_place(&snap, at)?;
     let asked = match Box::pin(first(core, &snap)).await {
         Next::Input(t) => t,
@@ -93,7 +86,7 @@ pub async fn sold_manually(core: &Core, deal_id: &str, usdt: &str, at: Option<&V
     let hold = late.is_none() && human_sale::goes_itself(checked.passed, got, share);
     // Ввод — в монете площадки, где лежали монеты; в proceeds и в human_sales — одной записью сделки.
     let at = deal.at.clone();
-    Box::pin(proceeds_ledger::add(core, &mut deal, &at, &crate::core::types::Cash::Base, got)).await;
+    Box::pin(proceeds_ledger::add(core, &mut deal, &at, got)).await;
     deal.human_sales.push(human_sale::HumanSale {
         venue: at,
         qty: snap.qty,

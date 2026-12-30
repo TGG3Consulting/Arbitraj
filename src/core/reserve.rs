@@ -80,7 +80,7 @@ pub fn sigma_now(
     let window = s
         .integer("profit.sigma_window_min", At::default())
         .map_err(|e| e.message)?;
-    let (sigma, changes) = vol.measure(&d.sell_on, &d.asset, &d.sell_cash, Side::Sell, &d.buy_on, window, now)?;
+    let (sigma, changes) = vol.measure(&d.sell_on, &d.asset, Side::Sell, &d.buy_on, window, now)?;
     if let Some(min) = opt(s.integer("profit.sigma_min_changes", At::default()))?
         && (changes as u64) < min
     {

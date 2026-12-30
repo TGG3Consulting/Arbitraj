@@ -45,7 +45,7 @@ async fn venue_int(c: &Ctx, name: &str, n: u64) {
 fn buy_of(tag: u8) -> TradeRequest {
     let (qty, worst_price) = (rust_decimal::Decimal::ONE, rust_decimal::Decimal::ONE);
     let (venue, deal_id) = (arb::core::types::VenueId("eth_dex".into()), "д".into());
-    TradeRequest { venue, asset: coin(tag), side: Side::Buy, qty, worst_price: arb::core::types::OwnPx::for_test(worst_price), deal_id, route: None, exit_position: false, remeasure: None, cash: arb::core::types::Cash::Base, client_id: None }
+    TradeRequest { venue, asset: coin(tag), side: Side::Buy, qty, worst_price, deal_id, route: None, exit_position: false, remeasure: None }
 }
 
 fn late_buy(c: &Ctx, tag: u8) -> Option<String> {

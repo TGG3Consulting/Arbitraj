@@ -23,7 +23,6 @@ use crate::settings::store::Store;
 tokio::task_local! {
     static CALC_DEADLINE: tokio::time::Instant;
     static FINAL: bool;
-    static MEMORY_ONLY: bool;
     static BUY_BUDGET: Option<(VenueId, alloy_primitives::Address, rust_decimal::Decimal)>;
 
 }
@@ -83,17 +82,6 @@ pub fn buy_budget(venue: &str, cash: alloy_primitives::Address) -> Option<rust_d
 /// Идёт ли сейчас финальная котировка расчёта. Не задано — нет. Ошибок нет.
 pub fn is_final() -> bool {
     FINAL.try_with(|f| *f).unwrap_or(false)
-}
-
-/// Решение 770: снимок котировки, взятый внутри работы, узел не ждёт ни за чем: чего нет в памяти адаптера, считается по худшему случаю (разрешение кошелька — его
-/// газ нужен) и дочитывается фоном в общую память. Так считается обмен валюты возврата (core/cash_route_cost.rs). Ошибок нет.
-pub async fn memory_only<F: Future>(work: F) -> F::Output {
-    MEMORY_ONLY.scope(true, work).await
-}
-
-/// Просит ли вызывающий снимок без ожидания узла (memory_only). Не задано — нет. Ошибок нет.
-pub fn is_memory_only() -> bool {
-    MEMORY_ONLY.try_with(|on| *on).unwrap_or(false)
 }
 
 /// Применимость собственного лимита финальных запросов KyberSwap.

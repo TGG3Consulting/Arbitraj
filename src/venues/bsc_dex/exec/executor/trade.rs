@@ -116,14 +116,11 @@ pub async fn trade(
     }
     // Решение 234 (п. 4): minOut, ожидаемое и модельный налог каждой доли — в текст отката пробы (хронология сделки).
     // Аудит 28.11.2026: подпись расчётной монеты — venue.quote_asset площадки (не задана — «расчётная монета»).
-    let qa = q
-        .tokens
-        .cash_label(ctx)
+    let qa = ctx
+        .text("venue.quote_asset")
         .unwrap_or_else(|_| "расчётная монета".into());
     // Решение 530 (решение 398 — настройки до отправки): валюта сети площадки для бюджета чаевых ниже.
     let net_cash = ctx.text(crate::settings::net_currency::KEY).ok();
-    // Решение 770: продажа за другую валюту — тот бюджет всё равно в валюте сети: с ней сверяется расчётная монета площадки, а не валюта продажи.
-    let other = q.tokens.other_cash().then(|| ctx.text("venue.quote_asset").ok());
     let mut diag = sim::legs_text(&legs, &exp, &req, decs, &qa);
     let mut model = exp;
     let slot = nonces.acquire_as(ctx, "обмен через исполнитель", &req.deal_id).await?;
@@ -245,8 +242,7 @@ pub async fn trade(
     let budget = crate::gateway::tip_budget::current().and_then(|mut budget| {
         let got = observed?;
         // Решение 530: расчётная монета площадки = валюте её сети (dex.net_currency).
-        let home = other.as_ref().map_or(Some(qa.as_str()), Option::as_deref);
-        if home.is_none() || net_cash.as_deref() != home { return None; }
+        if net_cash.as_deref() != Some(qa.as_str()) { return None; }
 
         match req.side {
             Side::Buy => {
@@ -255,8 +251,8 @@ pub async fn trade(
                 budget = budget.after_buy(cost)?;
             }
             Side::Sell => {
-                let crate::gateway::tip_budget::Gross::Sell { proceeds, rate } = budget.planned_gross? else { return None; };
-                let shortfall = proceeds.checked_sub(got.checked_mul(rate)?)?.max(Decimal::ZERO);
+                let crate::gateway::tip_budget::Gross::Sell { proceeds } = budget.planned_gross? else { return None; };
+                let shortfall = proceeds.checked_sub(got)?.max(Decimal::ZERO);
                 budget.profit_usdt = budget.profit_usdt.checked_sub(shortfall)?;
             }
         }

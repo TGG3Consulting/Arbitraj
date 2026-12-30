@@ -62,7 +62,6 @@ use crate::core::types::{
     TradeRequest, TradeResult, Transfer, VenueId, WithdrawRequest,
 };
 use crate::gateway::contract::{ConnectionCheck, DexFamily, Venue, VenueKind};
-use crate::gateway::deep_book::{self, Deeper};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::MarketEvent;
 use crate::gateway::frozen::QuoteSnapshot;
@@ -113,8 +112,8 @@ impl Xt {
 
     /// Решение 688: правила пары для подбора цены (venues/band_sell.rs) — те же check_rules, что у ордера. Зовётся только после
     /// отказа биржи по цене. Возвращает: None — пары или срока действия ордера нет. Ошибок нет.
-    fn band_pair(&self, asset: &crate::core::types::Pair) -> Option<Pair> {
-        let r = self.symbols.rules(&self.ctx, &asset.ticker, asset.cash()).ok()?;
+    fn band_pair(&self, asset: &Asset) -> Option<Pair> {
+        let r = self.symbols.get(&self.ctx, &asset.ticker).ok()?;
         let tif = self.ctx.text("venue.order_time_in_force").ok()?;
         let price = r.price.clone();
         Some(Pair {
@@ -167,8 +166,7 @@ impl Venue for Xt {
     /// пары из справочника пар XT (symbols.rs, range.rs: tickSize или 10^−pricePrecision / quantityPrecision; цена
     /// и количество — «min + целое число шагов», поэтому учитывается и минимум). Настройки не читает. None — пары нет.
     fn quote_unit(&self, asset: &str, quote: &str) -> Option<rust_decimal::Decimal> {
-        let cash = self.ctx.cash_of(quote).ok()?;
-        let r = self.symbols.rules(&self.ctx, asset, &cash).ok()?;
+        let r = self.symbols.get(&self.ctx, asset).ok()?;
         let grid = |g: &range::Range| -> Option<Vec<rust_decimal::Decimal>> {
             let step = g.step()?;
             Some(match (g.tick, g.min) {
@@ -201,12 +199,9 @@ impl Venue for Xt {
 
     async fn subscribe_market(
         &self,
-        assets: Vec<crate::core::types::Pair>,
-        loaded: Vec<String>,
+        assets: Vec<Asset>,
         out: mpsc::Sender<MarketEvent>,
     ) -> GatewayResult<()> {
-        // Решение 770: валюты, пары к которым нужны ядру; пара в другой — отказ всей подписке, набор остаётся прежним.
-        self.symbols.quote.take(ctx::ID, loaded, &assets)?;
         let parts = Parts {
             ctx: self.ctx.clone(),
             symbols: self.symbols.clone(),
@@ -215,8 +210,7 @@ impl Venue for Xt {
         self.subs.subscribe(&parts, assets, out).await
     }
 
-    async fn quote(&self, asset: &crate::core::types::Pair, side: Side, qty: Decimal) -> GatewayResult<Quote> {
-        self.symbols.quote.sure(ctx::ID, asset.cash())?;
+    async fn quote(&self, asset: &Asset, side: Side, qty: Decimal) -> GatewayResult<Quote> {
         self.books
             .quote(&self.ctx, &self.symbols, asset, side, qty)
             .await
@@ -224,8 +218,7 @@ impl Venue for Xt {
 
     /// Решение 217: снимок стакана монеты на момент решения (book.rs freeze — копия стакана из памяти, без запросов).
     /// Ошибки: как у котировки до прохода по уровням (стакана нет, устарел, комиссия, настройка).
-    async fn quote_snapshot(&self, asset: &crate::core::types::Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
-        self.symbols.quote.sure(ctx::ID, asset.cash())?;
+    async fn quote_snapshot(&self, asset: &Asset, side: Side) -> GatewayResult<QuoteSnapshot> {
         let f = self.books.freeze(&self.ctx, &self.symbols, asset, side)?;
         Ok(std::sync::Arc::new(f))
     }
@@ -233,38 +226,15 @@ impl Venue for Xt {
     /// Решение 238: снимок стакана по REST для ордера (стакан потока устарел) — book_version.rs snapshot (GET
     /// /v4/public/depth), комиссия — тот же план, что у стакана потока (book.rs frozen: takerFeeRate пары). Справочник
     /// пар — свежий, как у ордера (trade: symbols.rs ensure_fresh).
-    async fn quote_rest(&self, asset: &crate::core::types::Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
-        self.symbols.quote.sure(ctx::ID, asset.cash())?;
-        self.symbols.ensure_pair(&self.ctx, asset.cash()).await?;
+    async fn quote_rest(&self, asset: &Asset, side: Side) -> GatewayResult<QuoteSnapshot> {
+        self.symbols.ensure_fresh(&self.ctx).await?;
         let book = book_version::snapshot(&self.ctx, &self.symbols, asset).await?;
         let f = book::frozen(&self.ctx, &self.symbols, asset, side, book)?;
         Ok(std::sync::Arc::new(f))
     }
 
-    /// Решение 751: глубже обычного стакана — ступени book_version::DEEP_LEVELS. Только память. Ошибок нет.
-    fn deeper(&self, seen: usize, rest: bool) -> Deeper {
-        let ordinary = self.ctx.int("venue.depth_levels").ok();
-        deep_book::deeper(seen, rest, ordinary, book_version::DEEP_LEVELS)
-    }
-
-    /// Решение 751: самый полный стакан для продажи — GET /v4/public/depth в общем темпе снимков (snapshots.rs turn); комиссия —
-    /// тот же план (book.rs frozen); в память адаптера и ядру не кладётся.
-    async fn quote_deep(&self, asset: &crate::core::types::Pair, side: Side, rows: u32) -> GatewayResult<QuoteSnapshot> {
-        self.symbols.quote.sure(ctx::ID, asset.cash())?;
-        self.symbols.ensure_pair(&self.ctx, asset.cash()).await?;
-        snapshots::turn(&self.ctx).await;
-        let sent = chrono::Utc::now();
-        let book = book_version::snapshot_rows(&self.ctx, &self.symbols, asset, rows.into()).await?;
-        let f = book::frozen(&self.ctx, &self.symbols, asset, side, book)?;
-        Ok(deep_book::snapshot(f, sent, rows, rows))
-    }
-
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
-        self.symbols.quote.sure(ctx::ID, &req.cash)?;
-        // Решение 770: у ордера обмена справочник прочла prepare_order — между записью ID и ордером запроса нет.
-        if !crate::venues::own_id::fixed(&req) {
-            self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
-        }
+        self.symbols.ensure_fresh(&self.ctx).await?;
         // Решение 688: отказ по нижнему пределу цены у продажи — новый ордер внутри предела (venues/band_sell.rs);
         // предел — последняя сделка × (1 − sellPriceLimitCoefficient) (sell_limit.rs).
         let band = Band {
@@ -275,31 +245,21 @@ impl Venue for Xt {
             low: errors::low,
             spent: &AtomicU64::new(0),
         };
-        let limit = |a: crate::core::types::Pair| async move { sell_limit::read(&self.ctx, &self.symbols, &a).await };
-        let bids = |a: crate::core::types::Pair| async move { band_sell::bids(self.quote_snapshot(&a, Side::Sell).await) };
+        let limit = |a: Asset| async move { sell_limit::read(&self.ctx, &self.symbols, &a.ticker).await };
+        let bids = |a: Asset| async move { band_sell::bids(self.quote_snapshot(&a, Side::Sell).await) };
         let order = |r: TradeRequest| trade::trade(&self.ctx, &self.symbols, r, None);
         band_sell::trade(band, req, |a| self.band_pair(a), limit, bids, order).await
     }
 
     /// Решение 268: рыночная продажа — market_sell.rs (POST /v4/order, type MARKET).
     async fn trade_market_sell(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
-        crate::venues::own_id::not_market(ctx::ID, &req)?;
-        self.symbols.quote.sure(ctx::ID, &req.cash)?;
-        self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
+        self.symbols.ensure_fresh(&self.ctx).await?;
         market_sell::sell(&self.ctx, &self.symbols, req).await
-    }
-
-    /// Решение 770: ордер обмена до отправки — trade.rs prepare.
-    async fn prepare_order(&self, req: TradeRequest) -> GatewayResult<(TradeRequest, crate::gateway::pending::PendingRef)> {
-        self.symbols.quote.sure(ctx::ID, &req.cash)?;
-        self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
-        trade::prepare(&self.ctx, &self.symbols, req).await
     }
 
     /// Решение 134: те же правила, что у настоящего ордера (order_rules::ready); пробного ордера у XT нет.
     async fn check_order(&self, req: &TradeRequest) -> GatewayResult<()> {
-        self.symbols.quote.sure(ctx::ID, &req.cash)?;
-        self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
+        self.symbols.ensure_fresh(&self.ctx).await?;
         order_rules::ready(&self.ctx, &self.symbols, req)
             .await
             .map(|_| ())
@@ -407,7 +367,7 @@ impl Venue for Xt {
     ///   «Orderbook manage»), depth — по содержимому (связи updateId снимка с REST нет) — book_version.rs.
     fn feed_health_for(
         &self,
-        pair: Option<(&str, &crate::core::types::Pair)>,
+        pair: Option<(&str, &str)>,
     ) -> Option<crate::gateway::feed_health::FeedHealth> {
         Some(self.books.feed.health_for(false, true, true, pair))
     }
@@ -415,50 +375,32 @@ impl Venue for Xt {
     /// Решение 213: версия стакана пары по REST GET /v4/public/depth — номер или отпечатки (book_version.rs).
     async fn book_version(
         &self,
-        on: &crate::core::types::Pair,
+        ticker: &str,
     ) -> GatewayResult<crate::gateway::feed_health::BookVersion> {
-        self.symbols.quote.sure(ctx::ID, on.cash())?;
-        book_version::book_version(&self.ctx, &self.symbols, &self.books, on).await
+        book_version::book_version(&self.ctx, &self.symbols, &self.books, ticker).await
     }
 
     /// Решение 213: тихая пара подтверждена — стакан свежий в котировке до until_ms (book.rs, confirm).
-    fn book_confirmed(&self, on: &crate::core::types::Pair, until_ms: i64) {
-        if self.symbols.quote.sure(ctx::ID, on.cash()).is_err() {
-            return;
-        }
-        self.books.confirm(on, until_ms);
+    fn book_confirmed(&self, ticker: &str, until_ms: i64) {
+        self.books.confirm(ticker, until_ms);
     }
 
     /// Решение 367 (повторное ревью t163, Б1): снять подтверждение тихой пары (book.rs unconfirm).
-    fn book_unconfirmed(&self, on: &crate::core::types::Pair) {
-        if self.symbols.quote.sure(ctx::ID, on.cash()).is_err() {
-            return;
-        }
-        self.books.unconfirm(on);
+    fn book_unconfirmed(&self, ticker: &str) {
+        self.books.unconfirm(ticker);
     }
 
     /// Решение 202: переподписать одну пару в её соединении (unsubscribe + subscribe, ws_conn.rs).
-    async fn resubscribe_pair(&self, conn: &str, on: &crate::core::types::Pair) -> GatewayResult<()> {
-        self.symbols.quote.sure(ctx::ID, on.cash())?;
+    async fn resubscribe_pair(&self, conn: &str, ticker: &str) -> GatewayResult<()> {
         use crate::gateway::feed_health::Cmd;
         self.books
             .feed
-            .command(self.id(), conn, Cmd::Resub(on.clone()))
+            .command(self.id(), conn, Cmd::Resub(ticker.to_string()))
     }
 
     /// Решение 202: переподключить одно соединение с теми же парами (ws.rs подключается заново).
     async fn reconnect_conn(&self, conn: &str) -> GatewayResult<()> {
         use crate::gateway::feed_health::Cmd;
         self.books.feed.command(self.id(), conn, Cmd::Reconnect)
-    }
-}
-
-#[cfg(test)]
-impl Xt {
-    /// Адаптер с готовой ставкой и справочником пары — для проверки контракта quote_deep (venues/deep_tests/).
-    pub(super) fn deep_test(ctx: Ctx, _symbol: &str, pairs: &serde_json::Value) -> Self {
-        let x = Self::new(ctx);
-        x.symbols.load(symbols_parse::parse_list(pairs, "USDT").unwrap().map.unwrap(), chrono::Utc::now());
-        x
     }
 }

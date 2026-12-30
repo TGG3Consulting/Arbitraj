@@ -135,9 +135,6 @@
     {#each Object.entries(r.day.provisional) as [deal, [usd, day]] (deal)}
       <div class="muted">Оценка позиции сделки <code>{deal}</code>{#if r.day.deal_pairs?.[deal]} ({r.day.pairs?.[r.day.deal_pairs[deal]]?.label ?? r.day.deal_pairs[deal]}){/if}: {usd} USDT (учтена {day}){#if r.day.unpriced?.includes(deal)} — <span class="err">цены нет: взят худший случай (вся сумма), у «Беру на себя» частичной покупки — цена покупки</span>{/if} — ждёт разбора</div>
     {/each}
-    {#if r.day.waits_k?.length}
-      <div class="muted">Ждёт K: {r.day.waits_k.length} — <code>{r.day.waits_k.join(', ')}</code> (в итог дня и просадку не входят, пока нет K валюты)</div>
-    {/if}
     {#each r.quarantine as q, qi (`${q.id}|${qi}`)}
       <div>Монета <code title={q.id}>{q.label}</code> в карантине: {q.reason} <button class="quiet" onclick={() => releaseCoin(q.id)}>Снять карантин</button></div>
     {/each}

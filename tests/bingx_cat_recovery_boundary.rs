@@ -61,7 +61,7 @@ fn cat_funding_and_spot_inputs_do_not_invent_available_inventory() {
 }
 
 #[test]
-fn unresolved_cat_card_offers_the_check_and_a_hand_sale() {
+fn unresolved_cat_card_offers_only_checks_and_telegram_tracks_retraction() {
     let alert: StuckAlert = serde_json::from_value(json!({
         "id": "cat-recovery-test",
         "deal_id": "20261203212420191CAT",
@@ -75,17 +75,12 @@ fn unresolved_cat_card_offers_the_check_and_a_hand_sale() {
     .unwrap();
     let record = alert_record(&alert, Decimal::ZERO, "USDT");
     assert_eq!(record.buttons.len(), 2);
-    // Решение 695: сверить снова и продолжить — или ввести сумму ручной продажи; других действий по этой карточке нет.
-    let check = record.button("check_auto").unwrap();
-    assert_eq!(check.title, "Сверить ещё раз и продолжить автоматически");
-    let action = ManualAction::CheckWithdrawalBalance { alert_id: alert.id.clone() };
-    assert_eq!(check.action, action);
-    let sold = &record.buttons[1];
-    assert_eq!(sold.title, "Продано вручную");
-    assert!(matches!(&sold.action, ManualAction::SoldManually { deal_id, .. } if deal_id == &alert.deal_id));
-    // Старая вкладка пришлёт прежнее поле auto — команда та же.
-    let old = json!({"CheckWithdrawalBalance": {"alert_id": alert.id, "auto": false}});
-    assert_eq!(serde_json::from_value::<ManualAction>(old).unwrap(), action);
+    for (button, expected_auto) in record.buttons.iter().zip([true, false]) {
+        assert!(
+            matches!(&button.action, ManualAction::CheckWithdrawalBalance { alert_id, auto }
+            if alert_id == &alert.id && *auto == expected_auto)
+        );
+    }
     let (text, keyboard) = record_message(&record);
     assert!(!text.contains("100.00%"));
     assert!(keyboard.is_some());

@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use crate::core::types::{Asset, Pair};
+use crate::core::types::Asset;
 use crate::gateway::errors::GatewayResult;
 use crate::gateway::events::MarketEvent;
 
@@ -65,11 +65,11 @@ struct Inner {
 impl Subs {
     /// Подписка из ядра: подписывается заново на список монет, останавливает старые задачи и прежнее обновление
     /// справочника пар, запускает новое (pairs_watch.rs) для этого списка. Ошибка — прежняя подписка остаётся.
-    /// Принимает: части адаптера, пары, канал событий. Ошибки: market::subscribe (настройки, справочник пар).
+    /// Принимает: части адаптера, монеты, канал событий. Ошибки: market::subscribe (настройки, справочник пар).
     pub async fn subscribe(
         &self,
         p: &Parts,
-        assets: Vec<Pair>,
+        assets: Vec<Asset>,
         out: mpsc::Sender<MarketEvent>,
     ) -> GatewayResult<()> {
         let _g = self.inner.gate.lock().await;
@@ -108,7 +108,7 @@ impl Subs {
     pub async fn resubscribe(
         &self,
         p: &Parts,
-        assets: Vec<Pair>,
+        assets: Vec<Asset>,
         out: mpsc::Sender<MarketEvent>,
     ) -> GatewayResult<Snapshot> {
         let _g = self.inner.gate.lock().await;
@@ -120,19 +120,12 @@ impl Subs {
     async fn start(
         &self,
         p: &Parts,
-        assets: Vec<Pair>,
+        assets: Vec<Asset>,
         out: mpsc::Sender<MarketEvent>,
     ) -> GatewayResult<Snapshot> {
-        // Решение 770: депозит — монета, а не пара: у монеты с двумя парами один запрос. Порядок — ядра.
-        let mut coins: Vec<Asset> = vec![];
-        for p in &assets {
-            if !coins.contains(p.asset()) {
-                coins.push(p.asset().clone());
-            }
-        }
-        let tickers: Vec<String> = coins.iter().map(|a| a.ticker.clone()).collect();
+        let tickers: Vec<String> = assets.iter().map(|a| a.ticker.clone()).collect();
         let (new, snap, syms) =
-            super::market::subscribe(&p.ctx, &p.symbols, &p.books, assets, out).await?;
+            super::market::subscribe(&p.ctx, &p.symbols, &p.books, assets.clone(), out).await?;
         let mut tasks = self.inner.tasks.lock().unwrap_or_else(|e| e.into_inner());
         for old in tasks.drain(..) {
             old.abort();
@@ -165,7 +158,7 @@ impl Subs {
                 p.ctx.clone(),
                 p.nets.clone(),
                 p.addrs.clone(),
-                coins,
+                assets,
             ));
             *dep = Some((tickers, h));
         }

@@ -320,8 +320,6 @@ async fn limit_refusal_pauses_venue_keeps_coin() {
         asset: coin,
         buy_on: binance.clone(),
         sell_on: VenueId("bsc_dex".into()),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     };
     assert!(arb::core::withdraw_block::check(&core, &dir).is_ok());
     assert!(

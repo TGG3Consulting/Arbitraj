@@ -73,8 +73,6 @@ fn dir(a: &str, b: &str) -> Direction {
         asset: cake(),
         buy_on: v(a),
         sell_on: v(b),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     }
 }
 
@@ -141,7 +139,6 @@ fn series(frames: &[(DateTime<Utc>, Decimal)]) -> Volatility {
         vol.sample(
             &v("gate"),
             &cake(),
-            &arb::core::types::Cash::Base,
             Side::Sell,
             &v("bsc_dex"),
             *p,
@@ -154,7 +151,7 @@ fn series(frames: &[(DateTime<Utc>, Decimal)]) -> Volatility {
 
 /// σ без настроек решения 240 (vol.rs sigma, как до решения).
 fn old_sigma(vol: &mut Volatility, now: DateTime<Utc>) -> Result<Decimal, String> {
-    vol.sigma(&v("gate"), &cake(), &arb::core::types::Cash::Base, Side::Sell, &v("bsc_dex"), 60, now)
+    vol.sigma(&v("gate"), &cake(), Side::Sell, &v("bsc_dex"), 60, now)
 }
 
 /// Контекст направления на записанных данных (σ, доля — заданные; k = 1, T = 120 с).
@@ -170,8 +167,6 @@ fn cx(rec: &Rec, d_: Direction, sigma: Decimal, share: Option<Decimal>) -> DirCt
         excluded: vec![],
         info: (!dex).then(|| rec.net.clone()),
         via: None,
-        more: vec![],
-        base_off: vec![],
     };
     let dex_a = d_.buy_on.0 == "bsc_dex";
     let dex_b = d_.sell_on.0 == "bsc_dex";
@@ -199,13 +194,11 @@ fn cx(rec: &Rec, d_: Direction, sigma: Decimal, share: Option<Decimal>) -> DirCt
         return_per_trade: false,
         pair_a: (!dex_a).then(|| rec.pair.clone()),
         pair_b: (!dex_b).then(|| rec.pair.clone()),
-        cash: None,
         usdt_b: None,
         transfer_tax: (!dex_a).then_some(Decimal::ZERO),
         sell_max: None,
         band_a: None,
         band_b: None,
-        unit: None,
     }
 }
 
@@ -256,8 +249,6 @@ impl Source for PoolToBook<'_> {
             signal_route: None,
             pick: None,
             at: Utc::now(),
-            cash: arb::core::types::Cash::Base,
-            raw: None,
         })
     }
 
@@ -268,11 +259,11 @@ impl Source for PoolToBook<'_> {
         sell: bool,
         qty: Decimal,
         avg: Decimal,
-    ) -> Result<arb::core::types::OwnPx, Fail> {
+    ) -> Result<Decimal, Fail> {
         if !sell {
-            return Ok(arb::core::types::OwnPx::for_test(avg));
+            return Ok(avg);
         }
-        deepest(&self.sell.book, Side::Sell, qty).map(arb::core::types::OwnPx::for_test).ok_or_else(|| Fail::Stop("глубины нет".into()))
+        deepest(&self.sell.book, Side::Sell, qty).ok_or_else(|| Fail::Stop("глубины нет".into()))
     }
 
     /// Затраты «перевод» плана (в записях их нет). Ошибок нет.
@@ -305,7 +296,6 @@ fn book(rec: &Rec, venue: &str) -> OrderBook {
         asks: rec.asks.clone(),
         exchange_time: None,
         received_at: Utc::now(),
-        cash: arb::core::types::Cash::Base,
     }
 }
 

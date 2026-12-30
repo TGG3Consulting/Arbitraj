@@ -25,8 +25,6 @@
 //! Решение 661: ОСТАТОК после частичной продажи продаётся здесь без порога, только если его выручка не ниже его
 //! себестоимости (sell_rest::ok), а порог считается от его себестоимости, не от итога сделки; sell_compared — здесь
 //! лучше всех оценённых площадок: под ходом выручка не ниже лучшей из них; keep_back — запас для отреза хвоста.
-//! Решение 751: продаётся доступная часть, а стакан биржи пришёл не весь — человеку пишется, сколько строк и монет видно, а не
-//! убыток, где остальное стоит 0 (to_human). Решение то же: ждём человека.
 //! Кто вызывает: core/relay.rs, core/executor.rs (transfer_failed, sell_here), core/sell_unsent.rs (here),
 //! core/sell_split.rs (keep_back).
 //! От чего зависит: sell_here_ok.rs, relay_reserve.rs (here_first), trade_ops.rs, sell_turn_fresh.rs, stuck.rs (sold_by_market), stuck_lag.rs (Ticks), manual.rs (raise_alert), manual_halted.rs
@@ -201,37 +199,18 @@ pub async fn sell_here_as(core: &Core, deal: Deal, why: &str, profit_first: bool
                 };
                 let w = super::sell_rest::over(core, &d, v, m)
                     .unwrap_or_else(|| super::stuck::over_max(&d, v, m).1);
-                let text = format!("{why}; {w} ({SETTING})");
-                let base = v.map_or(text.as_str(), |_| why);
-                return Box::pin(to_human(core, d, v, base, &text)).await;
+                let why = format!("{why}; {w} ({SETTING})");
+                return Box::pin(super::manual::raise_quoted(core, d, v, why, None)).await;
             }
             // Market без порога decide не возвращает (Market — только при заданном пороге); ветка — для полноты.
             (Here::Market(text), None) => {
                 return Box::pin(super::stuck::sold_by_market(core, deal, &text, Guard::Off)).await;
             }
-            (Here::Alert { loss, why: text }, _) => {
-                let base = loss.filter(|_| max.is_ok()).map_or(text.as_str(), |_| why);
-                return Box::pin(to_human(core, deal, net, base, &text)).await;
+            (Here::Alert { why, .. }, _) => {
+                return Box::pin(super::manual::raise_quoted(core, deal, net, why, None)).await;
             }
         }
     }
-}
-
-/// Решение 751: алерт продажи здесь. Глубины на всё не хватило, а остального стакана биржа не показала — вместо убытка в причине
-/// то, что видно (deep_book_text.rs unseen); иначе — прежний текст. Принимает: ядро, сделку, выручку (части), начало причины без
-/// убытка (порога или котировки нет — весь прежний текст), прежний текст. Ошибок нет.
-async fn to_human(core: &Core, deal: Deal, net: Option<Decimal>, base: &str, text: &str) {
-    let seen = super::deep_book_text::unseen(core, &deal, net);
-    let unseen = seen.is_some();
-    let text = match seen {
-        Some(t) if base != text => format!(
-            "{base}; {t}; выручки одной видимой части до порога {SETTING} не хватает; убыток целей перегона, если назван, — на той \
-             же видимой части, остальное посчитано нулём"
-        ),
-        Some(t) => format!("{base}; {t}"),
-        None => text.to_string(),
-    };
-    Box::pin(super::manual::raise_part(core, deal, net, text, None, unseen)).await
 }
 
 /// Решение 661: остаток сравнили со ВСЕМИ площадками, и здесь не хуже — продажа здесь, если под ходом очереди выручка

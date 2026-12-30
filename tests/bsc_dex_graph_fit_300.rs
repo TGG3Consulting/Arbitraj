@@ -63,7 +63,6 @@ async fn set(p: &Parts, n: &str, v: Option<Value>) {
 /// Сцена записи: режим graph, классика direct, умный UR = UR строк PancakeSwap (адрес route_common), учёт газа по флагу.
 async fn scene(dir: &str, gas: bool) -> Parts {
     let p = route_common::parts_from(dir).await;
-    route_common::mids_checked(&p); // решение 750
     let ur = json!("0x0000000000000000000000000000000000000099");
     set(&p, "dex.swap_mode", Some(json!("direct"))).await;
     set(&p, "dex.router_mode", Some(json!("graph"))).await;

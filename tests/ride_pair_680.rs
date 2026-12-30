@@ -123,8 +123,8 @@ async fn venue_says_whether_its_quote_is_local() {
     let st = stand("local", "graph", WIDE).await;
     let gw = &st.core.inner.deps.gw;
     let (dex, cex) = (gw.get(&st.dir.sell_on).await.unwrap(), gw.get(&st.dir.buy_on).await.unwrap());
-    assert!(dex.quote_local(&arb::core::types::Pair::for_test(&cake(), arb::core::types::Cash::Base), Side::Sell));
-    assert!(!cex.quote_local(&arb::core::types::Pair::for_test(&cake(), arb::core::types::Cash::Base), Side::Sell), "биржа — по умолчанию нет");
+    assert!(dex.quote_local(&cake(), Side::Sell));
+    assert!(!cex.quote_local(&cake(), Side::Sell), "биржа — по умолчанию нет");
     dex_set(&st.p, "pancakex.trading", json!(true)).await;
-    assert!(!dex.quote_local(&arb::core::types::Pair::for_test(&cake(), arb::core::types::Cash::Base), Side::Sell), "PancakeSwap X ходит наружу на каждой котировке");
+    assert!(!dex.quote_local(&cake(), Side::Sell), "PancakeSwap X ходит наружу на каждой котировке");
 }

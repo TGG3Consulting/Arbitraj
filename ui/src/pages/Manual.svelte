@@ -175,7 +175,7 @@
     <tbody>
       {#each uniqBy(manual.data.alerts, (a) => a.id) as a (a.id)}
         <tr>
-          <td>{assetLabel(a.asset)}</td><td>{a.venue}</td><td class="num" title={a.qty}>{fmtQty(a.qty)}</td><td class="num" class:err={a.loss_pct != null && Number(a.loss_pct) > 0} class:ok={a.loss_pct != null && Number(a.loss_pct) <= 0} title={a.loss_pct != null ? 'итог при продаже сейчас (по котировке)' : a.loss_usdt != null ? 'биржа показывает не весь стакан — итог не посчитать' : 'нет котировки'}>{saleNow(a.loss_pct)}</td>
+          <td>{assetLabel(a.asset)}</td><td>{a.venue}</td><td class="num" title={a.qty}>{fmtQty(a.qty)}</td><td class="num" class:err={a.loss_pct != null && Number(a.loss_pct) > 0} class:ok={a.loss_pct != null && Number(a.loss_pct) <= 0} title={a.loss_pct == null ? 'нет котировки' : 'итог при продаже сейчас (по котировке)'}>{saleNow(a.loss_pct)}</td>
           <td title={recordOf('a.' + a.id).reason_full ?? a.reason ?? ''}>{recordOf('a.' + a.id).reason ?? a.reason ?? ''}</td><td><code>{a.deal_id}</code></td><td>{showTime(a.at)}</td>
           <td class="row">{@render buttons('a.' + a.id)}</td>
         </tr>

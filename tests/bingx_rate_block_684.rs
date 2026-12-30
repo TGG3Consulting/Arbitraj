@@ -73,7 +73,7 @@ async fn new_text_closes_only_its_path() {
         deal_id: "t684".into(),
     };
     let long = Duration::from_secs(400);
-    let e = patience::scope(long, transfers::withdraw(&ctx, &Default::default(), req))
+    let e = patience::scope(long, transfers::withdraw(&ctx, req))
         .await
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::RateLimited, "{}", e.message);
@@ -179,13 +179,11 @@ async fn market_order_never_waits() {
         },
         side: Side::Sell,
         qty,
-        worst_price: arb::core::types::OwnPx::for_test(Decimal::new(1557, 4)),
+        worst_price: Decimal::new(1557, 4),
         deal_id: "t684".into(),
         route: None,
         exit_position: true,
         remeasure: None,
-        cash: arb::core::types::Cash::Base,
-        client_id: None,
     };
     let long = Duration::from_secs(20);
     let symbols = Symbols::default();

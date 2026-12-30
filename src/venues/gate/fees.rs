@@ -117,13 +117,6 @@ pub struct Fees {
 }
 
 impl Fees {
-    /// Ставка пары для тестов адаптера (venues/deep_tests/).
-    #[cfg(test)]
-    pub(super) fn known(&self, symbol: &str) {
-        let r = Rates { taker: Decimal::new(1, 3), maker: Decimal::new(1, 3), gt_discount: false, gt_taker: Decimal::ZERO };
-        self.cache.write().unwrap().insert(symbol.to_string(), r);
-    }
-
     /// Ставка из памяти. Ошибка StaleData — ставка ещё не получена (котировки нет).
     pub fn get(&self, ctx: &Ctx, symbol: &str) -> GatewayResult<Rates> {
         let rate = self

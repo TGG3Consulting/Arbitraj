@@ -16,7 +16,7 @@ use std::str::FromStr;
 use rust_decimal::Decimal;
 use serde_json::Value;
 
-use crate::core::types::{Pair, TapDecoded, TapView, TradeTick, VenueId};
+use crate::core::types::{Asset, TapDecoded, TapView, TradeTick, VenueId};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::tap::{TapData, TapInfo, TapSink, TapStream};
 
@@ -26,8 +26,8 @@ use super::feed::{DIFF_INTERVALS, Feed};
 
 /// Что делает: включает запись монеты, её ленту сделок и изменения стакана (если заданы их настройки).
 /// Принимает: окружение, монету, приёмник. Возвращает: каналы и вид ленты. Ошибки: NotConfigured.
-pub fn start(ctx: &Ctx, asset: &Pair, sink: TapSink) -> GatewayResult<TapInfo> {
-    let symbol = ctx.symbol(asset)?;
+pub fn start(ctx: &Ctx, asset: &Asset, sink: TapSink) -> GatewayResult<TapInfo> {
+    let symbol = ctx.symbol(&asset.ticker)?;
     let levels = ctx.int("venue.depth_levels")?;
     let interval = ctx.text("venue.book_interval")?;
     let stop = ctx.taps.add(&asset.ticker, sink);
@@ -58,7 +58,7 @@ pub fn start(ctx: &Ctx, asset: &Pair, sink: TapSink) -> GatewayResult<TapInfo> {
 }
 
 /// Что делает: выключает запись монеты (соединения окна отписываются и закрываются). Ошибок нет.
-pub fn stop(ctx: &Ctx, asset: &Pair) {
+pub fn stop(ctx: &Ctx, asset: &Asset) {
     ctx.taps.remove(&asset.ticker);
 }
 

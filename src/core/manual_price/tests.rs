@@ -143,8 +143,6 @@ async fn tradoor_left_group_values_the_actual_separate_return_before_choosing() 
         signal_route: None,
         pick: None,
         at: chrono::Utc::now(),
-        cash: crate::core::types::Cash::Base,
-        raw: None,
     };
     let raw = num("gross") - num("fee");
     let quote = || Ok((raw, q.clone(), None));

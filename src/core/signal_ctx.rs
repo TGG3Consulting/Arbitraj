@@ -87,6 +87,6 @@ pub fn cex_still_ms(
         p.qty
     };
     let since = crate::market_rd!(core.inner.market)
-        .book_still_since(venue, &ticker, super::ask::cash_of(dir, side == Side::Sell), side, qty, quote_at)?;
+        .book_still_since(venue, &ticker, side, qty, quote_at)?;
     Some((now - since).num_milliseconds().max(0) as u64)
 }

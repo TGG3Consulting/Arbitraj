@@ -84,7 +84,7 @@ async fn lost_reply_resolves_to_a_final_result() {
     let mut found = far_order("LIMIT", "100", "0", RANGE);
     found["time"] = json!(chrono::Utc::now().timestamp_millis());
     e.srv.on("GET /api/v3/order?", Some((200, found)));
-    let ask = PendingRef { sent_at_s: Some(chrono::Utc::now().timestamp()), ..PendingRef::order(FAR, "s1", d("100"), &arb::core::types::Cash::Base) };
+    let ask = PendingRef { sent_at_s: Some(chrono::Utc::now().timestamp()), ..PendingRef::order(FAR, "s1", d("100")) };
     let r = resolve::trade(&ctx(&e), req("binance", "FAR", Side::Sell, "100", "0.5"), &ask).await.unwrap().unwrap();
     assert_eq!(r.status, TradeStatus::NotFilled);
 }

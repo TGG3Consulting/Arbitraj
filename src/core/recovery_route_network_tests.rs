@@ -90,8 +90,6 @@ async fn one_gate_market_exposes_only_the_running_recovery_networks() {
             excluded: vec![],
             info: Some(row),
             via: None,
-            more: vec![],
-            base_off: vec![],
         };
         rows.push(CoinEntry {
             asset,
@@ -110,8 +108,6 @@ async fn one_gate_market_exposes_only_the_running_recovery_networks() {
             asset: rows[0].asset.clone(),
             buy_on: gate.clone(),
             sell_on: other,
-            buy_cash: crate::core::types::Cash::Base,
-            sell_cash: crate::core::types::Cash::Base,
         },
         Value::Null,
         Decimal::ZERO,

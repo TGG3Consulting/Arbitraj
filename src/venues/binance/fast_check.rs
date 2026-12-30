@@ -17,7 +17,6 @@
 
 use tokio_tungstenite::tungstenite::Utf8Bytes;
 
-use crate::core::types::Pair;
 use crate::gateway::feed_health::BookPrint;
 
 use super::book::Alive;
@@ -35,28 +34,28 @@ enum Seen {
 }
 
 impl Fast {
-    /// Сторона JSON: кадр пары (до разбора). Принимает: пару, текст кадра, lastUpdateId, время получения (нс, часы
+    /// Сторона JSON: кадр пары (до разбора). Принимает: тикер, текст кадра, lastUpdateId, время получения (нс, часы
     /// бота), живость соединения JSON. Возвращает: true — пара на быстром стакане (кадр запомнен и сверен, ядру не
     /// отдаётся); false — кадр отдать ядру как раньше (в том числе при расхождении — шапка файла). Ошибок нет.
-    pub fn held(&self, on: &Pair, text: &Utf8Bytes, id: i64, rx: i64, alive: &Alive) -> bool {
+    pub fn held(&self, ticker: &str, text: &Utf8Bytes, id: i64, rx: i64, alive: &Alive) -> bool {
         let Some(i) = &self.inner else { return false };
         let seen = {
             let mut m = lock(&i.pairs);
-            let Some(p) = m.get_mut(&on.ticker, on.cash()) else {
+            let Some(p) = m.get_mut(ticker) else {
                 return false;
             };
             p.json = Some((text.clone(), rx, alive.clone(), id));
             if !p.fast {
                 Seen::Give
             } else if p.matched == Some((id, p.seq)) {
-                i.books.touch(on);
+                i.books.touch(ticker);
                 Seen::Held
             } else {
                 let json = top(text, i.levels);
-                if json.is_some() && json == i.books.print(on, i.levels) {
+                if json.is_some() && json == i.books.print(ticker, i.levels) {
                     p.matched = Some((id, p.seq));
                     p.miss = None;
-                    i.books.rebind(on, alive.clone());
+                    i.books.rebind(ticker, alive.clone());
                     Seen::Held
                 } else if json.is_none() || rx <= p.fast_rx {
                     // Не разобран или получен раньше последнего быстрого — сравнивать не с чем.
@@ -79,9 +78,9 @@ impl Fast {
             Seen::Held => true,
             Seen::Diverged => {
                 let why = "два кадра JSON подряд новее быстрого стакана не совпали с ним, быстрый между ними не менялся";
-                self.note(1, 0, 0, &format!("{on} — {why}"));
+                self.note(1, 0, 0, &format!("{ticker} — {why}"));
                 if let Some(tx) = lock(&i.resync).as_ref() {
-                    let _ = tx.send((on.clone(), true));
+                    let _ = tx.send((ticker.to_string(), true));
                 }
                 false
             }

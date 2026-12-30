@@ -12,13 +12,14 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use crate::core::cash_accepted::Accepted;
-use crate::core::cash_return_parts::part;
+use crate::core::cash_return_parts::get;
 use crate::core::engine::{Core, lk};
 use crate::core::types::{Asset, VenueId};
 use crate::notify::human as h;
 use crate::settings::read::At;
 use crate::storage::journal::Level;
 
+use super::UsdtReturn;
 
 #[path = "silence.rs"]
 pub(super) mod silence;
@@ -37,8 +38,10 @@ fn going(core: &Core, deal: &str, relay: &str) -> Option<(Accepted, VenueId)> {
     let deals = lk(&core.inner.deals);
     let d = deals.get(deal)?;
     let a = d.usdt_accepted.iter().find(|a| a.relay == relay)?;
-    let (_, to) = part(d, &a.spot())?.moving()?;
-    Some((a.clone(), to.clone()))
+    match get(d, Some(&a.from)) {
+        Some(UsdtReturn::Pending { to, .. }) => Some((a.clone(), to.clone())),
+        _ => None,
+    }
 }
 
 /// Срок возврата, секунды: transfer.max_time_s получателя и монеты; не задан — risk.outcome_max_s отправителя. None — нет обоих.

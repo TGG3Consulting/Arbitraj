@@ -2,7 +2,6 @@
 //! Что делает: поток данных одного тика (ARCHITECTURE.md): событие адаптера → market_state →
 //! пересчёт только направлений этой монеты, где участвует площадка (2×(N−1)) → signal → «Живой экран»;
 //! кандидат — в очередь полного расчёта (candidates.rs); цены — в замеры волатильности (vol.rs).
-//! Решение 770: кадр пары у бота со списком валют пересчитывает только направления этой пары (tick_sched.rs schedule_pair).
 //! Новые стаканы, пулы и проверки (кроме проверки USDT, решение 277) толкают пересборку справочника.
 //! Пересчёт одной монеты идёт отдельной задачей; тики, пришедшие во время пересчёта, сливаются в один повтор
 //! (core/tick_sched.rs, план — core/tick_plan.rs). Решение 322: событие пула ставится с отметкой — время прихода в
@@ -37,21 +36,13 @@ pub(super) fn schedule_book(
     core: &Core,
     venue: &VenueId,
     ticker: &str,
-    cash: &crate::core::types::Cash,
     received_at: chrono::DateTime<chrono::Utc>,
     exchange_time: Option<chrono::DateTime<chrono::Utc>>,
 ) {
     let assets = rd(&core.inner.tickers).book_assets(venue, ticker);
-    let mut coin = false;
     for asset in assets {
-        coin = true;
         super::window_queue_trace::book(core, &asset, venue, received_at, exchange_time);
-        super::tick_sched::schedule_pair(core, asset, venue.clone(), cash);
-    }
-    // Решение 770: кадр не монеты или USDT (он бывает и монетой) — может быть, пары обмена: её ждёт задача K (cash_rate_job.rs). Никто не ждёт —
-    // одно чтение счётчика, замков нет.
-    if !coin || ticker == crate::settings::venue_quotes::K_MEASURE {
-        core.inner.cash_rates.frame(venue);
+        super::tick_sched::schedule(core, asset, venue.clone());
     }
 }
 
@@ -75,13 +66,12 @@ pub async fn run(core: Core, mut rx: mpsc::Receiver<MarketEvent>) {
                 first,
                 received_at,
                 exchange_time,
-                cash,
             } => {
                 core.inner.feed_seen.mark(&venue);
                 if first {
                     core.request_rebuild();
                 }
-                schedule_book(&core, &venue, &ticker, &cash, received_at, exchange_time);
+                schedule_book(&core, &venue, &ticker, received_at, exchange_time);
             }
             Touched::RfqMarkets {
                 source,

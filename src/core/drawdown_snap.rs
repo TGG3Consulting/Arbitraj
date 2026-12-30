@@ -21,13 +21,11 @@
 //! - снят: снимается и пауза, поставленная старым risk.max_daily_loss_usd до перехода направления на просадку
 //!   (ревью t199, С3); причина — в журнале и Telegram.
 //!
-//! Решение 770: у биржи со списком валют факт — все её валюты в валюте сети (drawdown_cash.rs). K какой-то нет, а деньги в ней есть — слепок
-//! снимается по остальным, причина на экране (Snap.missing); K пришёл — эти деньги прибавляются.
 //! Запросы и запуск задачи — drawdown_ask.rs (вынесено, ревью t199). Повтор после неудачного чтения — ровно через 2
 //! минуты (чистого момента ждём один раз).
-//! Кто вызывает: drawdown_ask.rs (take); тесты (once; apply — на записанных сделках учёта, факт счёта — числом, как
+//! Кто вызывает: drawdown_ask.rs (take); тесты (apply — на записанных сделках учёта, факт счёта — числом, как
 //! remain_fact.rs apply_fact).
-//! От чего зависит: drawdown_cash.rs, drawdown.rs, drawdown_cfg.rs, drawdown_fact.rs, drawdown_ledger.rs, daily.rs (today_book, commit),
+//! От чего зависит: drawdown.rs, drawdown_cfg.rs, drawdown_fact.rs, drawdown_ledger.rs, daily.rs (today_book, commit),
 //! daily_venue.rs (days), daily_commit.rs (announce), day_pair.rs, deps.rs (журнал, уведомления, наблюдатель настроек).
 //! Настройки: risk.drawdown_pct, risk.drawdown_max_usd (наблюдатель); venue.quote_asset (через drawdown_fact.rs).
 
@@ -85,18 +83,9 @@ async fn wait_clean(core: &Core, p: &str) -> bool {
 
 /// Одно снятие: площадка покупки, факт USDT, слепок. Ошибки: текст (нет кошелька, не задана котируемая монета, сбой
 /// балансов).
-pub async fn once(core: &Core, p: &str) -> Result<Snap, String> {
+async fn once(core: &Core, p: &str) -> Result<Snap, String> {
     let pl = super::drawdown_fact::place(core, p)?;
     let q = super::drawdown_fact::quote(core, &pl.venue)?;
-    // Решение 770: у биржи несколько валют — слепок по всем.
-    if let Some(m) = super::drawdown_cash::read(core, p, &pl).await? {
-        let snap = apply_in(core, p, &pl, &q, m.fact(&pl), Some(&m)).await;
-        // K мог прийти, пока слепок записывался, — его событие этого слепка ещё не видело.
-        if !snap.missing.is_empty() {
-            super::drawdown_cash::fill(core).await;
-        }
-        return Ok(snap);
-    }
     let fact = super::drawdown_fact::usdt(core, &pl).await?;
     Ok(apply(core, p, &pl, &q, fact).await)
 }
@@ -105,12 +94,7 @@ pub async fn once(core: &Core, p: &str) -> Result<Snap, String> {
 /// чужое; состояние пары = слепок, пик = слепок − плановые затраты возврата; запрос снят; пауза по просадке снята.
 /// Принимает: ядро, id пары, площадку покупки, котируемую монету, факт USDT. Возвращает: слепок. Ошибок нет.
 pub async fn apply(core: &Core, p: &str, pl: &Place, quote: &str, fact: Decimal) -> Snap {
-    apply_in(core, p, pl, quote, fact, None).await
-}
-
-/// apply с деньгами биржи по валютам (решение 770: drawdown_cash.rs); None — валюта одна. Ошибок нет.
-async fn apply_in(core: &Core, p: &str, pl: &Place, quote: &str, fact: Decimal, money: Option<&super::drawdown_cash::Cash>) -> Snap {
-    let c = super::drawdown_ledger::count_in(core, p, pl, quote, money);
+    let c = super::drawdown_ledger::count(core, p, pl, quote);
     let _receipt_lock = core.inner.channel_day.read().await;
     let (today, mut book) = super::daily::today_book(core);
     let want = book.draw_want.remove(p);
@@ -129,13 +113,9 @@ async fn apply_in(core: &Core, p: &str, pl: &Place, quote: &str, fact: Decimal, 
         by: want
             .as_ref()
             .map_or_else(|| "слепок".into(), |w| w.by.clone()),
-        place: match money {
-            Some(m) => format!("{} ({})", super::drawdown_fact::words(core, pl), m.words()),
-            None => super::drawdown_fact::words(core, pl),
-        },
+        place: super::drawdown_fact::words(core, pl),
         own: c.own,
         foreign: c.foreign,
-        missing: c.missing,
     };
     let seen = super::daily_venue::days(core, &book, today)
         .get(p)

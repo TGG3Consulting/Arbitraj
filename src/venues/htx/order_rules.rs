@@ -118,7 +118,7 @@ pub async fn ready(
     spot: &SpotId,
     req: &TradeRequest,
 ) -> GatewayResult<Prepared> {
-    let rules = symbols.rules(ctx, &req.asset.ticker, &req.cash)?;
+    let rules = symbols.get(ctx, &req.asset.ticker)?;
     if ctx.flag("venue.order_test_first").unwrap_or(false) {
         return Err(ctx.tag(GatewayError::not_set(
             None,
@@ -129,11 +129,11 @@ pub async fn ready(
     let tif = ctx.text("venue.order_time_in_force")?;
     let kind = order_type(req.side, &tif).map_err(|m| reject(ctx, m))?;
     let (qty, price) =
-        check_rules(&rules, req.side, req.qty, req.worst_price.get()).map_err(|m| reject(ctx, m))?;
+        check_rules(&rules, req.side, req.qty, req.worst_price).map_err(|m| reject(ctx, m))?;
     order_state::times(ctx)?;
     let account = spot.require(ctx).await?;
     let buy = req.side == Side::Buy;
-    let client_oid = crate::venues::own_id::of(req, || client_oid(if buy { 'b' } else { 's' }, &req.deal_id, MAX_ORDER_CID));
+    let client_oid = client_oid(if buy { 'b' } else { 's' }, &req.deal_id, MAX_ORDER_CID);
     let body = json!({
         "account-id": account.to_string(),
         "symbol": rules.symbol,
@@ -156,9 +156,9 @@ pub async fn ready(
 /// Свой ID (решение 114): новый у каждой попытки — вид операции, метка (мс, 9 цифр), номер сделки — для поиска.
 /// Принимает: вид, номер сделки, предел длины. Возвращает: буквы, цифры, «_», «-» не длиннее max. Ошибок нет.
 pub fn client_oid(kind: char, deal_id: &str, max: usize) -> String {
-    // Вывод — метка без повторов в процессе (решение 770); ордер — просто время, как раньше.
-    let now = if kind == 'w' { crate::gateway::attempt_ms::next() } else { chrono::Utc::now().timestamp_millis() };
-    let attempt = now.rem_euclid(1_000_000_000);
+    let attempt = chrono::Utc::now()
+        .timestamp_millis()
+        .rem_euclid(1_000_000_000);
     format!("{kind}{attempt:09}_{deal_id}")
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')

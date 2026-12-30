@@ -7,10 +7,9 @@
 //! вместе с оборотными деньгами другого направления), 136.96 USDT остались на Bitget, возврат помечен «вернулись».
 //! Хранение (совместимо со старыми сделками): Deal.usdt_return — первая часть (площадка, где сделка закрылась, —
 //! как до решения 227), Deal.usdt_return_parts — остальные (serde default: у старых сделок пусто). Часть узнаётся по
-//! площадке, где лежат USDT, и номеру на ней (Spot; решение 770: на одной бирже бывают выручка в двух валютах и дошедшие куски);
-//! в одной валюте на площадке одна часть, номера в записи нет.
+//! площадке, где лежат USDT (у каждой площадки не больше одной части).
 //! Ключ части для команд экрана «Ручное управление» и Telegram: первая — id сделки (как раньше), остальные —
-//! «<id>@<площадка>» (поле deal_id команд UsdtRetry / UsdtReturnedManually), с номером — «<id>@<площадка>#2».
+//! «<id>@<площадка>» (поле deal_id команд UsdtRetry / UsdtReturnedManually).
 //! Кто вызывает: cash_return_deal.rs (части при закрытии), cash_return_state.rs (set), cash_return_state/restart.rs,
 //! cash_return_retry.rs / cash_return_attempt.rs (часть повтора), manual_cash.rs, manual_feed.rs, тесты.
 //! От чего зависит: deal.rs, cash_return_state.rs (UsdtReturn).
@@ -23,23 +22,20 @@ use crate::core::types::VenueId;
 use super::cash_return_state::UsdtReturn;
 use super::deal::Deal;
 
-/// Место части возврата (решение 770): площадка-отправитель и номер части на ней. None — первая: у сделки в одной валюте других не бывает.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct Spot {
-    pub at: VenueId,
-    pub no: Option<u32>,
-}
-
-impl From<&VenueId> for Spot {
-    /// Первая часть площадки.
-    fn from(at: &VenueId) -> Self {
-        Self { at: at.clone(), no: None }
+impl UsdtReturn {
+    /// Площадка, где лежат USDT этой части (откуда перегон). Ошибок нет.
+    pub fn venue(&self) -> &VenueId {
+        match self {
+            Self::Pending { from, .. } | Self::Done { from, .. } | Self::Retrying { from, .. } => {
+                from
+            }
+            Self::NotReturned { at, .. } | Self::Manual { at, .. } => at,
+        }
     }
-}
 
-impl From<&Spot> for Spot {
-    fn from(x: &Spot) -> Self {
-        x.clone()
+    /// Часть закончена: вернулись или перегнано вручную. Ошибок нет.
+    pub fn finished(&self) -> bool {
+        matches!(self, Self::Done { .. } | Self::Manual { .. })
     }
 }
 
@@ -57,88 +53,58 @@ pub fn all_done(d: &Deal) -> bool {
     !v.is_empty() && v.iter().all(|p| p.finished())
 }
 
-/// Часть площадки: первая, а если её нет — с наименьшим номером. Принимает: сделку, площадку (None — первая часть сделки). Ошибок нет.
+/// Часть по площадке, где лежат USDT. Принимает: сделку, площадку (None — первая часть). Ошибок нет.
 pub fn get<'a>(d: &'a Deal, at: Option<&VenueId>) -> Option<&'a UsdtReturn> {
     match at {
         None => d.usdt_return.as_ref(),
-        Some(v) => all(d).into_iter().filter(|p| p.venue() == v).min_by_key(|p| p.spot().no),
+        Some(v) => all(d).into_iter().find(|p| p.venue() == v),
     }
 }
 
-/// Часть ровно на этом месте (решение 770). Ошибок нет.
-pub fn part<'a>(d: &'a Deal, spot: &Spot) -> Option<&'a UsdtReturn> {
-    all(d).into_iter().find(|p| p.spot() == *spot)
-}
-
-/// Часть по разобранному ключу команды (parse): места нет — первая часть сделки. Ошибок нет.
-pub fn by_key<'a>(d: &'a Deal, spot: Option<&Spot>) -> Option<&'a UsdtReturn> {
-    spot.map_or(d.usdt_return.as_ref(), |x| part(d, x))
-}
-
-/// Ставит состояние части (по её месту: площадка и номер): заменяет часть на том же месте, иначе — первой (если её нет) или
-/// новой остальной. Решение 770: валюта части переходит в новое состояние, если оно её не называет — сбой, захват, кусок и
-/// «Перегнать» подпись не теряют. Принимает: сделку, состояние. Ошибок нет.
+/// Ставит состояние части (по её площадке): заменяет часть с той же площадкой, иначе — первой (если её нет) или
+/// новой остальной. Принимает: сделку, состояние. Ошибок нет.
 pub fn put(d: &mut Deal, mut state: UsdtReturn) {
-    let spot = state.spot();
-    if state.cur().is_none()
-        && let Some(had) = part(d, &spot).and_then(UsdtReturn::cur).map(str::to_string)
-    {
-        state.sign(had);
-    }
     // Решение 611: «перевод мог уйти» переживает новую неудачу, снимается с окончанием части.
     super::cash_return_state::doubt::track(d, &mut state);
     // Переход части в ручной разбор. Позднейшие комиссии других частей изменят итог сделки.
     if let UsdtReturn::NotReturned {
+        at,
         result_at_failure,
         ..
     } = &mut state
     {
         *result_at_failure = d.result_usd.map(|result| {
             // При составном возврате уже дошедшие куски могут ждать применения к result_usd.
-            let old_cost = part(d, &spot).and_then(|p| super::deal_return_cost::value(d, p));
+            let old_cost = get(d, Some(at)).and_then(super::deal_return_cost::part_cost);
             let known = super::deal_return_cost::known(d) - old_cost.unwrap_or_default();
             result - (known - d.return_cost_usd.unwrap_or_default())
         });
     }
+    let v = state.venue().clone();
     match &d.usdt_return {
         None => d.usdt_return = Some(state),
-        Some(p) if p.spot() == spot => d.usdt_return = Some(state),
-        Some(_) => match d.usdt_return_parts.iter_mut().find(|p| p.spot() == spot) {
+        Some(p) if *p.venue() == v => d.usdt_return = Some(state),
+        Some(_) => match d.usdt_return_parts.iter_mut().find(|p| *p.venue() == v) {
             Some(x) => *x = state,
             None => d.usdt_return_parts.push(state),
         },
     }
 }
 
-/// Подписывает часть валютой выручки, если подписи нет (решение 770). Принимает: сделку, место части, тикер (None — неясна:
-/// ничего). Ошибок нет.
-pub(super) fn sign(d: &mut Deal, spot: impl Into<Spot>, cur: Option<String>) {
-    let spot = spot.into();
-    let part = d.usdt_return.iter_mut().chain(d.usdt_return_parts.iter_mut()).find(|p| p.spot() == spot);
-    if let (Some(p), Some(cur)) = (part.filter(|p| p.cur().is_none()), cur) {
-        p.sign(cur);
+/// Ключ части для команд (решение 227): первая часть — id сделки, остальные — «<id>@<площадка>». Ошибок нет.
+pub fn key(d: &Deal, at: &VenueId) -> String {
+    match &d.usdt_return {
+        Some(p) if p.venue() == at => d.id.clone(),
+        _ => format!("{}@{}", d.id, at.0),
     }
 }
 
-/// Ключ части для команд (решение 227): первая часть сделки — id сделки, остальные — «<id>@<площадка>»; решение 770: вторая и дальше
-/// на той же площадке — «<id>@<площадка>#<номер>». Ошибок нет.
-pub fn key(d: &Deal, spot: impl Into<Spot>) -> String {
-    let spot = spot.into();
-    match (&d.usdt_return, spot.no) {
-        (Some(p), _) if p.spot() == spot => d.id.clone(),
-        (_, None) => format!("{}@{}", d.id, spot.at.0),
-        (_, Some(n)) => format!("{}@{}#{n}", d.id, spot.at.0),
+/// Разбор ключа части: (id сделки, площадка; None — первая часть). Ошибок нет.
+pub fn parse(key: &str) -> (&str, Option<VenueId>) {
+    match key.rsplit_once('@') {
+        Some((id, v)) if !id.is_empty() && !v.is_empty() => (id, Some(VenueId(v.to_string()))),
+        _ => (key, None),
     }
-}
-
-/// Разбор ключа части: (id сделки, место; None — первая часть). Ошибок нет.
-pub fn parse(key: &str) -> (&str, Option<Spot>) {
-    let Some((id, v)) = key.rsplit_once('@').filter(|(id, v)| !id.is_empty() && !v.is_empty()) else {
-        return (key, None);
-    };
-    let numbered = v.rsplit_once('#').and_then(|(v, n)| Some((v, n.parse::<u32>().ok()?))).filter(|(v, _)| !v.is_empty());
-    let (v, no) = numbered.map_or((v, None), |(v, n)| (v, Some(n)));
-    (id, Some(Spot { at: VenueId(v.to_string()), no }))
 }
 
 /// Выручка продаж БОТА на площадке до комиссии (Σ исполнено × средняя); ввода «Продано вручную» здесь нет. Принимает: сделку, площадку. Ошибок нет.

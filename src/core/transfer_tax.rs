@@ -93,10 +93,6 @@ fn quote_token(core: &Core, token: Address) -> bool {
     if usdt || rd(&core.inner.usdt_other).values().any(|u| *u == token) {
         return true;
     }
-    // Решение 770: другие валюты бирж со списком (registry_chains.rs cash_other); списков нет — пусто.
-    if rd(&core.inner.cash_addr).values().any(|u| *u == token) {
-        return true;
-    }
     super::chain::dexes(core).iter().any(|dex| {
         super::settlement_market::configured(core, dex)
             .is_ok_and(|a| a.is_some_and(|a| a.contract == Some(token)))

@@ -94,7 +94,7 @@ pub(in crate::venues::bsc_dex) async fn prior(p: &Parts, r: &TradeRequest) -> Ga
     if !same(&saved, r) {
         return Err(unknown(ctx, &e.lookup, "прежний ордер сделки исполнен, но в сделку не внесён — новая продажа запрещена"));
     }
-    Ok(Some(TradeResult { request: r.clone().paid_as(&saved), ..done }))
+    Ok(Some(TradeResult { request: r.clone(), ..done }))
 }
 
 /// Что делает: запрос и «чем найти» ордера сделки после перезапуска (Venue::pending_for). Возвращает: None — ордера

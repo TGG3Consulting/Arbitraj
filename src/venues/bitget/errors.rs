@@ -57,8 +57,6 @@ pub fn from_code(status: u16, code: &str, msg: &str, op: Op, raw: &str) -> Gatew
         (_, "43008" | "43009" | "43039" | "43040" | "40815" | "40816") if op == Op::Trade => {
             ErrorCode::PriceOutOfRange
         }
-        // Решение 770: 43118 — дубль clientOid (шапка файла).
-        (_, "43118") if op == Op::Trade => ErrorCode::DuplicateOrderId,
         _ => rejected(op),
     };
     let msg = if msg.is_empty() { "(без msg)" } else { msg };

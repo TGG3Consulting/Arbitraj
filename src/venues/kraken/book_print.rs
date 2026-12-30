@@ -25,7 +25,7 @@
 
 use serde_json::Value;
 
-use crate::core::types::{OrderBook, Pair, PriceLevel};
+use crate::core::types::{Asset, OrderBook, PriceLevel};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::feed_health::{BookPrint, BookPrints, BookVersion};
 
@@ -37,13 +37,13 @@ use super::{num, rest};
 pub const REST_COUNT_MAX: u64 = 500;
 
 /// Отпечатки стакана пары для сторожа ядра. Принимает: окружение, стаканы в памяти, имя пары REST (ключ AssetPairs),
-/// пару (решения 211, 770). Возвращает: BookVersion с print (id, changed_ms, server_ms — None). Ошибки: NotConfigured
+/// тикер (решение 211). Возвращает: BookVersion с print (id, changed_ms, server_ms — None). Ошибки: NotConfigured
 /// (venue.depth_levels не задана или больше 500, адрес REST), связь, error[] Kraken (rest.rs), BadResponse — вид ответа.
 pub async fn book_version(
     ctx: &Ctx,
     books: &Books,
     pair: &str,
-    on: &Pair,
+    ticker: &str,
 ) -> GatewayResult<BookVersion> {
     let n = ctx.int("venue.depth_levels")?;
     if n > REST_COUNT_MAX {
@@ -66,7 +66,7 @@ pub async fn book_version(
         ))
     })?;
     // Свой стакан — ПОСЛЕ ответа: кадр, пришедший во время запроса, ядро увидит в свежем снимке feed_health.
-    let ours = books.print(on, n as usize);
+    let ours = books.print(ticker, n as usize);
     Ok(BookVersion {
         print: Some(BookPrints {
             levels: n as usize,
@@ -103,8 +103,8 @@ pub fn levels_of(result: &Value, pair: &str) -> Result<(Vec<PriceLevel>, Vec<Pri
 
 /// Решение 238: снимок стакана пары по REST для ордера — тот же GET /0/public/Depth (pair, count =
 /// venue.depth_levels, но не больше REST_COUNT_MAX — для ордера хватает лучших уровней). Принимает: окружение, имя пары
-/// REST, пару. Возвращает: стакан (все уровни ответа). Ошибки: как book_version.
-pub async fn snapshot(ctx: &Ctx, pair: &str, asset: &Pair) -> GatewayResult<OrderBook> {
+/// REST, монету (тикер Kraken). Возвращает: стакан (все уровни ответа). Ошибки: как book_version.
+pub async fn snapshot(ctx: &Ctx, pair: &str, asset: &Asset) -> GatewayResult<OrderBook> {
     let n = ctx.int("venue.depth_levels")?.min(REST_COUNT_MAX);
     let q = vec![rest::p("pair", pair), rest::p("count", n.to_string())];
     let result = rest::public(ctx, "Depth", q).await?;
@@ -115,7 +115,10 @@ pub async fn snapshot(ctx: &Ctx, pair: &str, asset: &Pair) -> GatewayResult<Orde
             format!("Kraken Depth {pair}: {why}"),
         ))
     })?;
-    Ok(crate::gateway::rest_book::pair_book(ctx.venue(), asset, bids, asks, None))
+    let (venue, asset) = (ctx.venue(), asset.clone());
+    Ok(crate::gateway::rest_book::book(
+        venue, asset, bids, asks, None,
+    ))
 }
 
 /// Уровни [цена, объём, время] → PriceLevel (объём 0 — уровня нет). Ошибка — текст причины.

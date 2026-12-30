@@ -33,13 +33,6 @@ pub struct Fees {
 }
 
 impl Fees {
-    /// Ставка пары для тестов адаптера (venues/deep_tests/).
-    #[cfg(test)]
-    pub(super) fn known(&self, symbol: &str) {
-        let r = Rates { standard: super::fee_rates::Kind { taker: rust_decimal::Decimal::new(1, 3), ..Default::default() }, tax: Default::default(), special: Default::default(), discount_on: false, discount_asset: String::new(), discount: rust_decimal::Decimal::ZERO };
-        self.cache.write().unwrap().insert(symbol.to_string(), r);
-    }
-
     /// Ставка из памяти. Ошибка StaleData — ставка ещё не получена (котировки нет).
     pub fn get(&self, ctx: &Ctx, symbol: &str) -> GatewayResult<Rates> {
         let cache = self.cache.read().unwrap_or_else(|p| p.into_inner());

@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use zeroize::Zeroizing;
 
-use crate::core::types::{Cash, Pair, VenueId};
+use crate::core::types::VenueId;
 use crate::gateway::errors::GatewayError;
 use crate::secrets::Vault;
 use crate::settings::read::At;
@@ -68,21 +68,6 @@ impl Ctx {
     /// Текст из настроек площадки. Ошибка NotConfigured — не задано.
     pub fn text(&self, name: &str) -> Result<String, GatewayError> {
         self.settings.text(name, self.at()).map_err(|e| self.tag(e))
-    }
-
-    /// Основная валюта биржи (settings/venue_quotes.rs, решение 770). Ошибка NotConfigured — не задана.
-    pub fn quote_asset(&self) -> Result<String, GatewayError> {
-        crate::settings::venue_quotes::base(&self.settings, self.at()).map_err(|e| self.tag(e))
-    }
-
-    /// Тикер валюты пары (решение 770). Ошибка NotConfigured — основная валюта не задана.
-    pub fn quote_of(&self, cash: &Cash) -> Result<String, GatewayError> {
-        crate::settings::venue_quotes::name(&self.settings, self.at(), cash).map_err(|e| self.tag(e))
-    }
-
-    /// Подпись валюты по тикеру: основная — Base (решение 770). Ошибка NotConfigured — основная валюта не задана.
-    pub fn cash_of(&self, quote: &str) -> Result<Cash, GatewayError> {
-        Ok(crate::settings::venue_quotes::label(&self.quote_asset()?, quote))
     }
 
     /// Да/нет из настроек площадки. Ошибка NotConfigured — не задано.
@@ -144,8 +129,8 @@ impl Ctx {
 
     /// Символ пары на Binance: «<монета><котируемая>» без разделителя, например CAKEUSDT (exchangeInfo, «symbol»).
     /// Ошибка NotConfigured — не задана venue.quote_asset.
-    pub fn symbol(&self, on: &Pair) -> Result<String, GatewayError> {
-        Ok(format!("{}{}", on.ticker, self.quote_of(on.cash())?))
+    pub fn symbol(&self, ticker: &str) -> Result<String, GatewayError> {
+        Ok(format!("{ticker}{}", self.text("venue.quote_asset")?))
     }
 
     /// Проставляет в ошибке площадку Binance. Ошибок нет.

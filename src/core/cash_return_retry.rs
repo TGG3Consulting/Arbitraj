@@ -17,12 +17,9 @@
 //! отправляем, «не вернулись» с причиной «запрещено правилом: …» и страховкой; повторов больше нет.
 //! Решение 731: биржа закрыла вывод до известного срока — перед повтором ждём его конца (withdraw_closed_cash.rs): состояние остаётся «ждёт
 //! повтора» и переживает перезапуск, счёт повторов не растёт.
-//! Решение 770: основная валюта биржи — не та, в которой получена выручка: часть ждёт исправления настройки или «не вернулись»
-//! (cash_return_drift.rs). Ждать можно днями, поэтому состояние части после ожиданий читается заново; общий возврат группы выше
-//! максимума вывода продолжается кусками (cash_return_pieces.rs start_manual).
 //! Решение 587: у части с вводом «Продано вручную» повтор — только если вся сумма была видна на счёте (human_hold.rs).
 //! Кто вызывает: cash_return_job.rs (сбой первой попытки), engine.rs (resume при запуске), manual_cash.rs.
-//! От чего зависит: cash_return_attempt.rs (попытка, захват), cash_return_state.rs, human_hold.rs, cash_return_drift.rs, gateway/urgency.rs.
+//! От чего зависит: cash_return_attempt.rs (попытка, захват), cash_return_state.rs, human_hold.rs, gateway/urgency.rs.
 //! Настройки: usdt.return_retry_s, usdt.return_retries_max (по площадке, где лежат USDT; без значений по умолчанию:
 //! не заданы — без повторов, как до решения 163).
 
@@ -37,8 +34,7 @@ use crate::settings::read::At;
 use crate::storage::journal::Level;
 
 use super::cash_return_attempt::{attempt, claim, log, note, retrying, rule_block};
-use super::cash_return_parts::Spot;
-use super::cash_return_state::{self as st, Button, UsdtReturn};
+use super::cash_return_state::{self as st, UsdtReturn};
 use super::engine::{Core, lk};
 use super::op_error::OpError;
 
@@ -76,11 +72,10 @@ pub async fn fail(
     core: &Core,
     deal: &str,
     amount: Decimal,
-    (spot, to): (&Spot, &VenueId),
+    (from, to): (&VenueId, &VenueId),
     tries: u64,
     e: &OpError,
 ) -> bool {
-    let from = &spot.at;
     let plan = plan(core, from);
     if tries > 0 {
         let of = plan.map(|p| format!(" из {}", p.max)).unwrap_or_default();
@@ -118,7 +113,13 @@ pub async fn fail(
                 p.every.as_secs()
             ),
         };
-        let state = UsdtReturn::wait_retry(amount, spot, to.clone(), tries, e.to_string());
+        let state = UsdtReturn::Retrying {
+            amount,
+            from: from.clone(),
+            to: to.clone(),
+            tries,
+            why: e.to_string(),
+        };
         // Повтор > 0: строка «попытка N из M — причина» уже в хронологии и журнале (note).
         let shown = if tries == 0 { text.as_str() } else { "" };
         st::set(core, deal, state, shown).await;
@@ -137,14 +138,14 @@ pub async fn fail(
         }
         format!("перегон не состоялся: {e}")
     };
-    st::mark_not_returned(core, deal, amount, spot, st::Why::of(&why, e)).await;
+    st::mark_not_returned(core, deal, amount, from, st::Why::of(&why, e)).await;
     false
 }
 
-/// Запускает повторы части отдельной задачей класса Trade (путь сделки). Принимает: ядро, сделку, место части
+/// Запускает повторы части отдельной задачей класса Trade (путь сделки). Принимает: ядро, сделку, площадку части
 /// (где лежат USDT). Ошибок нет.
-pub fn schedule(core: &Core, deal: &str, spot: &Spot) {
-    let (c, d, v) = (core.clone(), deal.to_string(), spot.clone());
+pub fn schedule(core: &Core, deal: &str, at: &VenueId) {
+    let (c, d, v) = (core.clone(), deal.to_string(), at.clone());
     tokio::spawn(urgency::scope(Urgency::Trade, async move {
         run(&c, &d, &v).await
     }));
@@ -152,40 +153,38 @@ pub fn schedule(core: &Core, deal: &str, spot: &Spot) {
 
 /// После перезапуска: части «ждёт повтора» продолжают повторы с того же счёта (каждая своей задачей). Ошибок нет.
 pub fn resume(core: &Core) {
-    let parts: Vec<(String, Spot)> = lk(&core.inner.deals)
+    let parts: Vec<(String, VenueId)> = lk(&core.inner.deals)
         .values()
         .flat_map(|d| {
             super::cash_return_parts::all(d)
                 .into_iter()
-                .filter(|p| p.can_press(Button::Retry))
-                .map(|p| (d.id.clone(), p.spot()))
+                .filter(|p| matches!(p, UsdtReturn::Retrying { .. }))
+                .map(|p| (d.id.clone(), p.venue().clone()))
                 .collect::<Vec<_>>()
         })
         .collect();
-    for (id, spot) in parts {
-        schedule(core, &id, &spot);
+    for (id, at) in parts {
+        schedule(core, &id, &at);
     }
 }
 
 /// Повторы части: пауза, попытка, итог — пока состояние «ждёт повтора» и повторы не кончились. Ошибок нет.
-async fn run(core: &Core, deal: &str, spot: &Spot) {
-    let from = &spot.at;
+async fn run(core: &Core, deal: &str, at: &VenueId) {
     loop {
-        let Some((amount, _, to, tries, last)) = retrying(core, deal, spot) else {
+        let Some((amount, from, to, tries, last)) = retrying(core, deal, at) else {
             return;
         };
-        let part = amount;
         // Ревью 08.11: у старых сделок (до 227) — не больше своей выручки продаж бота на площадке части.
         let amount = {
             let deals = lk(&core.inner.deals);
             match deals.get(super::cash_return_parts::parse(deal).0) {
-                Some(d) => super::cash_return_deal::own_cap(core, d, from, amount),
+                Some(d) => super::cash_return_deal::own_cap(core, d, at, amount),
                 None => amount,
             }
         };
         // Настройки сменились на лету: повторы выключены или их предел уже исчерпан — «не вернулись».
-        let Some(p) = plan(core, from).filter(|p| tries < p.max) else {
-            let why = match plan(core, from) {
+        let Some(p) = plan(core, &from).filter(|p| tries < p.max) else {
+            let why = match plan(core, &from) {
                 Some(p) => format!(
                     "все {} повторов не удались, последняя причина: {last}",
                     p.max
@@ -194,37 +193,20 @@ async fn run(core: &Core, deal: &str, spot: &Spot) {
                     "повторы выключены (usdt.return_retry_s, usdt.return_retries_max не заданы), последняя причина: {last}"
                 ),
             };
-            return st::mark_not_returned(core, deal, amount, spot, st::Why::unsent(&why)).await;
+            return st::mark_not_returned(core, deal, amount, &from, st::Why::unsent(&why)).await;
         };
         tokio::time::sleep(p.every).await;
-        super::withdraw_closed_cash::opened(core, from, &format!("Возврат USDT сделки {deal}")).await;
-        // Решение 770: основная валюта биржи — не та, в которой получена выручка: ждём исправления, повтор не потрачен.
-        if !Box::pin(super::cash_return_drift::settled(core, deal, spot)).await {
-            return;
-        }
-        // Пока ждали, часть могли закрыть («Перегнано вручную») или повторить: прежние сумма и счёт не годятся.
-        match retrying(core, deal, spot) {
-            None => return,
-            Some(now) if now.3 != tries || now.0 != part => continue,
-            Some(_) => {}
-        }
+        super::withdraw_closed_cash::opened(core, &from, &format!("Возврат USDT сделки {deal}")).await;
         // Решение 249, дополнение 10.11 (п. 4): правило могли поменять, пока ждали повтора — запрещено: не отправляем.
-        if let Some(why) = rule_block(core, deal, from, &to) {
-            return st::mark_not_returned(core, deal, amount, spot, st::Why::unsent(&why)).await;
+        if let Some(why) = rule_block(core, deal, &from, &to) {
+            return st::mark_not_returned(core, deal, amount, &from, st::Why::unsent(&why)).await;
         }
         let n = tries + 1;
         // Захват попытки: «ждёт повтора» с тем же счётом → «идёт». Вторая задача по той же сделке не пройдёт.
-        if !claim(core, deal, spot, tries).await {
+        if !claim(core, deal, at, tries).await {
             return;
         }
-        // Решение 770: первая попытка ждала из-за валюты биржи — куски общего возврата группы ещё не начаты или не закончены.
-        if super::cash_return_drift::marked(core, from, &to) {
-            let tag = super::cash_return_pieces::tag();
-            if super::cash_return_pieces::start_manual(core, deal, amount, (spot, &to), &tag) {
-                return;
-            }
-        }
-        match attempt(core, deal, amount, (spot, &to), &format!("u{n}")).await {
+        match attempt(core, deal, amount, (&from, &to), &format!("u{n}")).await {
             Ok((sent, r)) => {
                 let t = format!(
                     "USDT вернулись на попытке {n} из {}: {sent} {} → {}, зачислено {}{}",
@@ -232,15 +214,15 @@ async fn run(core: &Core, deal: &str, spot: &Spot) {
                     from.0,
                     to.0,
                     r.credited,
-                    r.tail(&super::quote_unit::of(core, from))
+                    r.tail(&super::quote_unit::of(core, &from))
                 );
-                log(core, Level::Info, from, format!("Сделка {deal}: {t}")).await;
+                log(core, Level::Info, &from, format!("Сделка {deal}: {t}")).await;
                 // Решение 236: затраты возврата — в итог сделки (cash_return_state::set).
-                let state = r.done(sent, spot, to);
+                let state = r.done(sent, from, to);
                 return st::set(core, deal, state, &t).await;
             }
             Err(e) => {
-                if !fail(core, deal, amount, (spot, &to), n, &e).await {
+                if !fail(core, deal, amount, (&from, &to), n, &e).await {
                     return;
                 }
             }

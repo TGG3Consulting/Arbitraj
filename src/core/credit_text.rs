@@ -65,7 +65,7 @@ pub fn describe(
     ));
     // Повторное ревью (мелкое, «план против факта»): удержание в USDT по цене покупки сделки — в итоге сделки оно уже
     // есть (монет продаётся меньше), отдельной статьёй затрат не дублируется.
-    if let Some(p) = super::deal_cash::buy_price(deal)
+    if let Some(p) = deal.buy.as_ref().map(|b| b.avg_price)
         && held > Decimal::ZERO
     {
         s.push_str(&format!(

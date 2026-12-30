@@ -24,7 +24,7 @@
 
 use serde_json::Value;
 
-use crate::core::types::{OrderBook, Pair, PriceLevel};
+use crate::core::types::{Asset, OrderBook, PriceLevel};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::feed_health::{BookPrint, BookPrints, BookVersion};
 
@@ -37,13 +37,13 @@ use super::{depth, num, rest};
 const PATH: &str = "/md/orderbook";
 
 /// Отпечатки стакана пары для сторожа ядра. Принимает: окружение, стаканы в памяти, правила пары (символ, масштабы),
-/// пару (решения 211, 770). Возвращает: BookVersion с print (id, changed_ms, server_ms — None). Ошибки: NotConfigured
+/// тикер (решение 211). Возвращает: BookVersion с print (id, changed_ms, server_ms — None). Ошибки: NotConfigured
 /// (venue.depth_levels, адрес REST), связь, RateLimited, коды Phemex (rest.rs, reply.rs), BadResponse — вид ответа.
 pub async fn book_version(
     ctx: &Ctx,
     books: &Books,
     rules: &SymbolRules,
-    on: &Pair,
+    ticker: &str,
 ) -> GatewayResult<BookVersion> {
     let n = ctx.int("venue.depth_levels")?;
     let q = vec![("symbol", rules.symbol.clone())];
@@ -56,7 +56,7 @@ pub async fn book_version(
         ))
     })?;
     // Свой стакан — ПОСЛЕ ответа: кадр, пришедший во время запроса, ядро увидит в свежем снимке feed_health.
-    let ours = books.print(on, n as usize);
+    let ours = books.print(ticker, n as usize);
     Ok(BookVersion {
         print: Some(BookPrints {
             levels: n as usize,
@@ -111,9 +111,9 @@ pub fn levels_of(
 }
 
 /// Решение 238: снимок стакана пары по REST для ордера — тот же GET /md/orderbook. Принимает: окружение, правила пары
-/// (символ, priceScale, valueScale базовой), пару. Возвращает: стакан (все уровни; время биржи —
+/// (символ, priceScale, valueScale базовой), монету (тикер Phemex). Возвращает: стакан (все уровни; время биржи —
 /// timestamp ответа, наносекунды). Ошибки: как book_version.
-pub async fn snapshot(ctx: &Ctx, rules: &SymbolRules, asset: &Pair) -> GatewayResult<OrderBook> {
+pub async fn snapshot(ctx: &Ctx, rules: &SymbolRules, asset: &Asset) -> GatewayResult<OrderBook> {
     let q = vec![("symbol", rules.symbol.clone())];
     let result = rest::public(ctx, PATH, q, false).await?;
     let (bids, asks) = levels_of(&result, rules.price_scale, rules.base_scale).map_err(|why| {
@@ -127,5 +127,8 @@ pub async fn snapshot(ctx: &Ctx, rules: &SymbolRules, asset: &Pair) -> GatewayRe
         .get("timestamp")
         .and_then(Value::as_i64)
         .map(chrono::DateTime::<chrono::Utc>::from_timestamp_nanos);
-    Ok(crate::gateway::rest_book::pair_book(ctx.venue(), asset, bids, asks, ts))
+    let (venue, asset) = (ctx.venue(), asset.clone());
+    Ok(crate::gateway::rest_book::book(
+        venue, asset, bids, asks, ts,
+    ))
 }

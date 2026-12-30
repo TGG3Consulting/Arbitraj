@@ -15,7 +15,6 @@
 use rust_decimal::Decimal;
 use serde_json::Value;
 
-use crate::core::types::Pair;
 use crate::gateway::errors::GatewayResult;
 use crate::gateway::price_band::PriceBand;
 
@@ -26,10 +25,10 @@ use super::{errors, num, rest};
 /// Путь последних сделок (документация — шапка).
 const PATH: &str = "/v4/public/trade/recent";
 
-/// Что делает: границы пары сейчас. Принимает: окружение, справочник пар, пару. Возвращает: None — у пары нет PROTECTION_LIMIT
+/// Что делает: границы пары сейчас. Принимает: окружение, справочник пар, тикер. Возвращает: None — у пары нет PROTECTION_LIMIT
 /// (запроса нет). Ошибки: BadResponse — пары нет, сделок нет или ответ не разобран; сбои запроса — rest.rs.
-pub async fn read(ctx: &Ctx, symbols: &Symbols, on: &Pair) -> GatewayResult<Option<PriceBand>> {
-    let r = symbols.rules(ctx, &on.ticker, on.cash())?;
+pub async fn read(ctx: &Ctx, symbols: &Symbols, ticker: &str) -> GatewayResult<Option<PriceBand>> {
+    let r = symbols.get(ctx, ticker)?;
     let Some(rule) = r.price_band else {
         return Ok(None);
     };

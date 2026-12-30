@@ -52,8 +52,7 @@ pub(in crate::venues::bsc_dex) async fn candidates(
     i: &Input,
     native: bool,
 ) -> Vec<OptionQuote> {
-    // Решение 770: у снимка «без узла» — как в v2_fallback.rs.
-    if native || q.allow.is_quiet() {
+    if native {
         return vec![];
     }
     let v = Via {

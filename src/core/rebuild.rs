@@ -7,8 +7,8 @@
 //! Решение 131: неподвижные монеты (без адреса контракта) — только при смене их входов (coin_book.rs).
 //! Уведомляет о входе и выходе монеты из чёрного списка и об исключении пула по крючку.
 //! Кто вызывает: core/engine.rs (запускает задачи run и watch_settings).
-//! От чего зависит: engine.rs, registry.rs, place_attach.rs (subscribe::sync + прикрепление Площадки DEX, решение 579), coin_account_fill.rs (ключ счёта биржи, решение 416), blacklist.rs, subscribe.rs, net_chain.rs (affects), chain.rs (dexes), episode_run.rs (закрыть эпизоды пропавших направлений), deposit_warm.rs (толчок прогрева адресов, решение 316), quote_switch.rs (смена валюты биржи — подписка заново, решение 542), unit_symbols.rs (толчок чтения символов, решение 561), ticker_units_typo.rs (опечатки venue.ticker_units, решение 622), cash_rate.rs (толчок задаче K, решение 770), ticker_kept.rs (тикеры монет сделок — в учёт), settings.
-//! Настройки: venue.enabled, venue.quote_asset и venue.quote_list (quotes.rs), venue.bsc_network, venue.symbols_stale_s (по площадке); coin.*, tax.*, hooks.* — через blacklist.rs.
+//! От чего зависит: engine.rs, registry.rs, place_attach.rs (subscribe::sync + прикрепление Площадки DEX, решение 579), coin_account_fill.rs (ключ счёта биржи, решение 416), blacklist.rs, subscribe.rs, net_chain.rs (affects), chain.rs (dexes), episode_run.rs (закрыть эпизоды пропавших направлений), deposit_warm.rs (толчок прогрева адресов, решение 316), quote_switch.rs (смена валюты биржи — подписка заново, решение 542), unit_symbols.rs (толчок чтения символов, решение 561), ticker_units_typo.rs (опечатки venue.ticker_units, решение 622), settings.
+//! Настройки: venue.enabled, venue.quote_asset, venue.bsc_network, venue.symbols_stale_s (по площадке); coin.*, tax.*, hooks.* — через blacklist.rs.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -78,7 +78,7 @@ pub async fn rebuild(core: &Core) {
             venue: Some(&v.0),
             coin: None,
         };
-        if let Some(q) = super::quotes::Quotes::of(core, v) {
+        if let Ok(q) = s.text("venue.quote_asset", at) {
             quote.insert(v.clone(), q);
         }
         if let Ok(n) = s.text("venue.bsc_network", at) {
@@ -156,12 +156,6 @@ pub async fn rebuild(core: &Core) {
     if !same_other {
         *wr(&inner.usdt_other) = other;
     }
-    // Решение 770: адреса других валют списков бирж; списков нет — пусто.
-    let cash = super::registry_chains::cash_other(core, &groups, &nets, &quote);
-    if *rd(&inner.cash_addr) != cash {
-        *wr(&inner.cash_addr) = cash;
-    }
-    super::cash_route_warm::kick(core);
     // Решение 129: справочник не изменился (тот же список, тот же USDT) — карту тикеров, справочник и «Живой экран» не
     // трогаем; подписки всё равно сверяются (повтор неудавшейся подписки идёт по толчку пересборки).
     let same = same_other
@@ -172,8 +166,6 @@ pub async fn rebuild(core: &Core) {
         // Решение 561 (правка критика П3): символы, которые узел не отдал, перечитываются и без изменений справочника.
         super::unit_symbols::kick(core);
         super::place_attach::sync(core, &venues).await;
-        inner.cash_rates.wake_all();
-        super::ticker_kept::sync(core).await;
         return;
     }
     // Направления, которых больше нет, уходят с «Живого экрана».
@@ -204,10 +196,6 @@ pub async fn rebuild(core: &Core) {
     // Решение 561: символы токенов новых монет с тикером биржи «цифры + имя» — фоном (unit_symbols.rs).
     super::unit_symbols::kick(core);
     super::place_attach::sync(core, &venues).await;
-    // Решение 770: подписка или пары биржи изменились — задача K, если ждёт пару обмена, смотрит снова (cash_rate.rs).
-    inner.cash_rates.wake_all();
-    // Тикеры монет незаконченных сделок изменились — в учёт фоном (ticker_kept.rs).
-    super::ticker_kept::sync(core).await;
 }
 
 /// Есть ли у монеты на DEX пул с USDT (допущенный или нет — проверка налогов нужна в обоих случаях).

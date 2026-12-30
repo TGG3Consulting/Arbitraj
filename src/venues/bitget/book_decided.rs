@@ -8,7 +8,7 @@
 //! От чего зависит: book.rs (Books, freeze, frozen), fees.rs, ctx.rs, gateway/frozen.rs.
 //! Настройки: feed.stale_after_ms [bitget]; через book.rs freeze — venue.book_stale_ms.
 
-use crate::core::types::{Pair, Side};
+use crate::core::types::{Asset, Side};
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 use crate::gateway::frozen::FrozenBook;
 
@@ -26,7 +26,7 @@ impl Books {
         ctx: &Ctx,
         fees: &Fees,
         symbol: &str,
-        asset: &Pair,
+        asset: &Asset,
         side: Side,
     ) -> GatewayResult<FrozenBook> {
         let e = match self.freeze(ctx, fees, symbol, asset, side) {
@@ -38,7 +38,7 @@ impl Books {
             .rest
             .read()
             .unwrap_or_else(|p| p.into_inner())
-            .get(&asset.ticker, asset.cash())
+            .get(&asset.ticker)
             .filter(|(_, at)| now_ms() - at <= stale_ms)
             .map(|(b, _)| b.clone());
         match rest {

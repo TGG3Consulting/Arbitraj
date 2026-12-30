@@ -100,13 +100,11 @@ fn req(side: Side, qty: Decimal, wbnb: Address) -> TradeRequest {
         },
         side,
         qty,
-        worst_price: arb::core::types::OwnPx::for_test(Decimal::ONE),
+        worst_price: Decimal::ONE,
         deal_id: "20261114120000000BNB".into(),
         route: None,
         exit_position: false,
         remeasure: None,
-        cash: arb::core::types::Cash::Base,
-        client_id: None,
     }
 }
 

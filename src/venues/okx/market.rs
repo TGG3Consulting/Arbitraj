@@ -22,11 +22,9 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use crate::core::types::{Pair, VenueId};
-use crate::gateway::by_pair;
+use crate::core::types::{Asset, VenueId};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::events::MarketEvent;
-use crate::settings::venue_quotes;
 use crate::storage::journal::Level;
 
 use super::backup::Role;
@@ -38,19 +36,17 @@ use super::ws;
 
 /// Подключений в секунду с одного IP — официально «3 requests per second (based on IP)».
 pub const MAX_CONNECTS_PER_SEC: u64 = 3;
-/// Соединений на канал на субсчёт — официально «30 WebSocket connections per specific WebSocket channel per sub-account»; документация
-/// перечисляет каналы СЧЁТА (ордера, счёт, позиции…), каналов стакана в перечне нет (https://www.okx.com/docs-v5/en/#overview-websocket).
-/// Решение 770: к стаканам биржи со списком валют предел не применяется; у биржи с одной валютой — как раньше.
+/// Соединений на канал на субсчёт — официально «30 WebSocket connections per specific WebSocket channel».
 pub const MAX_CONNS_PER_CHANNEL: usize = 30;
 
-/// Подписывается на стаканы пар (решение 770: монета и валюта), порядок — ядра: по нему же идёт круг ставок. Монеты без торгуемой пары OKX пропускаются с записью в журнал.
+/// Подписывается на стаканы монет. Монеты без торгуемой пары OKX пропускаются с записью в журнал.
 /// Возвращает: задачи соединений, снимок пар и instId подписанных пар (для обновления комиссий).
 /// Ошибки: NotConfigured (настройки), справочник пар.
 pub async fn subscribe(
     ctx: &Ctx,
     symbols: &Symbols,
     books: &Books,
-    assets: Vec<Pair>,
+    assets: Vec<Asset>,
     out: mpsc::Sender<MarketEvent>,
 ) -> GatewayResult<(Vec<JoinHandle<()>>, Snapshot, Vec<String>)> {
     let per_conn = ctx.int("venue.ws_symbols_per_conn")? as usize;
@@ -69,10 +65,9 @@ pub async fn subscribe(
     // Настройки соединения проверяются до запуска: ошибка видна сразу, а не в журнале каждого соединения.
     let main = ws::config(ctx, Role::Main).map_err(|m| bad(ctx, m))?;
     symbols.ensure_fresh(ctx).await?;
-    let snap = Snapshot::of_pairs(symbols, &assets);
+    let snap = Snapshot::build(symbols, &assets);
     let conns = snap.books.len().div_ceil(per_conn);
-    let one = !venue_quotes::is_set(&ctx.settings, super::ctx::ID) && assets.iter().all(|p| p.cash().is_base());
-    if one && conns > MAX_CONNS_PER_CHANNEL {
+    if conns > MAX_CONNS_PER_CHANNEL {
         return Err(bad(
             ctx,
             format!(
@@ -82,13 +77,11 @@ pub async fn subscribe(
             ),
         ));
     }
-    // Решение 770: пара обмена и пары к другой валюте — отдельными записями (gateway/by_pair.rs).
-    let missing = by_pair::missing_main(&ctx.journal, &ctx.settings, super::ctx::ID, &assets, &snap.missing).await;
-    if !missing.is_empty() {
+    if !snap.missing.is_empty() {
         let m = format!(
             "OKX: нет торгуемой пары для {} монет: {}",
-            missing.len(),
-            missing.join(", ")
+            snap.missing.len(),
+            snap.missing.join(", ")
         );
         ctx.log(Level::Warn, "venue.subscribe", m).await;
     }

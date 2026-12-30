@@ -46,29 +46,26 @@ async fn partial_sell_matches_preparation_on_recorded_pieverse() {
         chain: None,
     };
     let (bids, asks) = book_print::levels_of(&data["book"]).unwrap();
-    let on = arb::core::types::Pair::for_test(&asset, arb::core::types::Cash::Base);
     let book = rest_book::book(ctx.venue(), asset.clone(), bids, asks, None);
     let best = book.bids[0].price;
     let symbols = Symbols::default();
     assert_eq!(
-        order_rules::local_sell(&ctx, &symbols, &on, d("0.32"), best, best),
+        order_rules::local_sell(&ctx, &symbols, &asset, d("0.32"), best, best),
         LocalSellRules::Unknown
     );
-    symbols.load(std::collections::HashMap::from([(rules.base.clone(), rules)]), chrono::Utc::now());
+    symbols.load([(rules.base.clone(), rules)].into(), chrono::Utc::now());
     let request = |qty, worst_price| TradeRequest {
         venue: ctx.venue(),
         asset: asset.clone(),
         side: Side::Sell,
         qty,
-        worst_price: arb::core::types::OwnPx::for_test(worst_price),
+        worst_price,
         deal_id: "pieverse-partial".into(),
         route: None,
         exit_position: true,
         remeasure: None,
-        cash: arb::core::types::Cash::Base,
-        client_id: None,
     };
-    let local = |qty, worst, top| order_rules::local_sell(&ctx, &symbols, &on, qty, worst, top);
+    let local = |qty, worst, top| order_rules::local_sell(&ctx, &symbols, &asset, qty, worst, top);
     // Обратная продажа дала более высокий расчётный итог. На свежих правилах PIEVERSE
     // 0.32 не проходит минимум, а для 0.33 сохраняется прежний выбор.
     let back = |qty| {

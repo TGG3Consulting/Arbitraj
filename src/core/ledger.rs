@@ -9,8 +9,6 @@
 //! deal.closed ждёт (deal_closed.rs) — уходит из cash_return_state::set с фактом после возврата.
 //! Кто вызывает: executor.rs, transfers.rs, stuck.rs, manual.rs; engine.rs (load при запуске — ledger_load.rs).
 //! Пауза направления — route_pause.rs (решение 293: та же у отклонённой продажи на бирже).
-//! Решение 770: вложено, выручка, затраты и итог — в валюте сети по K входа (deal_cash.rs); итог считается при закрытии один раз, экраны, день и
-//! отчёты берут готовый result_usd: смена K или настроек его не меняет.
 //! От чего зависит: window_deal.rs (решение 245), net_hold.rs (решение 489), deal.rs, deal_closed.rs (текст и отправка deal.closed, решения 216, 236, 237), deal_return_cost.rs, persist.rs, risk.rs, gas_stats.rs, signal.rs, view.rs, cash_return_deal.rs.
 //! Решение 266 (ответ Тиграна 13.11): пауза направления не ставится, когда сделка закрыта отказом биржи по ордеру
 //! покупки из-за нехватки средств (finish_paused, решает executor.rs buy_refusal_pauses); прочие закрытия — как раньше.
@@ -124,10 +122,9 @@ pub async fn finish(core: &Core, deal: &mut Deal, step: Step, why: &str) {
 /// Принимает: как finish и `pause` (true — как finish). Ошибок нет.
 pub async fn finish_paused(core: &Core, deal: &mut Deal, step: Step, why: &str, pause: bool) {
     // Решение 528: закрыта своя сделка с покупкой на бирже A — деньги на A вернулись/освободились: пауза «ждёт
-    // пополнения» биржи A снимается (route_funds.rs), решение 770: в валюте покупки. Закрытие отказа покупки (покупки нет) паузу не снимает.
+    // пополнения» биржи A снимается (route_funds.rs). Закрытие отказа покупки (покупки нет) паузу не снимает.
     if step == Step::Closed && deal.buy.is_some() {
-        super::route_funds::release_cash(&deal.direction.buy_on, &deal.direction.buy_cash);
-        super::free_cash::forget_buy(core, &deal.direction);
+        super::route_funds::release(&deal.direction.buy_on);
     }
     // Решение 413 (пятое ревью t198): закрытие с остатком зачисления «не присвоено» — остаток не теряется: сделка
     // остаётся отдельной позицией (остановлена, количество = остаток, алерт) — credit_rest::park.
@@ -137,32 +134,17 @@ pub async fn finish_paused(core: &Core, deal: &mut Deal, step: Step, why: &str, 
     }
     // Старая выручка, ждавшая курса USDC↔USDT (запись до решения 516): курса нет — итог вслепую не подводится, сделка
     // остановлена с причиной (proceeds_ledger.rs).
-    // Решение 770: K валюты, которого при продаже не было, мог появиться — сумма переводится один раз, до итога.
     let mut step = step;
-    if step == Step::Closed {
-        super::proceeds_ledger::reprice(core, deal);
-    }
     let unpriced_why;
     let mut why = why;
     if step == Step::Closed
         && super::proceeds_ledger::has_unpriced(deal)
         && let Err(e) = super::proceeds_ledger::price_pending(deal)
     {
-        // Решение 770: K придёт — закроет её сам бот (proceeds_wait.rs); причина закрытия — первая.
-        let mut tail = "";
-        if let Some(c) = deal.cash.as_mut().filter(|_| deal.qty <= Decimal::ZERO) {
-            c.closing.get_or_insert_with(|| why.to_string());
-            tail = " — закроется сама, когда K появится";
-        }
         unpriced_why =
-            format!("{why}; итог не подведён: курс выручки к единице учёта неизвестен ({e}){tail}");
+            format!("{why}; итог не подведён: курс выручки к единице учёта неизвестен ({e})");
         why = &unpriced_why;
         step = Step::Halted;
-    }
-    if step != Step::Halted
-        && let Some(c) = deal.cash.as_mut()
-    {
-        c.closing = None;
     }
     // Шестое ревью (М-7): закрыта или взята человеком — её «исход продажи неизвестен» счёт больше не путает.
     if matches!(step, Step::Closed | Step::TakenOver) {
@@ -215,7 +197,6 @@ pub async fn finish_paused(core: &Core, deal: &mut Deal, step: Step, why: &str, 
     // Решение 236: возврат USDT идёт — deal.closed ждёт его конца (факт с затратами возврата; cash_return_state::set).
     let held = wants && super::deal_closed::hold(deal, step, why);
     save(core, deal).await;
-    super::withdraw_recovery::ended(core, &deal.id); // Решение 695: сделка в сверке могла ждать монеты этой.
     // Решение 414: сделка сохранена с частями возврата — её затраты дальше по учёту ядра (отметку снимает Drop охраны,
     // и при панике выше — финальное ревью t199).
     drop(closing);
@@ -229,7 +210,7 @@ pub async fn finish_paused(core: &Core, deal: &mut Deal, step: Step, why: &str, 
     }
     let deps = &core.inner.deps;
     let d = &deal.direction;
-    let mut text = format!(
+    let text = format!(
         "{} {} → {}: {why}. План {} USDT, факт {} USDT (вложено {}, выручка {}, затраты {})",
         d.asset.ticker,
         d.buy_on.0,
@@ -242,9 +223,6 @@ pub async fn finish_paused(core: &Core, deal: &mut Deal, step: Step, why: &str, 
         deal.proceeds.round_dp(4),
         deal.spent.round_dp(4)
     );
-    if !deal.uncounted.is_empty() {
-        text.push_str(&format!("; итог неточный — комиссия не учтена: {}", deal.uncounted.join("; ")));
-    }
     deps.log(
         Level::Info,
         "core.deal_closed",
@@ -260,15 +238,11 @@ pub async fn finish_paused(core: &Core, deal: &mut Deal, step: Step, why: &str, 
         super::gas_stats::record_result(core, &d.asset, r).await;
     }
     super::daily_commit::announce(core, &trip).await;
-    if pause && !won {
-        // Пауза направления — route_pause.rs (та же функция у отклонённой продажи на бирже, решение 293).
-        super::route_pause::after_close(core, deal).await;
+    if !pause || won {
+        return;
     }
-    // Решение 770: K мог прийти, пока сделка сохранялась, — его событие её ещё не видело. Последним: закрытие идёт своей задачей, и её записи
-    // не должны опередить записи остановки (критик П8.1, М1).
-    if step != Step::Closed && super::proceeds_ledger::waits_k(deal) {
-        super::proceeds_wait::wake(core);
-    }
+    // Пауза направления — route_pause.rs (та же функция у отклонённой продажи на бирже, решение 293).
+    super::route_pause::pause(core, d).await;
     // Замок монеты (решение 118, Я-2) снимает тот, кто его взял (executor.rs, manual_halted.rs): закрытие другой
     // сделки той же монеты (например «Продано вручную» у остановленной) не должно снимать замок идущей.
 }
@@ -292,8 +266,6 @@ pub fn open(
         .filter(char::is_ascii_alphanumeric)
         .collect();
     let base = format!("{}{t}", Utc::now().format("%Y%m%d%H%M%S%3f"));
-    // Решение 770: сеть денег сделки на старой базе (cex_net::keep) — до замка учёта.
-    let net = super::cex_net::keep(&core.inner.deps.settings, d);
     let mut deals = lk(&core.inner.deals);
     let mut id = base.clone();
     let mut n = 1u32;
@@ -304,7 +276,6 @@ pub fn open(
     let mut deal = Deal::new(id.clone(), d.clone(), plan, plan_profit);
     // Решение 132: счёт DEX сделки — сразу в учёте (до первого шага сделки).
     deal.dex_account = account;
-    deal.cash_net = net;
     deals.insert(id, deal.clone());
     drop(deals);
     super::unsettled::track(core, &deal);

@@ -75,7 +75,7 @@ async fn fill(q: &Quoting, r: &mut DexDrySwap, mode: DryMode) -> GatewayResult<(
     r.pools = dry_size::pools(&route);
     r.out_symbol = Some(match r.side {
         Side::Buy => r.asset.ticker.clone(),
-        Side::Sell => q.tokens.cash_label(ctx)?,
+        Side::Sell => ctx.text("venue.quote_asset")?,
     });
     r.quote_out = Some(route.legs.iter().map(|l| l.expected_out).sum());
     let slip = ctx.dec("exec.dex_slippage_pct")? / Decimal::ONE_HUNDRED;
@@ -88,14 +88,12 @@ async fn fill(q: &Quoting, r: &mut DexDrySwap, mode: DryMode) -> GatewayResult<(
         asset: r.asset.clone(),
         side: r.side,
         qty: quote.fillable_qty,
-        worst_price: crate::core::types::OwnPx::new(worst),
+        worst_price: worst,
         deal_id: "dry-swap".into(),
         route: Some(route.clone()),
         // Решение 177: сухая сделка проверяет сборку как есть — без продажи по квотеру.
         exit_position: false,
         remeasure: None,
-        cash: crate::core::types::Cash::Base,
-        client_id: None,
     };
     let ready = dry_build::build(q, &req, &route, wallet, mode).await?;
     r.form = Some(ready.form.clone());

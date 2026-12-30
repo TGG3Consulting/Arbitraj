@@ -124,7 +124,7 @@ fn coins_of(
     let networks = nets.into_iter().map(|(k, l)| (k, Arc::new(l))).collect();
     let quote = kinds
         .iter()
-        .map(|(k, _)| (k.clone(), "USDT".to_string().into()))
+        .map(|(k, _)| (k.clone(), "USDT".to_string()))
         .collect();
     let bsc = HashMap::from([
         (v("bingx"), "BEP20".to_string()),
@@ -352,7 +352,6 @@ async fn v1_v2_v3_v7_by_address_and_venue_ticker() {
         venue: v("bsc_dex"),
         ticker: "NIULAI".into(),
         address: Some(NIULAI),
-        cash: arb::core::types::Cash::Base,
     });
     assert!(
         matches!(t, arb::core::touched::Touched::Invalidated { address: Some(a), .. } if a == NIULAI),
@@ -394,8 +393,6 @@ async fn v1_v2_v3_v7_by_address_and_venue_ticker() {
         asset: shown.clone(),
         buy_on: v("bingx"),
         sell_on: v("bsc_dex"),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     };
     for id in ["d1", "d2"] {
         let deal = arb::core::deal::Deal::new(id.into(), dir.clone(), Value::Null, Decimal::ZERO);
@@ -404,11 +401,10 @@ async fn v1_v2_v3_v7_by_address_and_venue_ticker() {
     {
         let on = vt::on_venue(&core, &shown, &v("bingx"));
         let mut subs = core.inner.subs.lock().unwrap();
-        let on = arb::core::types::Pair::for_test(&on, arb::core::types::Cash::Base);
-        subs.begin(&v("bingx"), VenueKind::Cex, std::slice::from_ref(&on), &[]);
-        subs.done(&v("bingx"), (vec![on], vec![]), Ok(()));
+        subs.begin(&v("bingx"), std::slice::from_ref(&on));
+        subs.done(&v("bingx"), vec![on], Ok(()));
     }
-    let ((want, _), held) = arb::core::feed_hold::want_disabled(&core, &v("bingx"));
+    let (want, held) = arb::core::feed_hold::want_disabled(&core, &v("bingx"));
     assert!(held);
     assert_eq!(want.len(), 1, "{want:?}");
     assert_eq!(
@@ -585,8 +581,6 @@ async fn r2_feed_hold_prefers_deal_coin() {
         asset: coin.clone(),
         buy_on: v("bingx"),
         sell_on: v("bsc_dex"),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     };
     let deal = arb::core::deal::Deal::new("d1".into(), dir_, Value::Null, Decimal::ZERO);
     core.inner.deals.lock().unwrap().insert("d1".into(), deal);
@@ -597,11 +591,10 @@ async fn r2_feed_hold_prefers_deal_coin() {
     };
     {
         let mut subs = core.inner.subs.lock().unwrap();
-        let old = arb::core::types::Pair::for_test(&old, arb::core::types::Cash::Base);
-        subs.begin(&v("bingx"), VenueKind::Cex, std::slice::from_ref(&old), &[]);
-        subs.done(&v("bingx"), (vec![old], vec![]), Ok(()));
+        subs.begin(&v("bingx"), std::slice::from_ref(&old));
+        subs.done(&v("bingx"), vec![old], Ok(()));
     }
-    let ((want, _), held) = arb::core::feed_hold::want_disabled(&core, &v("bingx"));
+    let (want, held) = arb::core::feed_hold::want_disabled(&core, &v("bingx"));
     assert!(held);
     assert_eq!(want.len(), 1, "{want:?}");
     assert_eq!(want[0].ticker, "NIULAI");

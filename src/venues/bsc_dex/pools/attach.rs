@@ -58,7 +58,6 @@ pub async fn attach(p: &Pools, w: &Watch, found: Vec<Found>, each: bool) -> Gate
     if fresh.is_empty() {
         return Ok(0);
     }
-    super::market_sides::flipped(p, &fresh); // решение 750: пул снимался с другой монетой — прежние итоги сторон долой
     // История V4 (each = false) — без записи на кусок: число подключённых — в строке хода чтения (scan.rs Progress).
     if each {
         for f in &fresh {

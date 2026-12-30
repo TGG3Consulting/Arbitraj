@@ -62,7 +62,7 @@ pub fn entry(
 ) -> Result<Decimal, String> {
     let r = read(s, d);
     let window = r.window.clone()?;
-    let key = Volatility::key(&d.sell_on, &d.asset, &d.sell_cash, Side::Sell, &d.buy_on);
+    let key = Volatility::key(&d.sell_on, &d.asset, Side::Sell, &d.buy_on);
     let m = vol.measure_key(&key, window, now);
     decide(r, m, window, d)
 }
@@ -78,7 +78,7 @@ pub fn entry_shared(
 ) -> Result<Decimal, String> {
     let r = read(s, d);
     let window = r.window.clone()?;
-    let key = Volatility::key(&d.sell_on, &d.asset, &d.sell_cash, Side::Sell, &d.buy_on);
+    let key = Volatility::key(&d.sell_on, &d.asset, Side::Sell, &d.buy_on);
     let m = lk(vol).measure_key(&key, window, now);
     decide(r, m, window, d)
 }

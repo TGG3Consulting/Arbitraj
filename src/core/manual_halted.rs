@@ -234,9 +234,9 @@ pub async fn sell_halted(core: &Core, deal_id: &str, ret: bool) -> Result<String
 /// «Продано вручную» — manual_own/sold.rs.
 pub use super::manual_own::sold::sold_manually;
 
-/// Критерий остановленной записи, которая ещё требует действий владельца. Решение 770: сделка, ждущая K, оценки в итоге дня не имеет, а запись её остаётся.
+/// Критерий остановленной записи, которая ещё требует действий владельца.
 pub(crate) fn needs_review(d: &Deal) -> bool {
-    d.step == Step::Halted && (d.qty > Decimal::ZERO || d.provisional_usd.is_some() || super::proceeds_ledger::waits_k(d))
+    d.step == Step::Halted && (d.qty > Decimal::ZERO || d.provisional_usd.is_some())
 }
 
 impl Core {

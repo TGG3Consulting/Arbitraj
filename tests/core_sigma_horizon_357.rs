@@ -83,7 +83,6 @@ fn series(frames: &[(DateTime<Utc>, Decimal)]) -> Volatility {
         vol.sample(
             &v("gate"),
             &cake(),
-            &arb::core::types::Cash::Base,
             Side::Sell,
             &v("bsc_dex"),
             *p,
@@ -110,7 +109,7 @@ fn horizon_on_recorded_gate() {
     let dt: Decimal = k.windows(2).map(|w| secs(w[1].0, w[0].0)).sum();
     let sq: Decimal = r.iter().map(|x| x * x).sum();
     let (sigma, changes) = vol
-        .measure(&v("gate"), &cake(), &arb::core::types::Cash::Base, Side::Sell, &v("bsc_dex"), 60, now)
+        .measure(&v("gate"), &cake(), Side::Sell, &v("bsc_dex"), 60, now)
         .unwrap();
     assert_eq!(sigma, (sq / dt).sqrt().unwrap());
     assert_eq!(changes, r.iter().filter(|x| !x.is_zero()).count());
@@ -118,7 +117,7 @@ fn horizon_on_recorded_gate() {
     let price_at = |g: DateTime<Utc>| k.iter().rev().find(|(t, _)| *t <= g).unwrap().1;
     for h in [d("1"), d("2"), d("4")] {
         let got = vol
-            .horizon(&v("gate"), &cake(), &arb::core::types::Cash::Base, Side::Sell, &v("bsc_dex"), 60, now, h)
+            .horizon(&v("gate"), &cake(), Side::Sell, &v("bsc_dex"), 60, now, h)
             .unwrap();
         let m = (secs(now, k[0].0) / h).floor();
         let m_n = m.to_usize().unwrap();
@@ -148,7 +147,6 @@ fn horizon_on_recorded_gate() {
         .horizon(
             &v("gate"),
             &cake(),
-            &arb::core::types::Cash::Base,
             Side::Sell,
             &v("bsc_dex"),
             60,
@@ -204,24 +202,21 @@ async fn check_always_and_floor() {
         asset: cake(),
         buy_on: v("bsc_dex"),
         sell_on: v("gate"),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     };
     let mut vol = series(&frames);
     let plan = d("0.00001");
     // 3) Решение 364: сравнение всегда, без настройки; по копии одного ряда (вне замка ядра) — те же поля, что по рядам.
     let c = reserve_check::of(&mut vol, &s, &gd, plan, d("2"), now);
-    let mut one = vol.copy_of(&v("gate"), &cake(), &arb::core::types::Cash::Base, Side::Sell, &v("bsc_dex"));
+    let mut one = vol.copy_of(&v("gate"), &cake(), Side::Sell, &v("bsc_dex"));
     let c1 = reserve_check::of(&mut one, &s, &gd, plan, d("2"), now);
     assert_eq!(format!("{c:?}"), format!("{c1:?}"));
     let (sigma, _) = vol
-        .measure(&v("gate"), &cake(), &arb::core::types::Cash::Base, Side::Sell, &v("bsc_dex"), 60, now)
+        .measure(&v("gate"), &cake(), Side::Sell, &v("bsc_dex"), 60, now)
         .unwrap();
     let h = vol
         .horizon(
             &v("gate"),
             &cake(),
-            &arb::core::types::Cash::Base,
             Side::Sell,
             &v("bsc_dex"),
             60,

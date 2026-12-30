@@ -37,7 +37,7 @@ fn v(s: &str) -> VenueId {
 
 fn dir_of(buy: &str, sell: &str) -> Direction {
     let asset = Asset { chain: None, ticker: "PORTO".into(), contract: None };
-    Direction { asset, buy_on: v(buy), sell_on: v(sell), buy_cash: arb::core::types::Cash::Base, sell_cash: arb::core::types::Cash::Base }
+    Direction { asset, buy_on: v(buy), sell_on: v(sell) }
 }
 
 async fn start(name: &str) -> Core {

@@ -153,16 +153,6 @@ pub fn sale_now_alert(loss: Option<Decimal>, error: Option<&str>) -> (&'static s
     (k, v)
 }
 
-/// Решение 751: «итог при продаже сейчас» у записи алерта (подпись, число): процента нет, а сумма худшего случая есть — биржа показала
-/// не весь стакан, а не «нет котировки». Прочее — sale_now_alert. Принимает: убыток %, сумму, текст отказа. Ошибок нет.
-pub fn sale_now_record(loss: Option<Decimal>, usd: Option<Decimal>, error: Option<&str>) -> (&'static str, String) {
-    let (k, v) = sale_now_alert(loss, error);
-    if loss.is_none() && usd.is_some() {
-        return (k, "не известен (биржа показывает не весь стакан)".into());
-    }
-    (k, v)
-}
-
 /// Откатилась ли продажа по minOut. Решение 526: по факту пробы (метка gateway/sell_probe.rs); у записи без метки —
 /// точный текст узла «execution reverted: minOut» (не подстрока «minOut»: она есть в тексте долей у любого отката,
 /// случай BILL 14.12). Ошибок нет.

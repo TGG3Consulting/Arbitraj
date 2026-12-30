@@ -196,9 +196,9 @@ async fn one(core: &Core, id: &str) -> End {
                 deal.step = Step::Selling;
                 deal.note(format!(
                     "Выяснено после перезапуска: продажа вошла — {} по {} ({})",
-                    r.filled_qty, super::quote_unit::px(&r), r.venue_ref
+                    r.filled_qty, r.avg_price, r.venue_ref
                 ));
-                let t = format!("продажа вошла: {} по {}", r.filled_qty, super::quote_unit::px(&r));
+                let t = format!("продажа вошла: {} по {}", r.filled_qty, r.avg_price);
                 super::sell::filled(core, deal, r, AFTER).await;
                 return End::Auto(t);
             }

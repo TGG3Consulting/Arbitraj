@@ -43,8 +43,6 @@ fn pig_relayed() -> Deal {
         },
         buy_on: v("mexc"),
         sell_on: v("bingx"),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     };
     let mut x = Deal::new(
         "20261109202626272PIG".into(),

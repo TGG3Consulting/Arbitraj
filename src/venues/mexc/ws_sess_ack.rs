@@ -43,9 +43,9 @@ impl Sess<'_> {
                 return false;
             }
         }
-        for (ch, on) in &self.by_channel {
+        for (ch, ticker) in &self.by_channel {
             if msg.contains(ch.as_str()) {
-                invalidate(ctx, self.books, self.out, on);
+                invalidate(ctx, self.books, self.out, ticker);
                 self.give.forget(None);
             }
         }

@@ -141,10 +141,7 @@ pub(super) async fn legs(v: &Via<'_>, entries: &[Arc<Entry>]) -> GatewayResult<V
             v.mid_ok(m).map_err(|_| lite::bad(ctx))?;
         }
         let hs = graph_legs::hop_side(e, input).ok_or_else(|| lite::bad(ctx))?;
-        // Решение 750: пороги входа — по роли пула в сделке (quote/pool_role.rs).
-        let role = select::Role::of(e, v.coin, v.side);
-        let u = select::usable_via_role(v.q, e, hs, v.usdt_dec, super::super::pools::v4_native_gate::Gate::Ur, role)
-            .map_err(|_| lite::bad(ctx))?;
+        let u = select::usable(v.q, e, hs, v.usdt_dec).map_err(|_| lite::bad(ctx))?;
         pool_tax::v2_only(e, &u).map_err(|_| lite::bad(ctx))?;
         let (din, dout) = tokio::try_join!(
             v.q.tokens.decimals(ctx, input),

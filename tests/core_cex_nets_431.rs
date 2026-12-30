@@ -160,7 +160,7 @@ async fn core_tags_records_by_chain() {
         "ARBITRUM",
     )
     .await;
-    let quote = HashMap::from([(v("bingx"), "USDT".to_string().into())]);
+    let quote = HashMap::from([(v("bingx"), "USDT".to_string())]);
     let raw = bingx(own_of(&s, "bingx"));
 
     // (б) площадки DEX Arbitrum нет — адрес записи Arbitrum снят, справочник как с одним именем BSC.

@@ -7,8 +7,6 @@
 //! Решение 227: состояние — у каждой ЧАСТИ возврата (часть = площадка, где лежат USDT; cash_return_parts.rs): set и
 //! mark_not_returned меняют часть по её площадке, остальные части не трогают. Решение 624: возврат, прерванный перезапуском, —
 //! restart.rs (что с выводом, выясняет бот: search.rs, trace.rs), «дольше срока» — late.rs.
-//! Решение 770: у каждого состояния — валюта части (cur; None — основная валюта площадки-отправителя) и её номер на
-//! площадке (no; None — первая): две части одной биржи бывают в разных валютах. Одна валюта — полей в записи нет.
 //! Решение 236: set вносит затраты части «вернулись» в итог сделки (deal_return_cost.rs) и отправляет отложенное
 //! deal.closed, когда возврат закончен (deal_closed.rs); решение 394 (ревью 3, Н4) — и «Итог группы» (group_notice.rs).
 //! Кто вызывает: core/cash_return_deal.rs (шаг после закрытия), core/ledger_load.rs (restart — возврат, прерванный
@@ -23,33 +21,16 @@ use serde::{Deserialize, Serialize};
 use crate::core::types::VenueId;
 use crate::storage::journal::Level;
 
-use super::cash_return_parts::Spot;
 use super::engine::{Core, lk};
 
 pub mod commit;
-pub mod converting;
 pub mod doubt;
 pub mod late;
 pub mod restart;
 mod rounds;
 mod search;
 pub mod trace;
-pub use converting::{Button, Label, Swap};
 pub use doubt::{CHECK, Why, settle};
-
-/// Решение 770: один исполненный обмен валют возврата — что, на что, сколько и где.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct SwapDone {
-    pub at: VenueId,
-    pub give: String,
-    pub take: String,
-    /// Отдано, в give.
-    pub given: Decimal,
-    /// Получено, в take.
-    pub got: Decimal,
-    /// Комиссия в третьей монете, в валюте сети.
-    pub fee: Decimal,
-}
 
 /// Возврат выручки USDT сделки на площадку покупки (решение 138).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -60,13 +41,6 @@ pub enum UsdtReturn {
         amount: Decimal,
         from: VenueId,
         to: VenueId,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        cur: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        no: Option<u32>,
-        /// Решение 770: вывод ещё не запрашивался (впереди обмен).
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        unasked: bool,
     },
     /// Вернулись: запрошено к выводу amount, на площадке покупки зачислено credited. Решение 236: sent — ушло с
     /// площадки после округления до точности вывода (остаток amount − sent лежит на площадке-отправителе — не затрата);
@@ -82,19 +56,6 @@ pub enum UsdtReturn {
         sent: Option<Decimal>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         fee_usd: Option<Decimal>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        cur: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        no: Option<u32>,
-        /// Решение 770: затраты возврата и обмена в валюте сети на момент завершения шага.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        cost: Option<Decimal>,
-        /// Решение 770: обмены этой части.
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        swaps: Vec<SwapDone>,
-        /// Решение 770: остаток обмена меньше шага ордера — валюта и сумма, лежит на бирже.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        rest: Option<(String, Decimal)>,
     },
     /// Не вернулись и бот сам не вернёт: сумма, где лежат, почему. Нужен перегон человеком.
     NotReturned {
@@ -107,10 +68,6 @@ pub enum UsdtReturn {
         /// Решение 611: перевод мог уйти (doubt.rs). None — старая запись: по словам причины.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         maybe_sent: Option<bool>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        cur: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        no: Option<u32>,
     },
     /// Решение 163: перегон не состоялся, а прежний вывод точно не ушёл — ждёт повтора через usdt.return_retry_s.
     /// tries — сколько повторов уже сделано (первая попытка при закрытии не считается), why — причина последнего сбоя.
@@ -121,34 +78,6 @@ pub enum UsdtReturn {
         to: VenueId,
         tries: u64,
         why: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        cur: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        no: Option<u32>,
-    },
-    /// Решение 770: обмен валют на пути возврата — до вывода (after = нет) или после прихода (converting.rs). Сделка до его конца не закрыта.
-    Converting {
-        /// Сколько меняем, в give: деньги только этой сделки.
-        amount: Decimal,
-        give: String,
-        take: String,
-        /// Где деньги сейчас.
-        at: VenueId,
-        /// Чья это часть возврата; from = to — обмен на месте, вывода после него нет.
-        from: VenueId,
-        to: VenueId,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        cur: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        no: Option<u32>,
-        after: bool,
-        /// Уже отдано (в give), получено (в take), комиссия в третьей монете (в валюте сети).
-        given: Decimal,
-        got: Decimal,
-        fee: Decimal,
-        /// Номер ордера обмена.
-        n: u32,
-        step: Swap,
     },
     /// Решение 163: «Перегнано вручную» — человек перевёл USDT сам; by — кто нажал (журнал и хронология).
     /// Решение 236, дополнение п. 2: credited — сколько зачислено на площадке покупки (ответ человека); затраты возврата
@@ -161,10 +90,6 @@ pub enum UsdtReturn {
         by: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         credited: Option<Decimal>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        cur: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        no: Option<u32>,
     },
 }
 
@@ -187,27 +112,21 @@ pub fn not_returned_text(
     )
 }
 
-/// Что делает: монета выручки части сделки `deal` (proceeds_ledger::unit_in); сделки нет в учёте —
-/// монета площадки (quote_unit::of). Принимает: ядро, id сделки, место части. Ошибок нет.
-pub fn unit(core: &Core, deal: &str, spot: impl Into<Spot>) -> String {
-    let spot = spot.into();
+/// Что делает: монета выручки части сделки `deal` на площадке `at` (proceeds_ledger::unit_of); сделки нет в учёте —
+/// монета площадки (quote_unit::of). Принимает: ядро, id сделки, площадку. Ошибок нет.
+pub fn unit(core: &Core, deal: &str, at: &VenueId) -> String {
     let found = lk(&core.inner.deals)
         .get(deal)
-        .map(|d| super::proceeds_ledger::unit_in(core, d, &spot));
-    found.unwrap_or_else(|| super::quote_unit::of(core, &spot.at))
+        .map(|d| super::proceeds_ledger::unit_in(core, d, at));
+    found.unwrap_or_else(|| super::quote_unit::of(core, at))
 }
 
 /// Страховка: журнал (Error, core.usdt_not_returned) и событие usdt.not_returned. Принимает: ядро, id сделки,
-/// сумму, место части, причину. Ошибок нет.
-pub async fn alarm(core: &Core, deal: &str, amount: Decimal, spot: impl Into<Spot>, why: Why<'_>) {
-    let spot = spot.into();
-    alarm_in(core, deal, amount, &spot.at, why, &unit(core, deal, &spot)).await;
-}
-
-/// Как alarm, валюта — от вызывающего (решение 770: сделка ещё не в учёте). Ошибок нет.
-pub(super) async fn alarm_in(core: &Core, deal: &str, amount: Decimal, at: &VenueId, why: Why<'_>, unit: &str) {
-    logged(core, deal, amount, at, why, unit).await;
-    told(core, deal, amount, at, why, unit).await;
+/// сумму, где лежат, причину. Ошибок нет.
+pub async fn alarm(core: &Core, deal: &str, amount: Decimal, at: &VenueId, why: Why<'_>) {
+    let unit = unit(core, deal, at);
+    logged(core, deal, amount, at, why, &unit).await;
+    told(core, deal, amount, at, why, &unit).await;
 }
 
 /// Строка журнала страховки. Принимает: как alarm, монету. Ошибок нет.
@@ -229,7 +148,7 @@ async fn told(core: &Core, deal: &str, amount: Decimal, at: &VenueId, why: Why<'
     core.inner.deps.notify("usdt.not_returned", Some(&at.0), &tg).await;
 }
 
-/// Ставит состояние части возврата (по месту состояния: площадка и номер, решения 227, 770) закрытой сделке в учёте (память, SQLite, интерфейс) с записью в хронологию.
+/// Ставит состояние части возврата (по площадке состояния, решение 227) закрытой сделке в учёте (память, SQLite, интерфейс) с записью в хронологию.
 /// Принимает: ядро, id сделки, состояние, текст для хронологии («» — без записи). Ошибок нет: сделки нет — ничего.
 /// Решение 236: часть стала «вернулись» — её затраты вычитаются из итога сделки (deal_return_cost.rs: итог дня,
 /// статистика монеты, журнал); возврат закончен — уходит отложенное уведомление deal.closed (deal_closed.rs).
@@ -242,7 +161,7 @@ pub async fn set(core: &Core, deal: &str, state: UsdtReturn, note: &str) {
         // Решение 405 (ревью 5, Н1): часть закончена — записи «вывод принят» этой площадки не нужны (cash_accepted.rs);
         // «не вернулись» и повторы — остаются (деньги принятого вывода ушли, резерв их не держит).
         if state.finished() {
-            super::cash_accepted::forget_finished(d, &state.spot());
+            super::cash_accepted::forget_finished(d, state.venue());
         }
         // Решение 227: часть — по площадке состояния (первая или остальная).
         super::cash_return_parts::put(d, state);
@@ -270,13 +189,12 @@ pub async fn set(core: &Core, deal: &str, state: UsdtReturn, note: &str) {
     }
 }
 
-/// Не вернулись: состояние сделки + страховка. Принимает: ядро, id сделки, сумму, место части, причину. Ошибок нет.
-pub async fn mark_not_returned(core: &Core, deal: &str, amount: Decimal, spot: impl Into<Spot>, why: Why<'_>) {
-    let spot = spot.into();
-    let full = lk(&core.inner.deals).get(deal).map(|d| settle(d, &spot, why));
+/// Не вернулись: состояние сделки + страховка. Принимает: ядро, id сделки, сумму, где лежат, причину. Ошибок нет.
+pub async fn mark_not_returned(core: &Core, deal: &str, amount: Decimal, at: &VenueId, why: Why<'_>) {
+    let full = lk(&core.inner.deals).get(deal).map(|d| settle(d, at, why));
     let (text, maybe) = full.unwrap_or_else(|| (why.text.to_string(), why.maybe));
     let why = Why { text: &text, maybe };
-    let line = not_returned_text(deal, amount, &spot.at, why, &unit(core, deal, &spot));
-    set(core, deal, why.state(amount, &spot), &line).await;
-    alarm(core, deal, amount, &spot, why).await;
+    let line = not_returned_text(deal, amount, at, why, &unit(core, deal, at));
+    set(core, deal, why.state(amount, at), &line).await;
+    alarm(core, deal, amount, at, why).await;
 }

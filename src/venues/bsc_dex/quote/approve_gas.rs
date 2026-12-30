@@ -9,7 +9,6 @@
 //! Решение 271 (дополнение): ИСПОЛНИМЫЙ граф формы «бандл» без исполнителя — газ разрешений по ВСЕМ группам бандла
 //! (группы Universal Router и пары «токен — роутер форка», как exec/bundle.rs) — quote/approve_bundle.rs; ветка
 //! «первый хоп — форк» ниже остаётся только у неисполнимого графа (сигнал).
-//! Решение 750: токен входа и сторона замера — по цепочке пулов первой доли (approve_bundle.rs sold), а не по полю coin первого пула.
 //! Кто вызывает: quote/mod.rs.
 //! От чего зависит: quote/approve_bundle.rs, quote/graph_exec.rs (graph_form), exec/executor/mod.rs (takes), wallet/approve.rs, wallet/allow_cache.rs, wallet/signer.rs, check/state.rs, pools/registry.rs, num.rs.
 //! Настройки: dex.universal_router, dex.permit2 [вид пула] (прямой маршрут), dex.router [форк первого хопа], smart.universal_router, smart.permit2
@@ -57,10 +56,10 @@ pub async fn details(
         .route
         .as_ref()
         .ok_or_else(|| ctx.err(ErrorCode::Internal, "у котировки нет маршрута"))?;
-    let (leg, hop) = route
+    let hop = route
         .legs
         .first()
-        .and_then(|l| Some((l, l.hops.first()?)))
+        .and_then(|l| l.hops.first())
         .ok_or_else(|| ctx.err(ErrorCode::Internal, "в маршруте нет пула"))?;
     let e = q
         .reg
@@ -71,24 +70,19 @@ pub async fn details(
             e.usdt,
             num::to_units(quote.avg_price * quote.fillable_qty, usdt_dec),
         ),
-        // Решение 750: платит монета сделки — у первого пула она бывает и встречным токеном записи.
-        Side::Sell => (
-            super::approve_bundle::sold(q, leg).unwrap_or(e.coin),
-            num::to_units(quote.fillable_qty, coin_dec),
-        ),
+        Side::Sell => (e.coin, num::to_units(quote.fillable_qty, coin_dec)),
     };
-    let paid = super::graph_legs::hop_side(&e, token).unwrap_or(quote.side);
     let amount = amount.ok_or_else(bad)?;
     if matches!(hop.fee_mode,Some(crate::core::types::RouterFeeMode::BancorLegacy{native:true,..}|crate::core::types::RouterFeeMode::Mooniswap{native:true,..}|crate::core::types::RouterFeeMode::DefiPlaza{native:true,..}|crate::core::types::RouterFeeMode::YieldBasis{native:true,..}|crate::core::types::RouterFeeMode::BalancerV1{native:true,..}|crate::core::types::RouterFeeMode::BancorV3{native:true,..}|crate::core::types::RouterFeeMode::UniswapV1{native:true,..})) && token==ctx.addr("dex.native_wrapped")?{return Ok(None);}
     if let Some(crate::core::types::RouterFeeMode::FluxEth{target,..})=hop.fee_mode {
         let m=super::super::exec::flux_eth::Market::read(ctx,&e,ctx.dex_addr("dex.universal_router",e.family.id)?!=target)?;
         if target!=m.router{return Err(bad());}
         if token==m.wrapped{return Ok(None);}
-        let owner=signer::address(ctx)?; let now=block_time(q).await?;
-        if m.module {let current=q.allow.erc20(ctx,token,owner,target).await?;let n=approve::fork_known(ctx,token,target,current,amount)?.len();if n==0{return Ok(None);}return Ok(measured(q,&e.pool.reference,paid)?.map(|gas|(gas,n)));}
+        let owner=signer::address(ctx)?; let (_,now)=q.heads.at(ctx).await?;
+        if m.module {let current=q.allow.erc20(ctx,token,owner,target).await?;let n=approve::fork_known(ctx,token,target,current,amount)?.len();if n==0{return Ok(None);}return Ok(measured(q,&e.pool.reference,quote.side)?.map(|gas|(gas,n)));}
         let r=q.allow.read(ctx,token,owner,m.permit,m.router).await?;
         let count=approve::lacking(ctx,&r,(token,m.permit,m.router),amount,now)?.len();
-        if count==0{return Ok(None);} return Ok(measured(q,&e.pool.reference,paid)?.map(|gas|(gas,count)));
+        if count==0{return Ok(None);} return Ok(measured(q,&e.pool.reference,quote.side)?.map(|gas|(gas,count)));
     }
     if matches!(&e.pool.state,crate::core::types::PoolState::Carbon(s) if s.native_side.and_then(|i|s.tokens.get(i)).copied()==Some(token)){return Ok(None);}
     if super::ekubo_v2_pricing::enabled(&e) && matches!(&e.pool.state,crate::core::types::PoolState::Ekubo(d) if d.native==Some(token)) {return Ok(None);}
@@ -110,7 +104,7 @@ pub async fn details(
         if q.allow.erc20(ctx, token, wallet, x).await? >= amount {
             return Ok(None);
         }
-        return Ok(measured(q, &e.pool.reference, paid)?.map(|u| (u, 1)));
+        return Ok(measured(q, &e.pool.reference, quote.side)?.map(|u| (u, 1)));
     }
     // Решение 271 (дополнение): исполнимый граф формы «бандл» без исполнителя (exec/trade.rs → exec/bundle_trade.rs) —
     // разрешения по всем группам бандла, а не только по первому хопу первой доли (quote/approve_bundle.rs).
@@ -134,10 +128,10 @@ pub async fn details(
         if count == 0 {
             return Ok(None);
         }
-        return Ok(measured(q, &e.pool.reference, paid)?.map(|units| (units, count)));
+        return Ok(measured(q, &e.pool.reference, quote.side)?.map(|units| (units, count)));
     }
     if super::v2_pair_quote::on(&e) {
-        return Ok(measured(q, &e.pool.reference, paid)?.map(|u| (u, 1)));
+        return Ok(measured(q, &e.pool.reference, quote.side)?.map(|u| (u, 1)));
     }
     if route.mode == RouteMode::Graph && e.family.fork {
         let router = ctx.dex_addr("dex.router", e.family.id)?;
@@ -145,7 +139,7 @@ pub async fn details(
         if q.allow.erc20(ctx, token, wallet, router).await? >= amount {
             return Ok(None);
         }
-        return Ok(measured(q, &e.pool.reference, paid)?.map(|u| (u, 1)));
+        return Ok(measured(q, &e.pool.reference, quote.side)?.map(|u| (u, 1)));
     }
     let (ur, permit2) = if let Some(pair)=permit_market {pair} else if route.mode == RouteMode::Smart {
         (
@@ -159,22 +153,14 @@ pub async fn details(
         )
     };
     let wallet = signer::address(ctx)?;
-    let now = block_time(q).await?;
+    let (_, now) = q.heads.at(ctx).await?;
     // Разрешения — из памяти до транзакции кошелька (wallet/allow_cache.rs, решение 61), не с узла на каждый тик.
     let r = q.allow.read(ctx, token, wallet, permit2, ur).await?;
     let approvals = approve::lacking(ctx, &r, (token, permit2, ur), amount, now)?;
     if approvals.is_empty() {
         return Ok(None);
     }
-    Ok(measured(q, &e.pool.reference, paid)?.map(|u| (u, approvals.len())))
-}
-
-/// Время блока для срока разрешений, секунды; у снимка «без узла» (решение 770) — часы сервера: узел не ждём. Ошибки: узел.
-pub(super) async fn block_time(q: &Quoting) -> GatewayResult<u64> {
-    if q.allow.is_quiet() {
-        return Ok(chrono::Utc::now().timestamp().unsigned_abs());
-    }
-    q.heads.at(&q.ctx).await.map(|(_, now)| now)
+    Ok(measured(q, &e.pool.reference, quote.side)?.map(|u| (u, approvals.len())))
 }
 
 /// Газ разрешений, измеренный пробным обменом в пуле (сторона покупки или продажи). Ошибки: CoinNotChecked — не измерен.

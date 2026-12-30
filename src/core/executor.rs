@@ -51,7 +51,7 @@
 //! пересчёт — в уведомление deal.replanned.
 //! Настройки: через вызываемые модули.
 
-use crate::core::types::Direction;
+use crate::core::types::{Direction, Side};
 use crate::gateway::cpu_budget::{self, Tier};
 use crate::gateway::urgency::{self, Urgency};
 use crate::storage::journal::Level;
@@ -89,11 +89,6 @@ pub async fn accepted(core: &Core, calc: Calc) -> Start {
     accepted_with_depth(core, calc, None).await
 }
 
-/// Решение 770, временный замок (снимет П7.5): вторая валюта считается и видна, но сделки по ней нет. Ошибок нет.
-fn locked(d: &Direction) -> bool {
-    !d.buy_cash.is_base() || !d.sell_cash.is_base()
-}
-
 /// Принятый торговый сигнал передаёт исполнителю остаток права на уменьшение при потере глубины.
 pub(super) async fn accepted_with_depth(
     core: &Core,
@@ -105,9 +100,6 @@ pub(super) async fn accepted_with_depth(
         return Start::Dry(why);
     }
     let d = calc.direction.clone();
-    if locked(&d) {
-        return Start::NotTradable("валюта пары ещё не подключена".into());
-    }
     let refused = {
         let coins = rd(&core.inner.coins);
         let c = super::ticker_index::find(core, &coins, &d.asset);
@@ -116,14 +108,6 @@ pub(super) async fn accepted_with_depth(
         (!ok).then(|| super::start_reason::not_tradable_in(core, c, &d))
     };
     if let Some(why) = refused {
-        return Start::NotTradable(why);
-    }
-    // Решение 770: у биржи со списком валют направление, ждущее пополнения, до замка монеты не доходит.
-    if let Some(why) = super::route_funds_hold::waits(core, &d) {
-        return Start::NotTradable(why);
-    }
-    // Решение 770: денег в валюте пары нет, а другая пара монеты с деньгами — кандидат: монета — ей.
-    if let Some(why) = super::free_cash::yields(core, &d, |x| !locked(x)) {
         return Start::NotTradable(why);
     }
     let key = super::coin_key::CoinKey::of(&d.asset);
@@ -156,8 +140,6 @@ pub(super) async fn accepted_with_depth(
                 boarded: None,
             },
         };
-        // Решение 770: было ли известно до попытки, что денег в валюте пары нет.
-        let short = super::free_cash::short(&g.core, &d);
         run(
             &g.core,
             d.clone(),
@@ -168,8 +150,6 @@ pub(super) async fn accepted_with_depth(
             &mut g.slot,
         )
         .await;
-        // Решение 770: замок монеты снят; денег в валюте пары не оказалось — вторая пара монеты не ждёт следующего кадра.
-        super::free_cash::push(g, &d, short);
     };
     tokio::spawn(urgency::scope(
         Urgency::Trade,
@@ -219,13 +199,6 @@ pub fn buy_gate(core: &Core) -> Result<(), String> {
     }
 }
 
-/// Строка хронологии о лимите покупки на бирже. Решение 770: обе цены — в валюте пары, как в ордере; пара не к валюте сети — с её тикером. Ошибок нет: нет
-/// курса — строка без тикера, а ордер откажет сам (trade_ops.rs buy).
-pub fn limit_note(plan: &Calc) -> String {
-    let cur = plan.own_rate().ok().flatten().map_or(String::new(), |(cur, _)| format!(" {cur}"));
-    format!("Лимит покупки = худший уровень плана {}{cur} (план avg {}{cur})", plan.own_buy_worst(), plan.buy_quote.own_price())
-}
-
 /// Ведёт сделку до конца или до передачи в режим застрявшей монеты. Принимает: ядро, направление, момент решения
 /// (Calc.at прошедшего кандидата — в учёт сделки, решение 245, дополнение п. 2), момент передачи исполнителю
 /// (решение 265: включён ли замер по шагам и момент передачи — None, если выключен), режим быстрой предпроверки
@@ -242,8 +215,7 @@ async fn run(
 ) {
     let deps = &core.inner.deps;
     // Решение 528: счётчик пополнений биржи покупки — до ордера (гонка «пополнение до отказа», route_funds.rs).
-    let funds_epoch = super::route_funds::epoch(&d.buy_on, &d.buy_cash);
-    let funds_reads = super::free_cash::reads(core, &d);
+    let funds_epoch = super::route_funds::epoch(&d.buy_on);
     // Решение 265: «Время по шагам» от положительного расчёта до исполненной покупки (step_timing.rs).
     let mut ts = Steps::new(on);
     ts.add(|| {
@@ -303,11 +275,7 @@ async fn run(
             core.inner.last_reject.close(&deps.journal, &key).await;
             x
         }
-        Err(mut e) => {
-            // Решение 770: денег в этой валюте нет — биржа со списком ждёт пополнения.
-            if let Some(t) = super::route_funds_hold::on_zero(core, &d, (funds_epoch, funds_reads)) {
-                e.push_str(&t);
-            }
+        Err(e) => {
             let message = format!(
                 "{} {} → {}: сделки нет — {e}",
                 d.asset.ticker, d.buy_on.0, d.sell_on.0
@@ -382,12 +350,7 @@ async fn run(
     for l in lines {
         deal.note(l);
     }
-    // Решение 770: валюты и K входа — в той же записи, что и сама сделка, до ордера. K нет — ордера нет.
-    if let Err(why) = super::deal_cash::open(core, &mut deal, &plan) {
-        note(&mut deal, ts.text(STAGE));
-        return super::ledger::finish(core, &mut deal, Step::Closed, &why).await;
-    }
-    super::cash_order::opening(core, &mut deal, plan.qty, plan.own_buy_worst(), plan.own_spend_max()).await;
+    super::cash_order::opening(core, &mut deal, plan.qty, plan.buy_worst, plan.spend_max).await;
     super::ledger::save(core, &deal).await;
     ts.mark(at, || "открытие сделки в учёте".into());
     // Решение 66: покупка только с бюджетом подбора объёма — без него предела списания нет, сделки нет.
@@ -421,25 +384,24 @@ async fn run(
             old.round_dp(4)
         )
     };
-    // Решение 770: `own` — свободно в валюте пары: с ней сверяется ордер.
-    let (cap, free, own) = match bal.as_ref().map(|b| &b.read) {
-        Some(Read::Got { free, quote, own }) => {
+    let (cap, free) = match bal.as_ref().map(|b| &b.read) {
+        Some(Read::Got { free, quote }) => {
             let cap = budget.min(*free);
             deal.note(before(*free, quote, cap));
-            (cap, Some(*free), Some(*own))
+            (cap, Some(*free))
         }
         Some(Read::Missed(why)) => {
             deal.note(super::precheck_balance::missed_note(&d, why));
-            (budget, None, None)
+            (budget, None)
         }
         None => {
             let at = ts.at();
             let free = super::limits::buy_cap(core, &d, budget, deal.dex_account.as_ref()).await;
             ts.mark(at, || format!("свободный баланс {}", d.buy_on.0));
             match free {
-                Ok(x) => {
-                    deal.note(before(x.free, &x.quote, x.cap));
-                    (x.cap, Some(x.free), Some(x.own))
+                Ok((cap, free, q)) => {
+                    deal.note(before(free, &q, cap));
+                    (cap, Some(free))
                 }
                 Err(why) => {
                     let why = format!("перед покупкой: {why} — ордер не ставился");
@@ -486,8 +448,7 @@ async fn run(
                     plan.profit_usd,
                 ));
                 deal.plan = serde_json::to_value(&p).unwrap_or_default();
-                super::deal_cash::renew(core, &mut deal, &p);
-                super::cash_order::opening(core, &mut deal, p.qty, p.own_buy_worst(), p.own_spend_max()).await;
+                super::cash_order::opening(core, &mut deal, p.qty, p.buy_worst, p.spend_max).await;
                 deal.plan_profit_usd = p.profit_usd;
                 super::ledger::save(core, &deal).await;
                 p
@@ -511,7 +472,10 @@ async fn run(
     // Покупка на A. Решение 262 (ТЗ «Покупка на A»): у биржи лимит IOC — худший уровень стакана плана (после refit —
     // нового плана), не текущий стакан; у DEX — граница решения 591 (buy_bound_read.rs) или как раньше.
     if super::trade_ops::kind(core, &d.buy_on) == Ok(crate::gateway::contract::VenueKind::Cex) {
-        deal.note(limit_note(&plan));
+        deal.note(format!(
+            "Лимит покупки = худший уровень плана {} (план avg {})",
+            plan.buy_worst, plan.buy_quote.avg_price
+        ));
     }
     if deal.at.0 == "bingx"
         && let Err(why) = buy_gate(core)
@@ -544,8 +508,20 @@ async fn run(
             }
         };
         bound.notes.into_iter().for_each(|n| deal.note(n));
-        // Решение 770: цены, предел и валюта ордера — пары (trade_ops.rs buy).
-        let trade = super::trade_ops::buy(core, &deal.id, &d, &plan, bound.worst, (cap, own), &mut gas);
+        let trade = super::trade_ops::trade(
+            core,
+            &deal.id,
+            &d.buy_on,
+            &d.asset,
+            Side::Buy,
+            plan.qty,
+            plan.buy_quote.route.clone(),
+            plan.buy_quote.avg_price,
+            bound.worst,
+            // Решение 219: предел «количество × худшая цена» — за вычетом доли комиссии в котируемой монете.
+            Some(plan.order_cap(cap)),
+            Some(&mut gas),
+        );
         let evidence = bound.tips.map(|_| {
             (
                 core.clone(),
@@ -588,8 +564,7 @@ async fn run(
                 // Будущие уведомления и снимка — в куче (стек будущего сделки, tests/core_dry_mode.rs).
                 Box::pin(super::buy_replan::notify(core, &d, &deal.id, &e, &plan, &p)).await;
                 deal.plan = serde_json::to_value(&*p).unwrap_or_default();
-                super::deal_cash::renew(core, &mut deal, &p);
-                super::cash_order::opening(core, &mut deal, p.qty, p.own_buy_worst(), p.own_spend_max()).await;
+                super::cash_order::opening(core, &mut deal, p.qty, p.buy_worst, p.spend_max).await;
                 deal.plan_profit_usd = p.profit_usd;
                 plan = std::sync::Arc::from(p);
                 tip_sell_band = None;
@@ -678,7 +653,7 @@ async fn run(
         ))
         .kv(
             "Сумма",
-            super::quote_unit::fill_usd(&deal, &r),
+            crate::notify::human::usd(r.filled_qty * r.avg_price),
         )
         .kv(
             "План",
@@ -781,8 +756,7 @@ async fn run(
             if let Some(line) = chain {
                 deal.note(line);
             }
-            let price = super::deal_cash::fill_price(&deal, &r);
-            super::fills::transfer(core, &mut deal, &sent, &credited, &d.sell_on, price).await
+            super::fills::transfer(core, &mut deal, &sent, &credited, &d.sell_on, r.avg_price).await
         }
         Err(e) if e.outcome_unknown() => return unknown(core, &mut deal, "перевод", &e).await,
         Err(e) => {

@@ -82,11 +82,8 @@ pub async fn replan(
 }
 
 /// Что делает: подпись прибыли плана: venue.quote_asset площадки A (равна валюте сети, решение 530); не прочитать —
-/// подпись валюты сети направления. Решение 770: у плана с деньгами в разных валютах прибыль — в валюте сети. Принимает: ядро, план. Ошибок нет.
+/// подпись валюты сети направления. Принимает: ядро, план. Ошибок нет.
 pub fn unit(core: &Core, c: &Calc) -> String {
-    if let Some(money) = &c.cash {
-        return money.unit.d().to_string();
-    }
     super::settlement_market::ticker(core, &c.direction.buy_on)
         .unwrap_or_else(|_| super::net_cash::label_dir(core, &c.direction))
 }

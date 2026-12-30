@@ -44,8 +44,6 @@ fn dir() -> Direction {
         },
         buy_on: VenueId("bsc_dex".into()),
         sell_on: VenueId("bingx".into()),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     }
 }
 
@@ -70,7 +68,6 @@ fn crash() -> Result<Prices, arb::core::no_price::NoPriceReason> {
         qty: d("1000"),
         buy_at: Utc::now(),
         sell_at: Utc::now(),
-        own: None,
     })
 }
 
@@ -180,7 +177,6 @@ fn cake(received: DateTime<Utc>) -> OrderBook {
                     asks,
                     exchange_time,
                     received_at: received,
-                    cash: arb::core::types::Cash::Base,
                 }),
                 _ => None,
             }
@@ -202,7 +198,6 @@ fn since(m: &MarketState, qty: &str) -> Option<DateTime<Utc>> {
     m.book_still_since(
         &VenueId("bingx".into()),
         "CAKE",
-        &arb::core::types::Cash::Base,
         Side::Sell,
         d(qty),
         DateTime::<Utc>::MIN_UTC,
@@ -279,7 +274,6 @@ fn invalidated_restarts_mark() {
         venue: VenueId("bingx".into()),
         ticker: "CAKE".into(),
         address: None,
-        cash: arb::core::types::Cash::Base,
     });
     assert_eq!(since(&m, "10"), None);
     m.apply(MarketEvent::Book(cake(at(t0, 2000))));
@@ -308,7 +302,6 @@ fn step_after_skip_keeps_candidate() {
         qty: d("1000"),
         buy_at: Utc::now(),
         sell_at: Utc::now(),
-        own: None,
     });
     assert_eq!(
         s.update_with(&dir(), below, &p, at(t0, 200), &book).state,

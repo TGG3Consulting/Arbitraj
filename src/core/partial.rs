@@ -41,8 +41,7 @@ pub enum Choice {
 /// сделки неизвестен — ждём разбора той сделки (строка «ждём разбора сделки Z» — в хронологию). Другой отказ — прежний
 /// выбор. Принимает: ядро, сделку. Возвращает: итог «довезти» или причину отказа. Ошибки: решение человека (588) — текст.
 async fn deliver_value(core: &Core, deal: &mut Deal) -> Result<Result<Decimal, String>, String> {
-    // Решение 770: в валюте сети, как затраты и выручка расчёта.
-    let Some(buy_avg) = super::deal_cash::buy_price(deal) else {
+    let Some(buy_avg) = deal.buy.as_ref().map(|b| b.avg_price) else {
         return Ok(Err("нет факта покупки".into()));
     };
     let src = super::costs::Live { core, src: None };
@@ -51,7 +50,7 @@ async fn deliver_value(core: &Core, deal: &mut Deal) -> Result<Result<Decimal, S
     loop {
         // Будильник — до расчёта: конец ордера или снятие блокировки во время расчёта не теряются.
         let wake = core.inner.sales.done.notified();
-        let r = match super::dirctx::DirCtx::build_held(core, deal) {
+        let r = match super::dirctx::DirCtx::build_held(core, &deal.direction) {
             Ok(cx) => {
                 // Решение 594: отказ сдвига от чужих монет «довезти» не закрывает — монета уже куплена.
                 let work = super::costs::held_value(&cx, deal.qty, buy_avg, &src);
@@ -148,8 +147,7 @@ pub async fn choose(core: &Core, deal: &mut Deal) -> Choice {
     let deal = &*deal;
     // Решение 220: котировка продажи на A — кошельком сделки (им пойдёт продажа).
     let back = match super::dex_account::of(core, deal) {
-        // Решение 751: выбор — по обычному стакану, как раньше: у продажи обратно порога убытка нет.
-        Ok(acc) => super::deep_book_rule::off(super::trade_ops::sell_quote_of(core, acc.as_ref(), &deal.direction.buy_on, &deal.direction.asset, &deal.direction.buy_cash, deal.qty, None))
+        Ok(acc) => super::trade_ops::sell_quote_of(core, acc.as_ref(), &deal.direction.buy_on, &deal.direction.asset, deal.qty, None)
         .await
         .map(|(adapter, (v, _, book))| {
             let rules =
@@ -196,13 +194,17 @@ fn local_sell_order(
 ) -> Option<LocalSellOrder> {
     let venue = &deal.direction.buy_on;
     let book = book?;
-    let snapshot = book.snap.own()?;
+    let snapshot = book.snap.book()?;
     let on = super::venue_ticker::on_venue(core, &deal.direction.asset, venue);
-    if snapshot.raw().asset.ticker != on.ticker {
+    if snapshot.asset.ticker != on.ticker {
         return None;
     }
-    let best_bid = snapshot.best(Side::Sell)?;
+    let best_bid = snapshot.bids.first()?.price;
     let worst = super::worst::worst_of(venue, book, Side::Sell, deal.qty).ok()?;
-    let cash = &deal.direction.buy_cash;
-    Some(super::ask::local_order(on, cash, deal.qty, worst.price, best_bid))
+    Some(LocalSellOrder {
+        asset: on,
+        qty: deal.qty,
+        worst: worst.price,
+        best_bid,
+    })
 }

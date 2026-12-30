@@ -88,7 +88,7 @@ pub async fn balances(
         venue: Some(&dex.0),
         coin: None,
     };
-    let quote = crate::settings::venue_quotes::base(&st.settings, at).ok();
+    let quote = st.settings.text("venue.quote_asset", at).ok();
     let one = |a: String| {
         let v = v.clone();
         async move { v.balance(&a).await.map(|b| b.map(|x| x.free)) }

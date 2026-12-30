@@ -266,7 +266,7 @@ fn book_print_docs_example() {
     let two = book_print::parse(&docs, "XXBTZUSD", 2).unwrap();
     assert_eq!((two.bids.len(), two.asks.len()), (2, 2));
     let pair = PairHealth {
-        pair: arb::core::types::Pair::for_test_coin("BTC"),
+        ticker: "BTC".into(),
         last_ms: Some(1),
         since_ms: 0,
         last_id: None,

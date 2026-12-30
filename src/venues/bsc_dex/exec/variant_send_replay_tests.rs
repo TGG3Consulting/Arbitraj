@@ -264,13 +264,11 @@ async fn replay_archived_swap() {
             },
             side: Side::Sell,
             qty: Decimal::ONE,
-            worst_price: crate::core::types::OwnPx::for_test(Decimal::ONE),
+            worst_price: Decimal::ONE,
             deal_id: format!("full-{i}"),
             route: None,
             exit_position: false,
             remeasure: None,
-            cash: crate::core::types::Cash::Base,
-            client_id: None,
         };
         let parse = SwapCtx {
             wallet: Some(key.address()),

@@ -123,11 +123,10 @@ fn draw_line(x: &PairDay) -> String {
         .unwrap_or_else(|| "USDT не задан".into());
     let by = if v.by == "usd" { "USDT" } else { "%" };
     format!(
-        "{}: слепок {} ({way}, {} UTC{}), пик {}, баланс {}, просадка {} из {} USDT ({pct}, {cap} — сработал {by}){}{want}{pause}",
+        "{}: слепок {} ({way}, {} UTC), пик {}, баланс {}, просадка {} из {} USDT ({pct}, {cap} — сработал {by}){}{want}{pause}",
         x.label,
         v.snap.base_usd.round_dp(2),
         v.snap.at.format("%H:%M"),
-        crate::core::drawdown_note::missing(&v.snap),
         v.peak_usd.round_dp(2),
         v.balance_usd.round_dp(2),
         v.drawdown_usd.round_dp(2),

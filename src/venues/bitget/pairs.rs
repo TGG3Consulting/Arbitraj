@@ -12,8 +12,7 @@
 
 use chrono::{DateTime, Utc};
 
-use crate::core::types::{Asset, Cash, Pair, VenueId};
-use crate::gateway::by_pair::name;
+use crate::core::types::{Asset, VenueId};
 use crate::gateway::events::{MarketEvent, SpotPairState};
 
 use super::symbols::Symbols;
@@ -21,37 +20,30 @@ use super::symbols::Symbols;
 /// Снимок пар монет подписки.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Snapshot {
-    /// Стаканы для подписки: пара и символ Bitget — пары со статусом «торгуется» (status online). Стакан нужен
+    /// Стаканы для подписки: монета и символ Bitget — пары со статусом «торгуется» (status online). Стакан нужен
     /// и паре, закрытой для API: его цена — живая цена монеты (газ, промежуточные монеты, core/convert.rs).
-    pub books: Vec<(Pair, String)>,
-    /// Пары, которых нет или которые не торгуются (для журнала; к основной валюте — тикер, к другой — «X/USDC»).
+    pub books: Vec<(Asset, String)>,
+    /// Монеты без пары со статусом 1 (для журнала).
     pub missing: Vec<String>,
     /// Число записей подписки, где Bitget подтвердил Reality. Classic их не обслуживает.
     pub reality: usize,
-    /// Монеты, которыми можно торговать через API хотя бы в одну сторону (онлайн и разрешена ключу в одну из сторон). Пары к другой
-    /// валюте — только в pairs: по ним ядро решает само (core/market_state.rs).
+    /// Монеты, которыми можно торговать через API хотя бы в одну сторону (онлайн и разрешена ключу в одну из сторон).
     pub tickers: Vec<String>,
-    /// Состояние каждой пары подписки, которая есть в справочнике.
+    /// Состояние пары каждой монеты, у которой пара есть в справочнике.
     pub pairs: Vec<SpotPairState>,
 }
 
 impl Snapshot {
-    /// Строит снимок по справочнику пар. Принимает: справочник, пары подписки. Ошибок нет: пара не из справочника
+    /// Строит снимок по справочнику пар. Принимает: справочник, монеты подписки. Ошибок нет: монета без пары
     /// попадает в missing и в pairs не входит.
-    pub fn of_pairs(symbols: &Symbols, assets: &[Pair]) -> Option<(Self, DateTime<Utc>)> {
+    pub fn build(symbols: &Symbols, assets: &[Asset]) -> Option<(Self, DateTime<Utc>)> {
         let (catalog, at) = symbols.dated_catalog()?;
         Some((Self::at(&catalog, assets, std::time::Instant::now()), at))
     }
 
-    /// То же, когда все пары — к основной валюте: тесты. Ошибок нет.
-    pub fn build(symbols: &Symbols, assets: &[Asset]) -> Option<(Self, DateTime<Utc>)> {
-        let pairs: Vec<Pair> = assets.iter().map(|a| Pair::new(a.clone(), Cash::Base)).collect();
-        Self::of_pairs(symbols, &pairs)
-    }
-
     pub(super) fn at(
-        catalog: &super::classic_catalog::Catalogs,
-        assets: &[Pair],
+        catalog: &super::classic_catalog::Catalog,
+        assets: &[Asset],
         now: std::time::Instant,
     ) -> Self {
         let mut s = Snapshot {
@@ -62,24 +54,24 @@ impl Snapshot {
             pairs: vec![],
         };
         for a in assets {
-            let Some(rules) = catalog.rule(&a.ticker, a.cash(), now) else {
-                if catalog.reality(&a.ticker, a.cash()) {
+            let Some(rules) = catalog.rule(&a.ticker, now) else {
+                if catalog.reality.contains(&a.ticker) {
                     s.reality += 1;
-                } else if let Some(state) = catalog.state(a, now) {
+                } else if let Some(state) = catalog.state(&a.ticker, now) {
                     s.pairs.push(state);
                 } else {
-                    s.missing.push(a.to_string());
+                    s.missing.push(a.ticker.clone());
                 }
                 continue;
             };
-            let p = rules.state(a);
+            let p = rules.state(&a.ticker);
             if p.online {
                 s.books.push((a.clone(), rules.symbol.clone()));
-                if (p.api_buy || p.api_sell) && p.cash.is_base() {
+                if p.api_buy || p.api_sell {
                     s.tickers.push(a.ticker.clone());
                 }
             } else {
-                s.missing.push(a.to_string());
+                s.missing.push(a.ticker.clone());
             }
             s.pairs.push(p);
         }
@@ -94,7 +86,6 @@ impl Snapshot {
             tickers: self.tickers.clone(),
             pairs: self.pairs.clone(),
             loaded_at,
-            cut: vec![],
         }
     }
 
@@ -104,23 +95,27 @@ impl Snapshot {
         self.pairs
             .iter()
             .filter(|p| p.online && !p.api_buy && !p.api_sell)
-            .map(|p| name(&p.ticker, &p.cash))
+            .map(|p| p.ticker.clone())
             .collect()
     }
 
     /// Чем этот снимок отличается от прежнего — строки «ТИКЕР: было → стало» (для журнала). Ошибок нет.
     pub fn changes(&self, old: &Snapshot) -> Vec<String> {
-        let same = |a: &SpotPairState, b: &SpotPairState| a.ticker == b.ticker && a.cash == b.cash;
-        let find = |s: &Snapshot, on: &SpotPairState| s.pairs.iter().find(|p| same(p, on)).cloned();
-        let mut all: Vec<&SpotPairState> = self.pairs.iter().chain(old.pairs.iter()).collect();
-        all.sort_by_cached_key(|p| name(&p.ticker, &p.cash));
-        all.dedup_by(|a, b| same(a, b));
-        all.into_iter()
-            .filter_map(|p| {
-                let (a, b) = (find(old, p), find(self, p));
-                (a != b).then(|| {
-                    format!("{}: {} → {}", name(&p.ticker, &p.cash), describe(a.as_ref()), describe(b.as_ref()))
-                })
+        let find = |s: &Snapshot, t: &str| s.pairs.iter().find(|p| p.ticker == t).cloned();
+        let mut tickers: Vec<&str> = self
+            .pairs
+            .iter()
+            .chain(old.pairs.iter())
+            .map(|p| p.ticker.as_str())
+            .collect();
+        tickers.sort();
+        tickers.dedup();
+        tickers
+            .into_iter()
+            .filter_map(|t| {
+                let (a, b) = (find(old, t), find(self, t));
+                (a != b)
+                    .then(|| format!("{t}: {} → {}", describe(a.as_ref()), describe(b.as_ref())))
             })
             .collect()
     }

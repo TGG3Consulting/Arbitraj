@@ -32,7 +32,7 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::core::types::{OrderBook, Pair};
+use crate::core::types::{Asset, OrderBook};
 use crate::gateway::core_out_book::{BookOut, Fed};
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
@@ -78,7 +78,7 @@ pub fn sub_messages(channel: &str, symbols: &[&str]) -> Vec<String> {
 pub async fn session(
     ctx: &Ctx,
     name: &str,
-    assets: &[(Pair, String)],
+    assets: &[(Asset, String)],
     books: &Books,
     out: &mpsc::Sender<MarketEvent>,
     cfg: Cfg,
@@ -97,7 +97,7 @@ pub async fn session(
     let (mut sink, mut stream) = ws.split();
     w.feed.session_started();
     let alive: Alive = Default::default();
-    let by_symbol: HashMap<&str, &Pair> = assets.iter().map(|(a, s)| (s.as_str(), a)).collect();
+    let by_symbol: HashMap<&str, &Asset> = assets.iter().map(|(a, s)| (s.as_str(), a)).collect();
     let syms: Vec<&str> = assets.iter().map(|(_, s)| s.as_str()).collect();
     let mut pending = sub_messages(&cfg.channel, &syms);
     pending.reverse();
@@ -118,8 +118,8 @@ pub async fn session(
             }
             Some(c) = w.cmd.recv() => match c {
                 Cmd::Reconnect => return End::Broken("сторож пар: переподключение соединения (решение 202)".into()),
-                Cmd::Resub(on) => {
-                    let Some((_, sym)) = assets.iter().find(|(p, _)| *p == on) else { continue };
+                Cmd::Resub(ticker) => {
+                    let Some((_, sym)) = assets.iter().find(|(a, _)| a.ticker == ticker) else { continue };
                     let arg = json!({"instType": "SPOT", "channel": cfg.channel, "instId": sym});
                     for op in ["unsubscribe", "subscribe"] {
                         let m = json!({"op": op, "args": [arg]}).to_string();
@@ -129,7 +129,7 @@ pub async fn session(
                     }
                     // Первый снимок после переподписки — ядру, даже с тем же seq (решение 109).
                     last_seq.remove(sym);
-                    w.feed.resubscribed(&on.ticker, on.cash());
+                    w.feed.resubscribed(&ticker);
                 }
             },
             _ = ping.tick() => {
@@ -168,22 +168,21 @@ pub async fn session(
                 match msg {
                     Msg::Depth { symbol, seq, bids, asks, exchange_time } => {
                         let Some(asset) = by_symbol.get(symbol.as_str()) else { continue };
-                        w.feed.frame(&asset.ticker, asset.cash());
+                        w.feed.frame(&asset.ticker);
                         if let Some(seq) = seq {
                             if last_seq.get(&symbol).is_some_and(|&s| seq <= s) {
-                                books.touch(asset);
+                                books.touch(&asset.ticker);
                                 continue;
                             }
                             last_seq.insert(symbol, seq);
                         }
                         let book = OrderBook {
                             venue: ctx.venue(),
-                            asset: asset.asset().clone(),
+                            asset: (*asset).clone(),
                             bids,
                             asks,
                             exchange_time,
                             received_at: chrono::Utc::now(),
-                            cash: asset.cash().clone(),
                         };
                         books.put(book.clone(), alive.clone());
                         match kept.book(out, book) {
@@ -194,13 +193,13 @@ pub async fn session(
                     }
                     Msg::Bad { symbol, reason } => {
                         if let Some(a) = symbol.as_deref().and_then(|s| by_symbol.get(s)) {
-                            invalidate(ctx, books, out, a);
+                            invalidate(ctx, books, out, &a.ticker);
                         }
                         ctx.log(Level::Error, "venue.ws", format!("WebSocket {name}: кадр не разобран: {reason}")).await;
                     }
                     Msg::Error { inst, text } => {
                         if let Some(a) = inst.as_deref().and_then(|s| by_symbol.get(s)) {
-                            invalidate(ctx, books, out, a);
+                            invalidate(ctx, books, out, &a.ticker);
                         }
                         ctx.log(Level::Error, "venue.ws", format!("WebSocket {name}: ошибка Bitget: {text}")).await;
                     }

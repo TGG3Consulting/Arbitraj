@@ -13,7 +13,7 @@ use serde_json::json;
 use super::{CashPart, add, cash, has_unpriced, ledger_of, price_pending};
 use crate::core::deal::Deal;
 use crate::core::remeasure::{Guard, floor, floor_in};
-use crate::core::types::{Asset, Cash, Direction, VenueId};
+use crate::core::types::{Asset, Direction, VenueId};
 
 fn deal(buy: &str, sell: &str) -> Deal {
     let d = Direction {
@@ -24,8 +24,6 @@ fn deal(buy: &str, sell: &str) -> Deal {
         },
         buy_on: VenueId(buy.into()),
         sell_on: VenueId(sell.into()),
-        buy_cash: crate::core::types::Cash::Base,
-        sell_cash: crate::core::types::Cash::Base,
     };
     Deal::new("t1".into(), d, json!({}), Decimal::ZERO)
 }
@@ -43,10 +41,10 @@ async fn proceeds_in_venue_currency_without_rate() {
     // BSC и Base одинаково (решение 516): сумма площадки — в её валюте, частей и курса нет.
     for v in ["bsc_dex", "base_dex"] {
         let mut d = deal("bingx", v);
-        add(&core, &mut d, &VenueId(v.into()), &Cash::Base, raw).await;
+        add(&core, &mut d, &VenueId(v.into()), raw).await;
         assert_eq!(d.proceeds, raw);
         assert!(d.cash_parts.is_empty());
-        assert_eq!(cash(&d), Ok(raw));
+        assert_eq!(cash(&d), raw);
         assert!(!has_unpriced(&d));
         assert!(price_pending(&d).is_ok());
     }
@@ -69,14 +67,14 @@ fn priced_part_counts_in_ledger_and_cash_keeps_raw() {
     assert!(has_unpriced(&d));
     let e = price_pending(&d).unwrap_err();
     assert!(e.contains("курса USDC↔USDT нет"), "{e}");
-    assert_eq!(cash(&d), Ok(Decimal::from(110)));
+    assert_eq!(cash(&d), Decimal::from(110));
     assert_eq!(
-        ledger_of(&d, &base, None, Decimal::from(50)),
+        ledger_of(&d, &base, Decimal::from(50)),
         Some(Decimal::new(4995, 2))
     );
     // Площадка без части (в USDT) — сумма как есть.
     assert_eq!(
-        ledger_of(&d, &VenueId("bingx".into()), None, Decimal::from(7)),
+        ledger_of(&d, &VenueId("bingx".into()), Decimal::from(7)),
         Some(Decimal::from(7))
     );
 }

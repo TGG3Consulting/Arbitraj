@@ -3,8 +3,6 @@
 //! Потребители: trade_ops и исполнение обоих биржевых IOC смешанного направления.
 //! Зависимости: родной торговый счёт адаптера, ledger.sqlite, prepared client ID.
 //! Настройки: существующая конфигурация всех включённых расчётных площадок.
-//! Решение 770, П5.1: валюта брони — валюта пары этой покупки (Direction.buy_cash, TradeRequest.cash) во всех пяти местах сразу: запись
-//! открытия, сверка подписанта, запрос, прежние покупки той же валюты, приём прежней записи. Предел — в ней же.
 use super::{
     engine::{Core, rd},
     types::{Side, TradeRequest, TradeResult},
@@ -24,17 +22,12 @@ use crate::{
 use rust_decimal::Decimal;
 use std::sync::Arc;
 pub(crate) const OPENING: &str = "cash_buy_origin";
-/// Тикер валюты пары на бирже. Ошибки: текст — основная валюта не задана.
-fn currency(core: &Core, v: &super::types::VenueId, cash: &super::types::Cash) -> Result<String, String> {
-    let at = crate::settings::read::At { venue: Some(&v.0), coin: None };
-    crate::settings::venue_quotes::name(&core.inner.deps.settings, at, cash).map_err(|e| e.message)
-}
 /// Добавляет привязку к уже существующей записи открытия сделки. В этой точке нет HTTP/SQL.
 pub(crate) async fn opening(
     core: &Core,
     d: &mut super::deal::Deal,
     qty: Decimal,
-    worst: crate::core::types::OwnPx,
+    worst: Decimal,
     plan_spend: Decimal,
 ) {
     let Ok(v) = core.inner.deps.gw.get(&d.direction.buy_on).await else {
@@ -45,11 +38,11 @@ pub(crate) async fn opening(
     }
     if let (Ok(owner), Ok(currency)) = (
         v.settlement_account(),
-        currency(core, &d.direction.buy_on, &d.direction.buy_cash),
+        super::settlement_market::ticker(core, &d.direction.buy_on),
     ) {
         let ticker = super::venue_ticker::ticker_on(core, &d.direction.asset, &d.direction.buy_on);
         let cap = v
-            .cash_opening_cap(&ticker, &currency, qty, worst.get())
+            .cash_opening_cap(&ticker, &currency, qty, worst)
             .unwrap_or(plan_spend);
         d.plan[OPENING] = serde_json::json!(crate::storage::cex_funds_watch::Opening {
             cap,
@@ -191,7 +184,7 @@ pub async fn order(
         .enter(&req.venue.0, &key, required, &req, &cred)
         .map_err(|e| err(ErrorCode::StaleData, &req, e))?;
     if let Some(prior) = &lease.legacy {
-        let currency = currency(core, &req.venue, &req.cash).ok();
+        let currency = super::settlement_market::ticker(core, &req.venue).ok();
         let opening = db.cash_watch.saved(&req.venue.0, &req.deal_id);
         let managed = super::engine::lk(&core.inner.deals)
             .get(&req.deal_id)
@@ -233,7 +226,7 @@ pub async fn order(
         });
         return result;
     }
-    let currency = currency(core, &req.venue, &req.cash)
+    let currency = super::settlement_market::ticker(core, &req.venue)
         .map_err(|e| err(ErrorCode::NotConfigured, &req, e))?;
     let mut candidates = cold::unadopted(db, &req.venue)
         .await

@@ -65,7 +65,7 @@ pub async fn withdraw(ctx: &Ctx, req: WithdrawRequest) -> GatewayResult<Transfer
         fund_book_withdraw::covered(&key, own, free).map_err(|e| ctx.tag(e))?;
     }
     // Метка попытки (решение 114): миллисекунды в начале (обрезка не съест), номер сделки — для поиска.
-    let attempt = crate::gateway::attempt_ms::next().rem_euclid(1_000_000_000);
+    let attempt = Utc::now().timestamp_millis().rem_euclid(1_000_000_000);
     let remark: String = format!("w{attempt:09}{}", req.deal_id)
         .chars()
         .filter(char::is_ascii_alphanumeric)

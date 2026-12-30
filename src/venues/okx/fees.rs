@@ -2,7 +2,7 @@
 //! Что делает: ставки торговой комиссии нашего аккаунта по паре (taker/maker). Обновляются фоновой задачей по одной паре
 //! на запрос (не в момент котировки); котировка берёт ставку только из памяти (урок 15).
 //! Кто вызывает: subs.rs (запускает фоновое обновление для подписанных пар), book.rs (читает ставку).
-//! От чего зависит: rest.rs, num.rs, ctx.rs, symbols.rs (группа ставок пары), settings/wait.rs.
+//! От чего зависит: rest.rs, num.rs, ctx.rs, settings/wait.rs.
 //! Настройки: venue.fee_cache_s (период круга), venue.fee_requests_per_sec (частота запросов; у OKX не больше 2 —
 //! «5 requests per 2 seconds»), venue.fee_retry_s (повтор круга со сбоями, решение 149) [okx].
 //!
@@ -10,13 +10,10 @@
 //! https://www.okx.com/docs-v5/en/: instType SPOT, instId — «Specifying this parameter returns the correct applicable
 //! fee rates»; taker / maker — «positive number, which means the rate of rebate; negative number, which means the rate
 //! of commission» → ставка комиссии бота = −taker (комиссия — положительная доля, скидка — отрицательная).
-//! Решение 770: общие taker / maker у SPOT — ставка пар к USDT, поэтому ставка пары берётся из feeGroup
-//! («Fee groups. Applicable to SPOT/MARGIN/SWAP/FUTURES/OPTION/EVENTS») по groupId пары из справочника (symbols_parse.rs).
 //! Скидки за удержание OKB у OKX нет (справка «Trading Fee Rules FAQ»: «The platform currently doesn't offer a feature
 //! that lets you offset trading fees by holding OKB») — урок 23 (скидка своей монетой, решение 158) неприменим.
 
-use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
@@ -37,20 +34,12 @@ pub const MAX_REQUESTS_PER_SEC: u64 = 2;
 pub struct Rates {
     pub taker: Decimal,
     pub maker: Decimal,
-    /// Ставка группы пары (feeGroup). false — группы нет в справочнике или в ответе: взята общая taker / maker.
-    pub of_group: bool,
-    /// Общие taker и maker, если у ставки группы другие числа (журнал). None — те же, или их нет.
-    pub common: Option<(Decimal, Decimal)>,
 }
 
 /// Ставки по instId. Дешёво клонируется.
 #[derive(Clone, Default)]
 pub struct Fees {
     cache: Arc<RwLock<HashMap<String, Rates>>>,
-    /// Пары без группы ставок, о которых журнал уже знает.
-    told: Arc<RwLock<HashSet<String>>>,
-    /// Сказано ли в журнале, что ставка группы и общая у пар к USDT разные.
-    told_apart: Arc<AtomicBool>,
 }
 
 impl Fees {
@@ -66,32 +55,13 @@ impl Fees {
         })
     }
 
-    /// Строка журнала о парах, у которых ставка взята общая: о каждой — один раз за запуск. Принимает: instId пар круга. Ошибок нет.
-    pub fn news(&self, common: &[String]) -> Option<String> {
-        let mut told = self.told.write().unwrap_or_else(|p| p.into_inner());
-        let new: Vec<&str> = common.iter().filter(|s| told.insert(s.to_string())).map(String::as_str).collect();
-        (!new.is_empty()).then(|| format!("Ставка комиссии OKX: группы ставок пары нет в справочнике или в ответе — взята общая: {}", new.join(", ")))
-    }
-
-    /// Строка журнала: у пары к USDT ставка группы и общая ставка — разные числа, хотя общая — ставка пар к USDT. Один раз за запуск;
-    /// в расчёте — ставка группы. Принимает: instId, ставки. Ошибок нет.
-    pub fn apart(&self, inst: &str, r: &Rates) -> Option<String> {
-        let (taker, maker) = r.common.filter(|_| inst.ends_with("-USDT"))?;
-        (!self.told_apart.swap(true, Ordering::AcqRel)).then(|| {
-            format!(
-                "Ставка комиссии OKX {inst}: у группы пары taker {}, maker {}, общая — taker {taker}, maker {maker}; взята ставка группы",
-                r.taker, r.maker
-            )
-        })
-    }
-
     /// Фоновое обновление ставок по списку instId: по одной паре, не чаще venue.fee_requests_per_sec, круг — раз в
     /// venue.fee_cache_s; круг со сбоями — повтор через venue.fee_retry_s (решение 149). Работает, пока задачу не
     /// остановят. Ошибки — в журнал; незаданные настройки — одна запись и ожидание их задания (settings/wait.rs).
     pub async fn refresh_loop(
         self,
         ctx: Ctx,
-        symbols: super::symbols::Symbols,
+        _symbols: super::symbols::Symbols,
         list: Vec<String>,
     ) {
         loop {
@@ -116,18 +86,12 @@ impl Fees {
             // Решения 149, 449 (общее правило): номер изменения секретов на начало круга — круг со сбоями
             // повторяется сразу после разблокировки / смены секретов, а не через venue.fee_retry_s.
             let secrets_gen = crate::secrets::vault::generation();
-            let (mut failed, mut common) = (false, vec![]);
+            let mut failed = false;
             for sym in &list {
-                match fetch(&ctx, sym, symbols.fee_group(sym).as_deref()).await {
+                match fetch(&ctx, sym).await {
                     Ok(r) => {
-                        if !r.of_group {
-                            common.push(sym.clone());
-                        }
-                        let apart = self.apart(sym, &r);
-                        self.cache.write().unwrap_or_else(|p| p.into_inner()).insert(sym.clone(), r);
-                        if let Some(m) = apart {
-                            ctx.log(Level::Warn, "venue.fees", m).await;
-                        }
+                        let mut c = self.cache.write().unwrap_or_else(|p| p.into_inner());
+                        c.insert(sym.clone(), r);
                     }
                     Err(e) => {
                         failed = true;
@@ -136,9 +100,6 @@ impl Fees {
                     }
                 }
                 tokio::time::sleep(gap).await;
-            }
-            if let Some(m) = self.news(&common) {
-                ctx.log(Level::Warn, "venue.fees", m).await;
             }
             let retry = failed.then(|| ctx.int("venue.fee_retry_s").ok()).flatten();
             crate::secrets::wait::sleep_or_change(
@@ -150,31 +111,20 @@ impl Fees {
     }
 }
 
-/// Запрос ставки одной пары. Принимает: instId и её группу ставок из справочника (None — неизвестна). Возвращает: ставки (комиссия > 0). Ошибки: ключи, связь, ответ OKX.
-pub async fn fetch(ctx: &Ctx, inst: &str, group: Option<&str>) -> GatewayResult<Rates> {
+/// Запрос ставки одной пары. Возвращает: ставки (комиссия > 0). Ошибки: ключи, связь, ответ OKX.
+pub async fn fetch(ctx: &Ctx, inst: &str) -> GatewayResult<Rates> {
     let q = vec![
         ("instType", "SPOT".to_string()),
         ("instId", inst.to_string()),
     ];
     let data = rest::get(ctx, "/api/v5/account/trade-fee", q).await?;
-    parse(rest::first(&data, "trade-fee")?, group)
+    parse(rest::first(&data, "trade-fee")?)
 }
 
-/// Разбор строки trade-fee: ставка бота = −taker, −maker (знак — в шапке) строки feeGroup с группой пары. Группы нет в справочнике или в
-/// ответе, или её числа не разобраны — общие taker, maker, как до решения 770: торговля не встаёт. Ошибка BadResponse — нет и их.
-pub fn parse(row: &serde_json::Value, group: Option<&str>) -> GatewayResult<Rates> {
-    let groups = row.get("feeGroup").and_then(serde_json::Value::as_array);
-    let own = groups.zip(group).and_then(|(all, id)| all.iter().find(|g| num::text_opt(g, "groupId").as_deref() == Some(id)));
-    match own.map(|g| rates(g, true)) {
-        Some(Ok(mut r)) => {
-            r.common = rates(row, false).ok().map(|c| (c.taker, c.maker)).filter(|c| *c != (r.taker, r.maker));
-            Ok(r)
-        }
-        _ => rates(row, false),
-    }
-}
-
-/// Ставки из полей taker, maker. Ошибка BadResponse — нет поля.
-fn rates(row: &serde_json::Value, of_group: bool) -> GatewayResult<Rates> {
-    Ok(Rates { taker: -num::dec(row, "taker")?, maker: -num::dec(row, "maker")?, of_group, common: None })
+/// Разбор строки trade-fee: ставка бота = −taker, −maker (знак — в шапке). Ошибка BadResponse — нет поля.
+pub fn parse(row: &serde_json::Value) -> GatewayResult<Rates> {
+    Ok(Rates {
+        taker: -num::dec(row, "taker")?,
+        maker: -num::dec(row, "maker")?,
+    })
 }

@@ -77,7 +77,7 @@ async fn registry_by_chain() {
     );
     let mut nets: Networks = HashMap::new();
     nets.insert(v("bingx"), Arc::new(bsc.clone()));
-    let quote = HashMap::from([(v("bingx"), "USDT".to_string().into())]);
+    let quote = HashMap::from([(v("bingx"), "USDT".to_string())]);
     assert_eq!(
         registry_chains::nets_of(&nets, None)[&v("bingx")].len(),
         bsc.len()
@@ -169,8 +169,6 @@ async fn one_binance_book_wakes_both_ape_networks() {
                 excluded: vec![],
                 info: None,
                 via: None,
-                more: vec![],
-                base_off: vec![],
             })
             .collect();
         coins.push(CoinEntry {
@@ -201,7 +199,11 @@ async fn one_binance_book_wakes_both_ape_networks() {
     let depth: depth::Partial<'_> = serde_json::from_str(&raw).unwrap();
     let (bids, asks) = depth::levels(&depth).unwrap();
     let book = depth::to_book(
-        &arb::core::types::Pair::for_test_coin("APE"),
+        Asset {
+            ticker: "APE".into(),
+            chain: None,
+            contract: None,
+        },
         bids,
         asks,
     );

@@ -22,15 +22,6 @@ use super::engine::Core;
 pub async fn transfer(core: &Core, from: &mut Deal, to: &mut Deal, share: Decimal) {
     let _receipt_lock = core.inner.channel_day.read().await;
     let (today, mut book) = today_book(core);
-    // Решение 770: прежняя сделка ждала K — оценки у неё не было: итог даст новая, когда кончится.
-    if book.waits_k.remove(&from.id) {
-        if share < Decimal::ONE {
-            from.note("Не вернувшаяся боту доля в итог дня не вошла: K валюты нет".to_string());
-        }
-        let trip = commit(core, today, book).await;
-        drop(_receipt_lock);
-        return super::daily_commit::announce(core, &trip).await;
-    }
     let Some((amount, day)) = book.provisional.remove(&from.id) else {
         return;
     };
@@ -132,7 +123,6 @@ pub async fn load(core: &Core) {
                 Book {
                     provisional: book.provisional,
                     unpriced: book.unpriced,
-                    waits_k: book.waits_k,
                     deal_pairs: book.deal_pairs,
                     // Решение 414: просадка пар не дневная — переносится (новый слепок снимет drawdown_snap.rs).
                     draw: book.draw,

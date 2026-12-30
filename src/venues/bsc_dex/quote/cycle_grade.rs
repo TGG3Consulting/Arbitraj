@@ -86,7 +86,7 @@ pub fn grade(ctx: &Ctx, e: &Entry, facts: &PoolFacts, side: Side) -> Tier {
     }
     super::select_static::head(ctx, e)?;
     super::select_static::sleep(e)?;
-    let hook = waits(ctx, super::select_static::tail(ctx, e, facts, side, super::pool_role::Role::Whole))?;
+    let hook = waits(ctx, super::select_static::tail(ctx, e, facts, side))?;
     // Решение 584: нативный V4 — ворота круга (v7 кошельков DEX ↔ DEX / заёмщиков или бандл UR); S = нет — как в 583.
     if !v4_native_gate::allows(ctx, e, Gate::Cycle) {
         return Err(v4_native_gate::refusal(ctx, e, Gate::Cycle));

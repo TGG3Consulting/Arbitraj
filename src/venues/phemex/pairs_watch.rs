@@ -2,7 +2,7 @@
 //! Что делает: фоновое обновление справочника пар Phemex для текущей подписки: раз в venue.symbols_refresh_s
 //! перечитывает GET /public/products и сравнивает снимок пар монет подписки (pairs.rs) с прежним.
 //! Изменился набор стаканов (пара включилась или выключилась по статусу) — пересподписка тем же списком монет
-//! (subs.rs → market.rs; она же шлёт ядру SpotPairs), места в каналах — по последнему порядку ядра (subs.rs order, решение 770). Изменились только флаги API — ядру новый SpotPairs без
+//! (subs.rs → market.rs; она же шлёт ядру SpotPairs). Изменились только флаги API — ядру новый SpotPairs без
 //! пересподписки стаканов. Каждое изменение — запись в журнал «ТИКЕР: было → стало». После каждой попытки (и при сбое)
 //! ядру уходит SpotPairs со временем последнего успешного получения: обновление не проходит дольше
 //! venue.symbols_stale_s — ядро отсеивает пары этой биржи (core/pairs_fresh.rs) и не торгует по старым флагам.
@@ -20,7 +20,7 @@ use std::time::Duration;
 use serde_json::json;
 use tokio::sync::mpsc;
 
-use crate::core::types::Pair;
+use crate::core::types::Asset;
 use crate::gateway::events::MarketEvent;
 use crate::settings::wait::{Note, until_ok};
 use crate::storage::journal::Level;
@@ -32,14 +32,14 @@ use super::subs::{Parts, Subs};
 /// Код записей журнала.
 const CODE: &str = "venue.symbols";
 
-/// Цикл обновления. Принимает: подписку, части адаптера, пары подписки, канал событий, снимок пар подписки.
+/// Цикл обновления. Принимает: подписку, части адаптера, монеты подписки, канал событий, снимок пар подписки.
 /// Работает, пока задачу не остановят (новая подписка). Не задан venue.symbols_refresh_s — запись в журнал и выход
 /// (подписка без него и не начнётся: market.rs → symbols.ensure_fresh). Ошибки запроса — в журнал, прежний справочник
 /// остаётся, повтор через период.
 pub async fn run(
     subs: Subs,
     p: Parts,
-    mut assets: Vec<Pair>,
+    assets: Vec<Asset>,
     out: mpsc::Sender<MarketEvent>,
     mut last: Snapshot,
 ) {
@@ -72,11 +72,7 @@ pub async fn run(
             send(&p, &out, &last).await;
             continue;
         }
-        let mut now = Snapshot::of_pairs(&p.symbols, &assets);
-        // Решение 770: предел каналов — тот же, что при подписке: без него пары без канала потеряли бы причину.
-        if let Some(cap) = last.cap {
-            now.cut(cap);
-        }
+        let now = Snapshot::build(&p.symbols, &assets);
         if now == last {
             send(&p, &out, &now).await;
             continue;
@@ -84,7 +80,7 @@ pub async fn run(
         let changes = now.changes(&last);
         let books_changed = now.books != last.books;
         let m = format!(
-            "Справочник пар Phemex изменился у {} пар{}",
+            "Справочник пар Phemex изменился у {} монет{}",
             changes.len(),
             if books_changed {
                 " — пересподписка стаканов"
@@ -94,11 +90,8 @@ pub async fn run(
         );
         log(&p.ctx, Level::Warn, m, Some(json!({ "changes": changes }))).await;
         if books_changed {
-            // Решение 770 (критик П3.2, О4): места — по свежему порядку ядра: сделка могла начаться после прежней подписки. До пересподписки
-            // причина «нет места» считается по прежнему порядку: он и подписан.
-            let fresh = subs.order();
-            match subs.resubscribe(&p, fresh.clone(), out.clone()).await {
-                Ok(s) => (last, assets) = (s, fresh),
+            match subs.resubscribe(&p, assets.clone(), out.clone()).await {
+                Ok(s) => last = s,
                 Err(e) => {
                     let m = format!(
                         "Пересподписка Phemex не удалась: {} — повтор через venue.symbols_refresh_s",

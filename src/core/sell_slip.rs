@@ -15,7 +15,7 @@
 //! отметки человеком не блокирует монету снова первой же плохой продажей. Пороги берутся текущие.
 //! Решение 355: отметка — сразу в памяти настроек (core/coin_mark.rs), в базу — фоном; журнал и уведомление — очереди.
 //! Кто вызывает: core/sell.rs (после закрытия сделки продажей).
-//! От чего зависит: deal.rs, deal_cash.rs (факт в валюте сети, решение 770), coin_key.rs, blacklist.rs (ручная отметка), engine.rs, deps.rs, settings.
+//! От чего зависит: deal.rs, coin_key.rs, blacklist.rs (ручная отметка), engine.rs, deps.rs, settings.
 //! Настройки: guard.sell_slip_pct, guard.sell_slip_count (вся система; не задана любая — защита выключена, одна запись в
 //! журнал на смену причины); пишет coin.blocked и coin.blocked_note (по монете — id области монеты coin_key::scope_id:
 //! адрес или тикер, у монеты не сети по умолчанию — «…@сеть», как ручной список).
@@ -61,9 +61,11 @@ pub fn observe(deal: &Deal) -> Option<Obs> {
     if qty.is_zero() {
         return None;
     }
-    // Решение 770: план — в валюте сети, факт — туда же; K нет — не наблюдение.
-    let sums: Result<Vec<Decimal>, _> = sells.iter().map(|s| super::deal_cash::sold_value(deal, s)).collect();
-    let fact = sums.ok()?.into_iter().sum::<Decimal>() / qty;
+    let fact = sells
+        .iter()
+        .map(|s| s.filled_qty * s.avg_price)
+        .sum::<Decimal>()
+        / qty;
     Some(Obs {
         deal: deal.id.clone(),
         pct: slip_pct(plan, fact)?,

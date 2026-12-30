@@ -48,6 +48,7 @@ fn human_command_between_rounds_stops_the_bot() {
         // Кнопка проверки баланса здесь откажет (восстановления нет) — алерт прежний, но сделки коснулся человек.
         let action = ManualAction::CheckWithdrawalBalance {
             alert_id: id.clone(),
+            auto: false,
         };
         arb::core::credit_visible_watch::human(&core, &action);
         round(&core).await;

@@ -80,8 +80,6 @@ fn presence(venue: &str, ticker: &str, info: Option<CoinNetworkInfo>) -> Presenc
         excluded: vec![],
         info,
         via: None,
-        more: vec![],
-        base_off: vec![],
     }
 }
 
@@ -113,8 +111,6 @@ fn quote(q: &Value, asset: &Asset, side: Side) -> Quote {
         signal_route: None,
         pick: None,
         at: Utc::now(),
-        cash: arb::core::types::Cash::Base,
-        raw: None,
     }
 }
 
@@ -128,7 +124,6 @@ fn book(venue: &str, asset: &Asset, price: Decimal, qty: Decimal) -> OrderBook {
         asks: l,
         exchange_time: None,
         received_at: Utc::now(),
-        cash: arb::core::types::Cash::Base,
     }
 }
 
@@ -197,8 +192,6 @@ fn one(c: &Value) -> (String, bool) {
             asset: asset.clone(),
             buy_on: VenueId(buy_on.into()),
             sell_on: VenueId(sell_on.into()),
-            buy_cash: arb::core::types::Cash::Base,
-            sell_cash: arb::core::types::Cash::Base,
         },
         a: presence(buy_on, &ticker, (!dex_a).then(|| net(buy_on, &ticker, w))),
         b: presence(
@@ -225,13 +218,11 @@ fn one(c: &Value) -> (String, bool) {
         return_per_trade: !dex_b,
         pair_a: None,
         pair_b: None,
-        cash: None,
         usdt_b: (!dex_b).then(|| net(sell_on, "USDT", ret)),
         transfer_tax: (!dex_a).then_some(tax),
         sell_max: None,
         band_a: None,
         band_b: None,
-        unit: None,
     };
     let (book_a, book_b) = (
         book(buy_on, &asset, buy, qmax),
@@ -255,7 +246,7 @@ fn one(c: &Value) -> (String, bool) {
         SideIn::Dex(&rho_a)
     } else {
         SideIn::Book {
-            book: arb::core::types::UnitBook::same(&book_a),
+            book: &book_a,
             sample: &buy_q,
             ticker: &ticker,
         }
@@ -264,7 +255,7 @@ fn one(c: &Value) -> (String, bool) {
         SideIn::Dex(&rho_b)
     } else {
         SideIn::Book {
-            book: arb::core::types::UnitBook::same(&book_b),
+            book: &book_b,
             sample: &sell_q,
             ticker: &ticker,
         }

@@ -140,17 +140,17 @@ async fn background_waits_trade_path_does_not() {
     // Не задана — ограничителя нет: три фоновых запроса сразу.
     let t = Instant::now();
     for _ in 0..3 {
-        book_print::snapshot(&ctx, &arb::core::types::Pair::for_test(&coin(), arb::core::types::Cash::Base)).await.unwrap();
+        book_print::snapshot(&ctx, &coin()).await.unwrap();
     }
     assert_eq!(q(), 3);
     assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
     // Бюджет меньше веса depth (3): фон — отказ NotConfigured без запроса, путь сделки — идёт.
     budget(&s, Some(2)).await;
-    let e = book_print::snapshot(&ctx, &arb::core::types::Pair::for_test(&coin(), arb::core::types::Cash::Base)).await.unwrap_err();
+    let e = book_print::snapshot(&ctx, &coin()).await.unwrap_err();
     assert_eq!(e.code, ErrorCode::NotConfigured, "{}", e.message);
     assert!(e.message.contains(ip_weight::SETTING), "{}", e.message);
     assert_eq!(q(), 3);
-    arb::gateway::patience::exec_scope(book_print::snapshot(&ctx, &arb::core::types::Pair::for_test(&coin(), arb::core::types::Cash::Base)))
+    arb::gateway::patience::exec_scope(book_print::snapshot(&ctx, &coin()))
         .await
         .unwrap();
     assert_eq!(q(), 4);
@@ -160,17 +160,17 @@ async fn background_waits_trade_path_does_not() {
     // Бюджет 3 — один depth за 10 с: второй фоновый ждёт, срочный идёт сразу.
     budget(&s, Some(3)).await;
     let t = Instant::now();
-    book_print::snapshot(&ctx, &arb::core::types::Pair::for_test(&coin(), arb::core::types::Cash::Base)).await.unwrap();
+    book_print::snapshot(&ctx, &coin()).await.unwrap();
     assert_eq!(q(), 5);
     let c2 = ctx.clone();
     let bg = tokio::spawn(async move {
-        book_print::snapshot(&c2, &arb::core::types::Pair::for_test(&coin(), arb::core::types::Cash::Base)).await.unwrap();
+        book_print::snapshot(&c2, &coin()).await.unwrap();
         Instant::now()
     });
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(q(), 5, "фоновый ждёт места в окне");
     let u = Instant::now();
-    arb::gateway::patience::exec_scope(book_print::snapshot(&ctx, &arb::core::types::Pair::for_test(&coin(), arb::core::types::Cash::Base)))
+    arb::gateway::patience::exec_scope(book_print::snapshot(&ctx, &coin()))
         .await
         .unwrap();
     assert!(

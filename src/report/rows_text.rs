@@ -20,7 +20,7 @@ use std::collections::BTreeSet;
 use rust_decimal::Decimal;
 use serde_json::Value;
 
-use crate::core::cash_return_state::{Label, UsdtReturn};
+use crate::core::cash_return_state::UsdtReturn;
 use crate::core::deal::{Deal, Step};
 use crate::core::types::CostKind;
 use crate::notify::human::{money, venue};
@@ -43,42 +43,39 @@ pub fn owner_pair(d: &Deal, dex: &BTreeSet<String>) -> String {
 
 /// Состояние одной части возврата USDT. Ошибок нет.
 fn part(p: &UsdtReturn) -> String {
-    match p.label() {
-        Label::Going { amount, from, to } => format!(
+    match p {
+        UsdtReturn::Pending { amount, from, to } => format!(
             "идёт: {} USDT {} → {}",
-            money(amount),
+            money(*amount),
             venue(&from.0),
             venue(&to.0)
         ),
-        Label::Waits { amount, tries, .. } => {
-            format!("ждёт повтора ({tries}): {} USDT", money(amount))
+        UsdtReturn::Retrying { amount, tries, .. } => {
+            format!("ждёт повтора ({tries}): {} USDT", money(*amount))
         }
-        Label::Swaps { left, give, got, take, at, step, .. } => format!(
-            "обмен валют на {}: осталось {} {give}, получено {} {take} — {}",
-            venue(&at.0),
-            money(left),
-            money(got),
-            step.words()
-        ),
-        Label::Back { amount, credited, .. } => format!(
+        UsdtReturn::Done {
+            amount, credited, ..
+        } => format!(
             "вернулись: {} USDT, зачислено {}",
-            money(amount),
-            money(credited)
+            money(*amount),
+            money(*credited)
         ),
-        Label::Lost { amount, at, .. } => format!(
+        UsdtReturn::NotReturned { amount, at, .. } => format!(
             "не вернулись: {} USDT лежат на {}",
-            money(amount),
+            money(*amount),
             venue(&at.0)
         ),
-        Label::ByHand { amount, credited, .. } => match credited {
+        UsdtReturn::Manual {
+            amount, credited, ..
+        } => match credited {
             Some(c) => format!(
                 "перегнано вручную: {} USDT, зачислено {}",
-                money(amount),
-                money(c)
+                money(*amount),
+                money(*c)
             ),
             None => format!(
                 "перегнано вручную: {} USDT, зачислено — неизвестно (затраты не в итоге)",
-                money(amount)
+                money(*amount)
             ),
         },
     }
@@ -144,8 +141,6 @@ pub fn cost_label(k: CostKind) -> &'static str {
         CostKind::ChannelTip => "Чаевые канала и газ их перевода, USDT",
         CostKind::WithdrawFee => "Комиссия вывода, USDT",
         CostKind::UsdtReturn => "Возврат USDT (затраты), USDT",
-        CostKind::SwapCex => "Обмен валюты на бирже, USDT",
-        CostKind::SwapDex => "Обмен валюты на кошельке, USDT",
         CostKind::PriceMoveReserve => "Запас на движение цены, USDT",
     }
 }

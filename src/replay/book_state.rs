@@ -79,7 +79,6 @@ pub(super) fn pick(v: &VenueId, asset: &Asset, s: &State) -> Result<BookAt, Stri
             asks,
             exchange_time: None,
             received_at: ns_time(ns),
-            cash: crate::core::types::Cash::Base,
         },
         full_depth,
         recv_ns: ns,

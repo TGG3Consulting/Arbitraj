@@ -122,8 +122,6 @@ fn back() -> Direction {
         asset: d.asset,
         buy_on: d.sell_on,
         sell_on: d.buy_on,
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     }
 }
 
@@ -229,8 +227,6 @@ fn ledger_deals() -> (Vec<Deal>, Vec<i64>) {
             asset: size_common::calc::direction().asset,
             buy_on: VenueId(v(c[0]).into()),
             sell_on: VenueId(v(c[1]).into()),
-            buy_cash: arb::core::types::Cash::Base,
-            sell_cash: arb::core::types::Cash::Base,
         };
         let trade = |side: Side, at: DateTime<Utc>| TradeResult {
             request: TradeRequest {
@@ -238,13 +234,11 @@ fn ledger_deals() -> (Vec<Deal>, Vec<i64>) {
                 asset: dir.asset.clone(),
                 side,
                 qty: d("1"),
-                worst_price: arb::core::types::OwnPx::for_test(d("1")),
+                worst_price: d("1"),
                 deal_id: format!("csv{i}"),
                 route: None,
                 exit_position: false,
                 remeasure: None,
-                cash: arb::core::types::Cash::Base,
-                client_id: None,
             },
             status: TradeStatus::Filled,
             filled_qty: d("1"),

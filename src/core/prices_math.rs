@@ -7,7 +7,7 @@
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{CostKind, Quote, Side, Unit};
+use crate::core::types::{CostKind, Quote, Side};
 use crate::settings::read::At;
 
 use super::deps::Deps;
@@ -48,7 +48,6 @@ pub(super) fn quoted_prices(
         qty,
         buy_at: qa.at,
         sell_at: qb.at,
-        own: (qa.raw.is_some() || qb.raw.is_some()).then(|| (qa.own_price().get(), qb.own_price().get())),
     })
 }
 
@@ -62,13 +61,17 @@ pub(super) fn protocol_payments(q: &Quote) -> impl Iterator<Item = &crate::core:
 /// Комиссия в монете переводится по средней цене котировки.
 /// Ошибки: не задана котируемая монета площадки; комиссия в другой валюте (её переводит convert.rs).
 /// Решение 510: валюта комиссии не пересчитывается — вид FeeCurrency со стороной и площадкой котировки.
-/// Решение 770: котировка уже в валюте сети расчёта `unit`; None — валюта одна, основная валюта площадки.
-pub(super) fn fee_usdt(deps: &Deps, q: &Quote, side: Side, unit: Option<&Unit>) -> Result<Decimal, NoPriceReason> {
-    let quote_ticker = match unit {
-        Some(u) => u.d().to_string(),
-        None => crate::settings::venue_quotes::base(&deps.settings, At { venue: Some(&q.venue.0), coin: None })
-            .map_err(|e| e.message)?,
-    };
+pub(super) fn fee_usdt(deps: &Deps, q: &Quote, side: Side) -> Result<Decimal, NoPriceReason> {
+    let quote_ticker = deps
+        .settings
+        .text(
+            "venue.quote_asset",
+            At {
+                venue: Some(&q.venue.0),
+                coin: None,
+            },
+        )
+        .map_err(|e| e.message)?;
     let mut sum = Decimal::ZERO;
     for c in q
         .costs

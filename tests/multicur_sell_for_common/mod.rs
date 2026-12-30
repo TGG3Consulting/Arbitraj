@@ -70,6 +70,13 @@ impl Way {
     }
 }
 
+impl Way {
+    /// Обмен выручки кругов по цене 1.
+    pub fn even(self) -> bool {
+        matches!(self, Way::EvenOwn | Way::EvenTurned | Way::EvenTwo | Way::EvenGas)
+    }
+}
+
 /// Составленный пул V2: адрес, токены по порядку и их резервы.
 type Reserve = (Address, [Address; 2], [U256; 2]);
 
@@ -399,6 +406,13 @@ async fn through_net(p: &Parts, node: &Node, way: Way) {
         ("smart.mixed_quoter", json!("0x0000000000000000000000000000000000000097")),
     ] {
         put(&p.ctx, k, Scope::Venue(VENUE.into()), v).await;
+    }
+    if way.even() {
+        // База и валюта обмена — обе промежуточные: только тогда пул бывает записан любой из них.
+        let mids = [wbnb, BTCB, CAKE, USDT].map(|a| a.to_string());
+        for (k, v) in [("dex.intermediate_wrapped_bridge", json!(true)), ("dex.intermediate_tokens", json!(mids))] {
+            put(&p.ctx, k, Scope::Venue(VENUE.into()), v).await;
+        }
     }
 }
 

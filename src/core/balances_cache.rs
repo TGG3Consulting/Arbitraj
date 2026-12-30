@@ -61,6 +61,15 @@ fn note_cash(core: &Core, venue: &VenueId, v: &VenueView) {
     super::free_cash::snapshot(core, venue, |cur| trading.iter().flat_map(|a| &a.rows).filter(|r| r.asset == cur).map(|r| r.free).sum());
 }
 
+/// Решение 770: деньги незаконченных сделок на кошельке в другой валюте (выручка, ждущая обмена или возврата) — по учёту, без запроса к узлу.
+/// Валюта у всех сделок одна — пусто. Ошибок нет.
+fn deals_cash(core: &Core, dex: &VenueId, wallet: &str) -> Vec<(String, Decimal)> {
+    let acc = DexAccountId(wallet.to_string());
+    let of = |cur: &str| super::cash_return_hold::held(core, dex, Some(&acc), cur).amount;
+    let all = super::feed_hold::currencies(core, dex).into_iter().map(|cur| (of(&cur), cur));
+    all.filter(|(x, _)| !x.is_zero()).map(|(x, cur)| (cur, x)).collect()
+}
+
 impl Core {
     /// Возраст ответа, после которого балансы запрашиваются снова: ui.balances_refresh_ms. None — не задана. Ошибок нет.
     pub fn balances_age(&self) -> Option<Duration> {
@@ -190,11 +199,9 @@ impl Core {
         };
         let quote = crate::settings::venue_quotes::base(&self.inner.deps.settings, at).ok();
         let key = (dex.clone(), wallet.to_string());
-        if let Some(w) = lk(&self.inner.bal_cache.wallets)
-            .get(&key)
-            .filter(|w| fresh(w.got, max_age) && w.quote == quote)
-        {
-            return Ok(w.clone());
+        let had = lk(&self.inner.bal_cache.wallets).get(&key).cloned();
+        if let Some(w) = had.filter(|w| fresh(w.got, max_age) && w.quote == quote) {
+            return Ok(WalletView { deals: deals_cash(self, dex, wallet), ..w });
         }
         if self.inner.deps.settings.accounts().wallet(wallet).is_none() {
             return Err(format!("кошелька {wallet} нет"));
@@ -227,6 +234,7 @@ impl Core {
         };
         let error = (!errs.is_empty()).then(|| errs.join("; "));
         let w = WalletView {
+            deals: deals_cash(self, &dex, wallet),
             wallet: wallet.into(),
             venue: dex.0.clone(),
             gas,

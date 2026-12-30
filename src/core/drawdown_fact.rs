@@ -10,7 +10,8 @@
 //! кошелька нет — «нет данных», ошибка, слепок не снимается (решение 140; ревью слияния 413×414, Н-2). Своё чтение, а не вызов remain_fact.rs: там — монета сделки и её счёт, здесь — USDT
 //! направления (общая часть — balances шлюза: торговый счёт, решение 618).
 //! Решение 573: «DEX ↔ DEX» сети — X кошельков списка строки; слепок пары — сумма USDT по всем (Place.others).
-//! Кто вызывает: drawdown_snap.rs.
+//! Решение 770: у биржи со списком валют факт — сумма всех её валют (drawdown_cash.rs), остатки читаются отсюда же (trading).
+//! Кто вызывает: drawdown_snap.rs, drawdown_cash.rs (trading).
 //! От чего зависит: day_pair.rs, dex_account.rs (NO_WALLET), deal_words.rs (place), settings (accounts, venue.quote_asset),
 //! шлюз (get_as, balances, balance).
 //! Настройки: venue.quote_asset (площадки покупки), маппинг кошельков.
@@ -18,7 +19,7 @@
 use rust_decimal::Decimal;
 
 use crate::core::types::{Balance, DexAccountId, VenueId};
-use crate::gateway::contract::VenueKind;
+use crate::gateway::contract::{Venue, VenueKind};
 use crate::settings::accounts::ROW_DEX_DEX;
 use crate::settings::read::At;
 use crate::settings::venue_dir::DirKind;
@@ -148,11 +149,18 @@ pub async fn usdt(core: &Core, pl: &Place) -> Result<Decimal, String> {
         }
         return Ok(sum);
     }
-    // Решение Тиграна 21.11.2026: только торговый счёт (спот); решение 618 (К16): и запрос — только его.
-    let list = gw
-        .balances()
-        .await
-        .map_err(|e| format!("{}: баланс торгового счёта: {}", pl.venue.0, e.message))?;
+    let list = spot(gw.as_ref(), pl).await?;
     let own = list.iter().filter(|b| b.asset == q);
     Ok(own.map(|b| b.free + b.locked).sum())
+}
+
+/// Остатки торгового счёта биржи. Решение Тиграна 21.11.2026: только он (спот); решение 618 (К16): и запрос — только его. Ошибки: сбой баланса.
+async fn spot(gw: &dyn Venue, pl: &Place) -> Result<Vec<Balance>, String> {
+    gw.balances().await.map_err(|e| format!("{}: баланс торгового счёта: {}", pl.venue.0, e.message))
+}
+
+/// Остатки торгового счёта биржи — все валюты одним запросом (решение 770: drawdown_cash.rs). Ошибки: площадка не подключена, сбой баланса.
+pub(super) async fn trading(core: &Core, pl: &Place) -> Result<Vec<Balance>, String> {
+    let gw = core.inner.deps.gw.get_as(&pl.venue, pl.acc.as_ref()).await.map_err(|e| e.message)?;
+    spot(gw.as_ref(), pl).await
 }

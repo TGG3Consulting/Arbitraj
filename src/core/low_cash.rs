@@ -7,15 +7,19 @@
 //! Имя не из группы risk.*: решение 15 не включает торговлю без всех risk.*, а алерт не должен её держать.
 //! Автоперегон USDT (cash_return.rs, решение 34) этим не меняется. Решение 140: у кошелька DEX до первого чтения
 //! баланса USDT (строки нет) — «нет данных», а не 0 (free_of): алерта нет; в тексте — «Кошелёк DEX «имя»».
+//! Решение 770: у биржи со списком валют проверяется каждая валюта списка отдельно (each): 1000 USDT не закрывают пустой USDC. Порог — тот же
+//! alert.min_usdt, в самой валюте, без K; «один раз на пересечение» — у каждой валюты своё. Основная валюта — под прежним ключом состояния.
 //! Кто вызывает: core/reconcile.rs (каждая сверка балансов), core/engine.rs (load).
-//! От чего зависит: engine.rs, persist.rs, settings.
-//! Настройки: alert.min_usdt (по площадке).
+//! От чего зависит: engine.rs, persist.rs, settings, settings/venue_quotes.rs.
+//! Настройки: alert.min_usdt (по площадке); venue.quote_list, venue.quote_asset — только чтение.
 
 use rust_decimal::Decimal;
 
 use crate::core::types::{Balance, VenueId};
 use crate::gateway::contract::VenueKind;
+use crate::settings::read::At;
 use crate::settings::scope::Scope;
+use crate::settings::venue_quotes;
 use crate::storage::journal::Level;
 
 use super::engine::{Core, lk};
@@ -49,6 +53,22 @@ pub async fn load(core: &Core) {
     }
 }
 
+/// Другая ли это валюта биржи со списком, а не основная. Ошибок нет.
+fn second(core: &Core, venue: &VenueId, quote: &str) -> bool {
+    let s = &core.inner.deps.settings;
+    let at = At { venue: Some(&venue.0), coin: None };
+    venue_quotes::is_set(s, &venue.0) && venue_quotes::base(s, at).is_ok_and(|main| main != quote)
+}
+
+/// Проверка биржи со списком валют: каждая валюта списка — своя (решение 770). Принимает: ядро, биржу, подпись, балансы торгового счёта. Ошибок нет.
+pub(super) async fn each(core: &Core, venue: &VenueId, label: &str, b: &[Balance]) {
+    let at = At { venue: Some(&venue.0), coin: None };
+    for cur in venue_quotes::list(&core.inner.deps.settings, at).unwrap_or_default() {
+        let free = free_of(VenueKind::Cex, b, &cur).unwrap_or_default();
+        check(core, venue, None, label, free, &cur).await;
+    }
+}
+
 /// Проверка одной площадки (у DEX — одного кошелька, решение 132: порог — площадки, состояние — своё у кошелька).
 /// Принимает: ядро, площадку, счёт DEX (None — биржа), подпись для текста, свободно USDT, тикер котируемой монеты.
 /// Ошибок нет: всё — в журнал и Telegram.
@@ -60,9 +80,11 @@ pub async fn check(
     free: Decimal,
     quote: &str,
 ) {
-    // Ключ состояния «ниже порога»: площадка или «площадка:кошелёк».
+    // Ключ состояния «ниже порога»: площадка, «площадка:кошелёк» или «площадка/валюта» (решение 770: не основная валюта биржи).
+    let second = acc.is_none() && second(core, venue, quote);
     let key = match acc {
         Some(a) => VenueId(format!("{}:{a}", venue.0)),
+        None if second => VenueId(format!("{}/{quote}", venue.0)),
         None => venue.clone(),
     };
     let deps = &core.inner.deps;
@@ -126,7 +148,8 @@ pub async fn check(
         .render();
         // Решение 408: «Перевести USDT на …» — выбор «Откуда» при выбранном «Куда» (e:tt, notify/press_event_money.rs).
         let to = crate::notify::acts::end_key(&venue.0, acc.map(|a| a.0.as_str()));
-        let acts = vec![crate::notify::acts::e::transfer_to(&to, &label)];
+        // Решение 770: кнопка переводит основную валюту — у другой её нет.
+        let acts = if second { vec![] } else { vec![crate::notify::acts::e::transfer_to(&to, &label)] };
         deps.notify_acts("risk.low_usdt", Some(&venue.0), &tg, acts)
             .await;
     } else if was.is_some() {

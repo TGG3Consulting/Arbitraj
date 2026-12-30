@@ -597,3 +597,19 @@ fn balances_list_currencies() {
         }
     });
 }
+
+/// Чужих денег в валюте без K по учёту больше, чем лежит на счёте: отрицательное «не вошли» человеку не показывается (критик П5.2, Н2).
+#[test]
+fn more_foreign_than_money_is_not_shown() {
+    big(async {
+        let (core, purse) = two("770-draw-minus").await;
+        purse.put("bingx", "USDT", "400");
+        purse.put("bingx", "USDC", "200");
+        let mut s = snap(&core).await;
+        let told = |s: &_| arb::core::drawdown_note::missing(s);
+        s.missing = vec![("USDC".into(), d("-5"))];
+        assert_eq!(told(&s), "");
+        s.missing.push(("FDUSD".into(), d("7.0")));
+        assert_eq!(told(&s), "; не вошли 7 FDUSD — нет K, прибавятся, когда он появится");
+    });
+}

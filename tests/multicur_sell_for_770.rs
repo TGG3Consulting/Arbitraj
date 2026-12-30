@@ -86,13 +86,15 @@ async fn sold_through_net(way: Way) {
     let checks = p.clone();
     let shop = BscDex::of(p);
     let pair = Pair::for_test(&cake(), r());
-    let e = shop.quote(&pair, Side::Sell, Decimal::from(QTY)).await.err().expect("налог D не измерен");
-    assert!(e.message.contains("USDT: налоги промежуточной монеты не проверены"), "{way:?}: {}", e.message);
-    net_tax_measured(&checks).await;
+    if way != Way::Turned {
+        let e = shop.quote(&pair, Side::Sell, Decimal::from(QTY)).await.err().expect("налог D не измерен");
+        assert!(e.message.contains("USDT: налоги промежуточной монеты не проверены"), "{way:?}: {}", e.message);
+        net_tax_measured(&checks).await;
+    }
     let (req, out) = ask(&shop, &node, r()).await;
     let hops: Vec<usize> = req.route.as_ref().unwrap().legs.iter().map(|l| l.hops.len()).collect();
-    assert_eq!(hops, [2], "{way:?}: монета — D — R");
-    // CAKE — 2 USDT, BTCB — 20: 1000 CAKE — 100 BTCB без комиссий и сдвига цены.
+    assert_eq!(hops, [if way == Way::Turned { 1 } else { 2 }], "{way:?}");
+    // CAKE — 2 USDT, BTCB — 20 (или 10 CAKE): 1000 CAKE — 100 BTCB без комиссий и сдвига цены.
     assert!(out > Decimal::from(99) && out < Decimal::from(100), "{way:?}: {out}");
     let e = shop.dex_presell(&req).await.err().expect("выхода симуляции нет");
     assert!(e.message.contains("BTCB") && !e.message.contains("не образуют путь"), "{way:?}: {}", e.message);
@@ -103,6 +105,12 @@ async fn sold_through_net(way: Way) {
     assert_eq!(sent.len(), if way == Way::Bundle { 2 } else { 1 }, "{way:?}");
     let to = TxEnvelope::decode_2718(&mut sent[0].as_slice()).unwrap().to();
     assert_eq!(to == Some(EXECUTOR), way == Way::Executor);
+}
+
+/// Пул «монета — R» записан стороной R: продаётся всё равно монета, а не R.
+#[test]
+fn sale_by_pool_recorded_on_the_r_side() {
+    on_worker(sold_through_net(Way::Turned));
 }
 
 #[test]

@@ -75,6 +75,10 @@ pub async fn share(
             Ok(e)
         })
         .collect::<GatewayResult<Vec<Entry>>>()?;
+    // Решение 770: пул «монета — R» лежит в реестре стороной R (обе — промежуточные) — токены шага берутся цепочкой, как у длинных путей.
+    if let [e] = found.as_slice() && q.tokens.other_cash() && v.side == Side::Sell && e.coin != v.coin {
+        return super::live_hops::path(v, hops, qty, th).await;
+    }
     // Родной MarSwap при положительной оплате ETH считает эту ногу без процента.
     // Для проверки кода и пары в плане остаётся исходная ставка LP по тому же реестру.
     if let ([h],[e])=(hops,found.as_slice())

@@ -1,0 +1,9 @@
+--- a/src/core/cash_route_sale.rs
++++ b/src/core/cash_route_sale.rs
+@@ -124,5 +124,5 @@
+     let paid = cost::full(core, cx, &own).await?;
+     let amount = Amount { sum, worst: Decimal::ONE };
+     let (_, back) = cost::priced(core, cx, group, &Wallet::compare(), amount, false).await.ok()?;
+-    Some(sum - paid - cost::full(core, cx, &back).await?)
++    let _ = (paid, back); Some(sum)
+ }

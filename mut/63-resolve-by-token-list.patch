@@ -1,0 +1,11 @@
+--- a/src/venues/bsc_dex/venue_sell_for.rs
++++ b/src/venues/bsc_dex/venue_sell_for.rs
+@@ -88,7 +88,7 @@
+ /// Продажа за валюту R ли это — по самому запросу: без настроек и списка монет (их может не быть сразу после перезапуска). Адрес — расчётная монета площадки —
+ /// обычная продажа. Ошибок нет.
+ pub(super) fn is(p: &Parts, cash: &Cash) -> bool {
+-    matches!(cash, Cash::Token(x) if p.tokens.usdt(&p.ctx).ok() != Some(x.1))
++    matches!(cash, Cash::Token(x) if p.tokens.usdt(&p.ctx).is_ok_and(|d| d != x.1))
+ }
+ 
+ /// Исход продажи за R с неизвестным исходом. Настройки не нужны: адреса, знаки и подписи — в контексте разбора, поэтому R, убранная из промежуточных монет,

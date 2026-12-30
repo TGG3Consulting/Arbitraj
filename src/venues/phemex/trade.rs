@@ -56,7 +56,9 @@ pub async fn trade(
     match placed {
         // Решение 770: отказ в bizError — тем же правилом, что отказ в code ниже.
         Ok(d) => {
-            accepted(&d).map_err(|e| crate::venues::own_id::refused(e, &req, errors::firm))?;
+            if let Err(e) = accepted(&d) {
+                return Err(crate::venues::own_id::refused(e, &req, errors::firm).pending(pending));
+            }
             if let Some(id) = num::text_opt(&d, "orderID") {
                 crate::gateway::order_mark::placed(&id);
                 told = true;

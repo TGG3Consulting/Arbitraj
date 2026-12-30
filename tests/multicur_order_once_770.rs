@@ -449,7 +449,7 @@ async fn only_named_code_is_a_refusal() {
     for v in MULTI {
         let (known, unknown): (&[&str], &[&str]) = match v {
             "binance" => (&["-2010", "-1013", "-1021", "-1100", "-1199"], &["-1099", "-1200", "-987654"]),
-            "bybit" => (&["10002", "-1"], &["100021", "987654"]),
+            "bybit" => (&["10002", "-1"], &["100021", "987654", "429"]),
             "okx" => (&["51001", "51020", "51121", "50102"], &["510200", "98765"]),
             "htx" => (&["order-value-min-error", "order-disabled"], &["order-disabled-x", "made-up"]),
             "bitget" => (&["43008", "43012", "50020", "45002", "43006", "43010", "45110", "43028", "42016", "50047"], &["98765", "00001", "45034", "50060", "40010", "45001"]),
@@ -488,6 +488,18 @@ async fn only_named_code_is_a_refusal() {
     // Несколько ошибок в одном ответе: одна незнакомая — уже не отказ.
     let s = shop("named-two", "kraken").await;
     let (req, _) = s.x.prepare_order(s.ask(&on("kraken"), Side::Buy)).await.unwrap();
-    s.e.srv.on(bench::case("kraken").place, Some((200, json!({"error": ["EAPI:Invalid nonce", "EMade:Up"]}))));
-    assert_eq!(s.x.trade(req).await.unwrap_err().code, ErrorCode::OutcomeUnknown);
+    for list in [["EAPI:Invalid nonce", "EMade:Up"], ["EOrder:Insufficient funds", "EService:Deadline elapsed"]] {
+        s.e.srv.on(bench::case("kraken").place, Some((200, json!({"error": list}))));
+        assert_eq!(s.x.trade(req.clone()).await.unwrap_err().code, ErrorCode::OutcomeUnknown, "{list:?}");
+    }
+    // Phemex называет отказ и внутри принятого ответа: незнакомый код там — тоже «исход неизвестен», и чем найти ордер — в ошибке.
+    let s = shop("named-biz", "phemex").await;
+    let (req, saved) = s.x.prepare_order(s.ask(&on("phemex"), Side::Buy)).await.unwrap();
+    for (biz, code) in [(98765, ErrorCode::OutcomeUnknown), (11001, ErrorCode::InsufficientBalance)] {
+        let body = json!({"code": 0, "msg": "", "data": {"bizError": biz, "ordStatus": "Rejected", "orderID": ""}});
+        s.e.srv.on(bench::case("phemex").place, Some((200, body)));
+        let e = s.x.trade(req.clone()).await.unwrap_err();
+        assert_eq!(e.code, code, "{biz}: {e:?}");
+        assert_eq!(e.pending.map(|p| p.client_id), (code == ErrorCode::OutcomeUnknown).then_some(saved.client_id.clone()), "{biz}");
+    }
 }

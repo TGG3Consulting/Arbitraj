@@ -13,7 +13,7 @@ use std::time::Duration;
 use alloy::consensus::{Transaction, TxEnvelope};
 use alloy::eips::eip2718::Decodable2718;
 use alloy_primitives::{Address, B256, U256, hex, keccak256};
-use arb::core::types::{Asset, Cash, DexRoute, OwnPx, Pair, Side, TradeRequest, TradeResult, VenueId};
+use arb::core::types::{Asset, Cash, DexRoute, OwnPx, Pair, PoolRef, PoolState, Side, TradeRequest, TradeResult, VenueId};
 use arb::gateway::contract::Venue;
 use arb::gateway::errors::{ErrorCode, GatewayResult};
 use arb::secrets::crypto::KdfParams;
@@ -44,7 +44,6 @@ struct Node {
     sent: Mutex<Vec<Vec<u8>>>,
     /// Методы запросов.
     calls: Mutex<Vec<String>>,
-    chain: Mutex<u64>,
     mined: AtomicBool,
 }
 
@@ -85,7 +84,7 @@ impl Node {
         let mined = self.mined.load(Ordering::SeqCst);
         let sent = self.sent.lock().unwrap().clone();
         let result = match method {
-            "eth_chainId" => json!(format!("{:#x}", *self.chain.lock().unwrap())),
+            "eth_chainId" => json!("0x38"),
             "eth_blockNumber" => json!(format!("{HEAD:#x}")),
             "eth_gasPrice" => json!("0x5f5e100"),
             "eth_estimateGas" => json!("0x2b7e6"),
@@ -127,14 +126,21 @@ async fn put(ctx: &Ctx, name: &str, scope: Scope, v: Value) {
 const KDF: KdfParams = KdfParams { memory_kib: 64, iterations: 1, parallelism: 1 };
 
 /// Площадка: пул CAKE–BTCB записи и R в промежуточных, кошелёк счёта, один канал. Головы идут сами.
-async fn shop(chain: u64) -> (Parts, Arc<Node>) {
+async fn shop() -> (Parts, Arc<Node>) {
     let mut p = route_common::parts().await;
     route_common::mids_checked(&p);
     let got = route_common::load("tests/data/routes_2026-10-29");
     // Та же запись, что в route_common, но монета сделки — CAKE: прямой пул продажи за BTCB.
     let pool = route_common::v3(&got, "CAKE-BTCB uni_v3", false, 200, 10000, (-3, 3), CAKE_BTCB_UNI, CAKE, BTCB);
     p.registry.put(pool);
-    let node = Arc::new(Node { chain: Mutex::new(chain), mined: AtomicBool::new(true), ..Default::default() });
+    // Курс BTCB — USDT для меры глубины: такой пары в записи нет, запасы СОСТАВЛЕНЫ по её же ценам (CAKE–USDT 2,054 / CAKE–BTCB 26,806).
+    let mut rate = p.registry.get(&PoolRef::Contract(route_common::WBNB_USDT_V2)).unwrap();
+    let e24 = U256::from(10).pow(U256::from(24));
+    (rate.coin, rate.ticker, rate.pool.reference) = (BTCB, "BTCB".into(), PoolRef::Contract(Address::repeat_byte(0x5a)));
+    (rate.pool.token0, rate.pool.token1) = (USDT, BTCB);
+    rate.pool.state = PoolState::V2 { reserve0: e24, reserve1: e24 * U256::from(13) };
+    p.registry.put(rate);
+    let node = Arc::new(Node { mined: AtomicBool::new(true), ..Default::default() });
     let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", socket.local_addr().unwrap());
     let app = Router::new().route("/", post(serve)).with_state(node.clone());
@@ -147,7 +153,7 @@ async fn shop(chain: u64) -> (Parts, Arc<Node>) {
         put(ctx, k, Scope::Global, v).await;
     }
     for (k, v) in [
-        ("dex.router_mode", json!("classic")), ("dex.swap_mode", json!("direct")), ("dex.gas_mode", json!("legacy")), ("dex.evm_chain_id", json!(chain)),
+        ("dex.router_mode", json!("classic")), ("dex.swap_mode", json!("direct")), ("dex.gas_mode", json!("legacy")), ("dex.evm_chain_id", json!(56)),
         ("exec.dex_slippage_pct", json!("1")), ("dex.approve_unlimited", json!(false)), ("dex.permit2_expiration_s", json!(3600)), ("dex.deadline_s", json!(600)),
         ("dex.inflow_wait_notify_s", json!(60)), ("transfer.max_time_s", json!(600)), ("feed.stale_after_ms", json!(600_000)), ("feed.max_block_age_ms", json!(600_000)),
         ("send.gas_price_markup_pct", json!("0")), ("send.gas_limit_margin_pct", json!("20")), ("send.max_wait_blocks", json!(5)),
@@ -220,7 +226,7 @@ async fn sell(shop: &BscDex, req: TradeRequest) -> GatewayResult<TradeResult> {
 /// Продажа и её факт — в R: одна транзакция, в ней адрес R и минимум в R, расчётной монеты площадки нет.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn sale_for_r_from_request_to_fact() {
-    let (p, node) = shop(56).await;
+    let (p, node) = shop().await;
     let shop = BscDex::of(p);
     let (req, out) = ask(&shop, &node).await;
     let done = sell(&shop, req.clone()).await.unwrap_or_else(|e| panic!("{e:?}; {:?}", node.calls.lock().unwrap()));
@@ -241,7 +247,7 @@ async fn sale_for_r_from_request_to_fact() {
 /// Исход выясняет новый процесс: список монет пуст, R из промежуточных убрана. Итог — тот же.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn outcome_is_found_without_settings() {
-    let (p, node) = shop(56).await;
+    let (p, node) = shop().await;
     let (ctx, wallet) = (p.ctx.clone(), *node.wallet.lock().unwrap());
     let shop = BscDex::of(p);
     let (req, _) = ask(&shop, &node).await;
@@ -261,8 +267,7 @@ async fn outcome_is_found_without_settings() {
 /// В учёте — ордер другого исполнителя, который может быть жив: монета под его подписью. Продажа за R отказана до отправки, как и продажа за расчётную монету.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn live_foreign_signature_stops_the_sale() {
-    // Tristero работает в сети 42161 (venues/bsc_dex/tristero/accepted.json): в прочих его записи никого не держат.
-    let (mut p, node) = shop(42161).await;
+    let (mut p, node) = shop().await;
     let dir = std::env::temp_dir().join(format!("arb-sell-for-{}", std::process::id()));
     std::fs::remove_dir_all(&dir).ok();
     std::fs::create_dir_all(&dir).unwrap();
@@ -272,8 +277,11 @@ async fn live_foreign_signature_stops_the_sale() {
     open().ledger().write(move |c| c.execute(add, [])).await.unwrap();
     // Индекс чужих ордеров читается при открытии базы.
     p.ctx.journal = Journal::new(open(), tokio::sync::broadcast::channel(8).0);
+    let ctx = p.ctx.clone();
     let shop = BscDex::of(p);
     let (req, _) = ask(&shop, &node).await;
+    // Tristero работает в сети 42161 (venues/bsc_dex/tristero/accepted.json): в прочих его записи никого не держат. Проверка стоит до газа и узла.
+    put(&ctx, "dex.evm_chain_id", Scope::Venue(VENUE.into()), json!(42161)).await;
     for cash in [r(), Cash::Base] {
         let e = sell(&shop, TradeRequest { cash, ..req.clone() }).await.expect_err("вторая продажа");
         assert_eq!(e.code, ErrorCode::InsufficientBalance, "{e:?}");

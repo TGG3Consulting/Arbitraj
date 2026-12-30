@@ -49,6 +49,7 @@ pub async fn trade(
         Some(p) => p,
         None => order_rules::ready(ctx, symbols, &req).await?,
     };
+    crate::venues::own_id::unchanged(&req, p.qty).map_err(|e| ctx.tag(e))?;
     let pending = found(&p, &req);
     let placed = rest::signed(ctx, Method::POST, "/api/v3/order", p.params, Op::Trade).await;
     // Решение 118, А-🟠3: HTTP успешен, а orderId нет — итог неизвестен (не обычный сбой: повтор дал бы второй ордер).

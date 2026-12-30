@@ -50,6 +50,7 @@ pub async fn trade(
         Some(p) => p,
         None => order_rules::ready(ctx, symbols, &req).await?,
     };
+    crate::venues::own_id::unchanged(&req, p.qty).map_err(|e| ctx.tag(e))?;
     // Решение 619: «чем найти» — к любому «итог неизвестен» ниже (resolve.rs).
     let pending = found(&p, &req);
     let market = p.params.iter().any(|(k, v)| *k == "type" && v == "MARKET");

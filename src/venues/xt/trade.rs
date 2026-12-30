@@ -36,6 +36,7 @@ pub async fn trade(
         Some(p) => p,
         None => order_rules::ready(ctx, symbols, &req).await?,
     };
+    crate::venues::own_id::unchanged(&req, p.qty).map_err(|e| ctx.tag(e))?;
     let pending = found(&p, &req);
     crate::gateway::settlement_intent::before_send(&pending).await?;
     let placed = rest::signed(

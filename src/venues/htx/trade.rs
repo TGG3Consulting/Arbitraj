@@ -40,6 +40,7 @@ pub async fn trade(
         Some(p) => p,
         None => order_rules::ready(ctx, symbols, spot, &req).await?,
     };
+    crate::venues::own_id::unchanged(&req, p.qty).map_err(|e| ctx.tag(e))?;
     let pending = found(&p, &req);
     let path = "/v1/order/orders/place";
     let placed = rest::signed(ctx, Method::POST, path, vec![], Some(p.body), Op::Trade).await;

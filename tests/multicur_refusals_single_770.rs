@@ -8,7 +8,6 @@ mod deod_661_common;
 mod exec_range_common;
 mod multicur_cases_common;
 mod multicur_guard_common;
-mod t198_common;
 mod t533_common;
 
 use std::sync::Arc;

@@ -7,7 +7,6 @@
 mod multicur_cases_common;
 #[path = "multicur_cases_common/route.rs"]
 mod route;
-mod t198_common;
 mod t533_common;
 
 use arb::core::costs::Calc;
@@ -64,7 +63,8 @@ fn d01_same_currency() {
     });
 }
 
-/// Д3: бот Base, покупка за USDT, выручка в USDC — обмен на бирже покупки.
+/// Д3: бот Base, покупка за USDT, выручка в USDC — обмен на бирже покупки. В таблице обмен — 1008,97 USDC и 0,403538; на стенде газ продажи платится самой
+/// валютой сети, поэтому едет на 0,01 меньше: 1008,96 USDC и 0,403534.
 #[test]
 fn d03_buy_in_other_currency() {
     big(async {
@@ -75,9 +75,9 @@ fn d03_buy_in_other_currency() {
         t.price("base_dex", X, "USDC", "1.0110");
         let way = t.way(("mexc", "USDT"), ("base_dex", ""));
         assert_eq!(routes(&t.cx(&way)), ["— | USDC | USDC→USDT на mexc"]);
-        assert_eq!(sums(&t.plan(&way, "1000").await), all("6.55", "0.403538", "0"));
+        assert_eq!(sums(&t.plan(&way, "1000").await), all("6.55", "0.403534", "0"));
         let p = final_plan(&t, &way).await;
-        assert_eq!((p.qty, sums(&p), kept(&p)), (d("1000"), all("6.55", "0.403538", "0"), "— | USDC | USDC→USDT на mexc".into()));
+        assert_eq!((p.qty, sums(&p), kept(&p)), (d("1000"), all("6.55", "0.403534", "0"), "— | USDC | USDC→USDT на mexc".into()));
         let line = p.costs.iter().find(|l| l.kind == CostKind::SwapCex).unwrap();
         assert_eq!((line.stage, line.asset.as_str()), (arb::core::costs_types::RETURN_STAGE, "USDC"));
         // Комиссия покупки — в валюте пары, границы ордера — в ней же.

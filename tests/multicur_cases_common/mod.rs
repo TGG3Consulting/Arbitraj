@@ -67,10 +67,13 @@ fn contract(cur: &str) -> Address {
     }
 }
 
-/// Цены площадок: (площадка, монета, валюта пары) → (покупатель, продавец); сколько монеты продаёт площадка.
+/// Пара площадки: площадка, монета, валюта пары.
+type Row = (String, String, String);
+
+/// Цены площадок (покупатель, продавец); сколько монеты продаёт площадка.
 #[derive(Default)]
 struct Shelf {
-    pairs: Mutex<HashMap<(String, String, String), (Decimal, Decimal)>>,
+    pairs: Mutex<HashMap<Row, (Decimal, Decimal)>>,
     depth: Mutex<Option<Decimal>>,
 }
 

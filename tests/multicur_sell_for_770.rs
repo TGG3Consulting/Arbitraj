@@ -294,6 +294,20 @@ fn outcome_is_found_without_settings() {
     });
 }
 
+/// Предпроверка продажи подписывает суммы валютой продажи: за R — ею, за расчётную монету — ею. Симуляция узла прошла, а выхода не сообщила.
+#[test]
+fn presell_names_sale_currency() {
+    on_worker(async {
+        let (p, node) = shop().await;
+        let shop = BscDex::of(p);
+        for (cash, own, alien) in [(r(), "BTCB", "USDT"), (Cash::Base, "USDT", "BTCB")] {
+            let (req, _) = ask(&shop, &node, cash).await;
+            let e = shop.dex_presell(&req).await.err().expect("выхода симуляции нет");
+            assert!(e.message.contains(own) && !e.message.contains(alien), "{own}: {e:?}");
+        }
+    });
+}
+
 /// В учёте — ордер другого исполнителя, который может быть жив: монета под его подписью. Продажа за R отказана до отправки, как и продажа за расчётную монету.
 #[test]
 fn live_foreign_signature_stops_the_sale() {

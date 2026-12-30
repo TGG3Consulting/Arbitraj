@@ -92,6 +92,8 @@ pub struct Asked {
     pub cur: String,
     pub snap: bool,
     pub last: bool,
+    /// Спрошено «без узла»: площадке можно только память.
+    pub quiet: bool,
 }
 
 /// Цены площадок (покупатель, продавец); сколько монеты продаёт площадка; комиссии, пределы и записи вопросов.
@@ -162,7 +164,7 @@ impl Shop {
     /// Цена стороны; вопрос записан.
     fn price(&self, on: &Pair, side: Side, snap: bool) -> GatewayResult<Decimal> {
         let (row, last) = (self.row(on), arb::gateway::quote_stage::is_final());
-        self.shelf.asked.lock().unwrap().push(Asked { at: self.id.into(), coin: on.ticker.clone(), cur: row.2.clone(), snap, last });
+        self.shelf.asked.lock().unwrap().push(Asked { at: self.id.into(), coin: on.ticker.clone(), cur: row.2.clone(), snap, last, quiet: arb::gateway::quote_stage::is_memory_only() });
         let mut pairs = self.shelf.pairs.lock().unwrap();
         let Some((bid, ask)) = pairs.get(&row).copied() else {
             return Err(GatewayError::new(ErrorCode::NoRoute, Some(self.id()), format!("стенд: пары {row:?} нет")));

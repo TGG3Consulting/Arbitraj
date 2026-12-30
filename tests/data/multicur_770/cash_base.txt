@@ -4,8 +4,8 @@ src/core/balance_sell_check.rs | request | 2 | заменит П7.3
 src/core/cash_unit.rs | name | 1 | постоянно: чтение подписи валюты
 src/core/channel_cost_rate.rs | legacy_rate | 1 | заменит П4.3
 src/core/convert.rs | quote_one | 1 | постоянно: пара газа к основной валюте биржи-источника, цена — через её K
-src/core/credit_expect.rs | units | 2 | заменит П5.1
-src/core/credit_shortfall.rs | check | 2 | заменит П5.1
+src/core/credit_expect.rs | units | 2 | постоянно: единицы монеты между площадками — от валюты пары не зависят
+src/core/credit_shortfall.rs | check | 2 | постоянно: единицы монеты между площадками — от валюты пары не зависят
 src/core/cycle_plan.rs | direction | 2 | постоянно: круги DEX ↔ DEX
 src/core/deal_cash.rs | name | 1 | постоянно: подпись основной валюты — по записи сделки
 src/core/deal_cash/fact.rs | pair_at | 1 | постоянно: площадка не из направления — основная пара

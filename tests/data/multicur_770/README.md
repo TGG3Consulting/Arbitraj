@@ -11,3 +11,7 @@
 - `registry_single.txt` — справочник монет при одной валюте: снят тестом `multicur_registry_single_770` на коммите 4bb1eda20 (до П3.1).
 - `single/relay.txt` — цели перегона, снят тестом `single_currency_relay` там же.
 - `registry_live.txt` — пересборка живого ядра при одной валюте: DEX с пулами, налоги, чёрный список, нативная монета; снят тем же тестом там же.
+- `single/money_*.txt` — деньги биржи при одной валюте (свободно, резерв возвратов, экран, бронь, запись учёта): сняты тестом
+  `multicur_money_single_770` на коммите cced19760 (до П5.1).
+- `cex_funds_held_prev.sql` — условие индекса брони прежней сборки (копия `src/storage/cex_funds_held.sql` коммита cced19760): база
+  прошлой версии для `src/core/cash_order_tests.rs` `kucoin_buy_on_previous_build_db` и `hold_index_name_changes_with_filter`.

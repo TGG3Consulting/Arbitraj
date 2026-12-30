@@ -924,7 +924,8 @@ enum Swap {
 4. Сторож `hold_index_name_changes_with_filter`: хеш текста `.sql` записан рядом с именем; условие поменяли, а имя нет — тест красный.
 
 **Откат:** прежняя сборка при запуске сама создаст старый индекс (`IF NOT EXISTS`); новый ей не мешает. Проверено тем же опытом.
-**Тест К29:** `tests/multicur_old_db_770.rs::kucoin_buy_on_previous_build_db` — база строится SQL-текстом **прежней** сборки (копия файла
+**Сделано в П5.1** (решение судьи 29.12): индекс v2, `converting` и ещё одно условие — сделка, ждущая K (`$.cash.closing`): её выручка в резерве.
+**Тест К29:** `kucoin_buy_on_previous_build_db` (src/core/cash_order_tests.rs: стенд биржи с бронью виден только внутри библиотеки) — база строится SQL-текстом **прежней** сборки (копия файла
 `tests/data/multicur_770/cex_funds_held_prev.sql`), затем открывается новой, проходит бронь покупки.
 
 ### 7.2. Откат на прежнюю сборку (К22)
@@ -953,7 +954,7 @@ enum Swap {
 **Правка.** Первый пакет по порядку, выходит **в общем релизе** 770 (judge-2, п. 4); отдельного раннего релиза нет.
 - core/cash_order_prepare.rs:50 — вместо `net_cash::of_venue(…)` передавать валюту самой покупки: `let net = Some(a.currency.clone());`. До 770 возврат с биржи всегда
   идёт в её `venue.quote_asset` (core/cash_return.rs:60), а `a.currency` — та же настройка (core/cash_order.rs:229). Значит, обязательства всегда в валюте корзины.
-- core/cash_holds.rs — только комментарий: `net` = валюта обязательств этой биржи.
+- core/cash_holds.rs — только комментарий: `net` = валюта обязательств этой биржи (П5.1: параметр — основная валюта биржи, валюта обязательства — из самой части).
 - BSC: было `USDT = USDT`, стало `USDT = USDT` — без изменений.
 - Файлы не под сторожами 521 и 579. Настроек нет.
 
@@ -1317,6 +1318,8 @@ restart_resolve.rs, outcome_resolve.rs, relay.rs, manual_relay.rs, report/sig_li
 cash_order_prepare.rs, fund_book_core.rs (`close` с тикером), fund_book_cmd.rs, fund_book_restart.rs, fund_book_restart/covers.rs, fund_book_legacy_check.rs, credit_event.rs, credit_expect.rs, transfer_tax.rs, withdraw_wait.rs, remain_others.rs. Валюта брони — из `TradeRequest.cash`; предел —
 `Calc::own_buy_worst()`, `own_spend_max()`: без плана это прежние поля. Тест `tests/multicur_money_770.rs`: `kucoin_buy_in_second_currency` (открытие → сверка → бронь → остаток USDT уменьшен, вторая покупка на те же деньги отказана),
 `kucoin_cap_is_own_price`, `usdt_balance_does_not_buy_in_usdc`, `hold_is_per_currency`, `kucoin_bucket_by_part_currency`, `r_on_wallet_not_sold_as_coin`; `tests/multicur_events_770.rs`: `own_return_of_second_currency_is_silent`, `own_swap_is_silent` (К26).
+
+**Уточнено в П5.1.** Новый core/free_cash.rs — память свободных денег бирж со списком (О1, О2, М2 критика П3.3). `buy_free` отдаёт свободное в валюте сети (расчёт в ней), отказ «свободно 0» — в валюте пары; сырое — `Held.free`. Тесты пары без денег — `tests/multicur_empty_pair_770.rs`; бронь KuCoin — src/core/cash_order_tests.rs. `own_swap_is_silent` — П6.2, `swap_is_not_a_claim` — П6.2.
 
 **П5.2. Просадка, «мало денег», кошелёк.** drawdown_fact.rs, drawdown_ledger.rs (`on_place` — `sold_value`), drawdown_pending.rs, busy_budget.rs, low_cash.rs, reconcile.rs, balances_cache.rs, balances_view.rs, cash_sources.rs. В reconcile.rs и cash_sources.rs новое — только ветка «список задан» (5.1, шаг 0). Тест
 `tests/multicur_drawdown_770.rs`: `sum_of_currencies`, `k_refresh_is_not_a_loss`, `swap_gap_is_not_a_loss`, `second_currency_low_is_told`.

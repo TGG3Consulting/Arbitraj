@@ -6481,5 +6481,6 @@ tests/data/deep_books_2026-12-28.
   нет до П7.5 — временный замок исполнителя (core/executor.rs); П3.2 — подписка парами: обмен, идущие сделки, основная валюта, остальные
   (core/subscribe_pairs.rs), убранная валюта держится до конца сделок и возвратов в ней; П1.2 — K биржи из её стакана пары обмена или числом
   человека (core/cash_rate_job.rs), вход в пару второй валюты без K — отказ; П4.1, П3.3 — расчёт и сигнал по парам в валюте сети; П8.1 — учёт сделки в
-  валюте сети по K входа (core/deal_cash.rs, deal_cash/fact.rs; тесты multicur_ledger_770.rs, multicur_ledger_deal_770.rs). Карта, случаи Д1–Д13 и критерии К1–К34 —
+  валюте сети по K входа (core/deal_cash.rs, deal_cash/fact.rs; тесты multicur_ledger_770.rs, multicur_ledger_deal_770.rs); П5.1 — баланс, резерв
+  и бронь по валюте (core/{cash_return_hold, free_cash, cash_order}.rs; тесты multicur_money_770.rs, multicur_empty_pair_770.rs). Карта, случаи Д1–Д13 и критерии К1–К34 —
   docs/notes/multicur-770-roadmap.md.

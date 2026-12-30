@@ -6,7 +6,7 @@
 //! тому, кто исполнит) и токенами с якорем — usdt() = валюта обмена (tokens_convert.rs). Котировка — Quoting::quote
 //! «база → валюта» (продажа базы); затраты вне цены (газ в нативной монете) пересчитываются в валюту обмена по лучшему
 //! пулу «обёртка натива → валюта» реестра (quote/rate.rs) — ядро (core/proceeds_quote.rs) сравнивает газ с выходом в
-//! валюте. Пул, записанный валютой обмена, продаёт всё равно базу (any_side; exec/live.rs, критик П4.3, К1). Сделка — существующее exec::trade::trade (верификация, формы прямая / умная / исполнитель кошелька / бандл,
+//! валюте. Сделка — существующее exec::trade::trade (верификация, формы прямая / умная / исполнитель кошелька / бандл,
 //! проба, разрешения, один раз без повторов) → решение 222 (balance_fact, по валюте якоря) → «чем найти»
 //! (resolve::attach). KyberSwap, «лучший из двух», RFQ и внешние источники не используются. Выяснение — resolve::trade
 //! (тот же механизм, что у свопа; контекст разбора несёт адреса токенов).
@@ -28,17 +28,8 @@ use crate::gateway::urgency::{self, Urgency as Class, scope};
 
 use super::BscDex;
 use super::exec::txs::Env;
-use super::pools::registry::Registry;
 use super::quote::{Quoting, rate};
 use super::{exec, num, resolve};
-
-impl Quoting {
-    /// Решение 770: пул валюты сделки бывает записан и её стороной (coin) — у продажи за другую валюту и у обмена выручки кругов. У прочих сделок
-    /// расчётная монета — всегда встречная. Ошибок нет.
-    pub fn any_side(&self) -> bool {
-        self.tokens.other_cash() || self.ctx.convert
-    }
-}
 
 impl BscDex {
     /// Что делает: окружение обмена выручки (см. шапку). Принимает: валюту. Ошибки: NotConfigured — у валюты нет адреса.
@@ -114,14 +105,10 @@ async fn in_currency(q: &Quoting, cur: &Asset, costs: Vec<Cost>) -> GatewayResul
                 .ok_or_else(|| ctx.err(ErrorCode::BadResponse, "газ обмена не в единицах"))?;
             let wn = ctx.addr("dex.native_wrapped")?;
             // Пары реестра вселенной — свои; пул рынка (peer, засев) — при промахе своих.
-            // Пул «обёртка — валюта» бывает записан и валютой обмена — такой берётся, когда прямого нет.
-            let turned = |reg: &Registry| rate::best_in(ctx, &reg.pair_arcs(cash, wn), wn, wn, wei);
-            let units = rate::to_usdt(ctx, &q.reg, cash, wn, wei)
-                .or_else(|e| match q.reg.peer() {
-                    Some(p) => rate::to_usdt(ctx, p, cash, wn, wei),
-                    None => Err(e),
-                })
-                .or_else(|e| turned(&q.reg).or_else(|_| q.reg.peer().map_or(Err(e), |p| turned(p))))?;
+            let units = rate::to_usdt(ctx, &q.reg, cash, wn, wei).or_else(|e| match q.reg.peer() {
+                Some(p) => rate::to_usdt(ctx, p, cash, wn, wei),
+                None => Err(e),
+            })?;
             let dec = q.tokens.decimals(ctx, cash).await?;
             c.amount = num::to_decimal(units, dec).ok_or_else(|| ctx.err(ErrorCode::BadResponse, "газ обмена не в числах"))?;
             c.asset = cur.ticker.clone();

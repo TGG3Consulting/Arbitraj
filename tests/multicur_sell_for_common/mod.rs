@@ -20,7 +20,6 @@ use arb::venues::bsc_dex::node::head_age::BlockTime;
 use arb::venues::bsc_dex::check::service_tax;
 use arb::venues::bsc_dex::parts::Parts;
 use arb::venues::bsc_dex::pools::families;
-use arb::venues::bsc_dex::pools::mids::Mid;
 use arb::venues::bsc_dex::pools::registry::Entry;
 use axum::{Json, Router, extract::State, routing::post};
 use super::route_common::{self, BTCB, CAKE, CAKE_BTCB_UNI, USDT};
@@ -48,14 +47,6 @@ pub enum Way {
     TurnedDirect,
     /// Тот же пул без графа: умный режим.
     TurnedSmart,
-    /// Обмен выручки CAKE → BTCB по цене 1: пул записан монетой обмена.
-    EvenOwn,
-    /// То же, пул записан валютой обмена.
-    EvenTurned,
-    /// То же через USDT: пул «валюта — USDT» записан валютой обмена.
-    EvenTwo,
-    /// Как EvenOwn, а пул «обёртка — валюта», по которому переводится газ, записан валютой обмена.
-    EvenGas,
     /// Прямого пула нет: «монета — D — R», оба пула одного роутера.
     Router,
     /// То же, оба пула — у форка со своим роутером: бандл с обменом через него.
@@ -67,13 +58,6 @@ pub enum Way {
 impl Way {
     pub fn turned(self) -> bool {
         matches!(self, Way::Turned | Way::TurnedDirect | Way::TurnedSmart)
-    }
-}
-
-impl Way {
-    /// Обмен выручки кругов по цене 1.
-    pub fn even(self) -> bool {
-        matches!(self, Way::EvenOwn | Way::EvenTurned | Way::EvenTwo | Way::EvenGas)
     }
 }
 
@@ -353,23 +337,7 @@ async fn through_net(p: &Parts, node: &Node, way: Way) {
         node.reserves.lock().unwrap().push((at, [e.pool.token0, e.pool.token1], [reserve0, reserve1]));
         e
     };
-    let even = |coin, ticker, base, at| of(coin, ticker, base, at, 1);
-    // Газ и глубина обмена меряются в самой валюте обмена — нужны пулы обёртки.
-    let (wbnb, more) = (route_common::WBNB, Address::repeat_byte(0x5d));
-    let gas = || even(wbnb, "BNB", BTCB, Address::repeat_byte(0x5e));
-    let all = if way == Way::EvenOwn {
-        vec![even(CAKE, "CAKE", BTCB, NET_R), gas()]
-    } else if way == Way::EvenGas {
-        vec![even(CAKE, "CAKE", BTCB, NET_R), even(BTCB, "BTCB", wbnb, more)]
-    } else if way == Way::EvenTurned {
-        vec![even(BTCB, "BTCB", CAKE, NET_R), even(CAKE, "CAKE", wbnb, more), gas()]
-    } else if way == Way::EvenTwo {
-        let mut mids = p.mids.active(&p.ctx);
-        mids.push(Mid { address: USDT, ticker: "USDT".into() });
-        p.mids.set(mids);
-        net_tax_measured(p).await;
-        vec![even(CAKE, "CAKE", USDT, CAKE_NET), even(BTCB, "BTCB", USDT, NET_R), even(wbnb, "BNB", USDT, more), gas()]
-    } else if way.turned() {
+    let all = if way.turned() {
         // Второй пул — цена монеты в расчётной: по ней меряется глубина первого.
         vec![of(BTCB, "BTCB", CAKE, NET_R, 10), of(CAKE, "CAKE", USDT, CAKE_NET, 2)]
     } else {
@@ -406,13 +374,6 @@ async fn through_net(p: &Parts, node: &Node, way: Way) {
         ("smart.mixed_quoter", json!("0x0000000000000000000000000000000000000097")),
     ] {
         put(&p.ctx, k, Scope::Venue(VENUE.into()), v).await;
-    }
-    if way.even() {
-        // База и валюта обмена — обе промежуточные: только тогда пул бывает записан любой из них.
-        let mids = [wbnb, BTCB, CAKE, USDT].map(|a| a.to_string());
-        for (k, v) in [("dex.intermediate_wrapped_bridge", json!(true)), ("dex.intermediate_tokens", json!(mids))] {
-            put(&p.ctx, k, Scope::Venue(VENUE.into()), v).await;
-        }
     }
 }
 

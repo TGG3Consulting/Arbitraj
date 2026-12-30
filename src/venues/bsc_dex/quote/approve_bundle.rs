@@ -93,7 +93,7 @@ pub(super) fn sold(q: &Quoting, leg: &RouteLeg) -> Option<Address> {
     let entries: Option<Vec<_>> = leg.hops.iter().map(|h| q.reg.entry(&h.pool)).collect();
     let entries = entries?;
     let all = entries.iter().map(|e| &**e);
-    if q.any_side() {
+    if q.tokens.other_cash() {
         return graph_legs::sold_for(all, q.tokens.usdt(&q.ctx).ok()?);
     }
     graph_legs::sold_token(all)

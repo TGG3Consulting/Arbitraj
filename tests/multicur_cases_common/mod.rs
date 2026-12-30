@@ -110,6 +110,8 @@ struct Shelf {
     /// После первого ответа окончательному расчёту цена этой пары станет такой.
     flip: Mutex<Option<(Row, Decimal)>>,
     asked: Mutex<Vec<Asked>>,
+    /// Сколько раз окончательный расчёт спросил газ перевода с кошелька.
+    moves: Mutex<usize>,
 }
 
 #[derive(Clone)]
@@ -240,6 +242,7 @@ impl Venue for Shop {
         RateBound::Bound(DexBound { rho: if side == Side::Buy { Decimal::ONE / ask } else { bid }, pools: 1, hops: 1, ..Default::default() })
     }
     async fn withdraw_cost(&self, _: &Asset, _: &str, _: Decimal) -> GatewayResult<Vec<Cost>> {
+        *self.shelf.moves.lock().unwrap() += usize::from(arb::gateway::quote_stage::is_final());
         Ok(vec![Cost::new(CostKind::TransferGas, self.gas.1, self.gas.0, false)])
     }
     async fn balances(&self) -> GatewayResult<Vec<Balance>> {
@@ -441,6 +444,11 @@ impl Desk {
     /// Вопросы о ценах с прошлого вызова.
     pub fn asked(&self) -> Vec<Asked> {
         std::mem::take(&mut self.shelf.asked.lock().unwrap())
+    }
+
+    /// Вопросы окончательного расчёта о газе перевода с прошлого вызова.
+    pub fn moves(&self) -> usize {
+        std::mem::take(&mut self.shelf.moves.lock().unwrap())
     }
 
     /// Правит запись валюты у биржи.

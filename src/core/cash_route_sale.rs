@@ -61,30 +61,32 @@ pub(super) fn sale_dir(plan: &Calc) -> Direction {
 }
 
 /// Что делает: лучшая валюта продажи на найденном объёме — направление вопроса и её маршруты. Чистый итог = выручка − газ продажи − возврат, всё в валюте сети, по
-/// снимку пулов. Принимает: ядро, контекст, маршруты, количество покупки. None — валюта одна или ни одна другая не лучше: основная. Ошибок нет.
+/// снимку пулов; газ перевода с кошелька у всех валют один и в сравнение не входит. Узел и биржи не спрашиваются; валюты считаются рядом, местом счёта финальной
+/// котировки: сравнение стоит как одна её котировка. Принимает: ядро, контекст, маршруты, количество покупки. None — валюта одна или ни одна другая не лучше:
+/// основная. Ошибок нет.
 pub(super) async fn pick<'a>(core: &Core, cx: &DirCtx, routes: &'a Routes, qty: Decimal) -> Option<(Direction, &'a [Route])> {
     if routes.other.is_empty() {
         return None;
     }
-    let mut best = Box::pin(net(core, cx, routes.sold(), &routes.all, qty)).await;
-    let mut out = None;
-    for group in &routes.other {
-        let sold = &group[0].sold;
-        let got = Box::pin(net(core, cx, sold, group, qty)).await;
-        // Не посчиталось (None) меньше любого числа: основная без цены уступает посчитанной.
-        if got > best {
-            best = got;
-            out = Some((Direction { sell_cash: sold.clone(), ..cx.dir.clone() }, group.as_slice()));
+    let groups: Vec<&'a [Route]> = std::iter::once(&routes.all).chain(&routes.other).map(Vec::as_slice).collect();
+    let work = futures_util::future::join_all(groups.iter().map(|g| Box::pin(net(core, cx, g, qty))));
+    let got = crate::gateway::quote_stage::final_scope(work).await;
+    // Не посчиталось (None) меньше любого числа; при равенстве остаётся валюта, что раньше.
+    let mut best = 0;
+    for i in 1..got.len() {
+        if got[i] > got[best] {
+            best = i;
         }
     }
-    out
+    let group = groups[best];
+    (best > 0).then(|| (Direction { sell_cash: group[0].sold.clone(), ..cx.dir.clone() }, group))
 }
 
-/// Чистый итог продажи за `sold` и возврата по маршрутам этой валюты. None — цены, глубины или возврата нет. Ошибок нет.
-async fn net(core: &Core, cx: &DirCtx, sold: &Cash, group: &[Route], qty: Decimal) -> Option<Decimal> {
+/// Чистый итог продажи и возврата по маршрутам одной валюты. None — цены, глубины или возврата нет. Ошибок нет.
+async fn net(core: &Core, cx: &DirCtx, group: &[Route], qty: Decimal) -> Option<Decimal> {
     let qty = cx.units_b_per_a.to_sell(qty).ok()?;
     let venue = super::dex_account::venue_dir(&core.inner.deps, &cx.dir, &cx.dir.sell_on).await.ok()?;
-    let door = super::ask::Ask::of_coin(venue.as_ref(), cx.on_b(), sold, None);
+    let door = super::ask::Ask::of_coin(venue.as_ref(), cx.on_b(), &group[0].sold, None);
     let view = crate::gateway::quote_stage::memory_only(door.view(Side::Sell)).await.ok()?;
     let q = super::ask::quote_in(view.price_own(qty).await.ok()?, cx.unit.as_ref()).ok()?;
     if q.fillable_qty < qty {
@@ -94,6 +96,6 @@ async fn net(core: &Core, cx: &DirCtx, sold: &Cash, group: &[Route], qty: Decima
     let own: Vec<_> = q.costs.into_iter().filter(|c| !c.in_price).collect();
     let paid = cost::full(core, cx, &own).await?;
     let amount = Amount { sum, worst: Decimal::ONE };
-    let (_, back) = cost::priced(core, cx, group, &Wallet::default(), amount, false).await.ok()?;
+    let (_, back) = cost::priced(core, cx, group, &Wallet::compare(), amount, false).await.ok()?;
     Some(sum - paid - cost::full(core, cx, &back).await?)
 }

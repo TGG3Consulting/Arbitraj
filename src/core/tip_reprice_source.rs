@@ -110,6 +110,10 @@ impl Source for Exit<'_> {
     }
 
     async fn ret(&self, cx: &DirCtx, amount: Decimal) -> Result<Vec<Cost>, Fail> {
+        // Решение 770: возврат по маршруту плана (frozen.rs), с обменами валют.
+        if let Some(routes) = &cx.cash {
+            return Box::pin(super::cash_route_cost::ret(self.core, cx, routes, amount, self.shared_return)).await;
+        }
         if self.shared_return {
             return super::costs_withdraw::top_up_return(&self.core.inner.deps, cx, amount);
         }

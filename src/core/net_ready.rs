@@ -5,14 +5,14 @@
 //! причина «сеть … перечитывается — повторите». «Перегнать» с такой причиной возвращает часть в «не вернулись»
 //! (manual_cash.rs, одна попытка), возврат после закрытия — в повторы (cash_return_retry.rs). Монеты сети по умолчанию
 //! (BSC) — как раньше: проверок нет.
-//! Кто вызывает: core/cash_return.rs (usdt — адрес USDT сети площадки DEX), core/transfers.rs (go — перед выводом).
+//! Кто вызывает: core/cash_route.rs (cash_row), core/cash_return.rs (usdt — адрес USDT сети площадки DEX), core/transfers.rs (go — перед выводом).
 //! От чего зависит: registry_chains.rs (usdt_of), dirctx_venue.rs (запись справочника сетей), daily_venue.rs,
 //! engine.rs (Inner.net_held).
 //! Настройки: нет.
 
 use alloy_primitives::Address;
 
-use crate::core::types::{Asset, ChainId, VenueId};
+use crate::core::types::{Asset, ChainId, CoinNetworkInfo, VenueId};
 
 use super::engine::{Core, lk};
 
@@ -67,14 +67,19 @@ pub(super) fn direct_cash(
     asset: &Asset,
     withdraw: bool,
 ) -> Result<(), String> {
-    let Some(chain) = asset.chain.as_ref() else {
+    if asset.chain.is_none() {
         return Ok(());
-    };
+    }
+    cash_row(core, cex, asset, withdraw).map(drop)
+}
+
+/// То же, со строкой сети биржи в ответ. Решение 770: у биржи со списком валют проверяется и сеть по умолчанию (cash_route.rs). Ошибки: как у direct_cash.
+pub(super) fn cash_row(core: &Core, cex: &VenueId, asset: &Asset, withdraw: bool) -> Result<CoinNetworkInfo, String> {
     let at = crate::settings::read::At {
         venue: Some(&cex.0),
         coin: None,
     };
-    let network = crate::gateway::own_nets::name_of(&core.inner.deps.settings, at, Some(chain))
+    let network = crate::gateway::own_nets::name_of(&core.inner.deps.settings, at, asset.chain.as_ref())
         .map_err(|e| e.message)?;
     let all = super::engine::rd(&core.inner.networks);
     let rows = all.get(cex).map(|v| v.as_slice()).unwrap_or_default();
@@ -95,5 +100,5 @@ pub(super) fn direct_cash(
             network
         ));
     }
-    Ok(())
+    Ok(row.clone())
 }

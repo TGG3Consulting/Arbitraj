@@ -17,7 +17,6 @@
 
 use rust_decimal::Decimal;
 
-use crate::core::cash_return_state::UsdtReturn;
 use crate::core::deal::Deal;
 use crate::core::engine::{Core, lk};
 use crate::core::op_error::OpError;
@@ -54,9 +53,8 @@ pub fn slack(core: &Core, deal: Option<&str>, v: &VenueId, amount: Decimal) -> D
     let whole = {
         let deals = lk(&core.inner.deals);
         deal.and_then(|id| deals.get(id)).is_some_and(|d| {
-            let part = crate::core::cash_return_parts::get(d, Some(v));
-            sum_at(d, v) > Decimal::ZERO
-                && matches!(part, Some(UsdtReturn::Pending { amount: a, .. }) if *a == amount)
+            let mut parts = crate::core::cash_return_parts::all(d).into_iter().filter(|p| p.venue() == v);
+            sum_at(d, v) > Decimal::ZERO && parts.any(|p| p.moving().is_some() && p.amount() == amount)
         })
     };
     let tol = whole.then(|| crate::core::cash_return_attempt::tolerance(core, v));

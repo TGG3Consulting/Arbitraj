@@ -18,7 +18,7 @@ use serde::Serialize;
 use crate::core::types::{DexAccountId, VenueId};
 use crate::gateway::contract::VenueKind;
 
-use super::cash_return_state::UsdtReturn;
+use super::cash_return_state::Button;
 use super::engine::{Core, lk};
 
 /// Строка резерва для экрана.
@@ -57,14 +57,7 @@ fn places(core: &Core) -> BTreeSet<(String, Option<String>, Option<String>)> {
             venues.extend(d.cash_parts.iter().map(|p| (&p.venue, Some(p.quote.as_str()))));
         }
         for p in super::cash_return_parts::all(d) {
-            if matches!(
-                p,
-                UsdtReturn::Pending { .. }
-                    | UsdtReturn::Retrying { .. }
-                    | UsdtReturn::NotReturned { .. }
-            ) {
-                venues.push((p.venue(), p.cur()));
-            }
+            venues.extend(p.holding().into_iter().map(|m| (m.at, m.cur)));
         }
         for (v, cur) in venues {
             out.insert((v.0.clone(), d.dex_account.as_ref().map(|a| a.0.clone()), cur.map(str::to_string)));
@@ -78,19 +71,16 @@ fn places(core: &Core) -> BTreeSet<(String, Option<String>, Option<String>)> {
     out.into_iter().map(own).collect()
 }
 
-/// Ключ части «не вернулись» сделки на площадке (как cash_return_parts::key); None — там не «не вернулись». Ошибок нет.
-fn not_returned_key(core: &Core, deal: &str, v: &VenueId) -> Option<String> {
+/// Ключ части «не вернулись» сделки на площадке (cash_return_parts::key); None — там не «не вернулись». Решение 770: частей там может быть
+/// несколько — та, чья валюта `cur` (None — основная площадки) и чей номер назван в строке резерва `what`. Ошибок нет.
+fn not_returned_key(core: &Core, deal: &str, v: &VenueId, cur: Option<&str>, what: &str) -> Option<String> {
+    let main = super::quote_unit::of(core, v);
     let deals = lk(&core.inner.deals);
     let d = deals.get(deal)?;
-    if let Some(UsdtReturn::NotReturned { at, .. }) = &d.usdt_return
-        && at == v
-    {
-        return Some(d.id.clone());
-    }
-    d.usdt_return_parts
-        .iter()
-        .any(|p| matches!(p, UsdtReturn::NotReturned { at, .. } if at == v))
-        .then(|| format!("{}@{}", d.id, v.0))
+    let named = |no: Option<u32>| no.is_none_or(|n| what.ends_with(&format!("(часть {n})")));
+    let mut all = super::cash_return_parts::all(d).into_iter().filter(|p| p.can_press(Button::Return) && p.venue() == v);
+    let p = all.find(|p| p.cur().unwrap_or(&main) == cur.unwrap_or(&main) && named(p.spot().no))?;
+    Some(super::cash_return_parts::key(d, p.spot()))
 }
 
 /// Что делает: резерв возвратов USDT по площадкам и кошелькам (GET /api/manual — reserves). Ошибок нет.
@@ -115,7 +105,7 @@ pub fn rows(core: &Core) -> Vec<Row> {
             if !seen.insert((venue.clone(), deal.clone(), what.clone(), cur.clone())) {
                 continue;
             }
-            let key = not_returned_key(core, &deal, &v);
+            let key = not_returned_key(core, &deal, &v, cur.as_deref(), &what);
             out.push(Row {
                 venue: venue.clone(),
                 wallet: wallet.clone(),

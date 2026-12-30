@@ -4,17 +4,17 @@
 //! 2. площадка вывод приняла — состояние «проверяем» (часть остаётся «идёт»: ни сам, ни кнопкой её не послать), дошёл ли он,
 //!    бот выясняет фоном (rounds.rs), запуск не ждёт: дошёл — «вернулись», отклонён или не доказано — «не вернулись»;
 //!    не доказано — бот продолжает искать редко, и после следующего запуска тоже: нашёл — закрывает запись сам;
-//! 3. площадка вывод не подтверждала — сразу «не вернулись, мог уйти — проверьте» (решение 611).
+//! 3. площадка вывод не подтверждала — сразу «не вернулись, мог уйти — проверьте» (решение 611);
+//! 4. решение 770: вывода точно не просили (впереди был обмен, `unasked`) — «ждёт повтора»: дальше ведут повторы (cash_return_retry.rs);
+//!    обмен валют (Converting) остаётся как записан — его продолжает сам обмен.
 //!
 //! Новых переводов отсюда нет. Извещения — одно на все сделки круга, записи с кнопками — у каждой сделки. «Нашёл» и «Перегнать»
 //! правят часть под одним замком учёта: кто второй — не делает ничего.
 //! Кто вызывает: core/ledger_load.rs (part, start), rounds.rs (open), restart/press.rs. От чего зависит: rounds.rs, search.rs,
 //! restart/{claim,close,told}.rs, silence.rs. Настройки: нет.
 
-use rust_decimal::Decimal;
-
 use crate::core::cash_accepted::Accepted;
-use crate::core::cash_return_parts::{all, get};
+use crate::core::cash_return_parts::{all, part as part_at, put};
 use crate::core::deal::Deal;
 use crate::core::engine::{Core, lk};
 use crate::core::types::VenueId;
@@ -57,6 +57,7 @@ fn lost(core: &Core, d: &Deal, a: &Accepted, to: &VenueId) -> Lost {
         chain: crate::core::cex_net::of_deal(&core.inner.deps.settings, d).cloned(),
         qty: a.qty,
         part: a.part,
+        no: a.no,
         clue: a.clue.clone(),
         since: d.started_at,
         last,
@@ -67,22 +68,22 @@ fn lost(core: &Core, d: &Deal, a: &Accepted, to: &VenueId) -> Lost {
 /// (сохранить). Ошибок нет.
 pub fn part(core: &Core, d: &mut Deal, batch: &mut Batch) -> bool {
     let home = d.direction.buy_on.clone();
-    let left: Vec<(Decimal, VenueId, VenueId, bool)> = all(d)
+    let mut changed = resumed(d);
+    let left: Vec<(UsdtReturn, VenueId, bool)> = all(d)
         .into_iter()
         .filter_map(|p| match p {
-            UsdtReturn::Pending { amount, from, to, .. } => Some((*amount, from.clone(), to.clone(), true)),
-            UsdtReturn::NotReturned { amount, at, .. } => Some((*amount, at.clone(), home.clone(), false)),
-            _ => None,
+            UsdtReturn::Pending { to, .. } => Some((p.clone(), to.clone(), true)),
+            UsdtReturn::NotReturned { .. } => Some((p.clone(), home.clone(), false)),
+            UsdtReturn::Retrying { .. } | UsdtReturn::Converting { .. } | UsdtReturn::Done { .. } | UsdtReturn::Manual { .. } => None,
         })
         .collect();
-    let mut changed = false;
-    for (amount, from, to, going) in &left {
-        let found = d.usdt_accepted.iter_mut().find(|a| a.from == *from && a.part == *amount);
+    for (p, to, going) in &left {
+        let found = d.usdt_accepted.iter_mut().find(|a| a.is_of(p));
         let first = match found {
             Some(a) if *going => !std::mem::replace(&mut a.checking, true),
             _ => false,
         };
-        let accepted = d.usdt_accepted.iter().find(|a| a.from == *from && a.part == *amount).cloned();
+        let accepted = d.usdt_accepted.iter().find(|a| a.is_of(p)).cloned();
         changed |= *going;
         match (accepted, *going) {
             (Some(a), true) => {
@@ -94,8 +95,9 @@ pub fn part(core: &Core, d: &mut Deal, batch: &mut Batch) -> bool {
             (Some(a), false) => batch.slow.push(lost(core, d, &a, to)),
             (None, true) => {
                 let why = format!("возврат прерван перезапуском — {CHECK}");
-                let unit = crate::core::proceeds_ledger::unit_in(core, d, from);
-                batch.told.bad.push(failed(d, (from, *amount), Why::maybe(&why), unit));
+                let spot = p.spot();
+                let unit = crate::core::proceeds_ledger::unit_in(core, d, &spot);
+                batch.told.bad.push(failed(d, (&spot, p.amount()), Why::maybe(&why), unit));
             }
             (None, false) => {}
         }
@@ -103,12 +105,30 @@ pub fn part(core: &Core, d: &mut Deal, batch: &mut Batch) -> bool {
     changed
 }
 
+/// Решение 770: части, чьего вывода ещё не просили (Pending с unasked), — «ждёт повтора» с нуля: деньги точно на месте. Возвращает: true — были.
+/// Ошибок нет.
+fn resumed(d: &mut Deal) -> bool {
+    let mut held: Vec<UsdtReturn> = vec![];
+    for p in all(d) {
+        if let UsdtReturn::Pending { amount, to, unasked: true, .. } = p {
+            held.push(UsdtReturn::wait_retry(*amount, p.spot(), to.clone(), 0, "перезапуск до запроса вывода".into()));
+        }
+    }
+    let any = !held.is_empty();
+    for state in held {
+        d.note(format!("{CHECKING}: вывода ещё не просили, деньги на {} — перегон продолжится сам", state.venue().0));
+        put(d, state);
+    }
+    any
+}
+
 /// Вывод ещё не выяснен и часть никто не решил: та же сумма, та же принятая попытка. Под замком учёта. Ошибок нет.
 fn unsolved(d: &Deal, x: &Lost) -> bool {
-    matches!(
-        get(d, Some(&x.from)),
-        Some(UsdtReturn::Pending { amount, .. } | UsdtReturn::NotReturned { amount, .. }) if *amount == x.part
-    ) && d.usdt_accepted.iter().any(|a| a.relay == x.relay)
+    let waits = part_at(d, &x.spot()).is_some_and(|p| match p {
+        UsdtReturn::Pending { amount, .. } | UsdtReturn::NotReturned { amount, .. } => *amount == x.part,
+        UsdtReturn::Retrying { .. } | UsdtReturn::Converting { .. } | UsdtReturn::Done { .. } | UsdtReturn::Manual { .. } => false,
+    });
+    waits && d.usdt_accepted.iter().any(|a| a.relay == x.relay)
 }
 
 /// То же по учёту. Ошибок нет.

@@ -20,7 +20,8 @@ use crate::core::types::VenueId;
 use crate::settings::read::At;
 use crate::storage::journal::Level;
 
-use super::cash_return_state::UsdtReturn;
+use super::cash_return_parts::{Spot, part};
+use super::cash_return_state::{Label, UsdtReturn};
 use super::engine::{Core, lk};
 use super::manual_own::human_hold;
 use super::op_error::OpError;
@@ -33,11 +34,11 @@ pub async fn attempt(
     core: &Core,
     deal: &str,
     cap: Decimal,
-    way: (&VenueId, &VenueId),
+    way: (&Spot, &VenueId),
     tag: &str,
 ) -> Result<(Decimal, super::deal_return_cost::Relayed), OpError> {
-    super::withdraw_closed_cash::opened(core, way.0, &format!("Возврат USDT сделки {deal}")).await;
-    human_hold::watched(core, deal, way.0, Box::pin(send(core, deal, cap, way, tag))).await
+    super::withdraw_closed_cash::opened(core, &way.0.at, &format!("Возврат USDT сделки {deal}")).await;
+    human_hold::watched(core, deal, &way.0.at, Box::pin(send(core, deal, cap, way, tag))).await
 }
 
 /// Тело attempt (параметры, итог и ошибки — те же).
@@ -45,9 +46,10 @@ async fn send(
     core: &Core,
     deal: &str,
     cap: Decimal,
-    (from, to): (&VenueId, &VenueId),
+    (spot, to): (&Spot, &VenueId),
     tag: &str,
 ) -> Result<(Decimal, super::deal_return_cost::Relayed), OpError> {
+    let from = &spot.at;
     let d = lk(&core.inner.deals)
         .get(deal)
         .cloned()
@@ -82,10 +84,10 @@ async fn send(
         }
     };
     // Решение 770: основную валюту биржи сменили, пока ждали вывода или баланса, — ушла бы другая.
-    if let Some(why) = Box::pin(super::cash_return_drift::verdict(core, deal, from)).await.refusal() {
+    if let Some(why) = Box::pin(super::cash_return_drift::verdict(core, deal, spot)).await.refusal() {
         return Err(OpError::from(why));
     }
-    let id = format!("{deal}{tag}");
+    let id = super::relay_owner::relay_id(deal, spot.no, tag);
     let r = super::cash_return::relay_try(core, &id, from, to, acc.as_ref(), amount, own).await?;
     if amount < cap {
         let t = format!(
@@ -130,49 +132,37 @@ pub fn amount_for(
     super::cash_return_parts::send_amount(free, cap, tolerance(core, from))
 }
 
-/// Часть «ждёт повтора»: (сумма, откуда, куда, сделано повторов, причина сбоя). None — части нет или состояние другое.
+/// Часть «ждёт повтора»: (сумма, место, куда, сделано повторов, причина сбоя). None — части нет или состояние другое.
 pub(super) fn retrying(
     core: &Core,
     deal: &str,
-    at: &VenueId,
-) -> Option<(Decimal, VenueId, VenueId, u64, String)> {
+    spot: &Spot,
+) -> Option<(Decimal, Spot, VenueId, u64, String)> {
     let deals = lk(&core.inner.deals);
-    match super::cash_return_parts::get(deals.get(deal)?, Some(at))?.clone() {
-        UsdtReturn::Retrying {
-            amount,
-            from,
-            to,
-            tries,
-            why,
-            ..
-        } => Some((amount, from, to, tries, why)),
-        _ => None,
-    }
+    let p = part(deals.get(deal)?, spot)?;
+    let Label::Waits { amount, to, tries, why, .. } = p.label() else {
+        return None;
+    };
+    Some((amount, p.spot(), to.clone(), tries, why.to_string()))
 }
 
 /// Захват попытки части: «ждёт повтора» с тем же счётом → «идёт» (в учёте). Возвращает: true — захвачено. Ошибок нет.
-pub(super) async fn claim(core: &Core, deal: &str, at: &VenueId, tries: u64) -> bool {
+pub(super) async fn claim(core: &Core, deal: &str, spot: &Spot, tries: u64) -> bool {
     {
         let mut deals = lk(&core.inner.deals);
         let Some(d) = deals.get_mut(deal) else {
             return false;
         };
-        let Some(UsdtReturn::Retrying {
-            amount,
-            from,
-            to,
-            tries: t,
-            ..
-        }) = super::cash_return_parts::get(d, Some(at)).cloned()
-        else {
+        let Some(Label::Waits { amount, to, tries: t, .. }) = part(d, spot).map(UsdtReturn::label) else {
             return false;
         };
         if t != tries {
             return false;
         }
+        let state = UsdtReturn::start(amount, spot, to.clone(), None);
         // Решение 405 (ревью 6, Н1): новая попытка — записи «вывод принят» прошлых попыток этой площадки снять.
-        super::cash_accepted::new_attempt(d, &from);
-        super::cash_return_parts::put(d, UsdtReturn::Pending { amount, from, to, cur: None, no: None, unasked: false });
+        super::cash_accepted::new_attempt(d, spot);
+        super::cash_return_parts::put(d, state);
     }
     super::ledger::save_now(core, deal).await;
     true

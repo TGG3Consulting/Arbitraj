@@ -107,6 +107,7 @@ fn share(d: &mut Deal, bearer: &str, cur: &str) {
 /// Принимает: запись учёта (под замком), рабочую копию, сколько строк было у неё в начале, площадку части, остальных, был
 /// ли общий возврат раньше. Ошибок нет.
 fn bear(d: &mut Deal, work: &Deal, had: usize, from: &VenueId, others: &[&Part], was: bool) {
+    let part = super::cash_return_parts::part(work, &super::cash_return_parts::Spot::from(from));
     if let Some(x) = d.group.as_mut() {
         x.wait = None;
         x.shared_in = None;
@@ -116,11 +117,11 @@ fn bear(d: &mut Deal, work: &Deal, had: usize, from: &VenueId, others: &[&Part],
                 deals: others.iter().map(|p| p.deal.clone()).collect(),
                 others: others.iter().filter_map(|p| p.result).sum(),
                 usdt: others.iter().map(|p| p.amount).sum(),
-                cur: None,
+                cur: part.and_then(|p| p.cur()).map(str::to_string),
             });
         }
     }
-    if let Some(p) = super::cash_return_parts::get(work, Some(from)) {
+    if let Some(p) = part {
         super::cash_return_parts::put(d, p.clone());
     }
     for (_, t) in work.timeline.iter().skip(had) {

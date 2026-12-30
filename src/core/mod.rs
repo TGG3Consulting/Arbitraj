@@ -722,7 +722,7 @@ pub use engine::Core;
 #[cfg(test)]
 pub(crate) mod prop_slot_filled_qty_tests;
 #[cfg(test)]
-mod test_core;
+pub(crate) mod test_core;
 #[cfg(test)]
 mod return_wait_tests;
 #[cfg(test)]

@@ -3,6 +3,7 @@ use super::*;
 use crate::core::{cash_return_state as st, deal::Step};
 use crate::core::cash_return_state::UsdtReturn;
 use crate::core::types::{Asset, Direction, VenueId};
+use crate::settings::scope::Scope;
 use rust_decimal::Decimal;
 use serde_json::json;
 
@@ -220,6 +221,49 @@ fn halted_requires_unresolved_state_and_only_priced_pnl_can_raise_a_loss_alarm()
         d.step = step;
         assert!(!needs_review(&d));
     }
+}
+
+/// Решение 770: дежурного зовут только к части, которая ждёт человека («не вернулись», обмен с решением человека). Перегон, ожидание
+/// повтора и обмен в работе бот ведёт сам — о них дежурному не пишут.
+#[tokio::test]
+async fn duty_is_called_only_to_a_part_that_waits_for_a_human() {
+    let path = std::env::temp_dir().join(format!("arb-duty-part-{}", crate::core::ids::uuid_v4().unwrap()));
+    std::fs::create_dir_all(&path).unwrap();
+    let core = crate::core::test_core::open(&path).await;
+    for (name, v) in [("telegram.duty_chat_ids", json!(["-1001"])), ("telegram.duty_order_size_usdt", json!("1"))] {
+        core.inner.deps.settings.set(name, Scope::Global, Some(v), "тест").await.unwrap();
+    }
+    let (at, to, sum) = (VenueId("gate".into()), VenueId("mexc".into()), Decimal::from(200));
+    let spot = crate::core::cash_return_parts::Spot::from(&at);
+    let swap = |step: serde_json::Value| -> UsdtReturn {
+        serde_json::from_value(json!({
+            "state": "converting", "amount": "200", "give": "USDC", "take": "USDT", "at": "gate", "from": "gate", "to": "mexc",
+            "after": false, "given": "0", "got": "0", "fee": "0", "n": 1, "step": step
+        }))
+        .unwrap()
+    };
+    let calls = |part: UsdtReturn| {
+        let mut d = deal();
+        crate::core::cash_return_parts::put(&mut d, part);
+        lk(&core.inner.duty.pending).clear();
+        core.inner.duty.saved(&core, &d);
+        lk(&core.inner.duty.pending).len()
+    };
+    let lost = UsdtReturn::NotReturned {
+        result_at_failure: None,
+        amount: sum,
+        at: at.clone(),
+        why: "вывод закрыт".into(),
+        maybe_sent: None,
+        cur: None,
+        no: None,
+    };
+    assert_eq!(calls(lost), 1);
+    assert_eq!(calls(swap(json!({"is": "human", "why": "ордер не найден", "maybe_sent": true}))), 1);
+
+    assert_eq!(calls(UsdtReturn::wait_retry(sum, &spot, to, 1, "сеть".into())), 0, "ждёт повтора");
+    assert_eq!(calls(swap(json!({"is": "ready"}))), 0, "обмен впереди");
+    assert_eq!(calls(swap(json!({"is": "refused", "why": "мало денег", "wait": "money"}))), 0, "обмен повторит бот");
 }
 
 #[tokio::test]

@@ -295,17 +295,22 @@ async fn snapshot_reaches_r_through_net_currency() {
         p.ctx.settings.set(k, Scope::Venue("bsc_dex".into()), Some(v), "тест").await.unwrap();
     }
     let pair = on(token("R", r));
+    p.ctx.settings.set("dex.router_mode", Scope::Venue("bsc_dex".into()), Some(json!("classic")), "тест").await.unwrap();
     // Налог перевода расчётной монеты бот меряет отдельно (check/service_tax.rs); до замера через неё не ходят.
     let e = shop.quote(&pair, Side::Sell, QTY).await.err().unwrap();
     assert!(e.message.contains("USDT: налоги промежуточной монеты не проверены"), "{}", e.message);
     let none = TokenTaxes { buy_pct: Decimal::ZERO, sell_pct: Decimal::ZERO, transfer_pct: Decimal::ZERO };
     let (tx, _rx) = tokio::sync::mpsc::channel(4);
     service_tax::deliver(&p.checks, &tx, service_tax::outcome(&p.checks, VenueId("bsc_dex".into()), "USDT", USDT, &Ok(none))).await;
-    let live = shop.quote(&pair, Side::Sell, QTY).await.unwrap();
-    // CAKE — 2,0544 USDT, то есть 1,027 R без комиссий.
-    assert!(live.avg_price > Decimal::ONE && live.avg_price < Decimal::new(103, 2), "{}", live.avg_price);
-    let shot = shop.quote_snapshot(&pair, Side::Sell).await.unwrap().quote(QTY).await.unwrap();
-    assert_eq!(shot.avg_price, live.avg_price);
+    // Прямой режим — первым: путей графа в памяти нет, снимок собирает пулы сам, до живой котировки.
+    for mode in ["classic", "graph"] {
+        p.ctx.settings.set("dex.router_mode", Scope::Venue("bsc_dex".into()), Some(json!(mode)), "тест").await.unwrap();
+        let shot = shop.quote_snapshot(&pair, Side::Sell).await.unwrap().quote(QTY).await.unwrap_or_else(|e| panic!("{mode}: {}", e.message));
+        let live = shop.quote(&pair, Side::Sell, QTY).await.unwrap();
+        // CAKE — 2,0544 USDT, то есть 1,027 R без комиссий.
+        assert!(live.avg_price > Decimal::ONE && live.avg_price < Decimal::new(103, 2), "{mode}: {}", live.avg_price);
+        assert_eq!(shot.avg_price, live.avg_price, "{mode}");
+    }
 }
 
 /// Минимум выхода ордера — в R: её адрес и знаки, цена запроса — в ней же.

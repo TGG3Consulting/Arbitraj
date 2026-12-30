@@ -74,7 +74,7 @@ pub(super) async fn trade(p: &Parts, q: &Quoting, req: TradeRequest) -> GatewayR
 }
 
 /// Прежние ордера, как у продажи за D (venue.rs trade_logs), в том же порядке: исход прежнего внешнего ордера этой сделки, монета не под живой подписью другой,
-/// подпись Hanji, стоп после поздно вошедшей покупки (решение 627). Some — ордер уже исполнен, второй продажи нет. Ошибки: исход не решён, монета занята, стоп.
+/// подпись Hanji, стоп после поздно вошедшей покупки (решение 627). Итог прежнего ордера — в валюте, которой заплатил он (TradeRequest::paid_as), а не R. Some — ордер уже исполнен, второй продажи нет. Ошибки: исход не решён, монета занята, стоп.
 async fn settled(p: &Parts, req: &TradeRequest) -> GatewayResult<Option<TradeResult>> {
     if let Some(done) = super::ext_source::trade::prior(p, req).await? {
         return Ok(Some(done));

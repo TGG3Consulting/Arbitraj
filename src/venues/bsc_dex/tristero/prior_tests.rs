@@ -181,3 +181,41 @@ async fn filled_order_is_given_to_the_deal_once_and_the_remainder_sells_anew() {
     let again = open(&dir).await;
     assert!(pending(&again, DEAL).await.unwrap().is_none());
 }
+
+/// Узел: голова позже срока ордера, nonce Permit2 не погашен. Возвращает адрес.
+async fn node(time: u64) -> String {
+    use axum::{Json, Router, routing::post};
+    let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/", server.local_addr().unwrap());
+    let answer = move |Json(q): Json<Value>| async move {
+        let result = match q["method"].as_str().unwrap() {
+            "eth_getBlockByNumber" => json!({"hash": B256::repeat_byte(9), "number": "0x64", "timestamp": format!("{time:#x}")}),
+            "eth_call" => json!(B256::ZERO),
+            other => panic!("лишний запрос {other}"),
+        };
+        Json(json!({"jsonrpc": "2.0", "id": q["id"], "result": result}))
+    };
+    tokio::spawn(async move { axum::serve(server, Router::new().route("/", post(answer))).await.unwrap() });
+    url
+}
+
+/// Решение 770: записанный ордер был за расчётную монету, новый запрос — за другую валюту. Поручение узнано, итог — в валюте ордера.
+#[tokio::test]
+async fn fact_is_in_the_currency_of_the_recorded_order() {
+    let dir = directory("tristero-paid", 42161);
+    let p = open(&dir).await;
+    let r = request(&p, 5);
+    let m = marker(&p, &r, 300);
+    record(&p, &r, &m).await;
+    let url = node(m.order.q.deadline + 3600).await;
+    let own = Scope::Venue(p.ctx.place.id.to_string());
+    for (key, scope, value) in [
+        ("bsc.node_http_url", own.clone(), json!(url)), ("bsc.node_http_rps", own, json!(1000)), ("http.timeout_ms", Scope::Global, json!(3000)),
+        ("http.body_idle_ms", Scope::Global, json!(5000)), ("http.total_ms", Scope::Global, json!(8000)), ("http.max_body_bytes", Scope::Global, json!(2_000_000)),
+    ] {
+        p.ctx.settings.set(key, scope, Some(value), "test").await.unwrap();
+    }
+    let other = crate::core::types::Cash::Token(Box::new(("X".into(), alloy_primitives::Address::repeat_byte(7))));
+    let done = super::recovery::reconcile(&p, TradeRequest { cash: other, ..r }, &m.pending()).await.unwrap().unwrap();
+    assert!(done.filled_qty.is_zero() && done.request.cash.is_base(), "{:?}", done.request.cash);
+}

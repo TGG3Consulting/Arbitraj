@@ -46,9 +46,11 @@ pub(in crate::venues::bsc_dex) async fn reconcile(p: &Parts, r: TradeRequest, pe
     }
     let db = ctx.journal.db();
     let entry = intent::load(db, &m.key).await.map_err(|_| wait("учёт недоступен"))?.ok_or_else(|| human("нет записи денежного шага"))?;
-    if entry.lookup != *pend || !matches!(&entry.operation, intent::Request::Order(s) if same(s, &r)) {
-        return Err(human("записано другое поручение этой сделки"));
-    }
+    // Решение 770: поручение узнаётся без валюты, а факт — в валюте, которой заплатил записанный ордер.
+    let r = match &entry.operation {
+        intent::Request::Order(s) if entry.lookup == *pend && same(s, &r) => r.paid_as(s),
+        _ => return Err(human("записано другое поручение этой сделки")),
+    };
     let seen = chain::look(ctx, &m).await.map_err(|e| wait(&format!("цепь не прочитана: {}", e.message)))?;
     if let Some(s) = seen.spent.as_ref().filter(|s| !s.direct) {
         return Err(human(&format!("ордер исполнен не прямым вызовом роутера филлером {} — выручку транзакции {} бот не делит", o.q.filler, s.tx)));

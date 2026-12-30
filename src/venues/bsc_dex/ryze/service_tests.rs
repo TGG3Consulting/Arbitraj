@@ -169,6 +169,10 @@ async fn modeled_post_429_survives_restart_while_get_429_keeps_original_digest_u
     drop(p);
     let p = parts(&dir, 8453, who).await;
     assert!(budget::limit(&p.ctx).is_none());
+    // Решение 770: новый запрос — за другую валюту, а записанный ордер был за расчётную: итог — в ней.
+    let other = crate::core::types::Cash::Token(Box::new(("X".into(), alloy_primitives::Address::repeat_byte(7))));
+    let result = super::recovery::prior(&p, &TradeRequest { cash: other, ..r.clone() }).await.unwrap().unwrap();
+    assert!(result.request.cash.is_base() && result.venue_ref == digest.to_string());
     for _ in 0..2 {
         let result = super::recovery::prior(&p, &r).await.unwrap().unwrap();
         assert_eq!(result.status, TradeStatus::NotFilled);
@@ -178,6 +182,7 @@ async fn modeled_post_429_survives_restart_while_get_429_keeps_original_digest_u
         );
         assert_eq!(result.filled_qty, Decimal::ZERO);
         assert_eq!(result.venue_ref, digest.to_string());
+        assert!(result.request.cash.is_base());
     }
     assert!(m.holder(p.ctx.journal.db()).await.unwrap().is_none());
     run.abort();

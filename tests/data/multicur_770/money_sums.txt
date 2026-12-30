@@ -21,7 +21,7 @@ src/core/deal_cash/fact.rs | fill_price | 2 | 0 | в D: перевод цены 
 src/core/deal_cash/fact.rs | net_value | 1 | 0 | в D: выручка за вычетом комиссий; без снимка — одна валюта
 src/core/deal_cash/fact.rs | price_at | 2 | 0 | в D: перевод цены покупки в валюту пары места
 src/core/deal_cash/fact.rs | sold_value | 1 | 0 | в D: перевод суммы исполнения
-src/core/drawdown_cash.rs | on_place | 2 | 0 | в D: сырая выручка чужой сделки на счёте — здесь же в D, по K слепка
+src/core/drawdown_cash.rs | raw | 2 | 0 | сырое: выручка сделки на счёте в валюте пары; в D её переводит on_place, без K — остаётся сырой
 src/core/dust.rs | under_gas | 1 | 0 | не сумма: количество газовой монеты, а не деньги сделки
 src/core/executor.rs | run | 3 | 0 | текст: план, цена исполнения; опорная цена ордера — плана
 src/core/fills.rs | charge | 0 | 2 | в D: деньги — по K входа, третья монета — живой ценой через K

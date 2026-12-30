@@ -77,6 +77,13 @@ impl Srv {
         log.iter().zip(heads.iter()).filter(|(l, _)| l.starts_with(start)).map(|(_, h)| one(h)).collect()
     }
 
+    /// Все запросы по порядку: строка запроса с заголовками и тело.
+    pub fn frames(&self) -> Vec<(String, String)> {
+        let (log, heads) = (self.log.lock().unwrap(), self.heads.lock().unwrap());
+        let body = |l: &String, h: &String| l[h.lines().next().unwrap_or_default().len() + 1..].to_string();
+        log.iter().zip(heads.iter()).map(|(l, h)| (h.clone(), body(l, h))).collect()
+    }
+
     async fn answer(self, mut s: TcpStream) {
         let (mut got, mut buf) = (Vec::new(), [0u8; 4096]);
         let (whole, head) = loop {

@@ -383,7 +383,8 @@ impl Venue for Kucoin {
         market_sell::sell(&self.ctx, &self.symbols, req).await
     }
 
-    /// Решение 770: recvWindow — не больше 60 000 мс, метка — не больше 5 с вперёд; отменённый ордер — 2 дня: https://www.kucoin.com/docs-new/authentication
+    /// Решение 770: recvWindow — не больше 60 000 мс, метка — не больше 5 с вперёд; отменённый ордер — 2 дня:
+    /// https://www.kucoin.com/docs-new/authentication , https://www.kucoin.com/docs-new/api-3470182
     fn order_proof(&self) -> Option<crate::gateway::order_proof::OrderProof> {
         Some(crate::gateway::order_proof::OrderProof::new(60, 5, 2 * 24))
     }

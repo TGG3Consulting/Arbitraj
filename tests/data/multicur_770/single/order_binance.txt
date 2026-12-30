@@ -1,0 +1,30 @@
+== покупка
+до ордера: GET /api/v3/account
+до ордера: GET /api/v3/exchangeInfo
+POST /api/v3/order?symbol=FARUSDT&side=BUY&type=LIMIT&timeInForce=IOC&quantity=100&price=1&newClientOrderId=b<попытка>_d770&newOrderRespType=FULL&recvWindow=5000&timestamp=<время 13>&signature=<подпись> HTTP/1.1
+x-mbx-apikey: k
+accept: */*
+accept-encoding: gzip
+host: <адрес>
+тело: 
+== продажа
+POST /api/v3/order?symbol=FARUSDT&side=SELL&type=LIMIT&timeInForce=IOC&quantity=100&price=1&newClientOrderId=s<попытка>_d770&newOrderRespType=FULL&recvWindow=5000&timestamp=<время 13>&signature=<подпись> HTTP/1.1
+x-mbx-apikey: k
+accept: */*
+accept-encoding: gzip
+host: <адрес>
+тело: 
+== продажа рыночным
+POST /api/v3/order?symbol=FARUSDT&side=SELL&type=MARKET&quantity=100&newClientOrderId=s<попытка>_d770&newOrderRespType=FULL&recvWindow=5000&timestamp=<время 13>&signature=<подпись> HTTP/1.1
+x-mbx-apikey: k
+accept: */*
+accept-encoding: gzip
+host: <адрес>
+тело: 
+== покупка ещё раз
+POST /api/v3/order?symbol=FARUSDT&side=BUY&type=LIMIT&timeInForce=IOC&quantity=100&price=1&newClientOrderId=b<попытка>_d770&newOrderRespType=FULL&recvWindow=5000&timestamp=<время 13>&signature=<подпись> HTTP/1.1
+x-mbx-apikey: k
+accept: */*
+accept-encoding: gzip
+host: <адрес>
+тело: 

@@ -325,7 +325,8 @@ impl Venue for Mexc {
         market_sell::sell(&self.ctx, &self.symbols, req, top).await
     }
 
-    /// Решение 770: recvWindow — не больше 60 000 мс; ордер — 7 дней: https://mexcdevelop.github.io/apidocs/spot_v3_en/
+    /// Решение 770: recvWindow — не больше 60 000 мс; ордер — 7 дней: https://mexcdevelop.github.io/apidocs/spot_v3_en/ ,
+    /// https://www.mexc.com/api-docs/spot-v3/spot-account-trade/query-order
     fn order_proof(&self) -> Option<crate::gateway::order_proof::OrderProof> {
         Some(crate::gateway::order_proof::OrderProof::new(60, 60, 7 * 24))
     }

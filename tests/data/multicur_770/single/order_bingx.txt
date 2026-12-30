@@ -1,0 +1,37 @@
+== покупка
+до ордера: GET /openApi/spot/v1/common/symbols
+POST /openApi/spot/v1/trade/order HTTP/1.1
+x-bx-apikey: k
+content-type: application/x-www-form-urlencoded
+accept: */*
+accept-encoding: gzip
+host: <адрес>
+content-length: 221
+тело: newClientOrderId=b<попытка>_d770&price=1&quantity=100&recvWindow=5000&side=BUY&symbol=LINK-USDT&timeInForce=IOC&timestamp=<время 13>&type=LIMIT&signature=<подпись>
+== продажа
+POST /openApi/spot/v1/trade/order HTTP/1.1
+x-bx-apikey: k
+content-type: application/x-www-form-urlencoded
+accept: */*
+accept-encoding: gzip
+host: <адрес>
+content-length: 222
+тело: newClientOrderId=s<попытка>_d770&price=1&quantity=100&recvWindow=5000&side=SELL&symbol=LINK-USDT&timeInForce=IOC&timestamp=<время 13>&type=LIMIT&signature=<подпись>
+== продажа рыночным
+POST /openApi/spot/v1/trade/order HTTP/1.1
+x-bx-apikey: k
+content-type: application/x-www-form-urlencoded
+accept: */*
+accept-encoding: gzip
+host: <адрес>
+content-length: 199
+тело: newClientOrderId=s<попытка>_d770&quantity=100&recvWindow=5000&side=SELL&symbol=LINK-USDT&timestamp=<время 13>&type=MARKET&signature=<подпись>
+== покупка ещё раз
+POST /openApi/spot/v1/trade/order HTTP/1.1
+x-bx-apikey: k
+content-type: application/x-www-form-urlencoded
+accept: */*
+accept-encoding: gzip
+host: <адрес>
+content-length: 221
+тело: newClientOrderId=b<попытка>_d770&price=1&quantity=100&recvWindow=5000&side=BUY&symbol=LINK-USDT&timeInForce=IOC&timestamp=<время 13>&type=LIMIT&signature=<подпись>

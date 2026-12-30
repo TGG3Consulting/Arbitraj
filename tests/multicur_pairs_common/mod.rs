@@ -6,11 +6,12 @@
 //! потока обеих пар — все, кроме Bybit и Binance. Bybit и Binance серверам GitHub не отвечают (403 и 451): справочник Bybit —
 //! запись 04.11.2026 (ADA-USDT, ADA-USDC, USDC-USDT), справочник Binance и кадры обеих бирж СОСТАВЛЕНЫ по документации.
 //! Ставки, стаканы REST и ответы на ордер (replies.rs) составлены по документации: они приватные или с числами теста.
-//! Кто вызывает: tests/multicur_{adapters,channels,orders}_770.rs. От чего зависит: tests/band_688_common, arb::venues, flate2.
+//! Кто вызывает: tests/multicur_{adapters,channels,orders,order_id,order_bytes}_770.rs. От чего зависит: tests/band_688_common, arb::venues, flate2.
 #![allow(dead_code)]
 
 pub mod feed;
 pub mod replies;
+pub mod wire;
 
 use std::sync::{Arc, Mutex};
 

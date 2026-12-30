@@ -1,0 +1,45 @@
+== покупка
+до ордера: GET /markets
+POST /orders HTTP/1.1
+content-type: application/json
+key: k
+signtimestamp: <время 13>
+signature: <подпись 44>
+accept: */*
+accept-encoding: gzip
+host: <адрес>
+content-length: 154
+тело: {"allowBorrow":false,"clientOrderId":"<время 17>","price":"1","quantity":"100","side":"BUY","symbol":"XRP_USDT","timeInForce":"IOC","type":"LIMIT"}
+== продажа
+POST /orders HTTP/1.1
+content-type: application/json
+key: k
+signtimestamp: <время 13>
+signature: <подпись 44>
+accept: */*
+accept-encoding: gzip
+host: <адрес>
+content-length: 155
+тело: {"allowBorrow":false,"clientOrderId":"<время 17>","price":"1","quantity":"100","side":"SELL","symbol":"XRP_USDT","timeInForce":"IOC","type":"LIMIT"}
+== продажа рыночным
+POST /orders HTTP/1.1
+content-type: application/json
+key: k
+signtimestamp: <время 13>
+signature: <подпись 44>
+accept: */*
+accept-encoding: gzip
+host: <адрес>
+content-length: 124
+тело: {"allowBorrow":false,"clientOrderId":"<время 17>","quantity":"100","side":"SELL","symbol":"XRP_USDT","type":"MARKET"}
+== покупка ещё раз
+POST /orders HTTP/1.1
+content-type: application/json
+key: k
+signtimestamp: <время 13>
+signature: <подпись 44>
+accept: */*
+accept-encoding: gzip
+host: <адрес>
+content-length: 154
+тело: {"allowBorrow":false,"clientOrderId":"<время 17>","price":"1","quantity":"100","side":"BUY","symbol":"XRP_USDT","timeInForce":"IOC","type":"LIMIT"}

@@ -26,7 +26,7 @@ use super::errors::Op;
 use super::symbols::Symbols;
 use super::{num, order_rules, order_state, rest};
 
-/// Срок ордера обмена, мс.
+/// Срок ордера обмена, мс: столько же, сколько у Kraken; предела у x-gate-exptime официальная страница SDK не называет (проект 6.6).
 const EXPIRE_MS: i64 = 60_000;
 
 /// Ставит ордер и возвращает фактический результат. Ошибки: OrderRejected (правила, отказ Gate), OutcomeUnknown —

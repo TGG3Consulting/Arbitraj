@@ -38,7 +38,7 @@ pub async fn trade(
 ) -> GatewayResult<TradeResult> {
     let p = match prepared {
         Some(p) => p,
-        None => order_rules::ready(ctx, symbols, spot, &req).await?,
+        None => order_rules::ready(ctx, symbols, spot, &req).await.map_err(|e| crate::venues::own_id::unsent(e, &req))?,
     };
     crate::venues::own_id::unchanged(&req, p.qty).map_err(|e| ctx.tag(e))?;
     let pending = found(&p, &req);
@@ -68,6 +68,7 @@ pub async fn trade(
         }
         Err(e) => return Err(crate::venues::own_id::refused(e, &req)),
     };
+    crate::gateway::order_mark::placed(&order_id);
     let known = pending.with_ref(&order_id);
     let state = match order_state::settle(ctx, &order_id).await {
         Ok(s) => s,

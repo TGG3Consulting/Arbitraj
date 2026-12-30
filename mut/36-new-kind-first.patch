@@ -1,9 +1,0 @@
---- a/src/core/relay_owner.rs
-+++ b/src/core/relay_owner.rs
-@@ -112,5 +112,5 @@
-             new = Some(k);
-         }
-     }
--    best.or(new).cloned()
-+    new.or(best).cloned()
- }

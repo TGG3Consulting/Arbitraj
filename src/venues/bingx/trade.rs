@@ -53,11 +53,11 @@ pub async fn trade(
     prepared: Option<order_rules::Prepared>,
 ) -> GatewayResult<TradeResult> {
     // Решение 398: сроки ожидания итога — до постановки (и у рыночной продажи с готовым ордером): не задана — ордера нет.
-    let times = order_state::times(ctx)?;
+    let times = order_state::times(ctx).map_err(|e| crate::venues::own_id::unsent(e, &req))?;
     let ready = prepared.is_some();
     let p = match prepared {
         Some(p) => p,
-        None => order_rules::ready(ctx, symbols, &req)?,
+        None => order_rules::ready(ctx, symbols, &req).map_err(|e| crate::venues::own_id::unsent(e, &req))?,
     };
     crate::venues::own_id::unchanged(&req, p.qty).map_err(|e| ctx.tag(e))?;
     // Нет ответа на постановку — OutcomeUnknown (rest.rs, решение 64): ядро не повторяет. Решение 231: свой ID у каждой
@@ -66,7 +66,7 @@ pub async fn trade(
     let pending = found(&p, &req);
     // Расчётный круг (gateway/settlement_intent.rs): свой newClientOrderId сохраняется в журнале ДО POST — после потери
     // ответа ордер сверяется по нему (settle.rs). Вне круга — без записи и без запросов.
-    crate::gateway::settlement_intent::before_send(&pending).await?;
+    crate::gateway::settlement_intent::before_send(&pending).await.map_err(|e| crate::venues::own_id::unsent(e, &req))?;
     let post = Box::pin(rest::signed(
         ctx,
         Method::POST,
@@ -95,6 +95,7 @@ pub async fn trade(
         .with_raw(placed.to_string())
         .pending(pending.clone())
     })?;
+    crate::gateway::order_mark::placed(&order_id);
     let by_id = pending.with_ref(&order_id);
     let state = order_state::settle(ctx, &p.symbol, &order_id, times)
         .await

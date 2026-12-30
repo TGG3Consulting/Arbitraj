@@ -46,7 +46,7 @@ pub async fn trade(
 ) -> GatewayResult<TradeResult> {
     let p = match prepared {
         Some(p) => p,
-        None => order_rules::ready(ctx, symbols, &req).await?,
+        None => order_rules::ready(ctx, symbols, &req).await.map_err(|e| crate::venues::own_id::unsent(e, &req))?,
     };
     crate::venues::own_id::unchanged(&req, p.qty).map_err(|e| ctx.tag(e))?;
     let pending = super::resolve::pending(&p, chrono::Utc::now().timestamp(), &req.cash);
@@ -54,7 +54,12 @@ pub async fn trade(
     let placed = rest::signed(ctx, Method::PUT, path, p.query.clone(), None, Op::Trade).await;
     match placed {
         // Решение 770: отказ в bizError — тем же правилом, что отказ в code ниже.
-        Ok(d) => accepted(&d).map_err(|e| crate::venues::own_id::refused(e, &req))?,
+        Ok(d) => {
+            accepted(&d).map_err(|e| crate::venues::own_id::refused(e, &req))?;
+            if let Some(id) = num::text_opt(&d, "orderID") {
+                crate::gateway::order_mark::placed(&id);
+            }
+        }
         // Ордер мог быть принят — ищем по своему clOrdID (settle); не найден — OutcomeUnknown оттуда же.
         Err(e) if e.code == ErrorCode::OutcomeUnknown => {
             let m = format!(

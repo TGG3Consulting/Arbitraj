@@ -151,7 +151,7 @@ async fn other_quantity_is_not_sent() {
         let (req, _) = s.x.prepare_order(s.ask(&on(v), Side::Buy)).await.unwrap();
         let qty = req.qty + Decimal::new(123, 12);
         let e = s.x.trade(TradeRequest { qty, ..req.clone() }).await.unwrap_err();
-        assert!(e.code == ErrorCode::OrderRejected && e.message.contains("ордер не отправлен"), "{v}: {e:?}");
+        assert!(e.code == ErrorCode::OrderRejected && e.unsent && e.message.contains("ордер не отправлен"), "{v}: {e:?}");
         assert!(s.orders().is_empty(), "{v}");
         let _ = s.x.trade(TradeRequest { qty, client_id: None, ..req }).await;
         assert_eq!(s.orders().len(), 1, "{v}");
@@ -186,7 +186,7 @@ async fn changed_main_currency_stops_the_order() {
         s.set("venue.quote_asset", json!("USDC")).await;
         let n = s.e.srv.frames().len();
         let e = s.x.trade(req.clone()).await.unwrap_err();
-        assert_eq!(e.code, ErrorCode::StaleData, "{v}: {e:?}");
+        assert_eq!((e.code, e.unsent), (ErrorCode::StaleData, true), "{v}: {e:?}");
         assert!(since(&s, n).is_empty(), "{v}: {:?}", since(&s, n));
         let _ = s.x.trade(TradeRequest { client_id: None, ..req }).await;
         assert!(since(&s, n).iter().any(|l| l.starts_with(listing_path(v))), "{v}, обычный: {:?}", since(&s, n));
@@ -216,9 +216,76 @@ async fn market_sale_refuses_own_id() {
         let (req, _) = s.x.prepare_order(s.ask(&on(v), Side::Sell)).await.unwrap();
         let n = s.e.srv.frames().len();
         let e = s.x.trade_market_sell(req.clone()).await.unwrap_err();
-        assert_eq!(e.code, ErrorCode::NotApplicable, "{v}: {e:?}");
+        assert_eq!((e.code, e.unsent), (ErrorCode::NotApplicable, true), "{v}: {e:?}");
         assert!(since(&s, n).is_empty(), "{v}: {:?}", since(&s, n));
         let _ = s.x.trade_market_sell(TradeRequest { client_id: None, ..req }).await;
         assert_eq!(s.orders().len(), 1, "{v}");
     }
+}
+
+/// Настройка пропала между записью ID и ордером: ордер обмена помечен «не отправлялся», у обычного та же ошибка — без метки, как раньше. Отказ самой биржи и
+/// потерянный ответ метки не несут.
+#[tokio::test]
+async fn refusal_before_sending_is_marked() {
+    for v in MULTI {
+        let s = shop("unsent", v).await;
+        let (req, _) = s.x.prepare_order(s.ask(&on(v), Side::Sell)).await.unwrap();
+        let usual = TradeRequest { client_id: None, ..req.clone() };
+        s.e.settings.set("venue.order_final_wait_ms", Scope::Venue(v.into()), None, "тест").await.unwrap();
+        let (own, other) = (s.x.trade(req.clone()).await.unwrap_err(), s.x.trade(usual).await.unwrap_err());
+        assert_eq!((own.code, own.unsent), (ErrorCode::NotConfigured, true), "{v}: {own:?}");
+        assert_eq!((other.code, other.unsent), (ErrorCode::NotConfigured, false), "{v}: {other:?}");
+        assert!(s.orders().is_empty(), "{v}");
+        s.set("venue.order_final_wait_ms", json!(20)).await;
+        if v != "kraken" {
+            s.e.srv.on(bench::case(v).place, Some(bench::refusal(v)));
+            let e = s.x.trade(req.clone()).await.unwrap_err();
+            assert!(!e.unsent, "{v}: {e:?}");
+        }
+        replies::lose(&s.e, v);
+        let e = s.x.trade(req).await.unwrap_err();
+        assert_eq!((e.code, e.unsent), (ErrorCode::OutcomeUnknown, false), "{v}: {e:?}");
+    }
+}
+
+/// Номер ордера ядро узнаёт сразу после ответа на постановку — раньше запросов состояния. Состояние так и не прочитано — номер всё равно сказан. Без метки
+/// ордер идёт как раньше.
+#[tokio::test]
+async fn order_number_is_told_at_once() {
+    use std::sync::{Arc, Mutex};
+    for v in MULTI {
+        let s = shop("mark", v).await;
+        replies::accept(&s.e, v);
+        let (req, _) = s.x.prepare_order(s.ask(&on(v), Side::Sell)).await.unwrap();
+        let told: Arc<Mutex<Vec<(String, String)>>> = Arc::default();
+        let (to, srv) = (told.clone(), s.e.srv.clone());
+        let tell = move |id: &str| to.lock().unwrap().push((id.to_string(), srv.frames().last().unwrap().0.clone()));
+        let r = arb::gateway::order_mark::scope(Arc::new(tell), s.x.trade(req.clone())).await.unwrap_or_else(|e| panic!("{v}: {}", e.message));
+        assert_eq!(r.status, TradeStatus::Filled, "{v}");
+        let seen = told.lock().unwrap().clone();
+        assert_eq!(seen.len(), 1, "{v}: {seen:?}");
+        assert_eq!(seen[0].0, replies::fact("USDT").id, "{v}");
+        assert!(seen[0].1.starts_with(bench::case(v).place.trim_end()), "{v}: сначала — {}", seen[0].1);
+        let r = s.x.trade(TradeRequest { client_id: None, ..req }).await.unwrap_or_else(|e| panic!("{v}: {}", e.message));
+        assert_eq!((r.status, told.lock().unwrap().len()), (TradeStatus::Filled, 1), "{v}");
+    }
+}
+
+/// Bybit: повтор с прежним ID (проект 6.6) тоже спрашивает предел цены до записи; сам ордер — нет.
+#[tokio::test]
+async fn repeated_preparation_asks_price_limit() {
+    let s = shop("again", "bybit").await;
+    s.set("venue.price_limit_check", json!(true)).await;
+    let limit = "GET /v5/market/price-limit";
+    let edge = json!({"symbol": "ADAUSDT", "buyLmt": "9", "sellLmt": "0.1", "ts": "1"});
+    s.e.srv.on(limit, Some((200, json!({"retCode": 0, "retMsg": "OK", "result": edge, "time": 1}))));
+    let (first, _) = s.x.prepare_order(s.ask(&on("bybit"), Side::Buy)).await.unwrap();
+    let (again, _) = s.x.prepare_order(first.clone()).await.unwrap();
+    assert_eq!((again.client_id, s.e.srv.hits(limit)), (first.client_id.clone(), 2));
+    let _ = s.x.trade(first.clone()).await;
+    assert_eq!((s.e.srv.hits(limit), s.orders().len()), (2, 1));
+    // Предел стал ниже цены: повтор остановлен подготовкой.
+    let low = json!({"symbol": "ADAUSDT", "buyLmt": "0.5", "sellLmt": "0.1", "ts": "1"});
+    s.e.srv.on(limit, Some((200, json!({"retCode": 0, "retMsg": "OK", "result": low, "time": 1}))));
+    assert_eq!(s.x.prepare_order(first).await.unwrap_err().code, ErrorCode::OrderRejected);
 }

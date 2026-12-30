@@ -24,6 +24,9 @@ use serde_json::Value;
 
 use crate::core::types::{TradeRequest, TradeResult, TradeStatus};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
+use crate::gateway::order_proof::{OrderFound, asked};
+use crate::gateway::own_op::CLOCK_SLACK_MS;
+use crate::gateway::pending::PendingRef;
 
 use super::ctx::Ctx;
 use super::errors::Op;
@@ -171,6 +174,43 @@ pub async fn result(
 /// Отмена по id или clientOrderId. Ошибки: коды Poloniex, связь.
 async fn cancel(ctx: &Ctx, id: Id<'_>) -> GatewayResult<Value> {
     rest::signed(ctx, Method::DELETE, &id.path(), vec![], None, Op::Trade).await
+}
+
+/// Строк в ответе /orders/history — предел страницы, и наибольший срок одного запроса: https://api-docs.poloniex.com/spot/api/private/order-history
+const HISTORY: usize = 1000;
+const HISTORY_MS: i64 = 30 * 24 * 3600 * 1000;
+
+/// Решение 770: есть ли ордер с этим своим ID — без отмены и ожидания (Venue::find_order). Два чтения: по clientOrderId и история ордеров пары с момента отправки.
+/// «Нет» — на первое биржа ответила 21301 «Order not found», а в прочитанной истории такого ордера нет. Принимает: окружение, «чем найти», когда отправлен.
+/// Ошибки: не прочитали; страница истории полна или ордер старше срока одного запроса.
+pub async fn find(ctx: &Ctx, p: &PendingRef, sent: chrono::DateTime<Utc>) -> GatewayResult<OrderFound> {
+    let (symbol, client) = asked(p)?;
+    let there = |s: &Value| OrderFound::there(client, num::text_opt(s, "clientOrderId"), num::text_opt(s, "id"));
+    match query(ctx, Id::Client(client)).await {
+        Ok(s) => return there(&s),
+        Err(e) if super::errors::no_order(&e) => {}
+        Err(e) => return Err(e),
+    }
+    let (from, to) = (sent.timestamp_millis() - CLOCK_SLACK_MS, Utc::now().timestamp_millis());
+    if to - from > HISTORY_MS {
+        return Err(super::errors::bad("ордер отправлен больше 30 дней назад — одним запросом истории его не проверить", &sent.to_string()));
+    }
+    let q = vec![
+        ("symbol", symbol.to_string()),
+        ("startTime", from.to_string()),
+        ("endTime", to.to_string()),
+        ("hideCancel", "false".to_string()),
+        ("limit", HISTORY.to_string()),
+    ];
+    let rows = match rest::signed(ctx, Method::GET, "/orders/history", q, None, Op::Other).await? {
+        Value::Array(a) => a,
+        other => return Err(super::errors::bad("orders/history: ответ не массив", &other.to_string())),
+    };
+    match rows.iter().find(|s| num::text_opt(s, "clientOrderId").as_deref() == Some(client)) {
+        Some(s) => there(s),
+        None if rows.len() < HISTORY => Ok(OrderFound::Absent),
+        None => Err(super::errors::bad("orders/history: страница полна, ордер мог остаться за ней", &rows.len().to_string())),
+    }
 }
 
 /// Запрос ордера. Ошибки: как у rest::signed; BadResponse — ответ не объект.

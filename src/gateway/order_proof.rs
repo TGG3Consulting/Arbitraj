@@ -1,8 +1,12 @@
 //! Файл: gateway/order_proof.rs
 //! Что делает: решение 770, проект 6.6 — чем после перезапуска доказать, что ордера обмена с нашим ID на бирже не было: сколько после отправки биржа ещё
 //! может принять подписанный запрос и сколько помнит ID. Значение даёт адаптер и только по официальной странице своей биржи (Venue::order_proof); нет его —
-//! решает человек. Живой процесс этим не пользуется: он только ищет ордер.
-//! Кто вызывает: gateway/contract.rs, venues/<биржа>/mod.rs; читать будет обмен (проект 6.6, пакет П6.2). От чего зависит: ничего. Настроек нет.
+//! решает человек. Живой процесс этим не пользуется: он только ищет ордер. Здесь же — ответ на вопрос «есть ли такой ордер» (Venue::find_order).
+//! Кто вызывает: gateway/contract.rs, venues/<биржа>/mod.rs; читать будет обмен (проект 6.6, пакет П6.2). От чего зависит:
+//! gateway/{errors, pending}.rs. Настроек нет.
+
+use super::errors::{ErrorCode, GatewayError, GatewayResult};
+use super::pending::PendingRef;
 
 /// Признаки биржи. Сроки — в миллисекундах.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -13,6 +17,34 @@ pub struct OrderProof {
     pub lead_ms: u64,
     /// Сколько биржа находит ордер по своему ID, считая от отправки. Второе чтение «не найден» — не позже.
     pub memory_ms: u64,
+}
+
+/// Ответ биржи на вопрос об ордере со своим ID. Оба — прочитанные: сбой, таймаут, лимит, пустой или чужой ответ — ошибка, а не «нет».
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OrderFound {
+    /// Запись с этим ID есть; номер ордера у биржи. Наш ли он — решает Venue::resolve_trade.
+    There(String),
+    /// Биржа прямо ответила, что такого ордера нет.
+    Absent,
+}
+
+impl OrderFound {
+    /// Запись, которую биржа прислала в ответ: свой ID в ней должен быть спрошенным. Принимает: спрошенный ID, ID и номер из записи. Ошибки: BadResponse — запись о
+    /// другом ордере или без номера: ответа на вопрос нет.
+    pub fn there(asked: &str, client: Option<String>, id: Option<String>) -> GatewayResult<OrderFound> {
+        match id {
+            Some(id) if client.as_deref() == Some(asked) => Ok(OrderFound::There(id)),
+            _ => Err(GatewayError::new(ErrorCode::BadResponse, None, format!("спросили ордер {asked}, в ответе другой или без номера: {client:?}"))),
+        }
+    }
+}
+
+/// Символ пары и свой ID, по которым спрашивают биржу. Ошибки: BadResponse — в записи их нет.
+pub fn asked(p: &PendingRef) -> GatewayResult<(&str, &str)> {
+    match (p.symbol.as_deref(), p.client_id.as_deref()) {
+        (Some(symbol), Some(client)) => Ok((symbol, client)),
+        _ => Err(GatewayError::new(ErrorCode::BadResponse, None, format!("нет символа или своего ID ордера: {p:?}"))),
+    }
 }
 
 const S: u64 = 1000;

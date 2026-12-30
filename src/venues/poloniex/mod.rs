@@ -293,7 +293,7 @@ impl Venue for Poloniex {
     }
 
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
-        self.symbols.quote.sure(ctx::ID, &req.cash)?;
+        self.symbols.quote.sure(ctx::ID, &req.cash).map_err(|e| crate::venues::own_id::unsent(e, &req))?;
         // Решение 770: у ордера обмена справочник прочла prepare_order — между записью ID и ордером запроса нет.
         if !crate::venues::own_id::fixed(&req) {
             self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
@@ -338,6 +338,21 @@ impl Venue for Poloniex {
         self.symbols.quote.sure(ctx::ID, &req.cash)?;
         self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
         market_sell::sell(&self.ctx, &self.symbols, req).await
+    }
+
+    /// Решение 770: метка времени действует 1 минуту (там же есть «1 секунда», берём больше); отменённые в истории ордеров — 7 дней:
+    /// https://api-docs.poloniex.com/spot/api/ , https://api-docs.poloniex.com/spot/api/private/order-history
+    fn order_proof(&self) -> Option<crate::gateway::order_proof::OrderProof> {
+        Some(crate::gateway::order_proof::OrderProof::new(60, 60, 7 * 24))
+    }
+
+    /// Решение 770: есть ли ордер с этим своим ID — order_state.rs find.
+    async fn find_order(
+        &self,
+        p: &crate::gateway::pending::PendingRef,
+        sent: chrono::DateTime<chrono::Utc>,
+    ) -> GatewayResult<crate::gateway::order_proof::OrderFound> {
+        order_state::find(&self.ctx, p, sent).await
     }
 
     /// Решение 770: ордер обмена до отправки — trade.rs prepare.

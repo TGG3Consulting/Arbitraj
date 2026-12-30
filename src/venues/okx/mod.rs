@@ -226,7 +226,7 @@ impl Venue for Okx {
     }
 
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
-        self.symbols.quote.sure(ctx::ID, &req.cash)?;
+        self.symbols.quote.sure(ctx::ID, &req.cash).map_err(|e| crate::venues::own_id::unsent(e, &req))?;
         // Решение 770: у ордера обмена справочник прочла prepare_order — между записью ID и ордером запроса нет.
         if !crate::venues::own_id::fixed(&req) {
             self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
@@ -263,6 +263,15 @@ impl Venue for Okx {
     /// Решение 770: метка расходится с часами биржи не больше чем на 30 с; отменённый без исполнения — 2 часа: https://www.okx.com/docs-v5/en/
     fn order_proof(&self) -> Option<crate::gateway::order_proof::OrderProof> {
         Some(crate::gateway::order_proof::OrderProof::new(30, 30, 2))
+    }
+
+    /// Решение 770: есть ли ордер с этим своим ID — order_state.rs find.
+    async fn find_order(
+        &self,
+        p: &crate::gateway::pending::PendingRef,
+        _sent: chrono::DateTime<chrono::Utc>,
+    ) -> GatewayResult<crate::gateway::order_proof::OrderFound> {
+        order_state::find(&self.ctx, p).await
     }
 
     /// Решение 770: ордер обмена до отправки — trade.rs prepare.

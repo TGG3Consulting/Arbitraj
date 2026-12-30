@@ -85,6 +85,11 @@ pub fn cut_size(e: &GatewayError) -> bool {
     crate::venues::cut_sell::code_in(e, &["21356"])
 }
 
+/// Решение 770: на запрос ордера биржа ответила 21301 «Order not found» (Error Codes, https://api-docs.poloniex.com/spot/error-code) — не сбой чтения. Ошибок нет.
+pub fn no_order(e: &GatewayError) -> bool {
+    e.code == ErrorCode::BadResponse && e.message.starts_with("Poloniex, код 21301:")
+}
+
 /// Отказ по операции: ордер — OrderRejected, вывод — WithdrawRejected, остальное — BadResponse. Ошибок нет.
 pub fn rejected(op: Op) -> ErrorCode {
     match op {

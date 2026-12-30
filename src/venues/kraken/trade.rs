@@ -35,12 +35,12 @@ pub async fn trade(
 ) -> GatewayResult<TradeResult> {
     let p = match prepared {
         Some(p) => p,
-        None => order_rules::ready(ctx, symbols, &req).await?,
+        None => order_rules::ready(ctx, symbols, &req).await.map_err(|e| crate::venues::own_id::unsent(e, &req))?,
     };
     crate::venues::own_id::unchanged(&req, p.qty).map_err(|e| ctx.tag(e))?;
     // Решение 398: монета комиссии итога — валюта пары ордера (решение 770), основная — venue.quote_asset — до постановки: не
     // задана — ордера нет (раньше читалась после исполнения, и итог ордера терялся ошибкой «не задана»).
-    let quote = ctx.quote_of(&req.cash)?;
+    let quote = ctx.quote_of(&req.cash).map_err(|e| crate::venues::own_id::unsent(e, &req))?;
     let pending = found(&p, &req, &quote);
     let placed = rest::private(ctx, "AddOrder", p.form.clone(), Op::Trade).await;
     let placed = placed.and_then(|res| {
@@ -71,6 +71,7 @@ pub async fn trade(
         }
         Err(e) => return Err(crate::venues::own_id::refused(e, &req)),
     };
+    crate::gateway::order_mark::placed(&txid);
     let known = pending.with_ref(&txid);
     let state = match order_state::settle(ctx, &txid).await {
         Ok(s) => s,

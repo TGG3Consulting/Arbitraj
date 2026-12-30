@@ -87,7 +87,7 @@ async fn sold_through_net(way: Way) {
     let shop = BscDex::of(p);
     let pair = Pair::for_test(&cake(), r());
     if way != Way::Turned {
-        let e = shop.quote(&pair, Side::Sell, Decimal::from(QTY)).await.err().expect("налог D не измерен");
+        let e = shop.quote(&pair, Side::Sell, Decimal::from(QTY)).await.expect_err("налог D не измерен");
         assert!(e.message.contains("USDT: налоги промежуточной монеты не проверены"), "{way:?}: {}", e.message);
         net_tax_measured(&checks).await;
     }
@@ -96,11 +96,10 @@ async fn sold_through_net(way: Way) {
     assert_eq!(hops, [if way == Way::Turned { 1 } else { 2 }], "{way:?}");
     // CAKE — 2 USDT, BTCB — 20 (или 10 CAKE): 1000 CAKE — 100 BTCB без комиссий и сдвига цены.
     assert!(out > Decimal::from(99) && out < Decimal::from(100), "{way:?}: {out}");
-    // Предпроверка до покупки собирает ту же продажу. Выход узел теста называет только у исполнителя (возврат execute), у прочих остаток кошелька не меняется.
+    // Предпроверка до покупки собирает ту же продажу и видит тот же выход.
     match shop.dex_presell(&req).await {
         Ok(PresellOutcome::Done(x)) => assert_eq!(x.out.round_dp(12), out.round_dp(12), "{way:?}"),
-        Ok(x) => panic!("{way:?}: {x:?}"),
-        Err(e) => assert!(way != Way::Executor && e.message.contains("BTCB меньше минимума"), "{way:?}: {}", e.message),
+        x => panic!("{way:?}: {x:?}"),
     }
     let done = sell(&shop, req.clone()).await.unwrap_or_else(|e| panic!("{way:?}: {e:?}; {:?}", node.calls.lock().unwrap()));
     assert_eq!((done.filled_qty, &done.request.cash), (req.qty, &r()), "{way:?}");
@@ -132,15 +131,16 @@ fn sale_through_net_currency_by_executor() {
     on_worker(sold_through_net(Way::Executor));
 }
 
-/// Предпроверка продажи подписывает суммы валютой продажи: за R — ею, за расчётную монету — ею. Симуляция узла прошла, а выхода не сообщила.
+/// Предпроверка продажи подписывает суммы валютой продажи: за R — ею, за расчётную монету — ею. Симуляция узла прошла, а прихода не показала.
 #[test]
 fn presell_names_sale_currency() {
     on_worker(async {
         let (p, node) = shop().await;
+        node.silent.store(true, std::sync::atomic::Ordering::SeqCst);
         let shop = BscDex::of(p);
         for (cash, own, alien) in [(r(), "BTCB", "USDT"), (Cash::Base, "USDT", "BTCB")] {
             let (req, _) = ask(&shop, &node, cash).await;
-            let e = shop.dex_presell(&req).await.err().expect("выхода симуляции нет");
+            let e = shop.dex_presell(&req).await.expect_err("выхода симуляции нет");
             assert!(e.message.contains(own) && !e.message.contains(alien), "{own}: {e:?}");
         }
     });

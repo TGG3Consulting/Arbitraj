@@ -1,0 +1,28 @@
+# Временная ветка test/multicur-snap-770 решения 770 (не вливать): два теста сети денег.
+name: Multicur 770 p42-mut
+on:
+  push:
+    branches: ["test/multicur-snap-770"]
+env:
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
+jobs:
+  guard:
+    name: ${{ matrix.m }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 30
+      matrix:
+        m: ["01-any-list", "02-dex-main-unchecked", "03-out-dearest", "04-out-raw", "05-lock-swap-only", "06-never-locked", "07-plan-always-made", "08-route-not-kept", "09-own-list-only", "10-exchange-not-named", "11-dex-any-currency", "12-directory-age", "13-withdraw-not-checked", "14-deposit-not-checked", "15-one-side-pair", "16-closed-pair", "17-api-closed", "18-order-block", "19-stale-book", "20-any-intermediate", "21-wallet-beside-straight", "22-swap-beside-straight", "23-no-note", "30-arrival-by-seller-k", "31-deposit-minimum", "32-dearest-route", "33-first-route", "34-gas-not-compared", "35-proceeds-not-converted", "36-fee-stays", "37-fee-raw", "38-shared-full", "39-shared-own-ignored", "40-gain-is-income", "41-gain-lost", "42-gain-eats-twice", "43-rest-is-lost", "44-gas-of-wallet", "45-min-notional", "46-max-notional", "47-got-gross", "48-third-coin-lost", "49-no-path-is-stop", "50-first-refusal", "51-wallet-each-point", "52-wallet-live", "53-wallet-not-wide", "54-wide-refusal-final", "60-plan-route-forgotten", "61-straight-searched-again", "62-held-refused", "63-k-of-main", "64-mode-ignored", "65-usdt-b-main", "70-chosen-again", "71-worst-not-checked", "72-wallet-not-warm", "73-not-final", "74-ret-old", "80-candidate-starts", "81-open-anyway", "82-refit-anyway", "83-replan-anyway", "84-back-stays", "85-goes-not-renewed", "86-off-is-straight", "87-swap-renamed", "88-default-net-unchecked"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: multicur-770
+      - run: sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
+      - run: git apply mut/${{ matrix.m }}.patch
+      - run: cargo test --locked --no-fail-fast --test multicur_cases_770 --test multicur_route_770 --test multicur_refusals_single_770

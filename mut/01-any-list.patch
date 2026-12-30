@@ -1,0 +1,11 @@
+--- a/src/core/cash_route.rs
++++ b/src/core/cash_route.rs
+@@ -132,7 +132,7 @@
+ 
+ /// Задан ли список валют хоть у одной биржи направления: только тогда у него есть маршрут. Ошибок нет.
+ pub fn applies(s: &crate::settings::store::Store, dir: &Direction) -> bool {
+-    [&dir.buy_on, &dir.sell_on].into_iter().any(|v| venue_quotes::is_set(s, &v.0))
++    [&dir.buy_on, &dir.sell_on].into_iter().all(|v| venue_quotes::is_set(s, &v.0) && v.0.is_empty())
+ }
+ 
+ /// Валюты пар направления: DEX — валюта сети, биржа — по подписи пары. Ошибки: основная валюта не задана; у площадки DEX она не валюта сети — цена обмена

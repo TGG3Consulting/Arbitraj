@@ -1,0 +1,10 @@
+--- a/src/core/cash_route_cost.rs
++++ b/src/core/cash_route_cost.rs
+@@ -150,7 +150,6 @@
+         let fee = if shared { shared_fee(deps, i, p.sum)? } else { super::costs_withdraw::cex_return_fee(i, p.sum)?.amount };
+         // Докупка минимум вывода не сверяет: деньги группы уходят вместе.
+         p.low -= if shared || p.low == p.sum { fee } else { super::costs_withdraw::cex_return_fee(i, p.low)?.amount };
+-        p.sum -= fee;
+         p.paid(Cost::new(CostKind::WithdrawFee, fee * k, cx.quote[0].clone(), false));
+         if let Some(to) = &r.into {
+             // Та же сумма на бирже покупки стоит по её K.

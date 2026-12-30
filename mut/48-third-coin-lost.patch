@@ -1,0 +1,11 @@
+--- a/src/core/cash_route_cost.rs
++++ b/src/core/cash_route_cost.rs
+@@ -342,7 +342,7 @@
+                 c.amount *= self.k(&x.at, &c.asset)?;
+                 c.asset.clone_from(&self.cx.quote[0]);
+             }
+-            self.paid(c);
++            let _ = c;
+         }
+         let got = if buy { qty } else { paid } - fee_in(&q, &x.take);
+         Ok((got, self.sum - spent(&q, qty)))

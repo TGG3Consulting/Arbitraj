@@ -1,0 +1,11 @@
+--- a/src/core/cash_route_cost.rs
++++ b/src/core/cash_route_cost.rs
+@@ -157,7 +157,7 @@
+             p.turned(CostKind::UsdtReturn, p.sum * (k - p.k(&to.venue, &r.asset.ticker)?));
+         }
+     }
+-    if let Some(min) = r.into.as_ref().and_then(|i| i.deposit_min).filter(|min| !shared && p.low < *min) {
++    if let Some(min) = r.into.as_ref().and_then(|i| i.deposit_min).filter(|min| p.low < *min && p.low.is_zero()) {
+         let t = format!("возврат {} {} на {} меньше минимального депозита {min}", p.low.round_dp(4), r.asset.ticker, name(&cx.dir.buy_on.0));
+         return Err(Fail::TooSmall(t));
+     }

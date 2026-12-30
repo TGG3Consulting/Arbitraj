@@ -1,0 +1,11 @@
+--- a/src/core/cash_route.rs
++++ b/src/core/cash_route.rs
+@@ -251,7 +251,7 @@
+         // Причина называет биржу: у биржа ↔ биржа иначе не понять, какая из двух отказала.
+         let named = |e: String| if e.contains(&v.0) { e } else { format!("{}: {e}", v.0) };
+         let i = super::net_ready::cash_row(core, v, &asset, out).map_err(named)?;
+-        super::dirctx_venue::fresh(core, &i).map(|()| i)
++        Ok::<_, String>(i)
+     };
+     let out = (!from_dex).then(|| row(sell, true)).transpose()?;
+     let into = (!to_dex).then(|| row(buy, false)).transpose()?;

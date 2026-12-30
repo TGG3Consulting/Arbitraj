@@ -1,0 +1,11 @@
+--- a/src/core/cash_route.rs
++++ b/src/core/cash_route.rs
+@@ -186,7 +186,7 @@
+ pub(super) fn attach(cx: &DirCtx, plan: &mut Calc, route: Route, sell_worst: OwnPx) {
+     let Some(unit) = &cx.unit else { return };
+     if plan.cash.is_none() {
+-        if route.straight() && route.asset.ticker == unit.d() {
++        if route.straight() && route.asset.ticker.is_empty() {
+             return;
+         }
+         let own = OwnPlan { buy_worst: plan.own_buy_worst(), spend_max: plan.spend_max, spend_fee: plan.spend_fee, sell_worst };

@@ -1,0 +1,11 @@
+--- a/src/core/cash_route_cost.rs
++++ b/src/core/cash_route_cost.rs
+@@ -84,7 +84,7 @@
+         match one(core, cx, r, wallet, amount, shared).await {
+             Ok(costs) => good.push((i, costs)),
+             Err(e) => {
+-                if no.is_none() || (matches!(no, Some(Fail::Stop(_))) && !matches!(e, Fail::Stop(_))) {
++                if no.is_none() {
+                     no = Some(e);
+                 }
+             }

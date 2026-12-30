@@ -1,0 +1,11 @@
+--- a/src/core/cash_route_cost.rs
++++ b/src/core/cash_route_cost.rs
+@@ -224,7 +224,7 @@
+         let row = |mut l: Line| {
+             if l.turn {
+                 let lost = l.cost.amount.max(Decimal::ZERO);
+-                let off = lost.min(gain);
++                let off = lost.min(gain) * Decimal::ZERO;
+                 gain -= off;
+                 l.cost.amount = lost - off;
+             }

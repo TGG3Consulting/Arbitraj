@@ -1,0 +1,11 @@
+--- a/src/core/cash_route.rs
++++ b/src/core/cash_route.rs
+@@ -164,7 +164,7 @@
+ /// Почему план не станет сделкой, пока стоит замок LOCKED: у него есть деньги не в валюте сети — выручка осталась бы не там или не в той валюте, а предпроверка
+ /// и ордер в чужой валюте — пакеты П4.4 и П6.2. None — все деньги плана в валюте сети. Ошибок нет.
+ pub fn unready(plan: &Calc) -> Option<String> {
+-    let c = plan.cash.as_ref().filter(|_| LOCKED)?;
++    let c = plan.cash.as_ref().filter(|_| !LOCKED)?;
+     let route = c.route.as_deref();
+     let steps: Vec<String> = route.into_iter().flat_map(Route::swaps).map(|x| format!("{} → {} на {}", x.give, x.take, name(&x.at.0))).collect();
+     if !steps.is_empty() {

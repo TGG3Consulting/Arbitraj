@@ -1,0 +1,11 @@
+--- a/src/core/dirctx.rs
++++ b/src/core/dirctx.rs
+@@ -249,7 +249,7 @@
+         // Со списком проверяется и пара к основной валюте: она бывает не валютой сети.
+         let foreign = own.as_ref().is_some_and(|(buy, sell)| *buy != net || *sell != net);
+         if matches!(at_m, Moment::Entry)
+-            && (second || foreign)
++            && second
+             && let Some(u) = &unit
+             && let Some(why) = [(&dir.buy_on, &a.ticker, &dir.buy_cash), (&dir.sell_on, &b.ticker, &dir.sell_cash)]
+                 .into_iter()

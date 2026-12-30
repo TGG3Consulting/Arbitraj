@@ -1,0 +1,11 @@
+--- a/src/core/dirctx.rs
++++ b/src/core/dirctx.rs
+@@ -301,7 +301,7 @@
+                 let unit = unit.as_ref().ok_or("курсы валют бирж не собраны")?;
+                 match super::cash_route::find(core, dir, &money, unit) {
+                     Ok(all) => Some(Routes::of(all)),
+-                    Err(why) if matches!(at_m, Moment::Entry) || foreign => return Err(why),
++                    Err(why) if matches!(at_m, Moment::Entry) || !why.is_empty() => return Err(why),
+                     Err(_) => None,
+                 }
+             }

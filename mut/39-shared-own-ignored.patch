@@ -1,0 +1,11 @@
+--- a/src/core/cash_route_cost.rs
++++ b/src/core/cash_route_cost.rs
+@@ -174,7 +174,7 @@
+     let unknown = || Fail::Stop(format!("{}: комиссия вывода {} в сети {} неизвестна", i.venue.0, i.asset.ticker, i.network));
+     let all = i.fee_for(sum).ok_or_else(unknown)?;
+     let at = At { venue: Some(&i.venue.0), coin: None };
+-    let own = deps.settings.flag("exec.top_up_own_return", at).unwrap_or(false);
++    let own = deps.settings.flag("exec.top_up_own_return", at).unwrap_or(false) && sum.is_zero();
+     Ok(if own { all } else { i.withdraw_fee_pct.unwrap_or_default() * sum })
+ }
+ 

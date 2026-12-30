@@ -1,0 +1,11 @@
+--- a/src/core/cash_route.rs
++++ b/src/core/cash_route.rs
+@@ -249,7 +249,7 @@
+     let row = |v: &VenueId, out: bool| {
+         unit.rates.ratio(v, cur).map_err(|no| no.to_string())?;
+         // Причина называет биржу: у биржа ↔ биржа иначе не понять, какая из двух отказала.
+-        let named = |e: String| if e.contains(&v.0) { e } else { format!("{}: {e}", v.0) };
++        let named = |e: String| e;
+         let i = super::net_ready::cash_row(core, v, &asset, out).map_err(named)?;
+         super::dirctx_venue::fresh(core, &i).map(|()| i)
+     };

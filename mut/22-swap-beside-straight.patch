@@ -1,0 +1,11 @@
+--- a/src/core/cash_route.rs
++++ b/src/core/cash_route.rs
+@@ -95,7 +95,7 @@
+ /// ним сделкой не станет. Ошибок нет.
+ pub fn keep(mut all: Vec<Route>, locked: bool) -> Vec<Route> {
+     if all.iter().any(Route::straight) {
+-        all.retain(|r| r.straight() || !(locked || r.on_wallet()));
++        all.retain(|r| r.straight() || !r.on_wallet());
+     }
+     all
+ }

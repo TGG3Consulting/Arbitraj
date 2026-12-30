@@ -1,0 +1,11 @@
+--- a/src/core/cash_route_cost.rs
++++ b/src/core/cash_route_cost.rs
+@@ -193,7 +193,7 @@
+ fn told<T>(x: &Swap, q: Result<T, GatewayError>) -> Result<T, Fail> {
+     q.map_err(|e| {
+         let t = format!("{}: {}", what(x), e.message);
+-        if e.code == ErrorCode::NoRoute { Fail::TooLarge(t) } else { Fail::Stop(t) }
++        if e.code == ErrorCode::StaleData { Fail::TooLarge(t) } else { Fail::Stop(t) }
+     })
+ }
+ 

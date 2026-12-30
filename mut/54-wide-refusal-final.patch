@@ -1,0 +1,11 @@
+--- a/src/core/cash_route_cost.rs
++++ b/src/core/cash_route_cost.rs
+@@ -277,7 +277,7 @@
+             let view = told(x, super::ask::Ask::of_coin(venue.as_ref(), asset.clone(), &Cash::Base, None).view(Side::Sell).await)?;
+             let top = self.top(&x.give).filter(|top| self.wallet.wide && *top > self.sum);
+             let wide = match top {
+-                Some(top) => view.price_own(top).await.ok(),
++                Some(top) => Some(told(x, view.price_own(top).await)?),
+                 None => None,
+             };
+             // На верхний объём у пулов пути нет — цена этого.

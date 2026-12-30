@@ -1,0 +1,11 @@
+--- a/src/core/deal_cash.rs
++++ b/src/core/deal_cash.rs
+@@ -244,7 +244,7 @@
+     match plan.cash.as_ref().and_then(|c| c.route.as_ref()) {
+         Some(_) => Goes::Route,
+         None if mode.is_ok_and(|m| m == "per_trade") => Goes::Straight,
+-        None => Goes::Off,
++        None => Goes::Straight,
+     }
+ }
+ 

@@ -13,7 +13,8 @@ use arb::core::dry::Mode;
 use arb::core::profit::{Verdict, decide};
 use arb::core::types::*;
 use arb::core::deal::Deal;
-use arb::core::{cash_route, deal_cash, frozen, precheck_dex_cut, precheck_sell, trade_ops};
+use arb::core::precheck_fast::Opts;
+use arb::core::{cash_route, deal_cash, frozen, precheck, precheck_dex_cut, precheck_sell, trade_ops};
 use arb::gateway::tip_budget::{self, Gross, ProfitBudget};
 use multicur_cases_common::{Asked, BSC, Desk, X, big, d};
 use route::{other, routes, told};
@@ -305,5 +306,27 @@ fn tips_of_a_sale_for_r_know_the_rate_of_entry() {
         assert_eq!(shown(base), shown(budget));
         let other = sold(&deal, &usdc).await.expect("бюджет");
         assert_eq!(shown(other), shown(budget.sold_at(d("0.9980"))));
+    });
+}
+
+/// Между сигналом и ордером ввод валют возврата закрыли: предпроверка собирает маршрут заново по памяти и отказывает — до ордера.
+#[test]
+fn closed_r_stops_before_order() {
+    big(async {
+        let (t, way) = two("sale-closed", "1.0170").await;
+        set(&t.core, "risk.min_bnb_balance", Scope::Global, json!("0")).await;
+        t.presell("1.0170");
+        let acc = DexAccountId(t.core.inner.deps.settings.accounts().wallets()[0].id.clone());
+        let run = async || {
+            let fast = Opts { networks_memory: true, ..Opts::default() };
+            Box::pin(precheck::run(&t.core, &way, false, fast, Some(&acc))).await.map(|(c, ..)| kept(&c))
+        };
+        assert_eq!(run().await, Ok("— | USDC | USDC→FDUSD на mexc".to_string()));
+        for cur in ["USDC", "USDT"] {
+            t.edit("mexc", cur, |i| i.deposit_enabled = false);
+        }
+        let why = run().await.unwrap_err();
+        assert!(why.contains("USDC") && why.contains("закрыт"), "{why}");
+        assert!(t.orders().is_empty());
     });
 }

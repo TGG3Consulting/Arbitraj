@@ -219,9 +219,10 @@ pub fn buy_gate(core: &Core) -> Result<(), String> {
     }
 }
 
-/// Строка хронологии о лимите покупки на бирже. Решение 770: обе цены — в валюте пары, как в ордере; пара не к валюте сети — с её тикером. Ошибок нет.
+/// Строка хронологии о лимите покупки на бирже. Решение 770: обе цены — в валюте пары, как в ордере; пара не к валюте сети — с её тикером. Ошибок нет: нет
+/// курса — строка без тикера, а ордер откажет сам (trade_ops.rs buy).
 pub fn limit_note(plan: &Calc) -> String {
-    let cur = plan.own_rate().map_or(String::new(), |(cur, _)| format!(" {cur}"));
+    let cur = plan.own_rate().ok().flatten().map_or(String::new(), |(cur, _)| format!(" {cur}"));
     format!("Лимит покупки = худший уровень плана {}{cur} (план avg {}{cur})", plan.own_buy_worst(), plan.buy_quote.own_price())
 }
 

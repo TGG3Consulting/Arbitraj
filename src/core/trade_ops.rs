@@ -94,7 +94,7 @@ pub async fn trade(
 /// Покупка сделки по её плану: пара, цены и предел — из плана, в валюте пары (решение 770). Принимает: ядро, id сделки, направление, план, худшую цену
 /// (биржа — худший уровень плана, решение 262; DEX — граница 591 или None), предел списания в валюте сети и свободно на счёте в валюте пары (None — не
 /// прочитано), место для газа вне итога обмена. Предел «количество × худшая цена» — за вычетом доли комиссии в котируемой монете (решение 219).
-/// Возвращает и ошибки: как trade.
+/// Возвращает и ошибки: как trade; у плана нет курса второй валюты — ордера нет.
 pub async fn buy(
     core: &Core,
     deal: &str,
@@ -105,7 +105,8 @@ pub async fn buy(
     gas: &mut Vec<Wasted>,
 ) -> Result<TradeResult, OpError> {
     let q = &plan.buy_quote;
-    let (route, avg, cap) = (q.route.clone(), q.own_price().get(), plan.own_order_cap(cap, own));
+    let cap = plan.own_order_cap(cap, own).map_err(|e| OpError::from(format!("предел покупки не посчитать: {e} — ордер не ставится")))?;
+    let (route, avg) = (q.route.clone(), q.own_price().get());
     trade(core, deal, &d.buy_on, &d.asset, &d.buy_cash, Side::Buy, plan.qty, route, avg, worst, Some(cap), Some(gas)).await
 }
 

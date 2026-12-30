@@ -260,7 +260,7 @@ impl Venue for Shop {
     }
     async fn balances(&self) -> GatewayResult<Vec<Balance>> {
         let row = |t: &str| Balance { venue: self.id(), asset: t.into(), free: Decimal::from(DEEP), locked: Decimal::ZERO };
-        Ok(["USDT", "USDC", "FDUSD"].map(row).to_vec())
+        Ok(["USDT", "USDC", "FDUSD", self.gas.0].map(row).to_vec())
     }
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         self.shelf.orders.lock().unwrap().push((req, tip_budget::current()));

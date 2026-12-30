@@ -12,9 +12,10 @@ mod multicur_two_common;
 use arb::core::costs::Calc;
 use arb::core::precheck_balance::{self, Bal, Cand, Read};
 use arb::core::precheck_fast::Opts;
-use arb::core::{executor, precheck, precheck_sell, precheck_withdraw, trade_ops};
+use arb::core::{executor, precheck, precheck_hint, precheck_sell, precheck_withdraw, trade_ops};
 use arb::core::types::*;
-use deod_661_common::{COIN, d, v};
+use arb::gateway::events::MarketEvent;
+use deod_661_common::{COIN, asset, d, v};
 use exec_range_common::alone;
 use multicur_guard_common::way;
 use multicur_two_common::{BASE, Two, until, usdc, ways};
@@ -227,10 +228,10 @@ fn cap_is_checked_in_own() {
         let dir = ways(usdc(), BASE);
         let (c, _) = run(&t, &dir, fast(false, false)).await.unwrap();
         assert!(c.own_spend_max() > d("190"));
-        assert_eq!(c.own_rate(), Some(("USDC", d("0.5"))));
+        assert_eq!(c.own_rate(), Ok(Some(("USDC", d("0.5")))));
         let fee = |cap: &str| arb::core::costs_types::order_cap(d(cap), c.own_spend_max(), c.own_spend_fee());
         for (cap, own, want) in [("100", None, "200"), ("100", Some(d("250")), "200"), ("100", Some(d("150")), "150"), ("90", Some(d("250")), "180")] {
-            assert_eq!(c.own_order_cap(d(cap), own), fee(want), "{cap} {own:?}");
+            assert_eq!(c.own_order_cap(d(cap), own), Ok(fee(want)), "{cap} {own:?}");
         }
         bought(&t, &dir, &c, "100", Some(d("250"))).await.unwrap();
         for (cap, own) in [("100", Some(d("150"))), ("90", Some(d("250")))] {
@@ -239,7 +240,7 @@ fn cap_is_checked_in_own() {
         }
         // Валюта одна — прежний предел, свободное в него уже вошло.
         let (c, _) = run(&t, &way(), fast(false, false)).await.unwrap();
-        assert_eq!((c.own_rate(), c.own_order_cap(d("100"), Some(d("1")))), (None, c.order_cap(d("100"))));
+        assert_eq!((c.own_rate(), c.own_order_cap(d("100"), Some(d("1")))), (Ok(None), Ok(c.order_cap(d("100")))));
     });
 }
 
@@ -252,6 +253,57 @@ fn sale_request_is_for_its_pair() {
             let c = t.calc(&dir, "9000").await;
             let req = precheck_sell::request(t.core(), &dir, &c).unwrap();
             assert_eq!((&req.cash, req.worst_price.get()), (&dir.sell_cash, d("0.0095")));
+        }
+    });
+}
+
+/// У плана нет курса второй валюты — ни в снимке курсов, ни снимка вовсе: предел остался бы в валюте сети, а цена — в валюте пары. Ордера нет, причина названа.
+#[test]
+fn no_rate_means_no_order() {
+    alone(async {
+        let t = Two::new("req-cap-rate").await;
+        *t.d1.till.usdc.lock().unwrap() = d("250");
+        let dir = ways(usdc(), BASE);
+        let (c, _) = run(&t, &dir, fast(false, false)).await.unwrap();
+        let mut bare = c.clone();
+        bare.cash = None;
+        let why = bought(&t, &dir, &bare, "100", None).await.unwrap_err();
+        assert!(why.contains("у плана нет курса валюты покупки — ордер не ставится"), "{why}");
+        let mut empty = c.clone();
+        empty.cash.as_mut().unwrap().unit.rates = arb::core::cash_unit::Rates::new("USDT", Default::default());
+        let why = bought(&t, &dir, &empty, "100", None).await.unwrap_err();
+        assert!(why.contains("нет K для USDC на BingX — ордер не ставится"), "{why}");
+        assert!(executor::limit_note(&empty).ends_with(')'));
+        // Валюта одна: курса нет и не нужно.
+        let (mut c, _) = run(&t, &way(), fast(false, false)).await.unwrap();
+        c.cash = None;
+        bought(&t, &way(), &c, "100", None).await.unwrap();
+    });
+}
+
+/// Подсказка объёма стареет от стакана своей пары: новый кадр пары к другой валюте её не трогает.
+#[test]
+fn hint_of_other_pair_is_stale() {
+    alone(async {
+        let t = Two::new("req-hint").await;
+        t.with_dex();
+        let frame = |cash: &Cash| {
+            let mut book = t.d1.r.s.bingx.full(&asset(), Side::Sell).book;
+            (book.cash, book.received_at) = (cash.clone(), chrono::Utc::now() + chrono::Duration::seconds(1));
+            book.exchange_time = None;
+            t.core().inner.market.write().unwrap().apply(MarketEvent::Book(book));
+        };
+        for (own, other) in [(usdc(), BASE), (BASE, usdc())] {
+            let mut dir = ways(own.clone(), BASE);
+            dir.sell_on = v("bsc_dex");
+            let cx = t.cx(&dir);
+            let now = || precheck_hint::stamp(t.core(), &cx).expect("стакан своей пары");
+            let was = now();
+            frame(&other);
+            assert!(now() == was, "{own:?}: чужая пара");
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            frame(&own);
+            assert!(now() != was, "{own:?}: своя пара");
         }
     });
 }

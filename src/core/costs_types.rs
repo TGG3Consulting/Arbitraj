@@ -197,19 +197,25 @@ impl Calc {
         order_cap(cap, self.spend_max, self.spend_fee)
     }
 
-    /// Решение 770: тикер валюты пары покупки и её цена в валюте сети. None — это одна валюта: переводить нечего. Ошибок нет.
-    pub fn own_rate(&self) -> Option<(&str, Decimal)> {
-        let (unit, d) = (&self.cash.as_ref()?.unit, &self.direction);
-        let k = unit.ratio(&d.buy_on, &d.buy_cash).ok()??;
-        Some((unit.name(&d.buy_on, &d.buy_cash).ok()?, k))
+    /// Решение 770: тикер валюты пары покупки и её цена в валюте сети. None — это одна валюта: переводить нечего. Ошибки: валюта вторая, а курса у плана
+    /// нет — границы ордера в ней не посчитать.
+    pub fn own_rate(&self) -> Result<Option<(&str, Decimal)>, String> {
+        let d = &self.direction;
+        let Some(money) = &self.cash else {
+            return if d.buy_cash.is_base() { Ok(None) } else { Err(format!("{}: у плана нет курса валюты покупки", d.buy_on.0)) };
+        };
+        let no = |e: super::cash_unit::NoRate| e.to_string();
+        let k = money.unit.ratio(&d.buy_on, &d.buy_cash).map_err(no)?;
+        let name = money.unit.name(&d.buy_on, &d.buy_cash).map_err(no)?;
+        Ok(k.map(|k| (name, k)))
     }
 
     /// Решение 770: order_cap в валюте пары — с ним сверяется ордер, его цена тоже в ней. Принимает: предел списания в валюте сети, свободно на счёте в
-    /// валюте пары (None — не прочитано). Валюта одна — order_cap. Ошибок нет.
-    pub fn own_order_cap(&self, cap: Decimal, free: Option<Decimal>) -> Decimal {
-        let Some((_, k)) = self.own_rate() else { return self.order_cap(cap) };
+    /// валюте пары (None — не прочитано). Валюта одна — order_cap. Ошибки: как у own_rate — предела нет, ордер ставить нельзя.
+    pub fn own_order_cap(&self, cap: Decimal, free: Option<Decimal>) -> Result<Decimal, String> {
+        let Some((_, k)) = self.own_rate()? else { return Ok(self.order_cap(cap)) };
         let own = cap / k;
-        order_cap(free.map_or(own, |f| own.min(f)), self.own_spend_max(), self.own_spend_fee())
+        Ok(order_cap(free.map_or(own, |f| own.min(f)), self.own_spend_max(), self.own_spend_fee()))
     }
 
     /// Выбор исполнителя DEX (решение 123, «лучший из двух»): тексты адаптера из обеих котировок — для хронологии

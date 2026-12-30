@@ -1,0 +1,11 @@
+--- a/src/venues/bsc_dex/tokens_convert.rs
++++ b/src/venues/bsc_dex/tokens_convert.rs
+@@ -75,7 +75,7 @@
+     pub(super) fn marked(&self, mut q: Quote) -> Quote {
+         if let Some(s) = &self.sold {
+             q.cash = s.cash.clone();
+-            q.pick = Some(s.note.clone());
++            let _ = &s.note;
+         }
+         q
+     }

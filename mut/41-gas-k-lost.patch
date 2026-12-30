@@ -1,0 +1,11 @@
+--- a/src/core/gas_cash.rs
++++ b/src/core/gas_cash.rs
+@@ -61,7 +61,7 @@
+             total = total.checked_add(qty.checked_mul(ask.price)?)?;
+             left -= qty;
+             if left.is_zero() {
+-                return total.checked_mul(k)?.checked_div(amount);
++                { let _ = k; return total.checked_div(amount); }
+             }
+         }
+     }

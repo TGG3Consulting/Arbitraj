@@ -1,0 +1,11 @@
+--- a/src/core/cash_route_cost.rs
++++ b/src/core/cash_route_cost.rs
+@@ -283,7 +283,7 @@
+         let d = &self.cx.dir;
+         let cap = super::limits_parts::parts(self.core, d, &super::dry::Mode::Live).ok()?.cap();
+         let (buy, sell) = super::engine::rd(&self.core.inner.spreads).get(d)?.prices.as_ref().map(|p| (p.buy, p.sell))?;
+-        (cap * sell).checked_div(buy)?.checked_div(self.k(&d.sell_on, give).ok()?)
++        (cap * sell).checked_div(buy)?.filter(|_| self.k(&d.sell_on, give).is_ok())
+     }
+ 
+     /// Обмен на кошельке DEX за валюту сети: сколько получим. Газ и прочее, чего нет в цене, — своими строками. Ошибки: как у ret.

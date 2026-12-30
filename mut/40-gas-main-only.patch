@@ -1,0 +1,11 @@
+--- a/src/core/gas_cash.rs
++++ b/src/core/gas_cash.rs
+@@ -21,7 +21,7 @@
+ fn pairs(core: &Core, cex: &VenueId, d: &str, unit: Option<&Unit>) -> Vec<(Cash, Decimal)> {
+     let Ok(main) = super::balance_sell_check::quote_of(core, cex) else { return vec![] };
+     let listed = venue_quotes::is_set(&core.inner.deps.settings, &cex.0);
+-    let Some(unit) = unit.filter(|_| listed) else {
++    let Some(unit) = unit.filter(|_| listed && d.is_empty()) else {
+         return if main == d { vec![(Cash::Base, Decimal::ONE)] } else { vec![] };
+     };
+     let priced = |cur: String| {

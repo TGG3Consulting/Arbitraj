@@ -1,0 +1,11 @@
+--- a/src/core/cash_route.rs
++++ b/src/core/cash_route.rs
+@@ -99,7 +99,7 @@
+ /// ним сделкой не станет. Прямой с продажей на DEX за валюту сети есть — другие валюты продажи не считаются вовсе: у обычной сделки лишних котировок нет.
+ /// Ошибок нет.
+ pub fn keep(mut all: Vec<Route>, locked: bool) -> Vec<Route> {
+-    if all.iter().any(|r| r.straight() && r.sold.is_base()) {
++    if locked && all.iter().any(|r| r.straight() && r.sold.is_base()) {
+         all.retain(|r| r.sold.is_base());
+     }
+     if all.iter().any(Route::straight) {

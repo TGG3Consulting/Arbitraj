@@ -1,0 +1,11 @@
+--- a/src/venues/bsc_dex/wallet/allow_cache.rs
++++ b/src/venues/bsc_dex/wallet/allow_cache.rs
+@@ -248,7 +248,7 @@
+         self.map.lock().unwrap_or_else(|p| p.into_inner()).clear();
+         self.erc20.lock().unwrap_or_else(|p| p.into_inner()).clear();
+         let again: Vec<_> = self.wanted.all.lock().unwrap_or_else(|p| p.into_inner()).iter().map(|(w, x)| (*w, x.clone())).collect();
+-        for (want, (ctx, wallet)) in again {
++        for (want, (ctx, wallet)) in again.into_iter().take(0) {
+             self.fetch(ctx, want, wallet);
+         }
+     }

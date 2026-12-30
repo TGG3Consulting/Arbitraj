@@ -1,0 +1,11 @@
+--- a/src/core/cash_route_sale.rs
++++ b/src/core/cash_route_sale.rs
+@@ -67,7 +67,7 @@
+ pub(super) fn both((main, had): (String, Option<Calc>), cur: &str, other: Verdict) -> Verdict {
+     let Verdict::Reject { reason, best } = other else { return other };
+     let best = match (had, best) {
+-        (Some(a), Some(b)) => Some(if b.profit_usd > a.profit_usd { b } else { a }),
++        (Some(a), Some(b)) => Some(if b.profit_usd > a.profit_usd { a } else { b }),
+         (a, b) => a.or(b),
+     };
+     Verdict::Reject { reason: format!("{main}; следующая валюта продажи, {cur}: {reason}"), best }

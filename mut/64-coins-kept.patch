@@ -1,0 +1,11 @@
+--- a/src/venues/bsc_dex/wallet/allow_cache.rs
++++ b/src/venues/bsc_dex/wallet/allow_cache.rs
+@@ -192,7 +192,7 @@
+ 
+     /// Фоновое чтение в общую память; разрешение валюты возврата запоминается. Ошибок нет.
+     fn later(&self, live: &Live, want: Want, wallet: Address) {
+-        if live.keep {
++        if live.keep || !wallet.is_zero() {
+             let mut all = self.wanted.all.lock().unwrap_or_else(|p| p.into_inner());
+             if all.len() < KEPT || all.contains_key(&want) {
+                 all.insert(want, (live.ctx.clone(), wallet));

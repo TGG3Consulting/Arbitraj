@@ -1,0 +1,11 @@
+--- a/src/venues/bsc_dex/venue.rs
++++ b/src/venues/bsc_dex/venue.rs
+@@ -368,7 +368,7 @@
+     ) -> GatewayResult<crate::gateway::frozen::QuoteSnapshot> {
+         let sold = super::venue_sell_for::quoting(&self.p, asset.cash(), side)?;
+         Ok(std::sync::Arc::new(super::frozen::take(
+-            sold.unwrap_or_else(|| self.p.quoting()),
++            sold.filter(|_| asset.ticker.is_empty()).unwrap_or_else(|| self.p.quoting()),
+             asset,
+             side,
+         )?))

@@ -1,0 +1,11 @@
+--- a/src/venues/bsc_dex/venue_sell_for.rs
++++ b/src/venues/bsc_dex/venue_sell_for.rs
+@@ -39,7 +39,7 @@
+         return Err(ctx.err(ErrorCode::NotApplicable, format!("покупка на DEX — только за {}, а не за {r}", home.ticker)));
+     }
+     let mut q = p.quoting();
+-    if !q.mids.active(ctx).iter().any(|m| m.address == addr) {
++    if q.mids.active(ctx).is_empty() {
+         let why = format!("продажа за {r}: добавьте {r} в промежуточные монеты сети");
+         return Err(ctx.not_set("dex.intermediate_tokens", why));
+     }

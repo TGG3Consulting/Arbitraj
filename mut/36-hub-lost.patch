@@ -1,0 +1,11 @@
+--- a/src/venues/bsc_dex/quote/route_gas.rs
++++ b/src/venues/bsc_dex/quote/route_gas.rs
+@@ -124,7 +124,7 @@
+             wei
+         } else {
+             let out = rate::best_in(self.ctx, &self.pools, self.wbnb, self.wbnb, wei)?;
+-            match self.hub.as_deref() {
++            match self.hub.as_deref().filter(|_| wei.is_zero()) {
+                 None => out,
+                 Some(all) => {
+                     // Пулов «R — расчётная монета» нет — ошибка best_in, а не сумма в чужой валюте.

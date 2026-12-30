@@ -1,0 +1,11 @@
+--- a/src/venues/bsc_dex/tokens_convert.rs
++++ b/src/venues/bsc_dex/tokens_convert.rs
+@@ -54,7 +54,7 @@
+     /// Подпись валюты, за которую идёт сделка: расчётная монета площадки или валюта продажи. Ошибки: NotConfigured — venue.quote_asset не задана.
+     pub fn cash_label(&self, ctx: &Ctx) -> GatewayResult<String> {
+         match &self.sold {
+-            Some(s) => Ok(s.label.clone()),
++            Some(_) => ctx.text("venue.quote_asset"),
+             None => ctx.text("venue.quote_asset"),
+         }
+     }

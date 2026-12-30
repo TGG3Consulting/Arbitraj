@@ -1,0 +1,11 @@
+--- a/src/venues/bsc_dex/wallet/allow_cache.rs
++++ b/src/venues/bsc_dex/wallet/allow_cache.rs
+@@ -232,7 +232,7 @@
+             // После clear на этом месте уже другое чтение.
+             let mut busy = me.wanted.busy.lock().unwrap_or_else(|p| p.into_inner());
+             if fresh(&me) {
+-                busy.remove(&want);
++                let _ = &mut busy;
+             }
+         };
+         rt.spawn(urgency::scope(Urgency::Background, work));

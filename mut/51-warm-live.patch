@@ -1,0 +1,11 @@
+--- a/src/core/cash_route_warm.rs
++++ b/src/core/cash_route_warm.rs
+@@ -47,7 +47,7 @@
+             for asset in &all {
+                 let door = super::ask::Ask::of_coin(venue.as_ref(), asset.clone(), &Cash::Base, None);
+                 if let Ok(view) = crate::gateway::quote_stage::memory_only(door.view(Side::Sell)).await {
+-                    let _ = view.price_own(Decimal::ONE).await;
++                    let _ = (view, door.price_own(Side::Sell, Decimal::ONE).await);
+                 }
+             }
+         }

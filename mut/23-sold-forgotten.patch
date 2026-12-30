@@ -1,0 +1,11 @@
+--- a/src/core/cash_route.rs
++++ b/src/core/cash_route.rs
+@@ -271,7 +271,7 @@
+     let (sell, buy) = (&dir.sell_on, &dir.buy_on);
+     let sold = if from_dex && cur != m.d {
+         known_mid(core, sell, &asset).map_err(|fix| format!("продажа на DEX за {cur}: {fix}"))?;
+-        Cash::Token(Box::new((cur.into(), contract)))
++        Cash::Base
+     } else {
+         Cash::Base
+     };

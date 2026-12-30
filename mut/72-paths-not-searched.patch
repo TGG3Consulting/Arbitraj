@@ -1,0 +1,11 @@
+--- a/src/venues/bsc_dex/frozen.rs
++++ b/src/venues/bsc_dex/frozen.rs
+@@ -95,7 +95,7 @@
+     };
+     // Решение 770: продажа за другую валюту — ещё и пулы расчётной монеты площадки; путей к ней в памяти нет — ищет фон.
+     let home = q.tokens.home().usdt(ctx).ok().filter(|d| *d != usdt);
+-    if home.is_some() && graph && paths.is_none() {
++    if home.is_none() && graph && paths.is_none() {
+         super::frozen_paths::find_later(&q, usdt, coin, &mids);
+     }
+     let want = Want {

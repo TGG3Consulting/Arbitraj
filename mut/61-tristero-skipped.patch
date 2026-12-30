@@ -1,0 +1,11 @@
+--- a/src/venues/bsc_dex/venue_sell_for.rs
++++ b/src/venues/bsc_dex/venue_sell_for.rs
+@@ -76,7 +76,7 @@
+ /// Прежние ордера, как у продажи за D (venue.rs trade_logs), в том же порядке: исход прежнего внешнего ордера этой сделки, монета не под живой подписью другой,
+ /// подпись Hanji, стоп после поздно вошедшей покупки (решение 627). Some — ордер уже исполнен, второй продажи нет. Ошибки: исход не решён, монета занята, стоп.
+ async fn settled(p: &Parts, req: &TradeRequest) -> GatewayResult<Option<TradeResult>> {
+-    if let Some(done) = super::ext_source::trade::prior(p, req).await? {
++    if let Some(done) = super::ryze::recovery::prior(p, req).await? {
+         return Ok(Some(done));
+     }
+     if let Some(done) = super::hanji::execute::prior(p, req).await? {

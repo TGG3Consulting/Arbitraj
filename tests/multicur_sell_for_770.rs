@@ -285,6 +285,7 @@ fn outcome_is_found_without_settings() {
         drop(shop);
         put(&ctx, "dex.intermediate_enabled", Scope::Venue(VENUE.into()), json!(false)).await;
         let fresh = Parts::new(ctx);
+        assert!(fresh.tokens.usdt(&fresh.ctx).is_err(), "расчётная монета новому процессу ещё не известна");
         // Голову новый процесс берёт своим опросом узла: в стенде опроса нет.
         let millis = chrono::Utc::now().timestamp_millis() as u64;
         fresh.heads.remember_time(HEAD + 2, BlockTime { secs: millis / 1000, millis });

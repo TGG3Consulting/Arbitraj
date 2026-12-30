@@ -18,4 +18,6 @@ jobs:
         with:
           shared-key: multicur-770
       - run: sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
-      - run: cargo test --locked --no-fail-fast --test multicur_sale_770 --test multicur_dex_out_770 --test multicur_sell_for_770
+      - run: cargo test --locked --no-fail-fast --test multicur_sale_770 --test multicur_dex_out_770 --test multicur_sell_for_770 --test bsc_dex_route_gas --test multicur_cases_770 --test multicur_route_770
+      - if: always()
+        run: cargo test --locked --lib venue_sell_for

@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use alloy_primitives::{Address, U256};
-use arb::core::types::{Asset, Cash, OwnPx, Pair, Quote, RouteMode, Side, TradeRequest, VenueId};
+use arb::core::types::{Asset, Cash, OwnPx, Pair, PoolRef, PoolState, Quote, RouteMode, Side, TradeRequest, VenueId};
 use arb::gateway::contract::Venue;
 use arb::gateway::errors::ErrorCode;
 use arb::gateway::quote_purpose::{self, Purpose};
@@ -26,6 +26,7 @@ use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::BscDex;
 use arb::venues::bsc_dex::exec::{order, trade};
 use arb::venues::bsc_dex::parts::Parts;
+use arb::venues::bsc_dex::pools::mids::Mid;
 use arb::venues::bsc_dex::venue_sell_for;
 use arb::venues::bsc_dex::ctx::Ctx;
 use arb::venues::bsc_dex::wallet::allow_cache::Allowances;
@@ -265,6 +266,39 @@ async fn snapshot_sells_for_r_too() {
     let shot = shop.quote_snapshot(&pair, Side::Sell).await.unwrap().quote(QTY).await.unwrap();
     assert_eq!((shot.avg_price, &shot.cash), (live.avg_price, pair.cash()));
     assert_eq!(shop.quote_fills(&pair, Side::Sell, QTY).await.unwrap(), QTY);
+}
+
+/// Путь к R и перевод газа идут только через расчётную монету: у R один пул, с USDT. Снимок берёт с собой и его, и «обёртка — USDT» — и считает то же, что
+/// живая котировка. Резервы пула R составлены: 2 USDT за R.
+#[tokio::test]
+async fn snapshot_reaches_r_through_net_currency() {
+    let (p, shop) = shop().await;
+    let r = Address::repeat_byte(0xee);
+    let mut pool = p.registry.get(&PoolRef::Contract(route_common::WBNB_USDT_V2)).unwrap();
+    let e24 = U256::from(10).pow(U256::from(24));
+    (pool.coin, pool.ticker, pool.pool.reference) = (r, "R".into(), PoolRef::Contract(Address::repeat_byte(0x5b)));
+    (pool.pool.token0, pool.pool.token1) = (USDT, r);
+    pool.pool.state = PoolState::V2 { reserve0: e24 * U256::from(2), reserve1: e24 };
+    let at = pool.pool.reference.clone();
+    p.registry.put(pool);
+    p.checks.update_pool(&at, |f| {
+        (f.gas_buy, f.gas_sell, f.gas_approve_buy, f.gas_approve_sell) = (Some(120_000), Some(120_000), Some(45_000), Some(45_000));
+        (f.quoter.buy, f.quoter.sell, f.taxes) = (Some(Ok(())), Some(Ok(())), Some(route_common::clean_taxes()));
+    });
+    let mut mids = p.mids.active(&p.ctx);
+    mids.push(Mid { address: r, ticker: "R".into() });
+    p.mids.set(mids);
+    route_common::mids_checked(&p);
+    p.tokens.remember_decimals(r, 18);
+    for (k, v) in [("dex.route_gas_aware", json!(true)), ("dex.route_max_hops", json!(2))] {
+        p.ctx.settings.set(k, Scope::Venue("bsc_dex".into()), Some(v), "тест").await.unwrap();
+    }
+    let pair = on(token("R", r));
+    let live = shop.quote(&pair, Side::Sell, QTY).await.unwrap();
+    // CAKE — 2,0544 USDT, то есть 1,027 R без комиссий.
+    assert!(live.avg_price > Decimal::ONE && live.avg_price < Decimal::new(103, 2), "{}", live.avg_price);
+    let shot = shop.quote_snapshot(&pair, Side::Sell).await.unwrap().quote(QTY).await.unwrap();
+    assert_eq!(shot.avg_price, live.avg_price);
 }
 
 /// Минимум выхода ордера — в R: её адрес и знаки, цена запроса — в ней же.

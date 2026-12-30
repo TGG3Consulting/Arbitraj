@@ -123,6 +123,17 @@ fn poor_main_currency_yields_to_next() {
     });
 }
 
+/// Подбор по основной валюте прошёл, а её окончательный расчёт отказал: план — за другую.
+#[test]
+fn refused_final_of_main_leaves_the_other() {
+    big(async {
+        let (t, way) = two("sale-final", "1.0170").await;
+        t.shut("bsc_dex", X, "USDT");
+        let p = planned(&t, &way).await;
+        assert_eq!((p.qty, p.profit_usd.round_dp(6), kept(&p)), (d("1000"), d("12.842446"), "— | USDC | USDC→FDUSD на mexc".to_string()));
+    });
+}
+
 /// Нижняя граница выручки — тоже в R: приход 998 × 1,0170 × (1 − 0,5 %) = 1009,89 USDC. Минимум ввода 1009 она проходит, 1010 — нет, и продажа идёт за USDT.
 #[test]
 fn lowest_proceeds_are_in_sale_currency() {

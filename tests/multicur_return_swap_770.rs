@@ -478,3 +478,42 @@ fn carried_revenue_is_what_lies_on_the_account() {
         assert!(!arb::core::proceeds_ledger::has_unpriced(&old));
     });
 }
+
+/// Оценка ручной продажи: выручка в USDC, валюта сети — USDT. Едет как есть — комиссия вывода по K; домой её не берут — цена обмена и вывода USDT; не проедет ничего — причина,
+/// а не ноль. Продано на самой бирже покупки — цена обмена на месте. Основная валюта — валюта сети: оценка прежняя.
+#[test]
+fn estimate_of_a_manual_sale_knows_the_route() {
+    use arb::core::cash_return_way::estimate;
+    big(async {
+        let (core, _, _, _) = both("770-rs-estimate").await;
+        for id in ["mexc", "bingx"] {
+            set(&core, "venue.networks_stale_s", Scope::Venue(id.into()), json!(3600)).await;
+        }
+        let fee = |cur: &str| {
+            let all = core.inner.networks.read().unwrap();
+            all[&v("mexc")].iter().find(|i| i.asset.ticker == cur && i.network == "ETH").unwrap().withdraw_fee.unwrap()
+        };
+        for i in core.inner.networks.write().unwrap().values_mut().flat_map(|rows| std::sync::Arc::make_mut(rows).iter_mut()) {
+            (i.updated_at, i.deposit_min) = (chrono::Utc::now(), Some(d("1")));
+        }
+        let mut x = sold(&core, "a1", &[("mexc", "USDC", "100")]).await;
+        // У USDC здесь K = 1: видна цена самого обмена.
+        x.cash.as_mut().unwrap().k.iter_mut().for_each(|k| k.k = Decimal::ONE);
+        for at in ["mexc", "bingx"] {
+            assert!(estimate(&core, &x, &v(at), d("100"), None).await.is_none(), "{at}: основная валюта — валюта сети");
+        }
+        x.cash.as_mut().unwrap().main.iter_mut().for_each(|(_, m)| *m = "USDC".into());
+        let mexc = async || estimate(&core, &x, &v("mexc"), d("100"), None).await.unwrap();
+        assert_eq!(mexc().await.unwrap(), fee("USDC"), "как есть");
+        network(&core, "bingx", "USDC", false, false);
+        let e = mexc().await.unwrap_err();
+        assert!(e.contains("стакана"), "{e}");
+        book(&core, "mexc");
+        // 100 USDC по 0,9999 — потеря 0,01.
+        assert_eq!(mexc().await.unwrap(), fee("USDT") + d("0.01"), "обмен и вывод");
+        let bingx = async || estimate(&core, &x, &v("bingx"), d("100"), None).await.unwrap();
+        assert!(bingx().await.unwrap_err().contains("стакана"));
+        book(&core, "bingx");
+        assert_eq!(bingx().await.unwrap(), d("0.01"), "обмен на месте");
+    });
+}

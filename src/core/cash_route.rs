@@ -345,7 +345,7 @@ pub(super) fn traded<'m>(m: &'m super::market_state::MarketState, v: &VenueId, m
 }
 
 /// Пара обмена биржи — какая из двух сторон есть: торгуется, доступна через API, стакан в памяти свежий. Ошибки: чего нет.
-fn on_pair(core: &Core, v: &VenueId, give: &str, take: &str) -> Result<Swap, String> {
+pub(super) fn on_pair(core: &Core, v: &VenueId, give: &str, take: &str) -> Result<Swap, String> {
     let s = &core.inner.deps.settings;
     let at = At { venue: Some(&v.0), coin: None };
     let main = venue_quotes::base(s, at).map_err(|e| e.message)?;
@@ -368,7 +368,7 @@ fn on_pair(core: &Core, v: &VenueId, give: &str, take: &str) -> Result<Swap, Str
 }
 
 /// Обмен R на валюту сети кошельком DEX: пулы монеты читаются, только если она — в промежуточных (К9). Ошибки: что настроить.
-fn on_wallet(core: &Core, dex: &VenueId, asset: &Asset, d: &str) -> Result<Swap, String> {
+pub(super) fn on_wallet(core: &Core, dex: &VenueId, asset: &Asset, d: &str) -> Result<Swap, String> {
     known_mid(core, dex, asset).map_err(|fix| format!("обмен {} → {d} на кошельке: {fix}", asset.ticker))?;
     Ok(Swap { at: dex.clone(), give: asset.ticker.clone(), take: d.into(), how: How::Wallet(asset.clone()) })
 }

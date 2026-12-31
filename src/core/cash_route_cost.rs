@@ -12,7 +12,7 @@
 //! - Маршрут без обменов в валюте сети — те же функции и формулы costs_withdraw.rs: число то же, что без списка валют.
 //! - Докупка (`shared`) платит обмен на свою сумму; разность стоимости «вся группа − уже в группе» и минимумы на сумме группы — пакет П7.1.
 //!
-//! Кто вызывает: costs_source.rs, tip_reprice_source.rs (ret), cash_route_final.rs (priced, warm), cash_return_way.rs (cheapest). От чего зависит: cash_route.rs, costs_withdraw.rs, ask.rs,
+//! Кто вызывает: costs_source.rs, tip_reprice_source.rs (ret), cash_route_final.rs (priced, warm), cash_return_way.rs (cheapest, swap_cost). От чего зависит: cash_route.rs, costs_withdraw.rs, ask.rs,
 //! dex_account.rs, dirctx.rs, convert.rs.
 //! Настройки: exec.top_up_own_return [биржа продажи].
 
@@ -112,10 +112,24 @@ pub(super) async fn priced(core: &Core, cx: &DirCtx, routes: &[Route], wallet: &
 /// один и тот же — не считается. Возвращает: номер маршрута и его затраты в валюте сети (None — газ или третью монету не перевести). Ошибки: как у ret.
 pub(super) async fn cheapest(core: &Core, d: &Direction, unit: &Unit, routes: &[Route], sum: Decimal) -> Result<(usize, Option<Decimal>), Fail> {
     let quote = [unit.d().to_string()];
-    let cex: Vec<VenueId> = super::engine::rd(&core.inner.kinds).iter().filter(|(v, k)| *k == VenueKind::Cex && super::registry_sync::enabled(core, v)).map(|(v, _)| v.clone()).collect();
+    let cex = exchanges(core);
     let t = Terms { dir: d, unit: Some(unit), quote: &quote, cex: &cex, cx: None };
     let (i, costs) = best(core, t, routes, &Wallet::compare(), Amount { sum, worst: Decimal::ONE }, false).await?;
     Ok((i, total(core, t, &costs).await))
+}
+
+/// Затраты одного обмена `sum` валюты `x.give` на месте, в валюте сети: выгода в плюс не идёт. None — газ или третью монету не перевести. Ошибки: как у ret.
+pub(super) async fn swap_cost(core: &Core, d: &Direction, unit: &Unit, x: &Swap, sum: Decimal) -> Result<Option<Decimal>, Fail> {
+    let (quote, cex) = ([unit.d().to_string()], exchanges(core));
+    let t = Terms { dir: d, unit: Some(unit), quote: &quote, cex: &cex, cx: None };
+    let mut p = Purse { core, t, wallet: &Wallet::compare(), sum, low: sum, lines: vec![] };
+    p.swap(x).await?;
+    Ok(total(core, t, &p.settled()).await)
+}
+
+/// Включённые биржи: у них спрашивают цену газа и третьей монеты. Ошибок нет.
+fn exchanges(core: &Core) -> Vec<VenueId> {
+    super::engine::rd(&core.inner.kinds).iter().filter(|(v, k)| *k == VenueKind::Cex && super::registry_sync::enabled(core, v)).map(|(v, _)| v.clone()).collect()
 }
 
 async fn best(core: &Core, cx: Terms<'_>, routes: &[Route], wallet: &Wallet, amount: Amount, shared: bool) -> Result<(usize, Vec<Cost>), Fail> {

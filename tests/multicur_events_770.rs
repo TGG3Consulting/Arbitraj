@@ -115,6 +115,37 @@ fn r_has_no_transfer_tax() {
     });
 }
 
+/// Возврат USDC на кошелёк DEX: налог перевода промежуточной монеты меряет сама площадка, её проверка доходит до рынка ядра — приход ожидается событием. Замера нет —
+/// ожидания нет, приход ведётся опросом.
+#[test]
+fn r_on_the_wallet_is_expected_by_the_event() {
+    big(async {
+        let core = stand("770-events-wallet").await;
+        set(&core, "venue.balance_events", Scope::Venue("ethereum_dex".into()), json!(true)).await;
+        set(&core, "transfer.credit_amount_tolerance_pct", Scope::Venue("ethereum_dex".into()), json!("1")).await;
+        keep(&core, &[deal("a2", way(Some(ETHEREUM.chain()), "ethereum_dex", "bingx"), vec![pending("bingx", "ethereum_dex", "300", Some("USDC"))])]).await;
+        let asset = usdc(&core);
+        let wait = async || credit_expect::ticket(&core, "a2u", &v("bingx"), &v("ethereum_dex"), &asset, "ERC20", d("300"), Carry::Cash).await;
+        assert!(wait().await.is_none(), "налог не измерен");
+        let check = CoinCheck {
+            venue: v("ethereum_dex"),
+            asset: asset.clone(),
+            taxes: CheckState::Known(TokenTaxes { buy_pct: d("0"), sell_pct: d("0"), transfer_pct: d("0") }),
+            source: "составлено".into(),
+            checked_at: Some(chrono::Utc::now()),
+            wait: None,
+        };
+        core.inner.market.write().unwrap().apply(MarketEvent::CoinCheck(check));
+        let ticket = wait().await.expect("приход ожидается событием");
+        let came = credit_expect::arrival(&core, &v("bingx"), &v("ethereum_dex"), &asset, "ERC20", d("300"), Carry::Cash).await.unwrap();
+        let mut c = change("USDC", came, BalanceKind::Deposit, false);
+        (c.venue, c.asset, c.account) = (v("ethereum_dex"), asset.clone(), Some(DexAccountId("w".into())));
+        credit_event::on_change(&core, c).await;
+        assert_eq!((told(&core, "core.balance_external").await, told(&core, "core.credit_event").await), (0, 1));
+        drop(ticket);
+    });
+}
+
 /// Строка ожидания вывода называет валюту возврата, а не «монету»; у монеты сделки текст прежний.
 #[test]
 fn r_is_cash_in_withdraw_wait() {

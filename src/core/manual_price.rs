@@ -322,7 +322,14 @@ async fn settlement_cost(
     let unit = super::cash_rate::unit_of_deal(core, deal);
     let parts = return_amounts(past, venue, cash);
     for (from, budget) in parts {
-        if budget <= Decimal::ZERO || from == deal.direction.buy_on {
+        if budget <= Decimal::ZERO {
+            continue;
+        }
+        if from == deal.direction.buy_on {
+            // Решение 770: деньги дома, но не в валюте покупки — обмен на месте; прочее дома ничего не стоит.
+            if let Some(cost) = Box::pin(super::cash_return_way::estimate(core, deal, &from, budget, wallet)).await {
+                total += cost?;
+            }
             continue;
         }
         if let Some(reason) =

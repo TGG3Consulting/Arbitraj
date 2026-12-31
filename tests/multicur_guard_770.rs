@@ -471,7 +471,7 @@ fn single_currency_dust_dex() {
             let tx = ChainTx { hash: alloy_primitives::B256::repeat_byte(9), nonce: 1, channels: vec![], method: SendMethod::Single, outcome: TxOutcome::Included, block: Some(10),
                 gas_used: None, gas_bnb: None, tip_bnb: None, cancel_hash: None, cancel_gas_bnb: None, approve_gas_bnb: None, tip_hash: None, tip_gas_bnb: None };
             let paid = !d(gas).is_zero();
-            let costs = paid.then(|| Cost::new(CostKind::Gas, d(gas), "BNB".into(), false)).into_iter().collect();
+            let costs = paid.then(|| Cost::new(CostKind::Gas, d(gas), "BNB", false)).into_iter().collect();
             let fees = paid.then(|| Fee { asset: "BNB".into(), amount: d(gas), usd: None, protocol: false }).into_iter().collect();
             let till = Till { plan: Some((route, costs)).into(), mined: Some((tx, fees)).into(), ..Till::default() };
             let lane = exec_range_common::lane::Lane { shop: s.dex.clone(), way: d1.r.way.clone() };

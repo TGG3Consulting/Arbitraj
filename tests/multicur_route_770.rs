@@ -607,7 +607,7 @@ fn top_up_shares_fixed_fee() {
         t.edit("bingx", "USDC", |i| i.withdraw_enabled = false);
         t.edit("bingx", "USDT", |i| i.withdraw_fee_pct = Some(d("0.001")));
         set(&t.core, "exec.top_up", Scope::Global, json!(true)).await;
-        let ride = Ride { deal_id: "a".into(), buy_on: way.buy_on.clone(), sell_on: way.sell_on.clone(), group: Some("a".into()) };
+        let ride = Ride { deal_id: "a".into(), buy_on: way.buy_on.clone(), sell_on: way.sell_on.clone(), buy_cash: way.buy_cash.clone(), sell_cash: way.sell_cash.clone(), group: Some("a".into()) };
         let cx = t.cx(&way);
         let live = Live { core: &t.core, src: None };
         let fee = async || live.ret(&cx, d("1000")).await.unwrap().iter().map(|c| c.amount).sum::<Decimal>();

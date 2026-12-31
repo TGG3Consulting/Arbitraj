@@ -123,6 +123,6 @@ async fn net(core: &Core, cx: &DirCtx, group: &[Route], qty: Decimal) -> Option<
     let own: Vec<_> = q.costs.into_iter().filter(|c| !c.in_price).collect();
     let paid = cost::full(core, cx, &own).await?;
     let amount = Amount { sum, worst: Decimal::ONE };
-    let (_, back) = cost::priced(core, cx, group, &Wallet::compare(), amount, false).await.ok()?;
+    let (_, back) = cost::priced(core, cx, group, &Wallet::compare(), amount, super::costs::Live { core, src: None }.shared(&cx.dir)).await.ok()?;
     Some(sum - paid - cost::full(core, cx, &back).await?)
 }

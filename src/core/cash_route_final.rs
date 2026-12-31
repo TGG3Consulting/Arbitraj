@@ -80,7 +80,7 @@ impl Source for Final<'_> {
         if sell || !self.routes.iter().any(Route::on_wallet) {
             return self.live.quote(self.asks(d, sell), sell, qty).await;
         }
-        let swap = Box::pin(cost::warm(self.live.core, self.cx, self.routes, &self.wallet, qty));
+        let swap = Box::pin(cost::warm(self.live.core, self.cx, self.routes, &self.wallet, qty, self.live.shared(d)));
         tokio::join!(self.live.quote(d, sell, qty), swap).0
     }
 

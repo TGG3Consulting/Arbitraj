@@ -10,13 +10,16 @@
 //!   минимумы и с выручкой по худшей цене (`worst` — её доля от обычной).
 //! - Маршрутов несколько — самый дешёвый на эту сумму по полной цене: газ и комиссия третьей монетой переводятся в D теми же курсами, что расчёт (convert.rs).
 //! - Маршрут без обменов в валюте сети — те же функции и формулы costs_withdraw.rs: число то же, что без списка валют.
-//! - Докупка (`shared`) платит обмен на свою сумму; разность стоимости «вся группа − уже в группе» и минимумы на сумме группы — пакет П7.1.
+//! - Докупка (`shared`): деньги группы, которые едут этим же маршрутом (coin_group.rs coming), уйдут вместе с её деньгами. Обмен стоит ей разность «вся группа с ней − группа без неё»,
+//!   фиксированная комиссия вывода и газ обмена — ноль, минимумы — на сумме группы. Маршрут другой, чем у группы, — возврат свой, с полной ценой. Со своим возвратом
+//!   (решение 738) цена — как у отдельной сделки.
 //!
 //! Кто вызывает: costs_source.rs, tip_reprice_source.rs (ret), cash_route_final.rs (priced, warm), cash_return_way.rs (cheapest, swap_cost). От чего зависит: cash_route.rs, costs_withdraw.rs, ask.rs,
 //! dex_account.rs, dirctx.rs, convert.rs.
 //! Настройки: exec.top_up_own_return [биржа продажи].
 
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 use rust_decimal::Decimal;
 
@@ -28,9 +31,12 @@ use crate::notify::human::venue as name;
 use crate::settings::read::At;
 
 use super::cash_route::{How, Route, Routes, Swap};
+use super::ask::View;
+use super::deal_cash::Back;
 use super::deps::Deps;
 use super::dirctx::DirCtx;
 use super::engine::Core;
+use super::ride_quote::marginal;
 use super::size::Fail;
 
 /// Котировки обмена на кошельке одного расчёта: валюта → ответ на наибольший спрошенный объём.
@@ -41,6 +47,10 @@ pub(super) struct Wallet {
     wide: bool,
     /// Сравнение валют продажи на DEX: газ перевода с кошелька у всех один и тот же — не считается, площадка о нём не спрашивается.
     compare: bool,
+    /// Докупка: что вернётся раньше неё (coin_group.rs coming) — одно на весь расчёт.
+    group: OnceLock<Vec<(Option<Back>, Decimal)>>,
+    /// Котировки обмена на кошельке только для денег группы: валюта → ответ.
+    before: tokio::sync::Mutex<HashMap<String, Quote>>,
 }
 
 impl Wallet {
@@ -52,6 +62,18 @@ impl Wallet {
     /// Память сравнения валют продажи (cash_route_sale.rs). Ошибок нет.
     pub fn compare() -> Wallet {
         Wallet { compare: true, ..Default::default() }
+    }
+
+    /// Сколько выручки группы (в валюте сети) уйдёт этим же маршрутом. None — такой нет: возврат у сделки свой. Ошибок нет.
+    fn ahead(&self, core: &Core, t: Terms<'_>, r: &Route) -> Option<Decimal> {
+        let read = || {
+            let g = super::coin_ride::group_running(core, t.dir)?;
+            Some(super::coin_group::coming(core, &super::coin_key::CoinKey::of(&t.dir.asset), &g))
+        };
+        let all = self.group.get_or_init(|| read().unwrap_or_default());
+        let same = |b: &Option<Back>| b.as_ref().map_or_else(|| r.straight() && r.asset.ticker == t.quote[0], |b| *b == Back::of(r));
+        let mut mine = all.iter().filter(|(b, _)| same(b)).map(|x| x.1).peekable();
+        mine.peek().is_some().then(|| mine.sum())
     }
 }
 
@@ -92,6 +114,10 @@ struct Purse<'a> {
     wallet: &'a Wallet,
     sum: Decimal,
     low: Decimal,
+    /// Деньги группы, которые едут этим же маршрутом раньше: в той же валюте, что `sum`. Ноль — не докупка.
+    ahead: Decimal,
+    /// Докупка со своим возвратом (решение 738): цена — на её сумму, как если бы ехала одна; минимумы — на сумме группы.
+    apart: bool,
     lines: Vec<Line>,
 }
 
@@ -122,7 +148,7 @@ pub(super) async fn cheapest(core: &Core, d: &Direction, unit: &Unit, routes: &[
 pub(super) async fn swap_cost(core: &Core, d: &Direction, unit: &Unit, x: &Swap, sum: Decimal) -> Result<Option<Decimal>, Fail> {
     let (quote, cex) = ([unit.d().to_string()], exchanges(core));
     let t = Terms { dir: d, unit: Some(unit), quote: &quote, cex: &cex, cx: None };
-    let mut p = Purse { core, t, wallet: &Wallet::compare(), sum, low: sum, lines: vec![] };
+    let mut p = Purse { core, t, wallet: &Wallet::compare(), sum, low: sum, ahead: Decimal::ZERO, apart: false, lines: vec![] };
     p.swap(x).await?;
     Ok(total(core, t, &p.settled()).await)
 }
@@ -173,7 +199,7 @@ async fn total(core: &Core, cx: Terms<'_>, costs: &[Cost]) -> Option<Decimal> {
 
 /// Котировка обмена на кошельке — заранее, рядом с котировкой покупки: дальше расчёт берёт её из памяти. Объём — сверху: вся монета по лучшему покупателю.
 /// Принимает: количество монеты на бирже покупки. Ошибок нет: не вышло — цену спросит сам расчёт и назовёт причину.
-pub(super) async fn warm(core: &Core, cx: &DirCtx, routes: &[Route], wallet: &Wallet, qty: Decimal) {
+pub(super) async fn warm(core: &Core, cx: &DirCtx, routes: &[Route], wallet: &Wallet, qty: Decimal, shared: bool) {
     let d = &cx.dir;
     let best = {
         let m = crate::market_rd!(core.inner.market);
@@ -182,7 +208,7 @@ pub(super) async fn warm(core: &Core, cx: &DirCtx, routes: &[Route], wallet: &Wa
     let (Some(best), Ok(qty)) = (best, cx.units_b_per_a.to_sell(qty)) else { return };
     let amount = Amount { sum: qty * best.get(), worst: Decimal::ONE };
     for r in routes.iter().filter(|r| r.on_wallet()) {
-        let _ = one(core, cx.into(), r, wallet, amount, false).await;
+        let _ = one(core, cx.into(), r, wallet, amount, shared).await;
     }
 }
 
@@ -190,7 +216,11 @@ pub(super) async fn warm(core: &Core, cx: &DirCtx, routes: &[Route], wallet: &Wa
 async fn one(core: &Core, cx: Terms<'_>, r: &Route, wallet: &Wallet, amount: Amount, shared: bool) -> Result<Vec<Cost>, Fail> {
     let deps = &core.inner.deps;
     let from = &cx.dir.sell_on;
-    let mut p = Purse { core, t: cx, wallet, sum: amount.sum, low: amount.sum * amount.worst, lines: vec![] };
+    // Общий возврат — только с теми, кто едет этим же маршрутом (coin_group.rs Way): остальные ничего за докупку не платят.
+    let ahead = if shared { wallet.ahead(core, cx, r) } else { None };
+    let shared = ahead.is_some();
+    let apart = shared && own_return(deps, from);
+    let mut p = Purse { core, t: cx, wallet, sum: amount.sum, low: amount.sum * amount.worst, ahead: ahead.unwrap_or_default(), apart, lines: vec![] };
     if r.out.is_none() {
         // С кошелька DEX — газ перевода, прежняя цена; у докупки его заплатила первая сделка группы.
         let costs = match (shared, cx.cx.filter(|_| !wallet.compare)) {
@@ -202,20 +232,24 @@ async fn one(core: &Core, cx: Terms<'_>, r: &Route, wallet: &Wallet, amount: Amo
         if !r.sold.is_base() {
             // Монету продали за саму R: выручка в D → в неё, по той же K, что перевела котировку.
             let k = p.k(from, &r.asset.ticker)?;
-            (p.sum, p.low) = (p.sum / k, p.low / k);
+            p.over(k);
         }
     } else {
         // Выручка в D → в валюту пары продажи: по той же K, что перевела котировку.
         let k = p.k(from, r.before.as_ref().map_or(&r.asset.ticker, |x| &x.give))?;
-        (p.sum, p.low) = (p.sum / k, p.low / k);
+        p.over(k);
     }
     if let Some(x) = &r.before {
         p.swap(x).await?;
     }
     if let Some(i) = &r.out {
         let k = p.k(from, &r.asset.ticker)?;
-        let fee = if shared { shared_fee(deps, i, p.sum)? } else { super::costs_withdraw::cex_return_fee(i, p.sum)?.amount };
-        // Докупка минимум вывода не сверяет: деньги группы уходят вместе.
+        let fee = if shared { shared_fee(i, p.sum, apart)? } else { super::costs_withdraw::cex_return_fee(i, p.sum)?.amount };
+        // Деньги группы уходят вместе: минимум вывода — на её сумме, а выше наибольшего она уйдёт кусками.
+        if shared && let Err(e @ Fail::TooSmall(_)) = super::costs_withdraw::cex_return_fee(i, p.ahead + p.low) {
+            return Err(e);
+        }
+        p.ahead -= i.fee_for(p.ahead).unwrap_or_default().min(p.ahead);
         p.low -= if shared || p.low == p.sum { fee } else { super::costs_withdraw::cex_return_fee(i, p.low)?.amount };
         p.sum -= fee;
         p.paid(Cost::new(CostKind::WithdrawFee, fee * k, cx.quote[0].clone(), false));
@@ -224,8 +258,9 @@ async fn one(core: &Core, cx: Terms<'_>, r: &Route, wallet: &Wallet, amount: Amo
             p.turned(CostKind::UsdtReturn, p.sum * (k - p.k(&to.venue, &r.asset.ticker)?));
         }
     }
-    if let Some(min) = r.into.as_ref().and_then(|i| i.deposit_min).filter(|min| !shared && p.low < *min) {
-        let t = format!("возврат {} {} на {} меньше минимального депозита {min}", p.low.round_dp(4), r.asset.ticker, name(&cx.dir.buy_on.0));
+    let come = p.ahead + p.low;
+    if let Some(min) = r.into.as_ref().and_then(|i| i.deposit_min).filter(|min| come < *min) {
+        let t = format!("возврат {} {} на {} меньше минимального депозита {min}", come.round_dp(4), r.asset.ticker, name(&cx.dir.buy_on.0));
         return Err(Fail::TooSmall(t));
     }
     if let Some(x) = &r.after {
@@ -234,15 +269,18 @@ async fn one(core: &Core, cx: Terms<'_>, r: &Route, wallet: &Wallet, amount: Amo
     Ok(p.settled())
 }
 
-/// Комиссия вывода у докупки, как costs_withdraw.rs top_up_return: своя доля, а со своим возвратом (решение 738) — вся. Минимум вывода проверяется на общем
-/// возврате группы. Ошибки: Stop — комиссия неизвестна.
-fn shared_fee(deps: &Deps, i: &CoinNetworkInfo, sum: Decimal) -> Result<Decimal, Fail> {
+/// Считать ли возврат докупки своим (решение 738): настройка биржи продажи. Ошибок нет.
+fn own_return(deps: &Deps, from: &VenueId) -> bool {
+    let at = At { venue: Some(&from.0), coin: None };
+    deps.settings.flag("exec.top_up_own_return", at).unwrap_or(false)
+}
+
+/// Комиссия вывода у докупки, как costs_withdraw.rs top_up_return: своя доля, а со своим возвратом (решение 738) — вся. Ошибки: Stop — комиссия неизвестна.
+fn shared_fee(i: &CoinNetworkInfo, sum: Decimal, apart: bool) -> Result<Decimal, Fail> {
     let sum = sum.max(Decimal::ZERO);
     let unknown = || Fail::Stop(format!("{}: комиссия вывода {} в сети {} неизвестна", i.venue.0, i.asset.ticker, i.network));
     let all = i.fee_for(sum).ok_or_else(unknown)?;
-    let at = At { venue: Some(&i.venue.0), coin: None };
-    let own = deps.settings.flag("exec.top_up_own_return", at).unwrap_or(false);
-    Ok(if own { all } else { i.withdraw_fee_pct.unwrap_or_default() * sum })
+    Ok(if apart { all } else { i.withdraw_fee_pct.unwrap_or_default() * sum })
 }
 
 /// Комиссия ответа, взятая этой валютой. Ошибок нет.
@@ -312,18 +350,32 @@ impl Purse<'_> {
         k.map(|x| x.unwrap_or(Decimal::ONE)).map_err(|no| Fail::Stop(no.to_string()))
     }
 
-    /// Обмен всей суммы: остаток меньше шага дальше не едет, но и не потерян. Ошибки: как у ret.
+    /// Из валюты сети — в валюту с курсом `k`. Ошибок нет.
+    fn over(&mut self, k: Decimal) {
+        (self.sum, self.low, self.ahead) = (self.sum / k, self.low / k, self.ahead / k);
+    }
+
+    /// Чей объём уйдёт в стакан раньше: деньги группы, а со своим возвратом — ничей. Ошибок нет.
+    fn first(&self) -> Decimal {
+        if self.apart { Decimal::ZERO } else { self.ahead }
+    }
+
+    /// Обмен всей суммы: остаток меньше шага дальше не едет, но и не потерян. Докупка платит разность «вся группа с ней − группа без неё». Ошибки: как у ret.
     async fn swap(&mut self, x: &Swap) -> Result<(), Fail> {
-        let (kind, got, rest) = match &x.how {
+        let (kind, got, rest, group) = match &x.how {
             How::Pair { base, cash, buy, rules } => {
-                let (got, rest) = self.on_pair(x, (base, cash, *buy), rules).await?;
-                (CostKind::SwapCex, got, rest)
+                let (got, rest, group) = self.on_pair(x, (base, cash, *buy), rules).await?;
+                (CostKind::SwapCex, got, rest, group)
             }
-            How::Wallet(asset) => (CostKind::SwapDex, self.on_wallet(x, asset).await?, Decimal::ZERO),
+            How::Wallet(asset) => {
+                let (got, group) = self.on_wallet(x, asset).await?;
+                (CostKind::SwapDex, got, Decimal::ZERO, group)
+            }
         };
         let lost = (self.sum - rest) * self.k(&x.at, &x.give)? - got * self.k(&x.at, &x.take)?;
         self.turned(kind, lost);
         self.low = if self.low == self.sum { got } else { got * self.low / self.sum };
+        self.ahead = if self.apart { (self.ahead * got).checked_div(self.sum).unwrap_or_default() } else { group };
         self.sum = got;
         Ok(())
     }
@@ -336,71 +388,80 @@ impl Purse<'_> {
         (cap * sell).checked_div(buy)?.checked_div(self.k(&d.sell_on, give).ok()?)
     }
 
-    /// Обмен на кошельке DEX за валюту сети: сколько получим. Газ и прочее, чего нет в цене, — своими строками. Ошибки: как у ret.
-    async fn on_wallet(&mut self, x: &Swap, asset: &Asset) -> Result<Decimal, Fail> {
+    /// Обмен на кошельке DEX за валюту сети: сколько получим мы и сколько — группа до нас. Газ и прочее, чего нет в цене, — своими строками. Ошибки: как у ret.
+    async fn on_wallet(&mut self, x: &Swap, asset: &Asset) -> Result<(Decimal, Decimal), Fail> {
+        let off = self.first();
+        let all = off + self.sum;
         let mut seen = self.wallet.seen.lock().await;
-        if seen.get(&asset.ticker).is_none_or(|q| q.qty < self.sum) {
+        let mut before = self.wallet.before.lock().await;
+        let short = seen.get(&asset.ticker).is_none_or(|q| q.qty < all);
+        if short || (off > Decimal::ZERO && !before.contains_key(&asset.ticker)) {
             let venue = super::dex_account::venue_dir(&self.core.inner.deps, self.t.dir, &x.at).await?;
             // Снимок узел не ждёт: разрешения кошелька на эту валюту читаются в общую память фоном, нет их — газ approve считается нужным.
             let door = super::ask::Ask::of_coin(venue.as_ref(), asset.clone(), &Cash::Base, None);
             let view = told(x, crate::gateway::quote_stage::memory_only(door.view(Side::Sell)).await)?;
-            let top = self.top(&x.give).filter(|top| self.wallet.wide && *top > self.sum);
-            let wide = match top {
-                Some(top) => view.price_own(top).await.ok(),
-                None => None,
-            };
-            // На верхний объём у пулов пути нет — цена этого.
-            let q = match wide.filter(|q| q.fillable_qty >= self.sum) {
-                Some(q) => q,
-                None => told(x, view.price_own(self.sum).await)?,
-            };
-            seen.insert(asset.ticker.clone(), q);
+            if short {
+                let top = self.top(&x.give).map(|top| off + top).filter(|top| self.wallet.wide && *top > all);
+                let wide = match top {
+                    Some(top) => view.price_own(top).await.ok(),
+                    None => None,
+                };
+                // На верхний объём у пулов пути нет — цена этого.
+                let q = match wide.filter(|q| q.fillable_qty >= all) {
+                    Some(q) => q,
+                    None => told(x, view.price_own(all).await)?,
+                };
+                seen.insert(asset.ticker.clone(), q);
+            }
+            if off > Decimal::ZERO {
+                before.insert(asset.ticker.clone(), told(x, view.price_own(off).await)?);
+            }
         }
         let q = &seen[&asset.ticker];
-        deep(x, q, self.sum)?;
-        let (got, more) = (self.sum * q.avg_price, q.costs.iter().filter(|c| !c.in_price).cloned().collect::<Vec<_>>());
-        drop(seen);
+        deep(x, q, all)?;
+        let Some(first) = before.get(&asset.ticker).filter(|_| off > Decimal::ZERO) else {
+            let (got, more) = (self.sum * q.avg_price, q.costs.iter().filter(|c| !c.in_price).cloned().collect::<Vec<_>>());
+            drop((seen, before));
+            more.into_iter().for_each(|c| self.paid(c));
+            return Ok((got, Decimal::ZERO));
+        };
+        // Наша цена — та, что останется после денег группы; газ обмена у группы один, его заплатила первая сделка.
+        let ours = marginal(q, first, q.qty - first.qty, first.qty).avg_price;
+        let paid = |c: &Cost| first.costs.iter().filter(|x| x.kind == c.kind && x.asset == c.asset && !x.in_price).map(|x| x.amount).sum::<Decimal>();
+        let more: Vec<Cost> = q.costs.iter().filter(|c| !c.in_price).map(|c| Cost { amount: c.amount - paid(c), ..c.clone() }).filter(|c| c.amount > Decimal::ZERO).collect();
+        let got = (self.sum * ours, off * first.avg_price);
+        drop((seen, before));
         more.into_iter().for_each(|c| self.paid(c));
         Ok(got)
     }
 
-    /// Обмен парой биржи по снимку её стакана. Возвращает: получено нетто, остаток отдаваемой валюты. Ошибки: как у ret.
-    async fn on_pair(&mut self, x: &Swap, pair: (&str, &Cash, bool), rules: &SpotPairState) -> Result<(Decimal, Decimal), Fail> {
-        let (base, cash, buy) = pair;
+    /// Обмен парой биржи по снимку её стакана. Возвращает: получено нетто, остаток отдаваемой валюты, сколько получит группа до нас. Ошибки: как у ret.
+    async fn on_pair(&mut self, x: &Swap, (base, cash, buy): (&str, &Cash, bool), rules: &SpotPairState) -> Result<(Decimal, Decimal, Decimal), Fail> {
         let gw = told(x, self.core.inner.deps.gw.get(&x.at).await)?;
         let on = Asset { chain: None, ticker: base.to_string(), contract: None };
         let side = if buy { Side::Buy } else { Side::Sell };
         let view = told(x, super::ask::Ask::of_coin(gw.as_ref(), on, cash, None).view(side).await)?;
-        let floor = |q: Decimal| ((q / rules.step_size).floor() * rules.step_size).normalize();
-        let mut qty = floor(self.sum);
-        if buy {
-            // Сколько базовой купим на всю сумму с комиссией: цена и ставка — из ответа на близкий объём.
-            let probe = told(x, view.price_own(qty.max(rules.step_size)).await)?;
-            let paid = probe.fillable_qty * probe.avg_price;
-            if paid <= Decimal::ZERO {
-                return Err(Fail::Stop(format!("{}: цены нет", what(x))));
-            }
-            qty = floor(self.sum / (probe.avg_price * (Decimal::ONE + fee_in(&probe, &x.give) / paid)));
+        let off = self.first();
+        // Доля обмена, которая останется по худшей цене продажи монеты: минимумы ордера должна пройти и она — вместе с деньгами группы.
+        let (least, all) = (self.ahead + self.low, off + self.sum);
+        let part = if least == all { Decimal::ONE } else { least.checked_div(all).unwrap_or(Decimal::ONE) };
+        let small = |qty: Decimal| qty <= Decimal::ZERO || rules.min_qty.is_some_and(|min| qty * part < min);
+        let whole = match filled(x, &view, buy, rules, all, small).await? {
+            Ok(q) => q,
+            Err(qty) => return Err(Fail::TooSmall(format!("{}: {qty} {base} меньше минимума ордера", what(x)))),
+        };
+        deep(x, &whole, whole.qty)?;
+        if let Some(min) = rules.min_notional.filter(|min| whole.qty * whole.avg_price * part < *min) {
+            return Err(Fail::TooSmall(format!("{}: сумма {} меньше минимума ордера {min}", what(x), (whole.qty * whole.avg_price * part).round_dp(4))));
         }
-        // Доля обмена, которая останется по худшей цене продажи монеты: минимумы ордера должна пройти и она.
-        let part = if self.low == self.sum { Decimal::ONE } else { self.low / self.sum };
-        if qty <= Decimal::ZERO || rules.min_qty.is_some_and(|min| qty * part < min) {
-            return Err(Fail::TooSmall(format!("{}: {qty} {base} меньше минимума ордера", what(x))));
-        }
-        let mut q = told(x, view.price_own(qty).await)?;
-        let spent = |q: &Quote, qty: Decimal| if buy { qty * q.avg_price + fee_in(q, &x.give) } else { qty + fee_in(q, &x.give) };
-        // На полном объёме цена могла стать хуже: сверх денег сделки не меняем.
-        while spent(&q, qty) > self.sum && qty > rules.step_size {
-            qty = floor(qty * self.sum / spent(&q, qty)).min(qty - rules.step_size);
-            q = told(x, view.price_own(qty).await)?;
-        }
-        deep(x, &q, qty)?;
-        let paid = qty * q.avg_price;
-        if let Some(min) = rules.min_notional.filter(|min| paid * part < *min) {
-            return Err(Fail::TooSmall(format!("{}: сумма {} меньше минимума ордера {min}", what(x), (paid * part).round_dp(4))));
-        }
+        let first = match off > Decimal::ZERO {
+            true => filled(x, &view, buy, rules, off, |qty| qty <= Decimal::ZERO).await?.ok(),
+            false => None,
+        };
+        // Докупка: наша часть — после денег группы.
+        let q = first.as_ref().map_or_else(|| whole.clone(), |a| marginal(&whole, a, whole.qty - a.qty, a.qty));
         let over = |max: Option<Decimal>, x: Decimal| max.is_some_and(|max| !max.is_zero() && x > max);
-        if over(rules.max_qty, qty) || over(rules.max_notional, paid) {
+        if over(rules.max_qty, q.qty) || over(rules.max_notional, q.qty * q.avg_price) {
             return Err(Fail::TooLarge(format!("{}: больше наибольшего ордера", what(x))));
         }
         // Комиссия монетой скидки названа суммой в валюте пары, третьей монетой — в ней самой: своей строкой, цену найдёт convert.rs.
@@ -413,7 +474,40 @@ impl Purse<'_> {
             }
             self.paid(c);
         }
-        let got = if buy { qty } else { paid } - fee_in(&q, &x.take);
-        Ok((got, self.sum - spent(&q, qty)))
+        let got = |q: &Quote| (if buy { q.qty } else { q.qty * q.avg_price }) - fee_in(q, &x.take);
+        // Деньги группы меньше шага: обменяет их только вместе с нашими — остаток у всех один.
+        let rest = off + self.sum - spent(x, buy, &whole) - first.as_ref().map_or(off, |a| off - spent(x, buy, a));
+        Ok((got(&q), rest, first.as_ref().map(got).unwrap_or_default()))
     }
+}
+
+/// Сколько отдаваемой валюты уйдёт на ордер. Ошибок нет.
+fn spent(x: &Swap, buy: bool, q: &Quote) -> Decimal {
+    let sum = if buy { q.qty * q.avg_price } else { q.qty };
+    sum + fee_in(q, &x.give)
+}
+
+/// Котировка обмена `sum` отдаваемой валюты по снимку пары: количество — базовой, по шагу и не дороже суммы. Возвращает: Err(количество) — оно мало (`small`). Ошибки: как у ret.
+async fn filled(x: &Swap, view: &View, buy: bool, rules: &SpotPairState, sum: Decimal, small: impl Fn(Decimal) -> bool) -> Result<Result<Quote, Decimal>, Fail> {
+    let floor = |q: Decimal| ((q / rules.step_size).floor() * rules.step_size).normalize();
+    let mut qty = floor(sum);
+    if buy {
+        // Сколько базовой купим на всю сумму с комиссией: цена и ставка — из ответа на близкий объём.
+        let probe = told(x, view.price_own(qty.max(rules.step_size)).await)?;
+        let paid = probe.fillable_qty * probe.avg_price;
+        if paid <= Decimal::ZERO {
+            return Err(Fail::Stop(format!("{}: цены нет", what(x))));
+        }
+        qty = floor(sum / (probe.avg_price * (Decimal::ONE + fee_in(&probe, &x.give) / paid)));
+    }
+    if small(qty) {
+        return Ok(Err(qty));
+    }
+    let mut q = told(x, view.price_own(qty).await)?;
+    // На полном объёме цена могла стать хуже: сверх денег сделки не меняем.
+    while spent(x, buy, &q) > sum && qty > rules.step_size {
+        qty = floor(qty * sum / spent(x, buy, &q)).min(qty - rules.step_size);
+        q = told(x, view.price_own(qty).await)?;
+    }
+    Ok(Ok(Quote { qty, ..q }))
 }

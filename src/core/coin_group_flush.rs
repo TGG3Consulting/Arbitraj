@@ -18,7 +18,7 @@
 //! дважды и ничего не теряется); после всех — у носителя «не вернулись» на всю сумму (или на остаток кусков), у
 //! остальных возврата нет («Перегнать» по сделке с общим возвратом — отказ, manual_cash.rs retry_block).
 //! Кто вызывает: coin_group.rs (after_close, spawn_if_last).
-//! От чего зависит: coin_group.rs (Part), deal_group.rs, cash_return_deal.rs (start_parts), group_notice.rs,
+//! От чего зависит: coin_group.rs (Part), deal_group.rs, cash_return_deal.rs (start_shares), group_notice.rs,
 //! deal_closed.rs, ledger.rs (save_now), cash_return.rs (USDT площадки), transfers.rs (сеть вывода), dirctx_venue.rs
 //! (запись справочника сетей), engine.rs.
 //! Настройки: через cash_return.rs и transfers.rs (venue.quote_asset, venue.bsc_network).
@@ -27,6 +27,8 @@ use rust_decimal::Decimal;
 
 use crate::core::types::VenueId;
 
+use super::cash_return_parts::Spot;
+use super::cash_return_split::Share;
 use super::coin_group::Part;
 use super::deal::Deal;
 use super::deal_group::GroupSum;
@@ -105,20 +107,22 @@ fn share(d: &mut Deal, bearer: &str, cur: &str) {
 
 /// Носитель общего возврата: группа, часть «идёт» (или «не вернулись») и новые строки рабочей копии — в запись учёта.
 /// Принимает: запись учёта (под замком), рабочую копию, сколько строк было у неё в начале, площадку части, остальных, был
-/// ли общий возврат раньше. Ошибок нет.
-fn bear(d: &mut Deal, work: &Deal, had: usize, from: &VenueId, others: &[&Part], was: bool) {
+/// ли общий возврат раньше и один ли вывод у группы (split); booked — выручка остальных по их K (решение 770). Ошибок нет.
+fn bear(d: &mut Deal, work: &Deal, had: usize, from: &VenueId, (others, booked): (&[&Part], Option<Decimal>), (was, split): (bool, bool)) {
     let part = super::cash_return_parts::part(work, &super::cash_return_parts::Spot::from(from));
     if let Some(x) = d.group.as_mut() {
         x.wait = None;
         x.shared_in = None;
-        x.left = was;
+        (x.left, x.split) = (was, split);
         if !others.is_empty() {
             x.sum = Some(GroupSum {
                 deals: others.iter().map(|p| p.deal.clone()).collect(),
                 others: others.iter().filter_map(|p| p.result).sum(),
                 usdt: others.iter().map(|p| p.amount).sum(),
-                cur: part.and_then(|p| p.cur()).map(str::to_string),
+                // Валюта самой выручки: часть с обменом подписана уже получаемой.
+                cur: others[0].way.cur().or_else(|| part.and_then(|p| p.cur())).map(str::to_string),
             });
+            x.booked = booked;
         }
     }
     if let Some(p) = part {
@@ -138,9 +142,32 @@ fn bear(d: &mut Deal, work: &Deal, had: usize, from: &VenueId, others: &[&Part],
     super::group_notice::mark(d);
 }
 
-/// Что делает: общий возврат частей одним перегоном (порядок — в шапке). Принимает: ядро, группу, части, был ли flush
-/// раньше (тогда это сделка, закрывшаяся после общего возврата, — «была частью группы», свой возврат). Ошибок нет.
+/// Во сколько в валюте сети выручка остальных записана по их K. None — столько же, сколько по K носителя, снимка валют нет или K нет: поправки не будет. Ошибок нет.
+fn booked(core: &Core, lead: &Deal, others: &[&Part]) -> Option<Decimal> {
+    let first = others.first().filter(|_| lead.cash.is_some())?;
+    let value = |d: &Deal, sum: Decimal| super::deal_cash::value_in(d, &first.from, first.way.cur(), sum).ok();
+    let theirs = {
+        let deals = lk(&core.inner.deals);
+        others.iter().map(|p| value(deals.get(&p.deal)?, p.amount)).sum::<Option<Decimal>>()?
+    };
+    (value(lead, others.iter().map(|p| p.amount).sum())? != theirs).then_some(theirs)
+}
+
+/// Что делает: общий возврат группы. Решение 770: разные валюты и разные маршруты одной суммой не вернуть — на каждый путь (coin_group.rs Way) свой возврат: свой носитель,
+/// вывод, комиссия и куски. Без списка валют путь один. Принимает: ядро, группу, части, был ли flush раньше. Ошибок нет.
 pub(super) async fn flush(core: &Core, g: &str, parts: Vec<Part>, was: bool) {
+    let split = parts.iter().any(|p| p.way != parts[0].way);
+    let mut left = parts;
+    while let Some(way) = left.first().map(|p| p.way.clone()) {
+        let (mine, rest): (Vec<Part>, Vec<Part>) = left.into_iter().partition(|p| p.way == way);
+        left = rest;
+        Box::pin(one(core, g, mine, (was, split))).await;
+    }
+}
+
+/// Что делает: общий возврат частей одного пути одним перегоном (порядок — в шапке). Принимает: ядро, группу, части, был ли flush
+/// раньше (тогда это сделка, закрывшаяся после общего возврата, — «была частью группы», свой возврат) и несколько ли выводов у группы. Ошибок нет.
+async fn one(core: &Core, g: &str, parts: Vec<Part>, (was, split): (bool, bool)) {
     let Some(bearer) = super::deal_closed_group::bearer(g, &parts).cloned() else { return };
     let others: Vec<&Part> = parts.iter().filter(|p| p.deal != bearer.deal).collect();
     let total: Decimal = parts.iter().map(|p| p.amount).sum();
@@ -148,7 +175,8 @@ pub(super) async fn flush(core: &Core, g: &str, parts: Vec<Part>, was: bool) {
     let lead = lk(&core.inner.deals).get(&bearer.deal).cloned();
     let Some(mut lead) = lead else { return };
     // Решения 530, 770: подписи возврата — валюта денег сделки на площадке возврата.
-    let cur = super::net_cash::label_deal(core, &lead, &bearer.from);
+    let cur = bearer.way.cur().map_or_else(|| super::net_cash::label_deal(core, &lead, &bearer.from), str::to_string);
+    let booked = booked(core, &lead, &others);
     let had = lead.timeline.len();
     let why = if was {
         format!("была частью группы {g}, общий возврат группы ушёл раньше — свой возврат")
@@ -161,19 +189,20 @@ pub(super) async fn flush(core: &Core, g: &str, parts: Vec<Part>, was: bool) {
     };
     lead.note(format!("{why} (решение 394)"));
     let net = super::cex_net::of_deal(&core.inner.deps.settings, &lead).cloned();
-    let mut jobs = Box::pin(super::cash_return_deal::start_parts(
+    let lot = Share { from: Spot::from(&bearer.from), amount: total, cur: bearer.way.cur().map(str::to_string) };
+    let mut jobs = Box::pin(super::cash_return_deal::start_shares(
         core,
         &mut lead,
-        vec![(bearer.from.clone(), total)],
+        vec![lot],
         &others.iter().map(|p| p.deal.clone()).collect::<Vec<_>>(),
     ))
     .await;
     // Решение 770: максимум вывода — той валюты, которой подписана часть.
     let cargo = super::cash_return::Cargo { own: super::cex_net::Own::Coin(net.as_ref()), cur: jobs.first().and_then(|j| j.cur.as_deref()) };
-    let (max, split) = return_parts(core, &bearer.from, &lead.direction.buy_on, total, cargo);
+    let (max, lots) = return_parts(core, &bearer.from, &lead.direction.buy_on, total, cargo);
     // Ревью 3, Б1: выше максимума вывода — куски по очереди в ОДНОЙ задаче и одной части учёта (cash_return_pieces.rs).
     // Решение 770: сначала обмен — кусками поедет полученное (cash_return_unasked.rs).
-    if split.len() > 1
+    if lots.len() > 1
         && let Some(j) = jobs.first_mut().filter(|j| j.first == super::cash_return_job::First::Nothing)
     {
         lead.note(format!(
@@ -181,14 +210,14 @@ pub(super) async fn flush(core: &Core, g: &str, parts: Vec<Part>, was: bool) {
             cur,
             max.unwrap_or_default(),
             bearer.from.0,
-            split.len(),
-            split
+            lots.len(),
+            lots
                 .iter()
                 .map(|(_, a)| a.to_string())
                 .collect::<Vec<_>>()
                 .join(" + ")
         ));
-        j.pieces = split.into_iter().map(|(_, a)| a).collect();
+        j.pieces = lots.into_iter().map(|(_, a)| a).collect();
     }
     // Решение 489 (ревью 4): носитель и остальные — в учёт памяти одним захватом замка: читатели ожиданий и частей
     // (резерв возвратов cash_return_hold.rs, просадка drawdown_pending.rs, держатель сети net_hold.rs) видят либо всё до
@@ -196,7 +225,7 @@ pub(super) async fn flush(core: &Core, g: &str, parts: Vec<Part>, was: bool) {
     let (lead, notice, total_msg) = {
         let mut deals = lk(&core.inner.deals);
         let Some(d) = deals.get_mut(&bearer.deal) else { return };
-        bear(d, &lead, had, &bearer.from, &others, was);
+        bear(d, &lead, had, &bearer.from, (&others, booked), (was, split));
         // Перегон не начат (страховка «не вернулись») — отложенные уведомления носителя уходят сразу.
         let (notice, total_msg) = if jobs.is_empty() {
             (super::deal_closed::take_ready(d), super::group_notice::take(d))

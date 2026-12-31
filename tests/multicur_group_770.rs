@@ -118,6 +118,10 @@ fn flush_refuses_mixed() {
         for (cur, sum) in [("USDT", "60"), ("USDC", "50")] {
             assert_eq!(held(&core, &v("mexc"), None, cur).amount, d(sum), "{cur}");
         }
+        // c1 возврата не ждёт: он не её. Носители — a1 и, у USDC, b1 — скажут о закрытии вместе с затратами своего возврата, не раньше.
+        let silent = |id: &str| of(&core, id).closed_notice.is_none();
+        until("сообщение c1", &core, || silent("c1")).await;
+        assert_eq!((silent("a1"), silent("b1")), (false, false));
         go(&core);
         until("вернулись", &core, || back(&core, "a1") && back(&core, "b1")).await;
         assert_eq!(sent(&tills), [row("a1u", "USDT", "60"), row("b1u", "USDC", "50")]);
@@ -201,6 +205,12 @@ fn group_result_with_moved_rate() {
             assert_eq!(return_line(&a).unwrap(), "−10.00 USDT (курсы других сделок группы −10.00 USDT) — в факте", "{how}");
             let told: Vec<_> = a.timeline.iter().filter(|(_, t)| t.starts_with("Общий возврат группы: ")).map(|x| x.1.as_str()).collect();
             assert_eq!(told, ["Общий возврат группы: выручка сделок b1 записана по их курсам на 60.00 USDT, по курсу этой сделки она — 50.00 USDT: разница 10.00 USDT — в затраты этой сделки"], "{how}");
+            // Бот перезапущен после возврата: затраты считаются снова, но поправка вошла один раз, и сказано о ней один раз.
+            let line = told[0].to_string();
+            until("записано", &core, || of(&core, "a1").closed_notice.is_none()).await;
+            let again = of(&restart(core, [&mexc, &bingx], &tills).await, "a1");
+            assert_eq!((again.return_cost_usd, again.result_usd), (Some(d("10")), Some(d("39"))), "{how}");
+            assert_eq!(again.timeline.iter().filter(|(_, t)| *t == line).count(), 1, "{how}");
         }
     });
 }

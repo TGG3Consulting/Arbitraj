@@ -42,14 +42,6 @@ pub fn model_tax(exp: &[(Decimal, Decimal)]) -> Option<Decimal> {
     (input > Decimal::ZERO).then(|| h - sum * h / input)
 }
 
-/// Подпись валюты, за которую шла продажа: расчётная монета площадки или другая валюта запроса (решение 770). Ошибок нет.
-pub fn sold_in(ctx: &Ctx, req: &TradeRequest) -> String {
-    match &req.cash {
-        crate::core::types::Cash::Token(x) => x.0.to_string(),
-        _ => super::super::place_label::quote(ctx),
-    }
-}
-
 /// Шлёт ядру замер выхода. Принимает: окружение, канал, запрос, по долям (ожидаемый выход, модельный налог %),
 /// границу по замеру (USDT), налог по событиям той же пробы (None — не измерен). Недостача
 /// зачисления (TradeRequest.remeasure.tax_seen_pct) сюда не идёт: она меряет налог ПЕРЕВОДА, а не продажи (SMARS — 10 % и
@@ -65,7 +57,7 @@ pub async fn report(
 ) {
     let model: Decimal = exp.iter().map(|(e, _)| *e).sum();
     if untaxed(ctx, &req.asset) {
-        let unit = sold_in(ctx, req);
+        let unit = super::super::place_label::quote(ctx);
         let r6 = |d: Decimal| d.round_dp(6).normalize();
         let gap = crate::core::exit_gap::gap_pct(model, real).unwrap_or_default();
         let text = format!(

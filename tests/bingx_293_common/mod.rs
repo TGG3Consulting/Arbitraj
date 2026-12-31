@@ -169,8 +169,8 @@ pub fn load_all(c: &Ctx) -> Symbols {
 
 /// Есть ли у пары монеты пределы количества — и в правилах ордера (get_for), и в состоянии для ядра (state_for).
 pub fn has_qty(s: &Symbols, c: &Ctx, a: &Asset) -> bool {
-    let r = s.get_for(c, a, &arb::core::types::Cash::Base).unwrap();
-    let p = s.state_for(&arb::core::types::Pair::for_test(a, arb::core::types::Cash::Base)).unwrap();
+    let r = s.get_for(c, a).unwrap();
+    let p = s.state_for(a).unwrap();
     assert_eq!((r.min_qty, r.max_qty), (p.min_qty, p.max_qty));
     r.min_qty.is_some() && r.max_qty.is_some()
 }

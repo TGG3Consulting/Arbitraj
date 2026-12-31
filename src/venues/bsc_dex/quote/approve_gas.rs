@@ -84,7 +84,7 @@ pub async fn details(
         let m=super::super::exec::flux_eth::Market::read(ctx,&e,ctx.dex_addr("dex.universal_router",e.family.id)?!=target)?;
         if target!=m.router{return Err(bad());}
         if token==m.wrapped{return Ok(None);}
-        let owner=signer::address(ctx)?; let now=block_time(q).await?;
+        let owner=signer::address(ctx)?; let (_,now)=q.heads.at(ctx).await?;
         if m.module {let current=q.allow.erc20(ctx,token,owner,target).await?;let n=approve::fork_known(ctx,token,target,current,amount)?.len();if n==0{return Ok(None);}return Ok(measured(q,&e.pool.reference,paid)?.map(|gas|(gas,n)));}
         let r=q.allow.read(ctx,token,owner,m.permit,m.router).await?;
         let count=approve::lacking(ctx,&r,(token,m.permit,m.router),amount,now)?.len();
@@ -159,7 +159,7 @@ pub async fn details(
         )
     };
     let wallet = signer::address(ctx)?;
-    let now = block_time(q).await?;
+    let (_, now) = q.heads.at(ctx).await?;
     // Разрешения — из памяти до транзакции кошелька (wallet/allow_cache.rs, решение 61), не с узла на каждый тик.
     let r = q.allow.read(ctx, token, wallet, permit2, ur).await?;
     let approvals = approve::lacking(ctx, &r, (token, permit2, ur), amount, now)?;
@@ -167,14 +167,6 @@ pub async fn details(
         return Ok(None);
     }
     Ok(measured(q, &e.pool.reference, paid)?.map(|u| (u, approvals.len())))
-}
-
-/// Время блока для срока разрешений, секунды; у снимка «без узла» (решение 770) — часы сервера: узел не ждём. Ошибки: узел.
-pub(super) async fn block_time(q: &Quoting) -> GatewayResult<u64> {
-    if q.allow.is_quiet() {
-        return Ok(chrono::Utc::now().timestamp().unsigned_abs());
-    }
-    q.heads.at(&q.ctx).await.map(|(_, now)| now)
 }
 
 /// Газ разрешений, измеренный пробным обменом в пуле (сторона покупки или продажи). Ошибки: CoinNotChecked — не измерен.

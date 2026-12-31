@@ -50,7 +50,7 @@ fn the_button_sells_the_top_then_the_tail_by_market() {
         assert_eq!((all.len(), all[3].0, all[3].1), (4, true, d(LEFT)), "{t:#?}");
         let x = s.saved(ID);
         assert_eq!((x.step, x.sells[0].filled_qty), (Step::Closed, d(TOP)), "{t:#?}");
-        assert_eq!((x.sells[0].request.qty, x.sells[0].request.worst_price.get()), (d(Q), d(JUNK)), "запрос ядра — исходный");
+        assert_eq!((x.sells[0].request.qty, x.sells[0].request.worst_price), (d(Q), d(JUNK)), "запрос ядра — исходный");
         whole(&x, Q);
     });
 }
@@ -172,7 +172,7 @@ fn the_balance_sale_names_the_rest() {
         s.replies(&[Reply::Refuse("price")]);
         let gw = s.core.inner.deps.gw.get(&v("bingx")).await.unwrap();
         let mut req = deal(ID, Q, "960").buy.unwrap().request;
-        (req.venue, req.side, req.worst_price) = (v("bingx"), arb::core::types::Side::Sell, arb::core::types::OwnPx::for_test(d(JUNK)));
+        (req.venue, req.side, req.worst_price) = (v("bingx"), arb::core::types::Side::Sell, d(JUNK));
         let r = Venue::trade(gw.as_ref(), req).await.unwrap();
         let text = arb::core::balance_sell_report::sold_text(&r, d(Q), "USDT", None);
         let hu = arb::notify::human::qty;

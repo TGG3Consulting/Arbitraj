@@ -60,7 +60,7 @@ fn a_reply_older_than_our_order_is_dropped() {
                 tokio::task::yield_now().await;
             }
             let q = d("5000000000");
-            let sold = trade_ops::trade(&s.core, "751-OTHER", &v("bingx"), &asset(), &arb::core::types::Cash::Base, Side::Sell, q, None, d("0.00000004"), None, None, None).await;
+            let sold = trade_ops::trade(&s.core, "751-OTHER", &v("bingx"), &asset(), Side::Sell, q, None, d("0.00000004"), None, None, None).await;
             assert_eq!(sold.unwrap().filled_qty, q);
             deep.hold.store(false, Ordering::SeqCst);
             deep.go.notify_one();

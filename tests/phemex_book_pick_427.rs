@@ -47,7 +47,6 @@ fn book(lb: &local_book::LocalBook) -> OrderBook {
         asks,
         exchange_time: None,
         received_at: chrono::Utc::now(),
-        cash: arb::core::types::Cash::Base,
     }
 }
 
@@ -75,47 +74,47 @@ fn snapshot_same_sequence_is_verified() {
 #[test]
 fn reserve_takes_over_and_never_older() {
     let alive = Arc::new(AtomicI64::new(0));
-    let pick = Pick::new([&arb::core::types::Pair::for_test_coin("BTC")], true);
+    let pick = Pick::new(&["BTC".to_string()], true);
     let mut main = local_book::LocalBook::default();
     let mut res = local_book::LocalBook::default();
     main.apply(&frame(SNAP), false);
     res.apply(&frame(SNAP), false);
-    let (g, _) = pick.frame(Role::Main, &arb::core::types::Pair::for_test_coin("BTC"), book(&main), Some(T_SNAP), &alive, 1);
+    let (g, _) = pick.frame(Role::Main, "BTC", book(&main), Some(T_SNAP), &alive, 1);
     assert!(g.is_some(), "основной синхронизирован — главный");
-    let (g, _) = pick.frame(Role::Reserve, &arb::core::types::Pair::for_test_coin("BTC"), book(&res), Some(T_SNAP), &alive, 2);
+    let (g, _) = pick.frame(Role::Reserve, "BTC", book(&res), Some(T_SNAP), &alive, 2);
     assert!(g.is_none(), "запасной при живом основном не отдаётся");
     // Основной потерян: последний кадр запасного не новее отданного — стакан в памяти остаётся.
-    let (out, ev) = pick.lost(Role::Main, &arb::core::types::Pair::for_test_coin("BTC"));
+    let (out, ev) = pick.lost(Role::Main, "BTC");
     assert!(matches!(out, Out::Keep(_)));
     assert_eq!(ev, vec![Event::MainGap, Event::ToReserve]);
     // Новое изменение запасного — ядру.
     res.apply(&frame(INC), false);
-    let (g, _) = pick.frame(Role::Reserve, &arb::core::types::Pair::for_test_coin("BTC"), book(&res), Some(T_INC), &alive, 3);
+    let (g, _) = pick.frame(Role::Reserve, "BTC", book(&res), Some(T_INC), &alive, 3);
     let g = g.expect("запасной служит");
     assert_eq!(
         g.bids[0].price,
         "8923.87".parse::<rust_decimal::Decimal>().unwrap()
     );
     // Основной снова синхронизирован старым снимком — главный, но кадр старее отданного ядру не уходит.
-    let (g, ev) = pick.frame(Role::Main, &arb::core::types::Pair::for_test_coin("BTC"), book(&main), Some(T_SNAP), &alive, 4);
+    let (g, ev) = pick.frame(Role::Main, "BTC", book(&main), Some(T_SNAP), &alive, 4);
     assert!(g.is_none());
     assert_eq!(ev, vec![Event::ToMain]);
-    let (g, _) = pick.frame(Role::Reserve, &arb::core::types::Pair::for_test_coin("BTC"), book(&res), Some(T_INC), &alive, 5);
+    let (g, _) = pick.frame(Role::Reserve, "BTC", book(&res), Some(T_INC), &alive, 5);
     assert!(g.is_none(), "основной снова главный");
 }
 
 #[test]
 fn reserve_newer_book_given_at_once() {
     let alive = Arc::new(AtomicI64::new(0));
-    let pick = Pick::new([&arb::core::types::Pair::for_test_coin("BTC")], true);
+    let pick = Pick::new(&["BTC".to_string()], true);
     let mut main = local_book::LocalBook::default();
     let mut res = local_book::LocalBook::default();
     main.apply(&frame(SNAP), false);
     res.apply(&frame(SNAP), false);
     res.apply(&frame(INC), false);
-    pick.frame(Role::Main, &arb::core::types::Pair::for_test_coin("BTC"), book(&main), Some(T_SNAP), &alive, 1);
-    pick.frame(Role::Reserve, &arb::core::types::Pair::for_test_coin("BTC"), book(&res), Some(T_INC), &alive, 2);
-    match pick.lost(Role::Main, &arb::core::types::Pair::for_test_coin("BTC")).0 {
+    pick.frame(Role::Main, "BTC", book(&main), Some(T_SNAP), &alive, 1);
+    pick.frame(Role::Reserve, "BTC", book(&res), Some(T_INC), &alive, 2);
+    match pick.lost(Role::Main, "BTC").0 {
         Out::Give(t) => {
             assert_eq!(t.seen_ms, 2, "время кадра запасного потока");
             assert_eq!(
@@ -126,7 +125,7 @@ fn reserve_newer_book_given_at_once() {
         _ => panic!("ожидался стакан запасного потока"),
     }
     // Потерян и запасной — стакан недостоверен.
-    let (out, ev) = pick.lost(Role::Reserve, &arb::core::types::Pair::for_test_coin("BTC"));
+    let (out, ev) = pick.lost(Role::Reserve, "BTC");
     assert!(matches!(out, Out::Invalidate));
     assert_eq!(ev, vec![Event::ReserveGap, Event::Blind]);
 }
@@ -134,18 +133,18 @@ fn reserve_newer_book_given_at_once() {
 #[test]
 fn without_reserve_gap_invalidates() {
     let alive = Arc::new(AtomicI64::new(0));
-    let pick = Pick::new([&arb::core::types::Pair::for_test_coin("BTC")], false);
+    let pick = Pick::new(&["BTC".to_string()], false);
     let mut main = local_book::LocalBook::default();
     main.apply(&frame(SNAP), false);
     assert!(
-        pick.frame(Role::Main, &arb::core::types::Pair::for_test_coin("BTC"), book(&main), None, &alive, 1)
+        pick.frame(Role::Main, "BTC", book(&main), None, &alive, 1)
             .0
             .is_some()
     );
-    let (out, ev) = pick.lost(Role::Main, &arb::core::types::Pair::for_test_coin("BTC"));
+    let (out, ev) = pick.lost(Role::Main, "BTC");
     assert!(matches!(out, Out::Invalidate));
     assert_eq!(ev, vec![Event::MainGap]);
-    let (g, ev) = pick.frame(Role::Main, &arb::core::types::Pair::for_test_coin("BTC"), book(&main), None, &alive, 2);
+    let (g, ev) = pick.frame(Role::Main, "BTC", book(&main), None, &alive, 2);
     assert!(g.is_some());
     assert_eq!(ev, vec![Event::MainResync]);
 }
@@ -155,11 +154,11 @@ fn without_reserve_gap_invalidates() {
 #[test]
 fn same_timestamp_snapshot_reaches_core() {
     let alive = Arc::new(AtomicI64::new(0));
-    let pick = Pick::new([&arb::core::types::Pair::for_test_coin("BTC")], true);
+    let pick = Pick::new(&["BTC".to_string()], true);
     let mut main = local_book::LocalBook::default();
     main.apply(&frame(SNAP), false);
     main.apply(&frame(INC), false);
-    let (g, _) = pick.frame(Role::Main, &arb::core::types::Pair::for_test_coin("BTC"), book(&main), Some(T_INC), &alive, 1);
+    let (g, _) = pick.frame(Role::Main, "BTC", book(&main), Some(T_INC), &alive, 1);
     assert!(g.is_some());
     let stale = SNAP
         .replace("677996311", "677996941")
@@ -170,7 +169,7 @@ fn same_timestamp_snapshot_reaches_core() {
     );
     let (n, _) = pick.frame_with(
         Role::Main,
-        &arb::core::types::Pair::for_test_coin("BTC"),
+        "BTC",
         book(&main),
         Some(T_INC),
         &alive,
@@ -181,7 +180,7 @@ fn same_timestamp_snapshot_reaches_core() {
     let mut called = false;
     let (n, _) = pick.frame_with(
         Role::Main,
-        &arb::core::types::Pair::for_test_coin("BTC"),
+        "BTC",
         book(&main),
         Some(T_SNAP),
         &alive,

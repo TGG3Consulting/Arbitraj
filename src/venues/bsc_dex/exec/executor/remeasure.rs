@@ -121,7 +121,7 @@ pub async fn probe(
     }
     let orig = sim::explain(no_route(ctx, &r), diag);
     let usdt_dec = decs.1;
-    let unit = exit_gap::sold_in(ctx, req);
+    let unit = super::super::super::place_label::quote(ctx);
     let fact = |m: bool, real: Option<Decimal>| bare::fact(m, real, exp, &unit, at);
     let mut probe = c.clone();
     probe.min_out = U256::from(1u8);

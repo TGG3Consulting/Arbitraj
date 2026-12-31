@@ -9,7 +9,6 @@ use std::sync::Mutex;
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 
-use crate::core::cash_return_parts::Spot;
 use crate::core::cash_transfer::clue::Clue;
 use crate::core::cash_transfer::find::{self, Way, end, seek};
 use crate::core::deal_return_cost::{Relayed, fee_usd};
@@ -34,10 +33,6 @@ pub struct Lost {
     /// Сумма вывода и сумма части.
     pub qty: Decimal,
     pub part: Decimal,
-    /// Решение 770: номер части на площадке; None — первая.
-    pub no: Option<u32>,
-    /// Решение 770: валюта вывода (cash_return_drift.rs own); None — основная валюта площадки.
-    pub cur: Option<String>,
     pub clue: Clue,
     /// Начало сделки: раньше вывода быть не могло.
     pub since: DateTime<Utc>,
@@ -46,11 +41,6 @@ pub struct Lost {
 }
 
 impl Lost {
-    /// Место части. Ошибок нет.
-    pub fn spot(&self) -> Spot {
-        Spot { at: self.from.clone(), no: self.no }
-    }
-
     /// Когда ушёл вывод.
     pub fn at(&self) -> DateTime<Utc> {
         self.clue.sent.as_ref().map_or(self.last, |t| t.updated_at)
@@ -148,7 +138,7 @@ async fn credited(core: &Core, x: &Lost, to: &str, t: Transfer) -> Relayed {
     }
     let sent = x.clue.sent.as_deref();
     let net = core.inner.deps.gw.get(&x.from).await.is_ok_and(|g| g.use_net_withdrawal_budget());
-    let fee = fee_usd(core, &x.relay, &x.from, &t.asset.ticker, sent.and_then(|s| s.fee.as_ref())).await;
+    let fee = fee_usd(core, &x.from, &t.asset.ticker, sent.and_then(|s| s.fee.as_ref())).await;
     let (fee_usd, fee_note) = match fee {
         Ok(v) => (v, None),
         Err(e) => (None, Some(format!("отдельную затрату возврата не удалось оценить ({e})"))),

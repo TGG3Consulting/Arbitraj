@@ -49,11 +49,11 @@ pub(in crate::venues::bsc_dex) async fn reconcile(
         .await
         .map_err(|_| unknown())?
         .ok_or_else(unknown)?;
-    // Решение 770: поручение узнаётся без валюты, а факт — в валюте, которой заплатил записанный ордер.
-    let r = match &entry.operation {
-        intent::Request::Order(s) if entry.lookup == *pend && s.deal_id==r.deal_id&&s.asset==r.asset&&s.venue==r.venue&&s.side==r.side&&s.qty==r.qty => r.paid_as(s),
-        _ => return Err(unknown()),
-    };
+    if entry.lookup != *pend
+        || !matches!(&entry.operation,intent::Request::Order(s) if s.deal_id==r.deal_id&&s.asset==r.asset&&s.venue==r.venue&&s.side==r.side&&s.qty==r.qty)
+    {
+        return Err(unknown());
+    }
     let saved = entry.result.as_ref().and_then(|o| match o {
         intent::Outcome::Order(f) => Some(f),
         _ => None,

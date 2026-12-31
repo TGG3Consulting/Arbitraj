@@ -1,5 +1,5 @@
 //! Файл: core/deep_book_mem.rs
-//! Что делает: решение 751 — память самого полного стакана по (площадка, тикер площадки, валюта пары) и решение «брать снимок, спросить
+//! Что делает: решение 751 — память самого полного стакана по (площадка, тикер площадки) и решение «брать снимок, спросить
 //! биржу или остаться на обычном стакане» (look). Отдельно от памяти exec_book.rs: там снимок REST берётся раньше потока.
 //! • Снимок годен не дольше venue.book_stale_ms от отправки запроса и пока видимая часть потока не хуже: те же монеты по строкам
 //!   потока дают не меньше, чем по снимку. Хуже — рынок просел: снимок не берётся, новый запрос в этом же окне, не больше EXTRA.
@@ -8,7 +8,7 @@
 //!   строки. Окно сбоя остаётся.
 //! • Ступень Binance помнится по числу строк, которое понадобилось (step): с 1000 заново не начинаем.
 //! • Нажатие человека обходит окна, кроме паузы после 429.
-//! Кто вызывает: core/deep_book.rs; Inner.deep_books (inner.rs). От чего зависит: deep_book_rows.rs, ask.rs (снимок), core/types.
+//! Кто вызывает: core/deep_book.rs; Inner.deep_books (inner.rs). От чего зависит: deep_book_rows.rs, gateway (frozen), core/types.
 //! Настройки: своих нет — сроки передаёт deep_book.rs.
 
 use std::collections::HashMap;
@@ -18,17 +18,17 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 
-use crate::core::types::{Cash, OwnBook, Side, VenueId};
+use crate::core::types::{OrderBook, VenueId};
+use crate::gateway::frozen::QuoteSnapshot;
 
-use super::ask::View as Snap;
 use super::deep_book_rows::{good, next, rows_for};
 
 /// Сколько раз за окно негодный снимок берётся заново (суд Г5): одна продажа котирует трижды — вход, сравнение площадок, проверка под
 /// ходом; сдвиг верха стакана между ними не должен возвращать её к обычному стакану. Устройство пути продажи, не порог.
 const EXTRA: u8 = 2;
 
-/// Ключ: (площадка, тикер площадки, валюта пары — решение 770).
-pub(super) type Key = (VenueId, String, Cash);
+/// Ключ: (площадка, тикер площадки).
+pub(super) type Key = (VenueId, String);
 pub type Cache = Mutex<Books>;
 
 #[derive(Default)]
@@ -43,7 +43,7 @@ pub(super) struct Slot {
     /// Номер поколения: +1 после каждого нашего ордера.
     epoch: u64,
     /// Снимок, когда отправлен запрос и какой кадр потока был у ядра в тот момент.
-    snap: Option<(Snap, Instant, DateTime<Utc>)>,
+    snap: Option<(QuoteSnapshot, Instant, DateTime<Utc>)>,
     /// Последний запрос: когда отправлен и сколько строк.
     sent: Option<(Instant, u32)>,
     /// Сколько лишних запросов этого окна (снимок стал негоден) уже было.
@@ -71,7 +71,7 @@ pub struct View {
 /// Что нужно и на каких условиях.
 pub(super) struct Want<'a> {
     /// Обычный стакан, которого не хватило.
-    pub first: OwnBook<'a>,
+    pub first: &'a OrderBook,
     pub qty: Decimal,
     /// Ступени биржи по возрастанию, не пусто (gateway/deep_book.rs).
     pub steps: &'static [u32],
@@ -88,7 +88,7 @@ pub(super) struct Want<'a> {
 /// Решение look.
 pub(super) enum Look {
     /// Взять этот снимок.
-    Use(Snap),
+    Use(QuoteSnapshot),
     /// Остаться на обычном стакане; почему.
     Keep(String),
     /// Спросить биржу: номер поколения и сколько строк.
@@ -112,7 +112,7 @@ impl Slot {
                 return Look::Keep(why);
             }
             // Дорогая ступень и монет всё равно мало — сдвиг верха ничего не меняет, лишнего запроса нет (О4).
-            let short = s.own().and_then(|b| rows_for(b, w.qty)).is_none();
+            let short = s.book().and_then(|b| rows_for(b, w.qty)).is_none();
             let spent = self.extra >= EXTRA || (short && self.dear(w));
             if spent && !w.manual {
                 return Look::Keep("стакан ушёл вниз быстрее, чем бот его читает".into());
@@ -153,14 +153,14 @@ impl Slot {
 
     /// Кладёт ответ биржи. Принимает: номер поколения запроса, снимок, время отправки, обычный стакан, количество. Возвращает:
     /// false — пока ждали ответ, ушёл наш ордер: снимок не годен и в память не попал. Ошибок нет.
-    pub(super) fn put(&mut self, epoch: u64, s: &Snap, at: Instant, first: OwnBook<'_>, qty: Decimal) -> bool {
+    pub(super) fn put(&mut self, epoch: u64, s: &QuoteSnapshot, at: Instant, first: &OrderBook, qty: Decimal) -> bool {
         if epoch != self.epoch {
             return false;
         }
         self.fail = None;
-        let all = s.asked().filter(|a| a.whole).and(s.own()).map_or(usize::MAX, |b| b.rows(Side::Sell).len());
-        self.need = s.own().and_then(|b| rows_for(b, qty)).unwrap_or(all);
-        self.snap = Some((s.clone(), at, first.at()));
+        let all = s.asked().filter(|a| a.whole).and(s.book()).map_or(usize::MAX, |b| b.bids.len());
+        self.need = s.book().and_then(|b| rows_for(b, qty)).unwrap_or(all);
+        self.snap = Some((s.clone(), at, first.received_at));
         true
     }
 

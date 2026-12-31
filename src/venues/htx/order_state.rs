@@ -27,8 +27,6 @@ use serde_json::{Value, json};
 
 use crate::core::types::{TradeRequest, TradeResult, TradeStatus};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
-use crate::gateway::order_proof::{OrderFound, asked};
-use crate::gateway::pending::PendingRef;
 
 use super::ctx::Ctx;
 use super::errors::Op;
@@ -187,17 +185,6 @@ async fn cancel(ctx: &Ctx, id: Id<'_>) -> GatewayResult<Value> {
             let body = json!({ "client-order-id": c });
             rest::signed(ctx, Method::POST, path, vec![], Some(body), Op::Trade).await
         }
-    }
-}
-
-/// Решение 770: есть ли ордер с этим своим ID — один вопрос, без отмены и ожидания (Venue::find_order). «Нет» — только ответ биржи base-record-invalid. Ошибки: не
-/// прочитали.
-pub async fn find(ctx: &Ctx, p: &PendingRef) -> GatewayResult<OrderFound> {
-    let (_, client) = asked(p)?;
-    match query(ctx, Id::Client(client)).await {
-        Ok(s) => OrderFound::there(client, num::text_opt(&s, "client-order-id"), num::text_opt(&s, "id")),
-        Err(e) if super::errors::no_order(&e) => Ok(OrderFound::Absent),
-        Err(e) => Err(e),
     }
 }
 

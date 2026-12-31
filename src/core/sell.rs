@@ -236,7 +236,7 @@ pub async fn market_guarded(core: &Core, deal: Deal, why: &str, g: Guard) {
 /// уровня этого стакана. Принимает: сделку, котировку, выручку, стакан. Возвращает: None — глубины нет. Ошибок нет.
 fn floor_lot(deal: &Deal, q: &Quote, net: Decimal, b: &super::exec_book::Book) -> Option<Box<Lot>> {
     let qty = super::relay_part::qty(deal);
-    let price = b.snap.own()?.deepest(Side::Sell, qty)?;
+    let price = crate::gateway::frozen::deepest(b.snap.book()?, Side::Sell, qty)?;
     Some(Box::new(Lot {
         qty,
         price,
@@ -474,7 +474,7 @@ pub(super) async fn sell(
           // Решение 497 Q4: отказ предпроверки до отправки — худшая цена этой попытки запоминается; повтор с той же
           // ценой не уходит (sell_unsent::retry ждёт котировки с другой худшей ценой).
           deal.refused_worst = (e.code == Some(ErrorCode::QuoteMismatch) && !e.sent)
-              .then(|| seen.as_ref().map(|w| w.price.get()))
+              .then(|| seen.as_ref().map(|w| w.price))
               .flatten();
           match super::sell_unsent::decide(core, &deal, &e, why) {
             // Решение 235: повтор кнопки — снова продажа по рынку кнопкой (manual_sell.rs), не режим застрявшей
@@ -554,7 +554,7 @@ async fn filled_as(
         // Аудит Base/Ethereum: выручка ордера — в монете площадки продажи (quote_unit.rs).
         .kv(
             "Выручка",
-            super::quote_unit::fill(core, &deal, &r),
+            super::quote_unit::amount(core, &v, r.filled_qty * r.avg_price),
         )
         .id(&deal.id)
         .render();
@@ -565,7 +565,7 @@ async fn filled_as(
     // Решение 66: остаток меньше шага или минимума ордера — пыль, а не застрявшая монета.
     let left = deal.qty;
     let tail = dust.filter(|(tail, _)| left <= *tail);
-    super::dust::settle(core, &mut deal, &r.request.cash, tail.map_or(r.avg_price, |x| x.1)).await;
+    super::dust::settle(core, &mut deal, tail.map_or(r.avg_price, |x| x.1)).await;
     if let Some((_, p)) = tail
         && deal.qty.is_zero()
         && !left.is_zero()

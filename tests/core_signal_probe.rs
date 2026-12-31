@@ -52,7 +52,6 @@ fn dex_to_bingx(rec: &Rec, q: Decimal) -> Prices {
         qty: q,
         buy_at: Utc::now(),
         sell_at: Utc::now(),
-        own: None,
     }
 }
 
@@ -66,8 +65,6 @@ fn direction() -> Direction {
         },
         buy_on: VenueId("bsc_dex".into()),
         sell_on: VenueId("bingx".into()),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     }
 }
 

@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use crate::core::types::{Cash, Pair};
+use crate::core::types::Asset;
 use crate::gateway::errors::GatewayResult;
 use crate::gateway::events::MarketEvent;
 
@@ -39,9 +39,6 @@ pub struct Subs {
     inner: Arc<Inner>,
 }
 
-/// Подписанные пары: валюта и символ — для круга ставок (fees.rs).
-type Listed = Vec<(Cash, String)>;
-
 #[derive(Default)]
 struct Inner {
     /// Подписка и пересподписка — по одной.
@@ -50,27 +47,24 @@ struct Inner {
     tasks: Mutex<Vec<JoinHandle<()>>>,
     /// Фоновое обновление справочника пар текущей подписки.
     watch: Mutex<Option<JoinHandle<()>>>,
-    /// Решение 770: свежий порядок мест от ядра (contract reorder) — для следующей пересподписки (pairs_watch.rs).
-    order: Mutex<Vec<Pair>>,
     /// Поток аккаунта (решение 76): запускается с первой подпиской и живёт, пока жив канал ядра.
     account: Mutex<Option<JoinHandle<()>>>,
     /// Обновление ставок комиссии и его список символов (решение 131): тот же список — задача не перезапускается.
-    fees: Mutex<Option<(Listed, JoinHandle<()>)>>,
+    fees: Mutex<Option<(Vec<String>, JoinHandle<()>)>>,
 }
 
 impl Subs {
     /// Подписка из ядра: подписывается заново на список монет, останавливает старые задачи и прежнее обновление
     /// справочника пар, запускает новое (pairs_watch.rs) для этого списка. Ошибка — прежняя подписка остаётся.
-    /// Принимает: части адаптера, пары, канал событий. Ошибки: market::subscribe (настройки, справочник пар).
+    /// Принимает: части адаптера, монеты, канал событий. Ошибки: market::subscribe (настройки, справочник пар).
     pub async fn subscribe(
         &self,
         p: &Parts,
-        assets: Vec<Pair>,
+        assets: Vec<Asset>,
         out: mpsc::Sender<MarketEvent>,
     ) -> GatewayResult<()> {
         let _g = self.inner.gate.lock().await;
         let snap = self.start(p, assets.clone(), out.clone()).await?;
-        self.reorder(assets.clone());
         {
             let mut acc = self.inner.account.lock().unwrap_or_else(|e| e.into_inner());
             if acc.as_ref().is_none_or(|h| h.is_finished()) {
@@ -95,22 +89,12 @@ impl Subs {
         Ok(())
     }
 
-    /// Свежий порядок мест (решение 770): соединений не трогает. Ошибок нет.
-    pub fn reorder(&self, pairs: Vec<Pair>) {
-        *self.inner.order.lock().unwrap_or_else(|e| e.into_inner()) = pairs;
-    }
-
-    /// Последний порядок мест от ядра. Ошибок нет.
-    pub fn order(&self) -> Vec<Pair> {
-        self.inner.order.lock().unwrap_or_else(|e| e.into_inner()).clone()
-    }
-
     /// Пересподписка тем же списком монет (справочник пар изменил набор стаканов). Фоновое обновление
     /// справочника не трогает (его и вызывает). Возвращает: новый снимок пар. Ошибки: как у subscribe.
     pub async fn resubscribe(
         &self,
         p: &Parts,
-        assets: Vec<Pair>,
+        assets: Vec<Asset>,
         out: mpsc::Sender<MarketEvent>,
     ) -> GatewayResult<Snapshot> {
         let _g = self.inner.gate.lock().await;
@@ -122,7 +106,7 @@ impl Subs {
     async fn start(
         &self,
         p: &Parts,
-        assets: Vec<Pair>,
+        assets: Vec<Asset>,
         out: mpsc::Sender<MarketEvent>,
     ) -> GatewayResult<Snapshot> {
         let (new, snap, syms) =

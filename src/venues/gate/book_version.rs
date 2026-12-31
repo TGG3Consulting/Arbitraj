@@ -39,7 +39,7 @@
 
 use serde_json::Value;
 
-use crate::core::types::{OrderBook, Pair};
+use crate::core::types::{Asset, OrderBook};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::feed_health::BookVersion;
 
@@ -50,11 +50,11 @@ use super::rest;
 /// GET /spot/order_book — 100). Поток спот-стакана даёт до 50 (fast_pick.rs) — REST всё равно полнее.
 pub const DEEP_LEVELS: &[u32] = &[100];
 
-/// Версия стакана пары. Принимает: окружение, пару (тикер Gate, решение 211; валюта, решение 770). Возвращает: id, update, current ответа (поля,
+/// Версия стакана пары. Принимает: окружение, тикер Gate (решение 211). Возвращает: id, update, current ответа (поля,
 /// которых нет, — None). Ошибки: NotConfigured (venue.quote_asset, адрес REST), связь, RateLimited, коды Gate.
-pub async fn book_version(ctx: &Ctx, on: &Pair) -> GatewayResult<BookVersion> {
+pub async fn book_version(ctx: &Ctx, ticker: &str) -> GatewayResult<BookVersion> {
     let p = vec![
-        ("currency_pair", ctx.symbol(on)?),
+        ("currency_pair", ctx.symbol(ticker)?),
         ("with_id", "true".to_string()),
     ];
     let v = rest::public(ctx, "/spot/order_book", p).await?;
@@ -62,17 +62,17 @@ pub async fn book_version(ctx: &Ctx, on: &Pair) -> GatewayResult<BookVersion> {
 }
 
 /// Решение 238: снимок стакана пары по REST для ордера — GET /spot/order_book (currency_pair, limit =
-/// venue.depth_levels; раздел и лимит — в шапке). Принимает: окружение, пару (тикер Gate). Возвращает: стакан (все
+/// venue.depth_levels; раздел и лимит — в шапке). Принимает: окружение, монету (тикер Gate). Возвращает: стакан (все
 /// уровни ответа, от лучшей цены; время биржи — current ответа). Ошибки: NotConfigured (venue.depth_levels,
 /// venue.quote_asset, адрес REST), связь, RateLimited, коды Gate; BadResponse — вид ответа.
-pub async fn snapshot(ctx: &Ctx, asset: &Pair) -> GatewayResult<OrderBook> {
+pub async fn snapshot(ctx: &Ctx, asset: &Asset) -> GatewayResult<OrderBook> {
     snapshot_rows(ctx, asset, ctx.int("venue.depth_levels")?).await
 }
 
 /// Решение 751: как snapshot, на `n` строк (limit). Ошибки: как snapshot, кроме venue.depth_levels.
-pub async fn snapshot_rows(ctx: &Ctx, asset: &Pair, n: u64) -> GatewayResult<OrderBook> {
+pub async fn snapshot_rows(ctx: &Ctx, asset: &Asset, n: u64) -> GatewayResult<OrderBook> {
     let p = vec![
-        ("currency_pair", ctx.symbol(asset)?),
+        ("currency_pair", ctx.symbol(&asset.ticker)?),
         ("limit", n.to_string()),
     ];
     let v = rest::public(ctx, "/spot/order_book", p).await?;
@@ -80,19 +80,22 @@ pub async fn snapshot_rows(ctx: &Ctx, asset: &Pair, n: u64) -> GatewayResult<Ord
 }
 
 /// Решение 238: стакан из ответа GET /spot/order_book (уровни — depth.rs levels, время биржи — current).
-/// Принимает: окружение, ответ, пару. Ошибки: BadResponse — нет asks / bids или уровень не [цена, количество].
-pub fn rest_book(ctx: &Ctx, v: &Value, asset: &Pair) -> GatewayResult<OrderBook> {
+/// Принимает: окружение, ответ, монету. Ошибки: BadResponse — нет asks / bids или уровень не [цена, количество].
+pub fn rest_book(ctx: &Ctx, v: &Value, asset: &Asset) -> GatewayResult<OrderBook> {
     let bad = |why: String| {
         ctx.tag(GatewayError::new(
             ErrorCode::BadResponse,
             None,
-            format!("Gate /spot/order_book {asset}: {why}"),
+            format!("Gate /spot/order_book {}: {why}", asset.ticker),
         ))
     };
     let bids = super::depth::levels(v, "bids").map_err(bad)?;
     let asks = super::depth::levels(v, "asks").map_err(bad)?;
     let ts = crate::gateway::rest_book::ms(v.get("current").and_then(Value::as_i64));
-    Ok(crate::gateway::rest_book::pair_book(ctx.venue(), asset, bids, asks, ts))
+    let (venue, asset) = (ctx.venue(), asset.clone());
+    Ok(crate::gateway::rest_book::book(
+        venue, asset, bids, asks, ts,
+    ))
 }
 
 /// Разбор ответа GET /spot/order_book (модель OrderBook). Ошибок нет: нет поля — None.

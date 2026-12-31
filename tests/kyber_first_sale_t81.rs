@@ -40,8 +40,6 @@ fn pig() -> Deal {
         },
         buy_on: VenueId("mexc".into()),
         sell_on: VenueId("bsc_dex".into()),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     };
     let mut x = Deal::new(
         "20261109202626272PIG".into(),
@@ -62,13 +60,11 @@ fn sale(exit: bool, rm: Option<Remeasure>) -> TradeRequest {
         asset: pig().direction.asset,
         side: Side::Sell,
         qty: d("7065220091"),
-        worst_price: arb::core::types::OwnPx::for_test(d("0.0000143")),
+        worst_price: d("0.0000143"),
         deal_id: "20261109202626272PIG".into(),
         route: None,
         exit_position: exit,
         remeasure: rm,
-        cash: arb::core::types::Cash::Base,
-        client_id: None,
     }
 }
 

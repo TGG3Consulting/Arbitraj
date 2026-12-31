@@ -55,9 +55,6 @@ pub enum ErrorCode {
     /// sell.market_on_price_range); иначе — как OrderRejected. По правилу шлюза не повторяется (своего правила нет —
     /// действует правило OrderRejected), ошибкой площадки подряд не считается.
     PriceOutOfRange,
-    /// Решение 770: биржа ответила «ордер с таким своим ID уже есть». Видит его только обмен валют (ID ему выдаёт ядро): ордер уже на бирже, его ищут, а не
-    /// ставят заново. У обычного ордера тот же ответ — OrderRejected (venues/own_id.rs refused).
-    DuplicateOrderId,
     /// Ордер отправлен, но не исполнился.
     OrderNotFilled,
     /// Ордер исполнился частично.
@@ -151,19 +148,9 @@ pub struct GatewayError {
     /// прежние (OrderNotFilled). Ставит адаптер по причине из официальной документации; ядро — core/sell_unsent.rs here.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub out_of_range: bool,
-    /// Решение 770: биржа ответила HTTP 5XX — кода в теле мало, чтобы верить отказу или «ордера нет». Код и текст прежние, в JSON не пишется. Ставят rest.rs
-    /// бирж после ответа; читают только ордер обмена (venues/own_id.rs) и вопрос о нём (errors.rs no_order).
-    #[serde(skip)]
-    pub server_error: bool,
 }
 
 impl GatewayError {
-    /// Та же ошибка с пометкой «сбой на стороне биржи» (server_error). Принимает: HTTP-статус ответа. Ошибок нет.
-    pub fn answered(mut self, status: u16) -> Self {
-        self.server_error = (500..600).contains(&status);
-        self
-    }
-
     /// Решение 268: ошибка РЫНОЧНОГО ордера никогда не несёт код PriceOutOfRange (иначе ядро повторяло бы по кругу) —
     /// он заменяется на OrderRejected, текст и сырой ответ те же. Зовёт адаптер на пути рыночной продажи и при ответе
     /// HTTP 5XX (дополнение, ревью 2), ядро — на пути рыночного ордера (trade_ops.rs: и найденный исход). Ошибок нет.
@@ -188,7 +175,6 @@ impl GatewayError {
             price_moved: false,
             unsent: false,
             out_of_range: false,
-            server_error: false,
         }
     }
 

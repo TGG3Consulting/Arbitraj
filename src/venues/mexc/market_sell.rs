@@ -75,14 +75,14 @@ pub fn ready(
         let m = "рыночным ордером — только продажа (решение 268)";
         return Err(ctx.tag(GatewayError::new(ErrorCode::NotApplicable, None, m)));
     }
-    let rules = symbols.rules(ctx, &req.asset.ticker, &req.cash)?;
+    let rules = symbols.get(ctx, &req.asset.ticker)?;
     if let Some(why) = market_block(&rules) {
         return Err(ctx.tag(GatewayError::new(ErrorCode::NotApplicable, None, why)));
     }
-    let (qty, price) = order_rules::check_rules(&rules, req.side, req.qty, req.worst_price.get(), MARKET)
+    let (qty, price) = order_rules::check_rules(&rules, req.side, req.qty, req.worst_price, MARKET)
         .map_err(|m| ctx.tag(GatewayError::new(ErrorCode::OrderRejected, None, m)))?;
     // Решение 662: не больше рыночного предела биржи (maxQuoteAmountMarket); минимумы у меньшего количества — по лучшему покупателю.
-    let est = top.bid.unwrap_or(req.worst_price.get());
+    let est = top.bid.unwrap_or(req.worst_price);
     let ok = |q| order_rules::check_rules(&rules, req.side, q, est, MARKET).is_ok();
     let qty = market_cap::cut(
         qty,
@@ -113,7 +113,7 @@ pub async fn sell(
     top: Top,
 ) -> GatewayResult<TradeResult> {
     let p = ready(ctx, symbols, &req, top)?;
-    let note = symbols.rules(ctx, &req.asset.ticker, &req.cash).ok().and_then(|r| {
+    let note = symbols.get(ctx, &req.asset.ticker).ok().and_then(|r| {
         let qty = (req.qty, p.qty);
         market_cap::note(
             &p.symbol,

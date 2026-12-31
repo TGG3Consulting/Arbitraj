@@ -29,15 +29,17 @@ use super::symbols::Symbols;
 use super::{errors, num, order_state, transfers};
 
 /// Что делает: сохранённая заявка — ордер расчётной пары: её символ равен символу пары монеты `asset` из справочника
-/// (exchangeInfo), а `quote` — валюта этой пары. Принимает: окружение, справочник,
+/// (exchangeInfo), а `quote` — котируемая монета справочника (venue.quote_asset). Принимает: окружение, справочник,
 /// «чем найти», монету и котируемую монету ядра. Возвращает: true — та же пара. Ошибок нет (нет данных — false).
 pub fn matches(ctx: &Ctx, symbols: &Symbols, p: &PendingRef, asset: &str, quote: &str) -> bool {
     let Some(saved) = p.symbol.as_deref() else {
         return false;
     };
-    // Решение 770: пара — к валюте расчёта: основной или другой, пары к которой держит справочник.
-    ctx.cash_of(quote)
-        .and_then(|cash| symbols.rules(ctx, asset, &cash))
+    if ctx.text("venue.quote_asset").ok().as_deref() != Some(quote) {
+        return false;
+    }
+    symbols
+        .get(ctx, asset)
         .is_ok_and(|rules| rules.symbol == saved)
 }
 

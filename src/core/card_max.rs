@@ -11,7 +11,7 @@
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Side, UnitPx};
+use crate::core::types::Side;
 use crate::settings::read::At;
 
 use super::costs::Calc;
@@ -31,12 +31,8 @@ pub async fn compute(core: &Core, calc: &Calc) -> Result<MaxVolume, String> {
     // Решение 242: пороги — как у сделки (площадка + тип направления, иначе вся система).
     let (min_usd, min_pct) = super::venue_dir::thresholds_dir(core, d)?;
     let cx = DirCtx::build(core, d)?;
-    let best = {
-        let market = crate::market_rd!(core.inner.market);
-        super::ask::unit_best(&market, &d.buy_on, &cx.a.ticker, &d.buy_cash, Side::Buy, cx.unit.as_ref())
-    };
-    let price = best
-        .map(UnitPx::get)
+    let price = crate::market_rd!(core.inner.market)
+        .best(&d.buy_on, &cx.a.ticker, Side::Buy)
         .filter(|p| !p.is_zero())
         .unwrap_or(calc.buy_avg);
     if price.is_zero() {

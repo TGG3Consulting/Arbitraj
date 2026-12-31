@@ -37,7 +37,7 @@ use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
-use crate::core::types::Pair;
+use crate::core::types::Asset;
 use crate::gateway::core_out_book::BookOut;
 use crate::gateway::events::MarketEvent;
 use crate::gateway::tap::now_ns;
@@ -112,7 +112,7 @@ pub async fn open(t: &Token, timeout: Duration) -> Result<Ws, String> {
 pub async fn session(
     ctx: &Ctx,
     name: &str,
-    assets: &[(Pair, String)],
+    assets: &[(Asset, String)],
     books: &Books,
     out: &mpsc::Sender<MarketEvent>,
     cfg: Cfg,
@@ -176,8 +176,8 @@ pub async fn session(
             }
             Some(c) = w.cmd.recv() => match c {
                 Cmd::Reconnect => return End::Broken("сторож пар: переподключение соединения (решение 202)".into()),
-                Cmd::Resub(on) => {
-                    let Some((_, sym)) = assets.iter().find(|(p, _)| p.ticker == on.ticker && p.cash() == on.cash()) else { continue };
+                Cmd::Resub(ticker) => {
+                    let Some((_, sym)) = assets.iter().find(|(a, _)| a.ticker == ticker) else { continue };
                     let Some((id, chunk)) = by_id.iter().find(|(_, c)| c.contains(&sym.as_str())) else { continue };
                     // Отказ подписки — тем же id темы (стаканы темы недостоверны), отписки — своим id.
                     for (sid, t) in topics(&cfg, id, chunk) {
@@ -190,7 +190,7 @@ pub async fn session(
                     }
                     for sy in chunk {
                         if let Some(a) = s.by_symbol.get(sy) {
-                            w.feed.resubscribed(&a.ticker, a.cash());
+                            w.feed.resubscribed(&a.ticker);
                         }
                     }
                     if let Some(end) = s.resubscribed(chunk).await {

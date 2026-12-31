@@ -56,7 +56,7 @@ async fn closed(core: &Core, id: &str, second: UsdtReturn) {
 
 /// Часть возврата «идёт».
 fn going(from: &str, sum: &str) -> UsdtReturn {
-    UsdtReturn::Pending { amount: d(sum), from: v(from), to: v("bingx"), cur: None, no: None, unasked: false }
+    UsdtReturn::Pending { amount: d(sum), from: v(from), to: v("bingx") }
 }
 
 /// Площадка DEX приняла вывод первой части — отдельной задачей.
@@ -76,7 +76,7 @@ async fn press_keeps_other_parts_accepted_transfer() {
     let (a, b): (VenueId, VenueId) = (v("bsc_dex"), v("mexc"));
     for n in 0..ROUNDS {
         let id = format!("k{n}JCT");
-        let lost = UsdtReturn::NotReturned { amount: d("136.96"), at: b.clone(), result_at_failure: None, maybe_sent: None, why: "отказ".into(), cur: None, no: None };
+        let lost = UsdtReturn::NotReturned { amount: d("136.96"), at: b.clone(), result_at_failure: None, maybe_sent: None, why: "отказ".into() };
         closed(&core, &id, lost).await;
         let sent = accepted(&core, &id);
         press(&core, ManualAction::UsdtRetry { deal_id: format!("{id}@mexc"), not_sent: None }).await.unwrap();

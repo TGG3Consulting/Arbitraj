@@ -113,14 +113,14 @@ pub async fn session(
             }
             Some(c) = w.cmd.recv() => match c {
                 Cmd::Reconnect => return End::Broken("сторож пар: переподключение соединения (решение 202)".into()),
-                Cmd::Resub(on) => {
-                    let Some(s) = subs.iter().find(|s| s.asset == on) else { continue };
+                Cmd::Resub(ticker) => {
+                    let Some(s) = subs.iter().find(|s| s.asset.ticker == ticker) else { continue };
                     // Изменения до нового снимка — по старой подписке, пропускаются (как при разрыве).
                     resync.insert(s.wsname.clone());
                     if let Err(e) = resub(&mut sink, cfg.depth, &s.wsname, &mut req_id).await {
                         return End::Broken(format!("{e} (сторож пар)"));
                     }
-                    w.feed.resubscribed(&on.ticker, on.cash());
+                    w.feed.resubscribed(&ticker);
                 }
             },
             _ = tokio::time::sleep_until(last_rx + cfg.silence) => {
@@ -154,7 +154,7 @@ pub async fn session(
                     Msg::Book(rows) => rows,
                     Msg::Ack { success: false, symbol, error, method, .. } => {
                         if let Some(s) = symbol.as_deref().and_then(|s| by_ws.get(s))
-                            && let Some(Fed::Closed) = o.lose(w.link, &s.asset).await
+                            && let Some(Fed::Closed) = o.lose(w.link, &s.asset.ticker).await
                         {
                             return End::Done;
                         }
@@ -173,8 +173,8 @@ pub async fn session(
                         Ok(d) => d,
                         Err((sym, why)) => {
                             if let Some(s) = sym.as_deref().and_then(|s| by_ws.get(s)) {
-                                w.feed.frame(&s.asset.ticker, s.asset.cash());
-                                if let Some(Fed::Closed) = o.lose(w.link, &s.asset).await {
+                                w.feed.frame(&s.asset.ticker);
+                                if let Some(Fed::Closed) = o.lose(w.link, &s.asset.ticker).await {
                                     return End::Done;
                                 }
                             }
@@ -183,7 +183,7 @@ pub async fn session(
                         }
                     };
                     let Some(sub) = by_ws.get(d.symbol.as_str()) else { continue };
-                    w.feed.frame(&sub.asset.ticker, sub.asset.cash());
+                    w.feed.frame(&sub.asset.ticker);
                     if resync.contains(&d.symbol) {
                         if !d.snapshot {
                             continue;
@@ -194,7 +194,7 @@ pub async fn session(
                         .entry(d.symbol.clone())
                         .or_insert_with(|| LocalBook::new(cfg.depth as usize, sub.price_dp, sub.lot_dp));
                     if let Applied::Gap(why) = lb.apply(&d) {
-                        if let Some(Fed::Closed) = o.lose(w.link, &sub.asset).await {
+                        if let Some(Fed::Closed) = o.lose(w.link, &sub.asset.ticker).await {
                             return End::Done;
                         }
                         let again = last_gap.get(&d.symbol).is_some_and(|t| t.elapsed() < cfg.resync_gap);
@@ -207,7 +207,7 @@ pub async fn session(
                         if let Err(e) = resub(&mut sink, cfg.depth, &d.symbol, &mut req_id).await {
                             return End::Broken(e);
                         }
-                        w.feed.resubscribed(&sub.asset.ticker, sub.asset.cash());
+                        w.feed.resubscribed(&sub.asset.ticker);
                         continue;
                     }
                     // Applied::Changed — чек-сумма кадра была и совпала (local_book.rs).
@@ -215,17 +215,16 @@ pub async fn session(
                     let (bids, asks) = lb.top(cfg.depth as usize);
                     let book = OrderBook {
                         venue: ctx.venue(),
-                        asset: sub.asset.asset().clone(),
+                        asset: sub.asset.clone(),
                         bids,
                         asks,
                         exchange_time: d.exchange_time,
                         received_at: chrono::Utc::now(),
-                        cash: sub.asset.cash().clone(),
                     };
                     let ver = Ver { ts: d.exchange_time, crc };
                     let seen_ms = book.received_at.timestamp_millis();
                     let f = Frame { book, alive: alive.clone(), seen_ms, ver };
-                    match o.offer(w.link, &sub.asset, f).await {
+                    match o.offer(w.link, &sub.asset.ticker, f).await {
                         None | Some(Fed::Sent | Fed::Kept) => {}
                         Some(Fed::Closed) => return End::Done,
                         Some(Fed::Lost) => dropped += 1,

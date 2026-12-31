@@ -133,8 +133,6 @@ impl FrozenBook {
             signal_route: None,
             pick: None,
             at: self.book.received_at,
-            cash: self.book.cash.clone(),
-            raw: None,
         }
     }
 }

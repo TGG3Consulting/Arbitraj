@@ -187,13 +187,11 @@ async fn no_order_without_wait_setting() {
         },
         side: Side::Sell,
         qty: Decimal::from(115),
-        worst_price: arb::core::types::OwnPx::for_test(Decimal::new(1557, 4)),
+        worst_price: Decimal::new(1557, 4),
         deal_id: "t398".into(),
         route: None,
         exit_position: true,
         remeasure: None,
-        cash: arb::core::types::Cash::Base,
-        client_id: None,
     };
     let e = trade::trade(&ctx, &Symbols::default(), req, Some(p))
         .await

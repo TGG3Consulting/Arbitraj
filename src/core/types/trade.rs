@@ -2,7 +2,7 @@
 //! Что делает: типы торговли — сторона сделки, котировка на объём, запрос и результат покупки/продажи.
 //! Кто вызывает: ядро (расчёт, исполнение), шлюз и адаптеры через контракт.
 //! От чего зависит: core/types/market.rs, cost.rs (затраты, маршрут DEX), send.rs (транзакция в сети), fee.rs (часть
-//! комиссии ордера), cash.rs и px.rs (валюта пары и цена в ней, решение 770).
+//! комиссии ордера).
 //! Настройки: нет.
 //!
 //! Покупка и продажа описываются одинаково для биржи и DEX:
@@ -12,10 +12,8 @@ use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
-use super::cash::Cash;
 use super::cost::{Cost, DexRoute};
 use super::market::{Asset, VenueId};
-use super::px::OwnPx;
 use super::send::ChainTx;
 
 /// Часть фактической комиссии — core/types/fee.rs (вынесена: файл вырос; путь types::trade::Fee сохранён).
@@ -58,32 +56,6 @@ pub struct Quote {
     pub pick: Option<String>,
     /// Время, на которое рассчитана котировка.
     pub at: DateTime<Utc>,
-    /// Решение 770: валюта цены.
-    #[serde(default, skip_serializing_if = "Cash::is_base")]
-    pub cash: Cash,
-    /// Решение 770: цена до перевода через K. None — перевода не было.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub raw: Option<Box<RawQuote>>,
-}
-
-impl Quote {
-    /// Решение 770: средняя цена в валюте пары — для правил пары и ордера. Перевода через K не было — та же цена. Ошибок нет.
-    pub fn own_price(&self) -> OwnPx {
-        OwnPx::new(self.raw.as_ref().map_or(self.avg_price, |r| r.avg_price))
-    }
-}
-
-/// Решение 770: цена котировки в валюте пары — до перевода в валюту сети через K.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct RawQuote {
-    pub cash: Cash,
-    pub avg_price: Decimal,
-    /// Тикер валюты пары: по нему в `costs` видно комиссию в ней.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub cur: String,
-    /// Затраты, как их назвала площадка.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub costs: Vec<Cost>,
 }
 
 /// Запрос на покупку или продажу.
@@ -95,8 +67,8 @@ pub struct TradeRequest {
     /// Количество монет.
     pub qty: Decimal,
     /// Худшая допустимая средняя цена: для биржи — цена лимитного ордера,
-    /// для DEX — из неё считается минимально допустимый результат свопа. Решение 770: в валюте пары (px.rs).
-    pub worst_price: OwnPx,
+    /// для DEX — из неё считается минимально допустимый результат свопа.
+    pub worst_price: Decimal,
     /// Идентификатор сделки ядра, для связи с журналом.
     pub deal_id: String,
     /// DEX: маршрут из котировки — адаптер перепроверяет его (eth_call) перед отправкой. Биржа — None.
@@ -112,21 +84,6 @@ pub struct TradeRequest {
     /// t78 (дополнение 10.11): у первой продажи сделки — есть (граница «итог ≥ 0»; t81 — core/remeasure.rs PROFITABLE_OPEN).
     #[serde(default)]
     pub remeasure: Option<Remeasure>,
-    /// Решение 770: в какой паре торговать.
-    #[serde(default, skip_serializing_if = "Cash::is_base")]
-    pub cash: Cash,
-    /// Решение 770: свой ID ордера, выданный ядром до отправки (только обмен валют). None — ID даёт адаптер, как раньше.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub client_id: Option<String>,
-}
-
-impl TradeRequest {
-    /// Решение 770 (критик П4.3, П1): итог прежнего ордера сделки отдаётся новому запросу, но валюта выручки — та, которой заплатил тот ордер: бот мог успеть
-    /// выбрать другую. Принимает: записанное поручение. Возвращает: этот же запрос с валютой поручения. Ошибок нет.
-    pub fn paid_as(mut self, order: &TradeRequest) -> TradeRequest {
-        self.cash = order.cash.clone();
-        self
-    }
 }
 
 /// Решение 247: условия пере-замера продажи DEX (ставит ядро — core/remeasure.rs). Адаптер после отката пробы по

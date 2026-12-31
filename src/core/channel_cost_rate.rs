@@ -39,14 +39,55 @@ pub(super) async fn pin_rate(core: &Core, id: &str, charge: &Charge) -> bool {
         .await
         .is_ok()
 }
-/// Use liquidity actually present in a fresh physical book. No gateway I/O or invented peg.
+/// Use liquidity actually present in a fresh physical USDT book. No gateway I/O or invented peg.
 fn legacy_rate(core: &Core, charge: &Charge) -> Option<rust_decimal::Decimal> {
+    use crate::gateway::tip_budget::ProfitBudget;
+    use crate::settings::read::At;
+    use rust_decimal::Decimal;
     let amount = charge.gas.checked_add(charge.tip)?;
     if amount.is_zero() {
-        return Some(rust_decimal::Decimal::ONE);
+        return Some(Decimal::ONE);
     }
     let gas = crate::core::gas_ticker::at(&core.inner.deps.settings, &charge.venue).ok()?;
-    // Решение 530: книги бирж — в валюте сети площадки DEX чаевых (раньше — зашитый USDT); решение 770 — и других валют, через K (gas_cash.rs).
+    // Решение 530: книги бирж в валюте сети площадки DEX чаевых (раньше — зашитый USDT).
     let cash = crate::core::net_cash::of_venue(core, &charge.venue).ok()?;
-    crate::core::gas_cash::price(core, &gas, &cash, amount)
+    for venue in core.cex_ids() {
+        if crate::core::balance_sell_check::quote_of(core, &venue)
+            .ok()
+            .as_deref()
+            != Some(cash.as_str())
+        {
+            continue;
+        }
+        let Ok(ms) = core.inner.deps.settings.integer(
+            "venue.book_stale_ms",
+            At {
+                venue: Some(&venue.0),
+                coin: None,
+            },
+        ) else {
+            continue;
+        };
+        let market = crate::market_rd!(core.inner.market);
+        let Some(book) = market.book(&venue, &gas) else {
+            continue;
+        };
+        if ProfitBudget::deadline(book.received_at, ms).is_none() {
+            continue;
+        }
+        let mut left = amount;
+        let mut total = Decimal::ZERO;
+        for ask in &book.asks {
+            if ask.price <= Decimal::ZERO || ask.qty <= Decimal::ZERO {
+                break;
+            }
+            let qty = left.min(ask.qty);
+            total = total.checked_add(qty.checked_mul(ask.price)?)?;
+            left -= qty;
+            if left.is_zero() {
+                return total.checked_div(amount);
+            }
+        }
+    }
+    None
 }

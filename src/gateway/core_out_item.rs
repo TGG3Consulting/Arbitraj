@@ -1,7 +1,7 @@
 //! Файл: gateway/core_out_item.rs
 //! Что делает: решение 324 — ключ и слот общего набора канала событий ядра (gateway/core_out.rs) для набора «ждут
 //! доставки» (gateway/keep_last.rs). Ключ — перечисление: пул DEX (площадка, PoolRef) или стакан биржи (площадка,
-//! тикер монеты площадки, валюта пары — решение 770); класс ключа — «пулы площадки» / «стаканы площадки» (счёт журнала и правило 321 — по классу).
+//! тикер монеты площадки); класс ключа — «пулы площадки» / «стаканы площадки» (счёт журнала и правило 321 — по классу).
 //! Слот — последнее событие ключа (MarketEvent::Pool / MarketEvent::Book: полное состояние — ядро кладёт его как есть,
 //! поэтому последнее заменяет прежние; проверка «ещё годно» пула DEX — Live, одна на площадку в core_out.rs), либо
 //! «недостоверно» (MarketEvent::Invalidated стакана биржи) — срочное: в начало очереди, не теряется, снимает ждавший старый кадр того же ключа; кадр, пришедший после него, ждёт в том же слоте и
@@ -12,7 +12,7 @@
 
 use std::sync::Arc;
 
-use crate::core::types::{Cash, PoolRef, VenueId};
+use crate::core::types::{PoolRef, VenueId};
 
 use super::events::MarketEvent;
 use super::keep_last::{Keyed, Slot, Take};
@@ -22,9 +22,8 @@ use super::keep_last::{Keyed, Slot, Take};
 pub enum Key {
     /// Пул DEX: площадка, пул.
     Pool(VenueId, PoolRef),
-    /// Стакан биржи: площадка, тикер монеты площадки, валюта пары (те же, что в Invalidated): кадры двух пар одной
-    /// монеты друг друга не заменяют.
-    Book(VenueId, String, Cash),
+    /// Стакан биржи: площадка, тикер монеты площадки (тот же, что в Invalidated).
+    Book(VenueId, String),
     /// «Пулы монеты недостоверны» площадки DEX: площадка, адрес монеты (TASKS Н12 (1), pools/invalidated.rs) —
     /// класс пулов площадки, в очереди по порядку с её пулами.
     Coin(VenueId, alloy_primitives::Address),
@@ -45,7 +44,7 @@ impl Keyed for Key {
     fn class(&self) -> Class {
         match self {
             Key::Pool(v, _) | Key::Coin(v, _) => Class::Pool(v.clone()),
-            Key::Book(v, ..) => Class::Book(v.clone()),
+            Key::Book(v, _) => Class::Book(v.clone()),
         }
     }
 }

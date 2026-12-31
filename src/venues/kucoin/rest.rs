@@ -134,7 +134,6 @@ pub async fn send_at(ctx: &Ctx, urls: &[String], r: Req<'_>) -> GatewayResult<Va
         crate::gateway::cash_signer::dispatching();
         match crate::gateway::http::exchange_full(req, lim).await {
             Ok(reply) => {
-                let status = reply.status.as_u16();
                 let parsed = if r.heavy {
                     let (c, p, op, pool) = (ctx.clone(), r.path.to_string(), r.op, r.pool);
                     tokio::task::spawn_blocking(move || reply::parse(&c, &p, &reply, op, pool))
@@ -149,7 +148,7 @@ pub async fn send_at(ctx: &Ctx, urls: &[String], r: Req<'_>) -> GatewayResult<Va
                 } else {
                     reply::parse(ctx, r.path, &reply, r.op, r.pool)
                 };
-                return parsed.map_err(|e| errors::unsure(e, r.op).answered(status));
+                return parsed.map_err(|e| errors::unsure(e, r.op));
             }
             // Резерв — только если запрос точно не дошёл; иначе ордер или вывод мог исполниться — не повторяем.
             Err(f) if f.not_sent() || (r.op == Op::Other && f.is_timeout()) => {

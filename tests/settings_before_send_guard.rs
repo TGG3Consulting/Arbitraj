@@ -275,45 +275,24 @@ fn no_setting_reads_after_send() {
     );
 }
 
-/// Две записи чтения сроков: обычная и у BingX, где ошибка ордера обмена несёт метку «не отправлялся» (решение 770).
-const TIMES: [&str; 2] = ["order_state::times(ctx)?", "order_state::times(ctx).map_err("];
-
-/// Строки функции до постановки ордера.
-fn before_order<'a>(lines: &[&'a str]) -> Vec<&'a str> {
-    let place = ["rest::signed(", "rest::post(", "rest::private("];
-    lines.iter().take_while(|l| !place.iter().any(|p| code(l).contains(p))).copied().collect()
-}
-
-/// Есть ли чтение сроков среди строк.
-fn reads_times(lines: &[&str]) -> bool {
-    lines.iter().any(|l| TIMES.iter().any(|t| code(l).contains(t)))
-}
-
-/// Сам сторож: чтение до постановки видно в обеих записях, перенесённое после неё — нет, как и чтение без обработки ошибки.
-#[test]
-fn moved_reading_is_caught() {
-    let post = "    let placed = rest::signed(ctx, p.params).await;";
-    for t in TIMES {
-        let line = format!("    let times = {t};");
-        assert!(reads_times(&before_order(&[&line, post])));
-        assert!(!reads_times(&before_order(&[post, &line])));
-    }
-    assert!(!reads_times(&before_order(&["    let _ = order_state::times(ctx);", post])));
-}
-
 #[test]
 fn order_wait_times_read_before_order() {
     let mut missing = Vec::new();
     for v in CEX {
         let trade = read(&format!("src/venues/{v}/trade.rs"));
         let lines = body(&trade, "trade").unwrap_or_else(|| panic!("{v}: нет trade::trade"));
-        let before = before_order(&lines);
+        let place = ["rest::signed(", "rest::post(", "rest::private("];
+        let before: Vec<&str> = lines
+            .iter()
+            .take_while(|l| !place.iter().any(|p| code(l).contains(p)))
+            .copied()
+            .collect();
         assert!(
             before.len() < lines.len(),
             "{v}: в trade.rs нет постановки ордера"
         );
-        let pre = TIMES[0];
-        let in_trade = reads_times(&before);
+        let pre = "order_state::times(ctx)?";
+        let in_trade = before.iter().any(|l| code(l).contains(pre));
         let rules = read(&format!("src/venues/{v}/order_rules.rs"));
         let market = read(&format!("src/venues/{v}/market_sell.rs"));
         let ok = in_trade || (rules.contains(pre) && market.contains(pre));

@@ -27,11 +27,10 @@
 
 use std::collections::VecDeque;
 
-use crate::core::types::Pair;
-use crate::gateway::feed_health::{self, BookVersion, FeedHealth, PairHealth};
+use crate::gateway::feed_health::{BookVersion, FeedHealth, PairHealth};
 
 use super::feed_rest_ref::{LostRef, RestBook, RestRef, unchanged_since_resub};
-use super::feed_watch_logic::{Action, Cfg, Key, State, start_round};
+use super::feed_watch_logic::{Action, Cfg, State, start_round};
 
 /// Подтверждение тихой пары: настройки площадки или причина, почему выключено.
 #[derive(Debug, Clone, PartialEq)]
@@ -162,7 +161,7 @@ pub fn verdict(p: &PairHealth, v: &BookVersion, recv_ms: i64) -> Verdict {
 
 /// Тихая пара без подтверждения (адаптер не умеет или настройка не задана) и без расписания кадров: только журнал.
 /// Возвращает: true — пара стала тихой впервые (сказать в журнал). Ошибок нет.
-pub(super) fn note_quiet(st: &mut State, key: &Key) -> bool {
+pub(super) fn note_quiet(st: &mut State, key: &(String, String)) -> bool {
     let c = st.checks.entry(key.clone()).or_default();
     let new = c.told != Some(Told::NoConfirm);
     c.told = Some(Told::NoConfirm);
@@ -170,14 +169,14 @@ pub(super) fn note_quiet(st: &mut State, key: &Key) -> bool {
 }
 
 /// Ответ биржи на проверку. Принимает: снимок свежести ПОСЛЕ ответа (кадр мог прийти, пока шёл запрос), соединение,
-/// пару, ответ (ошибка — текст), когда запрос отправлен и когда получен ЭТОТ ответ (часы бота), настройки, состояние.
+/// тикер, ответ (ошибка — текст), когда запрос отправлен и когда получен ЭТОТ ответ (часы бота), настройки, состояние.
 /// Возвращает: действия (подтверждение, переподписка; у каждого ответа — признак log: состояние пары сменилось).
 /// Ошибок нет.
 #[allow(clippy::too_many_arguments)]
 pub fn apply(
     h: &FeedHealth,
     conn: &str,
-    pair: &Pair,
+    ticker: &str,
     r: Result<BookVersion, String>,
     sent_ms: i64,
     recv_ms: i64,
@@ -189,12 +188,11 @@ pub fn apply(
         return out;
     };
     let lead = super::feed_confirm_queue::lead(st, c);
-    let on = feed_health::on(pair);
     let Some(p) = h
         .conns
         .iter()
         .find(|k| k.conn == conn)
-        .and_then(|k| k.pairs.iter().find(|p| p.on() == on))
+        .and_then(|k| k.pairs.iter().find(|p| p.ticker == ticker))
     else {
         return out;
     };
@@ -209,7 +207,7 @@ pub fn apply(
         Ok(v) => verdict(p, &v, recv_ms),
         Err(e) => Verdict::Unknown(format!("запрос версии стакана не прошёл: {e}")),
     };
-    let key = (conn.to_string(), on);
+    let key = (conn.to_string(), ticker.to_string());
     let cs = st.checks.entry(key.clone()).or_default();
     // t163: запрос этого ответа отправлен в sent_ms — кадр раньше него к сбросу срока проверки не ведёт.
     cs.asked_ms = cs.asked_ms.max(sent_ms);
@@ -251,7 +249,7 @@ pub fn apply(
         st.stats.early_suspect += 1;
         out.push(Action::Unconfirm {
             conn: key.0.clone(),
-            pair: pair.clone(),
+            ticker: key.1.clone(),
         });
         return out;
     }
@@ -286,7 +284,7 @@ pub fn apply(
         Verdict::Unchanged | Verdict::Lost(_) => cs.until_ms = 0,
         Verdict::Unknown(_) => {}
     }
-    let (conn, pair) = (key.0.clone(), pair.clone());
+    let (conn, ticker) = (key.0.clone(), key.1.clone());
     match v {
         Verdict::Quiet => {
             st.pairs.remove(&key);
@@ -296,7 +294,7 @@ pub fn apply(
             // (книга не менялась как минимум до неё).
             out.push(Action::Confirmed {
                 conn,
-                pair,
+                ticker,
                 until_ms,
                 log: changed,
             });
@@ -305,7 +303,7 @@ pub fn apply(
             st.pairs.remove(&key);
             out.push(Action::Unchanged {
                 conn,
-                pair,
+                ticker,
                 book,
                 log: changed,
             });
@@ -313,22 +311,22 @@ pub fn apply(
         Verdict::Lost(why) => {
             out.push(Action::Lost {
                 conn: conn.clone(),
-                pair: pair.clone(),
+                ticker: ticker.clone(),
                 why,
                 log: changed,
             });
-            start_round(st, &key, &pair, recv_ms, c, &mut out);
+            start_round(st, &key, recv_ms, c, &mut out);
         }
         Verdict::Unknown(why) => {
             out.push(Action::CheckFailed {
                 conn: conn.clone(),
-                pair: pair.clone(),
+                ticker: ticker.clone(),
                 why,
                 log: changed,
             });
             // Кадры по документации идут по расписанию — тишина и без REST значит мёртвую подписку (решение 202).
             if h.scheduled {
-                start_round(st, &key, &pair, recv_ms, c, &mut out);
+                start_round(st, &key, recv_ms, c, &mut out);
             }
         }
     }

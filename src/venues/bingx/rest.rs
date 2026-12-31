@@ -171,7 +171,7 @@ async fn send(
                 let note = rate_pause::on_reply(ctx, path, status, r.retry_after_s).await;
                 return parse(ctx, path, status, r.retry_after_s, r.text, op)
                     .await
-                    .map_err(|e| rate_pause::with_note(errors::unsure(e, op).answered(status), note));
+                    .map_err(|e| rate_pause::with_note(errors::unsure(e, op), note));
             }
             // Резерв — только если запрос точно не дошёл до BingX (нет соединения).
             // Иной сбой ордера или вывода — «результат неизвестен» (errors::fail_for): мог исполниться, не повторяем.

@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use tokio::sync::mpsc;
 
-use crate::core::types::{OrderBook, Pair};
+use crate::core::types::OrderBook;
 use crate::gateway::core_out_book::{BookOut, Fed};
 use crate::gateway::events::MarketEvent;
 
@@ -58,7 +58,7 @@ pub fn fresh(ctx: &Ctx) -> Duration {
     Duration::from_millis(ctx.int("venue.book_stale_ms").unwrap_or(0))
 }
 
-/// Основной поток пары потерян. Принимает: окружение, стаканы, канал ядра, страховку, пару, новое состояние основного
+/// Основной поток пары потерян. Принимает: окружение, стаканы, канал ядра, страховку, тикер, новое состояние основного
 /// (Resync — разрыв u или расхождение; Off — обрыв соединения, отказ подписки), причину. Возвращает: Fed отдачи
 /// страховки (None — не отдавалась). Ошибок нет: страховки нет или она не годится — стакан пары недостоверен (как
 /// раньше, ws.rs invalidate).
@@ -67,7 +67,7 @@ pub fn main_lost(
     books: &Books,
     out: &mpsc::Sender<MarketEvent>,
     ins: &Insure,
-    on: &Pair,
+    ticker: &str,
     state: Main,
     why: &str,
 ) -> Option<Fed> {
@@ -75,35 +75,35 @@ pub fn main_lost(
     let fresh = fresh(ctx);
     let r = ins
         .hub
-        .main_lost(on, state, fresh, |h: Option<&Held>| match h {
+        .main_lost(ticker, state, fresh, |h: Option<&Held>| match h {
             Some(h) => {
                 let kept = BookOut::new(out, ctx.venue(), &ctx.settings, &ctx.journal);
                 fed = Some(give(books, &kept, out, h.book.clone(), h.alive.clone()));
             }
-            None => invalidate(ctx, books, out, on),
+            None => invalidate(ctx, books, out, ticker),
         });
     if ins.hub.on() {
         let c = ins.hub.compares();
-        ins.stats.hit(ctx, Ev::Resync, on, why, c);
+        ins.stats.hit(ctx, Ev::Resync, ticker, why, c);
         if matches!(r, Lost::Gave) {
-            ins.stats.hit(ctx, Ev::ToBackup, on, why, c);
+            ins.stats.hit(ctx, Ev::ToBackup, ticker, why, c);
         }
     }
     fed
 }
 
-/// Страховка пары потеряна. Принимает: окружение, стаканы, канал ядра, страховку, пару, причину. Ошибок нет.
+/// Страховка пары потеряна. Принимает: окружение, стаканы, канал ядра, страховку, тикер, причину. Ошибок нет.
 pub fn backup_lost(
     ctx: &Ctx,
     books: &Books,
     out: &mpsc::Sender<MarketEvent>,
     ins: &Insure,
-    on: &Pair,
+    ticker: &str,
     why: &str,
 ) {
     let dropped = ins
         .hub
-        .backup_lost(on, || invalidate(ctx, books, out, on));
+        .backup_lost(ticker, || invalidate(ctx, books, out, ticker));
     let tail = if dropped {
         " — стакан был из страховки, снят"
     } else {
@@ -112,7 +112,7 @@ pub fn backup_lost(
     ins.stats.hit(
         ctx,
         Ev::BackupLost,
-        on,
+        ticker,
         &format!("{why}{tail}"),
         ins.hub.compares(),
     );

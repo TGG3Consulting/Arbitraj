@@ -21,8 +21,6 @@ use std::collections::{HashMap, HashSet};
 use rust_decimal::Decimal;
 use serde_json::Value;
 
-use crate::core::types::Cash;
-use crate::gateway::by_pair::ByPair;
 use crate::gateway::errors::GatewayResult;
 
 use super::num;
@@ -36,26 +34,6 @@ pub fn account_permissions(account: &Value) -> GatewayResult<HashSet<String>> {
         .collect())
 }
 
-/// Справочник по всем нужным валютам (решение 770): основная — как раньше, у другой неразборчивая пара пропускается. Принимает:
-/// exchangeInfo, валюты с подписями, права аккаунта. Возвращает: пары и пропущенные. Ошибки: как у parse_list.
-pub fn parse_all(
-    data: &Value,
-    quotes: &[(Cash, String)],
-    perms: &HashSet<String>,
-) -> GatewayResult<(ByPair<SymbolRules>, Vec<String>)> {
-    let (mut map, mut skipped) = (ByPair::default(), vec![]);
-    for (cash, quote) in quotes {
-        if cash.is_base() {
-            map.add(cash, parse_list(data, quote, perms)?);
-            continue;
-        }
-        let (got, bad) = parse_other(data, quote, perms)?;
-        map.add(cash, got);
-        skipped.extend(bad);
-    }
-    Ok((map, skipped))
-}
-
 /// Разбор exchangeInfo: пары с котируемой монетой quote (ключ — тикер монеты). perms — права аккаунта.
 /// Ошибка BadResponse — нет symbols или у пары нет обязательных полей.
 pub fn parse_list(
@@ -63,37 +41,15 @@ pub fn parse_list(
     quote: &str,
     perms: &HashSet<String>,
 ) -> GatewayResult<HashMap<String, SymbolRules>> {
-    of_quote(data, quote)?.map(|s| pair(s, perms)).collect()
-}
-
-/// То же по другой валюте (решение 770): пара с неразборчивым полем не роняет справочник, а пропускается. Возвращает: пары и
-/// пропущенные — «символ: причина». Ошибка BadResponse — нет symbols.
-pub fn parse_other(
-    data: &Value,
-    quote: &str,
-    perms: &HashSet<String>,
-) -> GatewayResult<(HashMap<String, SymbolRules>, Vec<String>)> {
-    let (mut map, mut skipped) = (HashMap::new(), vec![]);
-    for s in of_quote(data, quote)? {
-        match pair(s, perms) {
-            Ok((ticker, r)) => {
-                map.insert(ticker, r);
-            }
-            Err(e) => skipped.push(format!("{}: {}", num::text_opt(s, "symbol").unwrap_or_default(), e.message)),
+    let mut map = HashMap::new();
+    for s in num::arr(data, "symbols")? {
+        if num::text_opt(s, "quoteAsset").as_deref() != Some(quote) {
+            continue;
         }
+        let ticker = num::text(s, "baseAsset")?;
+        map.insert(ticker, parse(s, perms)?);
     }
-    Ok((map, skipped))
-}
-
-/// Строки пар с котируемой монетой quote. Ошибка BadResponse — нет symbols.
-fn of_quote<'a>(data: &'a Value, quote: &'a str) -> GatewayResult<impl Iterator<Item = &'a Value>> {
-    let rows = num::arr(data, "symbols")?.iter();
-    Ok(rows.filter(move |s| num::text_opt(s, "quoteAsset").as_deref() == Some(quote)))
-}
-
-/// Пара справочника: тикер монеты и правила. Ошибка BadResponse — нет обязательных полей.
-fn pair(s: &Value, perms: &HashSet<String>) -> GatewayResult<(String, SymbolRules)> {
-    Ok((num::text(s, "baseAsset")?, parse(s, perms)?))
+    Ok(map)
 }
 
 /// Разбор одной пары. Ошибка BadResponse — нет symbol/status или фильтр не число.

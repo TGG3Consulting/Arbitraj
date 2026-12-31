@@ -227,8 +227,6 @@ impl Compare<'_> {
             signal_route: None,
             pick: Some(label.into()),
             at: chrono::Utc::now(),
-            cash: crate::core::types::Cash::Base,
-            raw: None,
         };
         let total = hashflow::routing::total(self.p, &q).await?;
         if let Some(t) = ticket.as_mut() {

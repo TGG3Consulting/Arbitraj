@@ -93,8 +93,6 @@ fn jct() -> Deal {
         },
         buy_on: VenueId("mexc".into()),
         sell_on: VenueId("bsc_dex".into()),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     };
     let mut x = Deal::new("20261108JCT".into(), dir, json!(null), Decimal::ZERO);
     x.at = VenueId("bsc_dex".into());

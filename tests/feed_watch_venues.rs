@@ -163,13 +163,13 @@ async fn mexc_bitget_feed_contract() {
         let h = v.feed_health().expect("сторож включён");
         assert!(!h.scheduled && h.per_pair && h.confirm, "{id}: {h:?}");
         assert!(h.conns.is_empty(), "{id}: до подписки соединений нет");
-        let e = v.resubscribe_pair("market-1", &arb::core::types::Pair::for_test_coin("CAKE")).await.unwrap_err();
+        let e = v.resubscribe_pair("market-1", "CAKE").await.unwrap_err();
         assert_eq!(e.code, ErrorCode::BadResponse, "{id}");
         assert!(e.message.contains("market-1"), "{id}: {}", e.message);
         let e = v.reconnect_conn("market-1").await.unwrap_err();
         assert_eq!(e.code, ErrorCode::BadResponse, "{id}");
         // Подтверждение по содержимому есть: без настройки/справочника — ошибка с причиной, без сети.
-        let e = v.book_version(&arb::core::types::Pair::for_test_coin("CAKE")).await.unwrap_err();
+        let e = v.book_version("CAKE").await.unwrap_err();
         match id.as_str() {
             // venue.depth_levels (N уровней) не задана; XT — venue.book_stream (канал решает способ сравнения).
             "mexc" | "bybit" | "bingx" | "xt" | "binance" => {
@@ -208,7 +208,7 @@ async fn mexc_bitget_quiet_pair_checked_or_journal() {
         let flags = v.feed_health().expect("сторож включён");
         let now = 200_000;
         let pair = |t: &str, last: i64| PairHealth {
-            pair: arb::core::types::Pair::for_test_coin(t),
+            ticker: t.into(),
             last_ms: Some(last),
             since_ms: 0,
             last_id: None,
@@ -230,7 +230,7 @@ async fn mexc_bitget_quiet_pair_checked_or_journal() {
             acts,
             vec![Action::Check {
                 conn: "market-1".into(),
-                pair: arb::core::types::Pair::for_test_coin("CAKE"),
+                ticker: "CAKE".into(),
             }],
             "{id}"
         );
@@ -242,8 +242,8 @@ async fn mexc_bitget_quiet_pair_checked_or_journal() {
         let mut st = State::default();
         let acts = decide(&h, now, &off, &HashMap::new(), &mut st);
         assert!(
-            matches!(&acts[..], [Action::QuietNoConfirm { why, pairs, .. }]
-                if why.contains("quiet_confirm_min_ms") && pairs == &vec![arb::core::types::Pair::for_test_coin("CAKE")]),
+            matches!(&acts[..], [Action::QuietNoConfirm { why, tickers, .. }]
+                if why.contains("quiet_confirm_min_ms") && tickers == &vec!["CAKE".to_string()]),
             "{id}: {acts:?}"
         );
         assert!(

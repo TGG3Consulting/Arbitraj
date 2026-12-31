@@ -36,22 +36,22 @@ const PATH: &str = "/openApi/spot/v1/market/depth";
 /// Решение 751: самый полный стакан — официально «default 20, max 1000» (раздел в шапке).
 pub const DEEP_LEVELS: &[u32] = &[1000];
 
-/// Отпечатки стакана пары для сторожа ядра. Принимает: окружение, стаканы в памяти, пару (тикер BingX, решение 211; валюта, решение 770).
+/// Отпечатки стакана пары для сторожа ядра. Принимает: окружение, стаканы в памяти, тикер BingX (решение 211).
 /// Возвращает: BookVersion с print (id, changed_ms, server_ms — None). Ошибки: NotConfigured (venue.depth_levels,
 /// venue.quote_asset, адрес REST), связь, RateLimited, коды BingX (rest.rs), BadResponse — вид ответа.
-pub async fn book_version(ctx: &Ctx, books: &Books, on: &crate::core::types::Pair) -> GatewayResult<BookVersion> {
+pub async fn book_version(ctx: &Ctx, books: &Books, ticker: &str) -> GatewayResult<BookVersion> {
     let n = ctx.int("venue.depth_levels")?;
-    let p = vec![("symbol", ctx.symbol(on)?), ("limit", n.to_string())];
+    let p = vec![("symbol", ctx.symbol(ticker)?), ("limit", n.to_string())];
     let data = rest::public(ctx, PATH, p).await?;
     let rest = parse(&data, n as usize).map_err(|why| {
         ctx.tag(GatewayError::new(
             ErrorCode::BadResponse,
             None,
-            format!("BingX {PATH} {on}: {why}"),
+            format!("BingX {PATH} {ticker}: {why}"),
         ))
     })?;
     // Свой стакан — ПОСЛЕ ответа: кадр, пришедший во время запроса, ядро увидит в свежем снимке feed_health.
-    let ours = books.print(on, n as usize);
+    let ours = books.print(ticker, n as usize);
     Ok(BookVersion {
         print: Some(BookPrints {
             levels: n as usize,
@@ -63,10 +63,10 @@ pub async fn book_version(ctx: &Ctx, books: &Books, on: &crate::core::types::Pai
 }
 
 /// Решение 238: снимок стакана пары по REST для ордера — GET /openApi/spot/v1/market/depth (symbol, limit = venue.depth_levels; раздел и лимит — в шапке файла). Принимает: окружение,
-/// пару (тикер площадки). Возвращает: стакан (все уровни ответа, от лучшей цены). Ошибки: как у отпечатка.
+/// монету (тикер площадки). Возвращает: стакан (все уровни ответа, от лучшей цены). Ошибки: как у отпечатка.
 pub async fn snapshot(
     ctx: &Ctx,
-    asset: &crate::core::types::Pair,
+    asset: &crate::core::types::Asset,
 ) -> GatewayResult<crate::core::types::OrderBook> {
     snapshot_rows(ctx, asset, ctx.int("venue.depth_levels")?).await
 }
@@ -74,11 +74,11 @@ pub async fn snapshot(
 /// Решение 751: как snapshot, на `n` строк (limit). Ошибки: как snapshot, кроме venue.depth_levels.
 pub async fn snapshot_rows(
     ctx: &Ctx,
-    asset: &crate::core::types::Pair,
+    asset: &crate::core::types::Asset,
     n: u64,
 ) -> GatewayResult<crate::core::types::OrderBook> {
     let p = vec![
-        ("symbol", ctx.symbol(asset)?),
+        ("symbol", ctx.symbol(&asset.ticker)?),
         ("limit", n.to_string()),
     ];
     let data = rest::public(ctx, PATH, p).await?;
@@ -86,14 +86,15 @@ pub async fn snapshot_rows(
         ctx.tag(GatewayError::new(
             ErrorCode::BadResponse,
             None,
-            format!("BingX {PATH} {asset}: {why}"),
+            format!("BingX {PATH} {}: {why}", asset.ticker),
         ))
     };
     let bids = depth::levels(&data, "bids").map_err(bad)?;
     let asks = depth::levels(&data, "asks").map_err(bad)?;
     let ts = None;
-    Ok(crate::gateway::rest_book::pair_book(
-        ctx.venue(), asset, bids, asks, ts,
+    let (venue, asset) = (ctx.venue(), asset.clone());
+    Ok(crate::gateway::rest_book::book(
+        venue, asset, bids, asks, ts,
     ))
 }
 

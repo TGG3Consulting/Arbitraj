@@ -67,10 +67,9 @@ pub async fn settings(st: &AppState, venue: &str, (chain, id): (&str, u64), url:
 }
 
 /// Список монет подписки: только расчётная монета (пулов нет).
-pub fn usdt() -> Vec<arb::core::types::Pair> {
+pub fn usdt() -> Vec<Asset> {
     let contract = Some("0x55d398326f99059fF775485246999027B3197955".parse().unwrap());
-    let coin = Asset { chain: None, ticker: "USDT".into(), contract };
-    vec![arb::core::types::Pair::for_test(&coin, arb::core::types::Cash::Base)]
+    vec![Asset { chain: None, ticker: "USDT".into(), contract }]
 }
 
 /// Канал событий ядра, который читают до конца.
@@ -84,7 +83,7 @@ pub fn sink() -> mpsc::Sender<arb::gateway::events::MarketEvent> {
 pub async fn market(st: &AppState, p: &Parts, node: &Node, stale_ms: u64) {
     settings(st, "bsc_dex", ("bsc", 56), &node.url, stale_ms).await;
     let dex = st.registry.get(&VenueId(p.ctx.place.id.into())).await.unwrap();
-    dex.subscribe_market(usdt(), vec![], sink()).await.unwrap();
+    dex.subscribe_market(usdt(), sink()).await.unwrap();
 }
 
 /// Ждёт запись журнала с текстом (≤ 20 с). Возвращает: журнал.

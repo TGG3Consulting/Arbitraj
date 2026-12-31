@@ -52,8 +52,8 @@ impl Around {
         if trade_ops::kind(core, venue)? != VenueKind::Cex {
             return Ok(None);
         }
-        let b = deep_book::book(core, venue, asset, &crate::core::types::Cash::Base, self.off + n).await.map_err(|e| e.message)?;
-        Ok(Some(return_depth_book::after(&b, self.off)?))
+        let b = deep_book::book(core, venue, asset, self.off + n).await.map_err(|e| e.message)?;
+        Ok(Some(return_depth_book::after(&b, self.off)))
     }
 
     /// DEX: выручка и котировка наших `n` монет после соседей. None — посчитать не вышло. Ошибка: глубины на всё не осталось.

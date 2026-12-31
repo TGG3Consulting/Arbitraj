@@ -162,7 +162,7 @@ pub async fn stand(name: &str, router: &str, at: Places) -> Stand {
     let gw = &core.inner.deps.gw;
     gw.register(Arc::new(arb::venues::bingx::Bingx::new(bingx))).await;
     gw.register(Arc::new(BscDex::of(p.clone()))).await;
-    let dir = Direction { asset: cake(), buy_on: VenueId("bingx".into()), sell_on: VenueId("bsc_dex".into()), buy_cash: arb::core::types::Cash::Base, sell_cash: arb::core::types::Cash::Base };
+    let dir = Direction { asset: cake(), buy_on: VenueId("bingx".into()), sell_on: VenueId("bsc_dex".into()) };
     Stand { core, p, node, dir }
 }
 

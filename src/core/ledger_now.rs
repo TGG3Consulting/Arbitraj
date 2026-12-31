@@ -11,7 +11,7 @@
 //! manual_cash.rs, coin_group_flush.rs, deal_book.rs, deal_gas.rs, transfer_locked.rs, withdraw_wait.rs, credit_cross_report.rs,
 //! credit_rest_lock.rs, credit_rest_park.rs, closed_wait.rs. Где сохранять копию можно — таблица tests/core_save_copy_guard.rs.
 //! От чего зависит: persist.rs, unsettled.rs, sale_marks.rs, fund_book_core.rs, window_deal.rs, feed_hold.rs, net_hold.rs,
-//! ride_trail.rs, coin_group.rs, cash_swap/wake.rs, view.rs, engine.rs.
+//! ride_trail.rs, coin_group.rs, view.rs, engine.rs.
 //! Настройки: нет.
 
 use crate::core::deal::Deal;
@@ -30,13 +30,11 @@ pub(super) fn tracked(core: &Core, rec: &Deal) {
     // Решение 405 (ревью Н3): сделка сохранена (могла уйти с пути) — ожидания ручных действий проверяют монету.
     core.inner.coin_wake.notify_waiters();
     super::recompute_exposure(core);
-    // Решение 770: сделка стала держать меньше — деньги свободны обмену и покупке. Списков валют нет — одно сравнение.
-    crate::core::cash_swap::wake::tracked(core, rec);
 }
 
 /// Интерфейс и последствия сохранения — после базы. Принимает: ядро, запись. Ошибок нет.
 pub(super) fn told(core: &Core, rec: &Deal) {
-    if let Ok(v) = serde_json::to_value(crate::core::cash_return_state::shown(rec)) {
+    if let Ok(v) = serde_json::to_value(rec) {
         core.inner.live.send(CoreEvent::Deal(v));
     }
     core.inner.duty.saved(core, rec);

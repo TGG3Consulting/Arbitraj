@@ -142,13 +142,11 @@ fn sale(qty: &str) -> TradeRequest {
         asset: pig(),
         side: Side::Sell,
         qty: d(qty),
-        worst_price: arb::core::types::OwnPx::for_test(Decimal::ZERO),
+        worst_price: Decimal::ZERO,
         deal_id: DEAL.into(),
         route: None,
         exit_position: true,
         remeasure: None,
-        cash: arb::core::types::Cash::Base,
-        client_id: None,
     }
 }
 

@@ -45,7 +45,7 @@ impl FrozenQuote for After {
     }
 }
 
-/// Тот же снимок после соседей (шапка). Ошибки: как у View::within.
-pub(super) fn after(b: &Book, off: Decimal) -> Result<Book, String> {
-    Ok(Book { snap: b.snap.wrap(|inner| Arc::new(After { inner, off }))?, rest: b.rest })
+/// Тот же снимок после соседей (шапка). Ошибок нет.
+pub(super) fn after(b: &Book, off: Decimal) -> Book {
+    Book { snap: Arc::new(After { inner: b.snap.clone(), off }), rest: b.rest }
 }

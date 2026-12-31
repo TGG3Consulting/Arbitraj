@@ -11,7 +11,6 @@ use std::time::{Duration, Instant};
 
 use arb::core::types::{Asset, VenueId, WithdrawRequest};
 use arb::gateway::errors::ErrorCode;
-use arb::gateway::symbols_quote::LoadedQuote;
 use arb::settings::value::Scope;
 use arb::venues::bingx::ctx::Ctx;
 use arb::venues::bingx::transfers::withdraw;
@@ -40,7 +39,7 @@ fn coins(srv: &Server) -> Vec<String> {
 
 fn spawn(ctx: &Ctx, ticker: &'static str, deal: &'static str) -> tokio::task::JoinHandle<Option<ErrorCode>> {
     let ctx = ctx.clone();
-    tokio::spawn(async move { withdraw(&ctx, &LoadedQuote::default(), req(ticker, deal)).await.err().map(|e| e.code) })
+    tokio::spawn(async move { withdraw(&ctx, req(ticker, deal)).await.err().map(|e| e.code) })
 }
 
 #[tokio::test]

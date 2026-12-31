@@ -107,7 +107,7 @@ pub async fn guarded(
         guard.done = true;
         lk(&core.inner.usdt_moves.open).remove(&id);
         let e = OpError::from(format!("база не приняла запись перевода: {e} — перевод не начат"));
-        crate::core::cash_return::failed::tell(core, &id, (&from, &to), acc, (amount, false, None), &e).await;
+        crate::core::cash_return::failed::tell(core, &id, (&from, &to), acc, (amount, false), &e).await;
         return Err(Refusal::Failed(e));
     }
     let r = job.await;

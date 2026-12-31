@@ -32,7 +32,7 @@ const PATH: &str = "/sapi/v1/spot/delist-schedule";
 const SOURCE: &str = "Binance GET /sapi/v1/spot/delist-schedule: delistTime";
 
 /// Что делает: запрашивает график делистинга и сопоставляет символы с монетами справочника пар. Возвращает:
-/// Delistings по фактам API (символы валют, которых ядро не просит, пропускаются). Ошибки: ключи, связь, ответ Binance,
+/// Delistings по фактам API (символы других котируемых монет пропускаются). Ошибки: ключи, связь, ответ Binance,
 /// справочник пар не получен, неверный формат.
 pub async fn delistings(ctx: &Ctx, symbols: &Symbols) -> GatewayResult<Delistings> {
     symbols.ensure_fresh(ctx).await?;
@@ -41,14 +41,13 @@ pub async fn delistings(ctx: &Ctx, symbols: &Symbols) -> GatewayResult<Delisting
     let items = raw
         .into_iter()
         .filter_map(|(symbol, at)| {
-            symbols.pair_of(&symbol).map(|(ticker, cash)| DelistItem {
+            symbols.ticker_of(&symbol).map(|ticker| DelistItem {
                 ticker,
                 symbol,
                 trading_end: Some(at),
                 withdraw_end: None,
                 source: SOURCE.into(),
                 st: false,
-                cash,
             })
         })
         .collect();

@@ -1,9 +1,7 @@
 //! Регрессии единиц, независимых порогов, повтора и восстановления очереди в SQLite.
 use super::*;
 use crate::core::{cash_return_state as st, deal::Step};
-use crate::core::cash_return_state::UsdtReturn;
 use crate::core::types::{Asset, Direction, VenueId};
-use crate::settings::scope::Scope;
 use rust_decimal::Decimal;
 use serde_json::json;
 
@@ -16,8 +14,6 @@ fn deal() -> Deal {
         },
         buy_on: VenueId("mexc".into()),
         sell_on: VenueId("bsc_dex".into()),
-        buy_cash: crate::core::types::Cash::Base,
-        sell_cash: crate::core::types::Cash::Base,
     };
     let mut d = Deal::new("t1GAIB".into(), dir, json!(null), Decimal::from(99));
     d.invested = Decimal::from(3);
@@ -114,10 +110,6 @@ fn repeat_first_crosses_threshold_and_later_snapshot_keeps_first_loss() {
     assert_eq!(pending["a.alert-1"].loss_usdt, Some(Decimal::ONE));
 }
 
-fn usdt(d: &Deal) -> Incident {
-    Incident::usdt(d, d.usdt_return.as_ref().unwrap())
-}
-
 #[test]
 fn failed_usdt_amount_is_not_a_loss_and_new_failed_attempt_has_its_own_key() {
     let mut d = deal();
@@ -134,14 +126,12 @@ fn failed_usdt_amount_is_not_a_loss_and_new_failed_attempt_has_its_own_key() {
             amount,
             result_at_failure: None, maybe_sent: None,
             why: why.into(),
-            cur: None,
-            no: None,
         },
     );
     d.timeline.push((d.started_at, marker.clone()));
-    let a = usdt(&d);
+    let a = Incident::usdt(&d, &at, why, amount);
     d.note("Изменилась другая часть");
-    assert_eq!(a.key, usdt(&d).key);
+    assert_eq!(a.key, Incident::usdt(&d, &at, why, amount).key);
     assert_eq!(a.loss_usdt, Some(-Decimal::ONE));
     // Комиссия другой части изменила итог на −3 после появления проблемы первой части.
     let other = VenueId("gate".into());
@@ -155,11 +145,6 @@ fn failed_usdt_amount_is_not_a_loss_and_new_failed_attempt_has_its_own_key() {
             to,
             sent: None,
             fee_usd: None,
-            cur: None,
-            no: None,
-            cost: None,
-            swaps: vec![],
-            rest: None,
         },
     );
     crate::core::deal_return_cost::apply(&mut d);
@@ -167,7 +152,7 @@ fn failed_usdt_amount_is_not_a_loss_and_new_failed_attempt_has_its_own_key() {
     let mut stored = serde_json::to_value(&d).unwrap();
     let reopened: Deal = serde_json::from_value(stored.clone()).unwrap();
     assert_eq!(
-        usdt(&reopened).loss_usdt,
+        Incident::usdt(&reopened, &at, why, amount).loss_usdt,
         Some(-Decimal::ONE)
     );
     stored["usdt_return"]
@@ -175,7 +160,7 @@ fn failed_usdt_amount_is_not_a_loss_and_new_failed_attempt_has_its_own_key() {
         .unwrap()
         .remove("result_at_failure");
     let legacy: Deal = serde_json::from_value(stored).unwrap();
-    assert_eq!(usdt(&legacy).loss_usdt, None);
+    assert_eq!(Incident::usdt(&legacy, &at, why, amount).loss_usdt, None);
     assert!(
         !Thresholds {
             usd: Some(Decimal::ONE),
@@ -185,7 +170,7 @@ fn failed_usdt_amount_is_not_a_loss_and_new_failed_attempt_has_its_own_key() {
     );
     d.timeline
         .push((d.started_at + chrono::Duration::seconds(1), marker));
-    assert_ne!(a.key, usdt(&d).key);
+    assert_ne!(a.key, Incident::usdt(&d, &at, why, amount).key);
 }
 
 #[test]
@@ -221,49 +206,6 @@ fn halted_requires_unresolved_state_and_only_priced_pnl_can_raise_a_loss_alarm()
         d.step = step;
         assert!(!needs_review(&d));
     }
-}
-
-/// Решение 770: дежурного зовут только к части, которая ждёт человека («не вернулись», обмен с решением человека). Перегон, ожидание
-/// повтора и обмен в работе бот ведёт сам — о них дежурному не пишут.
-#[tokio::test]
-async fn duty_is_called_only_to_a_part_that_waits_for_a_human() {
-    let path = std::env::temp_dir().join(format!("arb-duty-part-{}", crate::core::ids::uuid_v4().unwrap()));
-    std::fs::create_dir_all(&path).unwrap();
-    let core = crate::core::test_core::open(&path).await;
-    for (name, v) in [("telegram.duty_chat_ids", json!(["-1001"])), ("telegram.duty_order_size_usdt", json!("1"))] {
-        core.inner.deps.settings.set(name, Scope::Global, Some(v), "тест").await.unwrap();
-    }
-    let (at, to, sum) = (VenueId("gate".into()), VenueId("mexc".into()), Decimal::from(200));
-    let spot = crate::core::cash_return_parts::Spot::from(&at);
-    let swap = |step: serde_json::Value| -> UsdtReturn {
-        serde_json::from_value(json!({
-            "state": "converting", "amount": "200", "give": "USDC", "take": "USDT", "at": "gate", "from": "gate", "to": "mexc",
-            "after": false, "given": "0", "got": "0", "fee": "0", "n": 1, "step": step
-        }))
-        .unwrap()
-    };
-    let calls = |part: UsdtReturn| {
-        let mut d = deal();
-        crate::core::cash_return_parts::put(&mut d, part);
-        lk(&core.inner.duty.pending).clear();
-        core.inner.duty.saved(&core, &d);
-        lk(&core.inner.duty.pending).len()
-    };
-    let lost = UsdtReturn::NotReturned {
-        result_at_failure: None,
-        amount: sum,
-        at: at.clone(),
-        why: "вывод закрыт".into(),
-        maybe_sent: None,
-        cur: None,
-        no: None,
-    };
-    assert_eq!(calls(lost), 1);
-    assert_eq!(calls(swap(json!({"is": "human", "why": "ордер не найден", "maybe_sent": true}))), 1);
-
-    assert_eq!(calls(UsdtReturn::wait_retry(sum, &spot, to, 1, "сеть".into())), 0, "ждёт повтора");
-    assert_eq!(calls(swap(json!({"is": "ready"}))), 0, "обмен впереди");
-    assert_eq!(calls(swap(json!({"is": "refused", "why": "мало денег", "wait": "money"}))), 0, "обмен повторит бот");
 }
 
 #[tokio::test]

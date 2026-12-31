@@ -62,8 +62,6 @@ fn deal(id: &str, buy: &str) -> Deal {
         asset: bnb(),
         buy_on: VenueId(buy.into()),
         sell_on: VenueId("mexc".into()),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     };
     Deal::new(id.into(), dir, json!(null), Decimal::ONE)
 }
@@ -99,13 +97,11 @@ fn result(venue: &str, side: Side, qty: &str, price: &str, fee: Decimal, dex: bo
             asset: bnb(),
             side,
             qty: d(qty),
-            worst_price: arb::core::types::OwnPx::for_test(d(price)),
+            worst_price: d(price),
             deal_id: "t".into(),
             route: None,
             exit_position: false,
             remeasure: None,
-            cash: arb::core::types::Cash::Base,
-            client_id: None,
         },
     }
 }

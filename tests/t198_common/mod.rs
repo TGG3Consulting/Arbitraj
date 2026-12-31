@@ -120,8 +120,6 @@ pub fn credited(id: &str, to: &str, record: Decimal) -> Deal {
         },
         buy_on: VenueId("bsc_dex".into()),
         sell_on: VenueId(to.into()),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     };
     let mut x = Deal::new(id.into(), dir, json!({}), d("18.22"));
     x.step = Step::Selling;

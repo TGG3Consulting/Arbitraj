@@ -24,7 +24,7 @@
 | `reply.rs` | Разбор ответа: 2xx — JSON; иначе {label, message}; 429 / TOO_MANY_REQUESTS — пауза (Retry-After или venue.rate_limit_pause_ms) |
 | `errors.rs` | Метки Gate → единые коды (INVALID_KEY/SIGNATURE → ключ; REQUEST_EXPIRED → «часы»; IP_FORBIDDEN; READ_ONLY/FORBIDDEN → права; BALANCE_NOT_ENOUGH; ADDRESS_NOT_USED → адрес; 5xx и TOO_BUSY у ордера/вывода → итог неизвестен). Отказы вывода (решение 253, дополнение t82): ACCOUNT_EXCEPTION → AccountRestricted; WITHDRAWAL_OVER_LIMIT — как раньше (Тигран 11.11: оставить); дополнение t85: у вывода ACCOUNT_LOCKED → AccountRestricted |
 | `num.rs` | Числа из ответов без потери точности |
-| `symbols.rs`, `symbols_parse.rs` | Ключ — монета и валюта пары (решение 770). Справочник пар (/spot/currency_pairs + белый список пар ключа /account/detail): trade_status, шаги 10^−precision, минимумы и максимумы, buy_start/sell_start; market_order_max_stock — только для рыночной продажи (решение 662) |
+| `symbols.rs`, `symbols_parse.rs` | Справочник пар (/spot/currency_pairs + белый список пар ключа /account/detail): trade_status, шаги 10^−precision, минимумы и максимумы, buy_start/sell_start; market_order_max_stock — только для рыночной продажи (решение 662) |
 | `sell_band.rs` | Решение 521: коридор продажи по нажатию человека — лимит ≥ средняя цена сделок за 2 мин (/spot/trades; строже из простой и по объёму) × (1 − down_rate); SpotPairState.price_band = None |
 | `pairs.rs`, `pairs_watch.rs`, `subs.rs` | Снимок пар (SpotPairs), фоновое обновление справочника, подписка (как MEXC; комиссии не перезапускаются при том же списке — решение 131) |
 | `fees.rs` | Ставки комиссии по паре (`GET /wallet/fee?currency_pair=`) фоном; вариант списания venue.fee_deduction (coin / gt) и его сверка со скидкой GT счёта |

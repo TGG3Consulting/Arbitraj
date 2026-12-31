@@ -77,12 +77,8 @@ impl Core {
         // Решение 577: книга денег сделки (и старые kucoin_return_funding) — до сделок и возобновления возвратов.
         super::fund_book_flush::start(&core).await;
         super::ledger::load(&core).await;
-        // Тикеры монет незаконченных сделок на их биржах — до первой пересборки справочника (ticker_kept.rs).
-        super::ticker_kept::load(&core).await;
         // Решение 530: валюта сети живой базы — явно в настройки сети старых записей, если бот уже торговал.
         super::net_cash_migrate::run(&core).await;
-        // Решение 770: основная валюта биржи разошлась с её старыми записями (после отката) — в журнал.
-        super::quotes::report_drift(&core).await;
         super::channel_cost_recovery::start(&core);
         super::settlement_unit::start(&core);
         // Решение 163: возвраты USDT «ждёт повтора» продолжают повторы после перезапуска.
@@ -96,8 +92,6 @@ impl Core {
         // Решение 413: замеры удержания бирж при зачислении (deposit_hold.rs).
         super::deposit_hold::load(&core).await;
         super::low_cash::load(&core).await;
-        // Решение 770: коэффициенты валют бирж — сохранённые сразу, свежие фоном (cash_rate_job.rs).
-        super::cash_rate_job::start(&core).await;
         // Решение 525: сторож поступлений, ждущих хеш отправителя (credit_park.rs) — один на ядро, с перезапуском.
         tokio::spawn(super::credit_park_sweep::guard(core.clone()));
         // Задача эпизодов (решение 74): при запуске закрывает прерванные перезапуском, дальше — запись и уборка.
@@ -191,8 +185,6 @@ impl Core {
         super::deposit_min_ask::forget();
         // Решение 695: сверка после отказа вывода при закрытых ключах не прошла — ещё раз (withdraw_recovery.rs).
         super::withdraw_recovery::resume(self);
-        // Решение 770: обмен валют, которому биржа отказала из-за ключа, пробует снова.
-        self.inner.swaps.secrets();
         self.request_rebuild();
     }
 }

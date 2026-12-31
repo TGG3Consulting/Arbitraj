@@ -40,8 +40,7 @@ async fn ctx(d: &std::path::Path) -> Ctx {
     {
         let c = Ctx {
             account: Some(id),
-            // Без потока записи: он держал бы настройки, а с ними и базу, после её закрытия (stop).
-            raw: RawLog::without_writer(settings.clone()),
+            raw: RawLog::start(d.join("raw"), settings.clone()),
             pace: Default::default(),
             failover: Default::default(),
             evm_chain: Default::default(),
@@ -71,16 +70,6 @@ async fn ctx(d: &std::path::Path) -> Ctx {
     }
 }
 
-/// Остановка процесса: база закрыта целиком, её писатели дописали своё. Иначе «перезапуск» открывает файлы при живом прежнем писателе
-/// кошелька: после каждого задания он ещё пишет отметки зеркала (wallet_mirror.rs), и подхват при открытии получает «database is locked».
-/// Закрытие видно по файлам: последнее соединение SQLite убирает за собой -wal.
-fn stop(c: Ctx, d: &std::path::Path) {
-    drop(c);
-    for f in ["t.sqlite-wal", "ledger.sqlite-wal", "wallet_state.sqlite-wal"] {
-        assert!(!d.join(f).exists(), "{f}: прежняя база ещё открыта");
-    }
-}
-
 #[tokio::test]
 async fn busy_at_restart_becomes_halted_until_released() {
     let d = std::env::temp_dir().join(format!("arb-dex-queue-{}", std::process::id()));
@@ -96,7 +85,6 @@ async fn busy_at_restart_becomes_halted_until_released() {
     // Решение 497 (W1): запись очереди — без ожидания коммита; перед «перезапуском» (новое окружение) ждём коммит.
     c.journal.db().wallet().flushed().await;
     // «Перезапуск»: новое окружение на той же базе, новая очередь.
-    stop(c, &d);
     let c2 = ctx(&d).await;
     let q = Nonces::default();
     q.restore(&c2).await;
@@ -111,7 +99,6 @@ async fn busy_at_restart_becomes_halted_until_released() {
     assert_eq!(free, WalletQueueState::Free);
     queue_store::save(&c2, &free).await;
     c2.journal.db().wallet().flushed().await;
-    stop(c2, &d);
     let q3 = Nonces::default();
     q3.restore(&ctx(&d).await).await;
     assert_eq!(q3.state(), WalletQueueState::Free);
@@ -175,7 +162,6 @@ async fn cancel_hashes_survive_restart_and_bind_to_nonce() {
     // процесса: Writer::drop дописывает канал).
     c.journal.db().wallet().flushed().await;
     // «Перезапуск»: новое окружение на той же базе.
-    stop(c, &d);
     let c2 = ctx(&d).await;
     let row = queue_store::cancels_load(&c2).await.unwrap();
     // Решение 497 (Q2): строка прежнего вида (cancels_add без подписанной отмены) — raw и prior пусты: подачи после
@@ -235,7 +221,6 @@ async fn intent_row_survives_restart() {
         .await
         .unwrap();
     c.journal.db().wallet().flushed().await;
-    stop(c, &d);
     let c2 = ctx(&d).await;
     let row = queue_store::cancels_load(&c2).await.unwrap().unwrap();
     assert_eq!(
@@ -278,7 +263,6 @@ async fn ledger_mirror_and_pickup_after_rollback() {
         serde_json::from_str::<serde_json::Value>(&mirrored).unwrap(),
         serde_json::to_value(&mine).unwrap()
     );
-    stop(c, &d);
     // «Старая сборка после отката» меняет строку в ledger.sqlite: отмена другой транзакции (nonce 7851).
     let (b, b_cancels) = recorded_cancels("0x70450e5d", 7851);
     let mut v = serde_json::to_value(&mine).unwrap();
@@ -323,8 +307,6 @@ async fn rollback_deletions_and_old_rows_are_picked_up() {
     // Проход зеркала после подтверждения записывает отметку «записано».
     db.wallet().flushed().await;
     db.ledger().write(|_| Ok(())).await.unwrap();
-    drop(db);
-    stop(c, &d);
     let ledger = d.join("ledger.sqlite");
     {
         let l = rusqlite::Connection::open(&ledger).unwrap();
@@ -368,7 +350,6 @@ async fn tombstone_older_than_row_keeps_live_row() {
     let c = ctx(&d).await;
     c.journal.db().wallet().flushed().await;
     c.journal.db().ledger().write(|_| Ok(())).await.unwrap();
-    stop(c, &d);
     let open = |p: std::path::PathBuf| {
         let x = rusqlite::Connection::open(p).unwrap();
         x.busy_timeout(std::time::Duration::from_secs(5)).unwrap();

@@ -16,7 +16,7 @@ fn budget(gross: Gross) -> ProfitBudget {
 
 #[test]
 fn final_sell_quote_updates_the_expected_profit_in_both_directions() {
-    let original = budget(Gross::Sell { proceeds: Decimal::from(100), rate: Decimal::ONE });
+    let original = budget(Gross::Sell { proceeds: Decimal::from(100) });
     let update = |expected| -> Option<ProfitBudget> {
         final_budget(original, Side::Sell, Decimal::ONE, || panic!("sell input is not USDT"), Decimal::from(expected), |_, _| None)?.ready_budget()
     };
@@ -24,24 +24,6 @@ fn final_sell_quote_updates_the_expected_profit_in_both_directions() {
     assert_eq!(update(98).unwrap().rate_capacity_usdt, original.rate_capacity_usdt);
     assert_eq!(update(101).unwrap().profit_usdt, Decimal::from(6));
     assert!(update(96).is_none());
-}
-
-/// Решение 770: продажа за R — выход в R переводится курсом один раз, а прибыль, порог и цена газа остаются в валюте сети: чаевые те же, что у продажи за неё.
-#[test]
-fn sale_for_another_currency_keeps_the_budget_in_the_network_currency() {
-    let sold = |rate: Decimal, expected: Decimal| {
-        let b = budget(Gross::Sell { proceeds: Decimal::from(100), rate: Decimal::ONE }).sold_at(rate);
-        let b = final_budget(b, Side::Sell, Decimal::ONE, || panic!("sell input is not USDT"), expected, |_, _| None)?.ready_budget()?;
-        Some((b.profit_usdt, b.min_usdt, b.native_usdt, b.rate_capacity_usdt))
-    };
-    for net in [98, 101] {
-        let net = Decimal::from(net);
-        let one = sold(Decimal::ONE, net).unwrap();
-        for k in [Decimal::new(5, 1), Decimal::from(2)] {
-            assert_eq!(sold(k, net / k), Some(one), "K {k}");
-        }
-    }
-    assert!(sold(Decimal::new(5, 1), Decimal::from(192)).is_none());
 }
 
 #[test]

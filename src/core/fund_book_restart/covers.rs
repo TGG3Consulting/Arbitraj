@@ -10,10 +10,10 @@
 //! Площадка ничего не перекладывает (DEX, venue.deposit_to_spot не включена) — проверять нечего. Перезапуск между двумя проверками:
 //! о приходе остаётся строка журнала, второй проверки не будет (docs/TASKS.md).
 //! Кто вызывает: core/transfer_credit.rs (to_trading). От чего зависит: gateway/fund_book.rs, gateway/contract.rs (account_balances,
-//! account_role), cash_return_hold.rs, fund_book_alert.rs, transfer_credit.rs.
+//! account_role), cash_return_hold.rs, quote_unit.rs, fund_book_alert.rs, transfer_credit.rs.
 //! Настройки: venue.deposit_to_spot (площадка получателя), ledger.reconcile_interval_s (не задана — второй проверки нет).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
@@ -59,14 +59,8 @@ fn booked(key: &Key, held: &Held, theirs: Decimal) -> Decimal {
     }
     let on_book = |(id, sum): (&str, Decimal)| {
         // Доля сделки — разница «своё всех» и «своё всех, кроме неё».
-        // Решение 770: у части с номером своя запись книги — складываются все записи сделки.
-        let all = fund_book::all().unwrap_or_default().into_iter().map(|(k, _)| k.relay);
-        let mine: BTreeSet<String> = all.filter(|r| r != id && crate::core::fund_book_core::owner(r).0 == id).chain([id.to_string()]).collect();
-        let share = |relay: String| {
-            let rest = fund_book::others(&Key { relay, ..key.clone() }, Dest::WithdrawAcc);
-            rest.map_or(Decimal::ZERO, |rest| (theirs - rest).max(Decimal::ZERO))
-        };
-        mine.into_iter().map(share).sum::<Decimal>().min(sum)
+        let rest = fund_book::others(&Key { relay: id.into(), ..key.clone() }, Dest::WithdrawAcc);
+        rest.map_or(Decimal::ZERO, |rest| (theirs - rest).max(Decimal::ZERO).min(sum))
     };
     deals.into_iter().map(on_book).sum()
 }
@@ -86,9 +80,12 @@ async fn look(core: &Core, gw: &Arc<dyn Venue>, key: &Key, leg: &Leg<'_>, amount
         (Ok(a), Ok(b)) => (a, b),
         (Err(e), _) | (_, Err(e)) => return Seen::Short(e),
     };
-    // Решение 770: резерв — в монете счёта; у монеты сделки его нет — 0.
-    let held = crate::core::cash_return_hold::held_except(core, leg.to, None, &key.ticker, Some(leg.deal));
-    let reserved = held.amount - booked(key, &held, theirs);
+    let reserved = if crate::core::quote_unit::of(core, leg.to) == key.ticker {
+        let held = crate::core::cash_return_hold::held_except(core, leg.to, None, Some(leg.deal));
+        held.amount - booked(key, &held, theirs)
+    } else {
+        Decimal::ZERO
+    };
     // Прочая выручка других сделок ждёт на торговом; чего там не хватает — может лежать только на счёте зачисления.
     let spill = (reserved - trade).max(Decimal::ZERO);
     if fund - theirs - spill >= amount {

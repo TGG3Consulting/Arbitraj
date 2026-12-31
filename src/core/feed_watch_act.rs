@@ -14,7 +14,7 @@
 //! engine.rs, gateway (contract), storage/journal.
 //! Настройки: значения приходят в Cfg; venue.feed_watch_log_ms — в LogGate.every.
 
-use crate::core::types::{Pair, VenueId};
+use crate::core::types::VenueId;
 use crate::gateway::contract::Venue;
 use crate::storage::journal::Level;
 
@@ -47,29 +47,29 @@ pub async fn act(
     match a {
         Action::Resub {
             conn,
-            pair,
+            ticker,
             attempt,
             round,
         } => {
-            let r = v.resubscribe_pair(&conn, &pair).await;
-            if r.is_err() || lg.pair(&conn, &pair, "resub", attempt == 1, now) {
+            let r = v.resubscribe_pair(&conn, &ticker).await;
+            if r.is_err() || lg.pair(&conn, &ticker, "resub", attempt == 1, now) {
                 let tail = r
                     .err()
                     .map(|e| format!(" — не отправлено: {}", e.message))
                     .unwrap_or_default();
                 let m = format!(
-                    "{conn}: пара {pair} молчит дольше {mult} мс при живом соединении — переподписка (круг {round}, \
+                    "{conn}: пара {ticker} молчит дольше {mult} мс при живом соединении — переподписка (круг {round}, \
                      попыток в круге {}){tail}",
                     c.attempts
                 );
                 log(core, venue, Level::Warn, m).await;
             }
         }
-        Action::Recovered { conn, pair } => {
-            if lg.pair(&conn, &pair, "recovered", true, now) {
+        Action::Recovered { conn, ticker } => {
+            if lg.pair(&conn, &ticker, "recovered", true, now) {
                 // Свежий стакан — кадр потока или снимок REST адаптера после переподписки (XT, дополнение 10.11).
                 let m = format!(
-                    "{conn}: пара {pair} ожила после переподписки — стакан пары снова свежий"
+                    "{conn}: пара {ticker} ожила после переподписки — стакан пары снова свежий"
                 );
                 log(core, venue, Level::Info, m).await;
             }
@@ -139,43 +139,43 @@ async fn act_quiet(
     let (level, m) = match a {
         Action::Confirmed {
             conn,
-            pair,
+            ticker,
             until_ms,
             log,
         } => {
-            v.book_confirmed(&pair, until_ms);
+            v.book_confirmed(&ticker, until_ms);
             // Решение 227: то же подтверждение — худшей цене ордера ядра (worst.rs: стакан не старше venue.book_stale_ms
             // или подтверждён), иначе ордер тихой пары отказывал бы при котировке, которая прошла.
-            crate::market_wr!(core.inner.market).set_quiet(venue, &pair.ticker, pair.cash(), until_ms);
-            if !lg.pair(&conn, &pair, "quiet", log, now) {
+            crate::market_wr!(core.inner.market).set_quiet(venue, &ticker, until_ms);
+            if !lg.pair(&conn, &ticker, "quiet", log, now) {
                 return;
             }
             let m = format!(
-                "{conn}: пара {pair} молчит дольше {mult} мс, но книга на бирже не менялась с последнего кадра \
+                "{conn}: пара {ticker} молчит дольше {mult} мс, но книга на бирже не менялась с последнего кадра \
                  (REST) — тихая, подтверждена: не переподписываю, стакан свежий до следующей проверки"
             );
             (Level::Info, m)
         }
         Action::Unchanged {
             conn,
-            pair,
+            ticker,
             book,
             log,
         } => {
             // Повторное ревью t163, Б1: книга на бирже новее последнего кадра — прежнее подтверждение снимается до
             // постановки стакана из ответа REST (его свежесть — своя, от получения ответа).
-            unconfirm(core, venue, v, &pair);
+            unconfirm(core, venue, v, &ticker);
             // t79 (Тигран 10.11: согласовано): ответ REST, по которому так решено, — стакан пары (только по
             // содержимому; свежесть — venue.book_stale_ms от получения ответа, feed_rest_book.rs).
             let put = match &book {
-                Some(b) => Some(super::feed_rest_book::install(core, venue, v, &pair, b).await),
+                Some(b) => Some(super::feed_rest_book::install(core, venue, v, &ticker, b).await),
                 None => None,
             };
-            if !lg.pair(&conn, &pair, "unchanged", log, now) {
+            if !lg.pair(&conn, &ticker, "unchanged", log, now) {
                 return;
             }
             let head = format!(
-                "{conn}: пара {pair} — книга на бирже менялась до переподписки и с тех пор не менялась: тихая, не \
+                "{conn}: пара {ticker} — книга на бирже менялась до переподписки и с тех пор не менялась: тихая, не \
                  мёртвая — кадр придёт при изменении книги, переподписка не поможет"
             );
             let m = match put {
@@ -190,43 +190,43 @@ async fn act_quiet(
             };
             (Level::Info, m)
         }
-        Action::Unconfirm { pair, .. } => {
-            unconfirm(core, venue, v, &pair);
+        Action::Unconfirm { ticker, .. } => {
+            unconfirm(core, venue, v, &ticker);
             return;
         }
         Action::Lost {
             conn,
-            pair,
+            ticker,
             why,
             log,
         } => {
             // Повторное ревью t163, Б1: книга новее — подтверждение снимается и до переподписки.
-            unconfirm(core, venue, v, &pair);
-            if !lg.pair(&conn, &pair, "lost", log, now) {
+            unconfirm(core, venue, v, &ticker);
+            if !lg.pair(&conn, &ticker, "lost", log, now) {
                 return;
             }
-            let m = format!("{conn}: пара {pair} — кадры потеряны ({why}) — переподписка пары");
+            let m = format!("{conn}: пара {ticker} — кадры потеряны ({why}) — переподписка пары");
             (Level::Info, m)
         }
         Action::CheckFailed {
             conn,
-            pair,
+            ticker,
             why,
             log,
         } => {
-            if !lg.pair(&conn, &pair, "failed", log, now) {
+            if !lg.pair(&conn, &ticker, "failed", log, now) {
                 return;
             }
-            let m = format!("{conn}: пара {pair} молчит, подтвердить по REST не удалось: {why}");
+            let m = format!("{conn}: пара {ticker} молчит, подтвердить по REST не удалось: {why}");
             (Level::Warn, m)
         }
-        Action::QuietNoConfirm { conn, why, pairs } => (
+        Action::QuietNoConfirm { conn, why, tickers } => (
             Level::Info,
             format!(
                 "{conn}: пары молчат дольше {mult} мс при живом соединении ({}: {}) — {why}; вслепую не \
                  переподписываю",
-                pairs.len(),
-                pairs.iter().map(|p| p.to_string()).collect::<Vec<_>>().join(", ")
+                tickers.len(),
+                tickers.join(", ")
             ),
         ),
         _ => return,
@@ -235,9 +235,9 @@ async fn act_quiet(
 }
 
 /// Повторное ревью t163, Б1 (решение 367): снять подтверждение тихой пары — у адаптера (котировка, book_unconfirmed) и
-/// в состоянии рынка ядра (худшая цена ордера, set_quiet 0). Принимает: ядро, площадку, адаптер, пару.
+/// в состоянии рынка ядра (худшая цена ордера, set_quiet 0). Принимает: ядро, площадку, адаптер, тикер площадки.
 /// Ошибок нет.
-fn unconfirm(core: &Core, venue: &VenueId, v: &dyn Venue, on: &Pair) {
-    v.book_unconfirmed(on);
-    crate::market_wr!(core.inner.market).set_quiet(venue, &on.ticker, on.cash(), 0);
+fn unconfirm(core: &Core, venue: &VenueId, v: &dyn Venue, ticker: &str) {
+    v.book_unconfirmed(ticker);
+    crate::market_wr!(core.inner.market).set_quiet(venue, ticker, 0);
 }

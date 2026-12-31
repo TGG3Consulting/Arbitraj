@@ -48,13 +48,13 @@ fn closed(id: &str, got: &str, sure: bool) -> Deal {
     x.proceeds += amount;
     (x.qty, x.step) = (Decimal::ZERO, Step::Closed);
     let (from, to) = (v("bsc_dex"), v("bingx"));
-    parts::put(&mut x, UsdtReturn::Pending { amount, from, to, cur: None, no: None, unasked: false });
+    parts::put(&mut x, UsdtReturn::Pending { amount, from, to });
     x
 }
 
 /// Резерв возвратов на DEX.
 fn reserve(core: &Core) -> Decimal {
-    held(core, &v("bsc_dex"), None, &arb::core::quote_unit::of(core, &v("bsc_dex"))).amount
+    held(core, &v("bsc_dex"), None).amount
 }
 
 /// Отказ площадки в выводе (деньги на месте).
@@ -173,7 +173,7 @@ async fn tolerance_on_first_attempt_only_with_input() {
     let mut y = deal(&core, "d1JCT");
     assert!(y.timeline.iter().any(|(_, t)| t.contains("342.28 вместо 342.29")));
     let (relay, part) = ("d1JCTu".to_string(), d("342.29"));
-    y.usdt_accepted.push(Accepted { relay, from: at.clone(), qty: d("342.28"), part, clue: Default::default(), checking: false, cur: None, no: None });
+    y.usdt_accepted.push(Accepted { relay, from: at.clone(), qty: d("342.28"), part, clue: Default::default(), checking: false });
     assert_eq!(hold::sent_fact(&y, "d1JCTu", &at), Some(d("342.28")));
     y.human_sales.clear();
     assert_eq!(hold::sent_fact(&y, "d1JCTu", &at), None, "без ввода — прежний расчёт");
@@ -189,7 +189,7 @@ async fn restart_keeps_sum_and_never_sends_itself() {
     let mut x = closed("g2JCT", "335", true);
     let (amount, from, to) = (d("335"), v("bsc_dex"), v("bingx"));
     let why = "удержание".to_string();
-    parts::put(&mut x, UsdtReturn::Retrying { amount, from: from.clone(), to, tries: 1, why, cur: None, no: None });
+    parts::put(&mut x, UsdtReturn::Retrying { amount, from: from.clone(), to, tries: 1, why });
     hold::mark(&mut x, &from, true, None);
     save(&core, &x).await;
     core.inner.deals.lock().unwrap().clear();

@@ -22,7 +22,6 @@
 //! Решение 712: в остаток входят и свои перегоны на ту же площадку, хотя по плану сделка продавала в другом месте, — ride_moved.rs.
 //! Решение 594: ДРУГИЕ монеты, которые раньше нас продадут через те же пулы на той же площадке, — ride_cross.rs.
 //! Решение 680: порядок двух котировок продажи (одновременно в подборе или подряд) — ride_pair.rs.
-//! Решение 770: у биржи каждая пара монеты — свой стакан: впереди и «свежее покупки» — только сделки той же пары (coin_ride.rs same_pair); на DEX пулы общие — вся группа.
 //! Кто вызывает: costs_source.rs (Live: quote — idle / live, fillable, worst), precheck_dex_sell.rs (sell_ahead).
 //! От чего зависит: coin_ride.rs, costs_quote.rs, ride_cross.rs, ride_marginal.rs, ride_pair.rs, ride_trail.rs (sites), trade_ops.rs, engine.rs, core/types.
 //! Настройки: нет (включатель — coin_ride.rs).
@@ -144,7 +143,7 @@ pub fn sell_ahead(core: &Core, d: &Direction) -> Result<Decimal, String> {
     let deals = lk(&core.inner.deals);
     for x in rides
         .iter()
-        .filter(|r| r.sell_on == d.sell_on && super::coin_ride::same_pair(&r.sell_cash, &d.sell_cash))
+        .filter(|r| r.sell_on == d.sell_on)
         .filter_map(|r| deals.get(&r.deal_id))
         .filter(|x| x.is_open())
     {
@@ -181,7 +180,7 @@ pub fn buy_fresh(core: &Core, d: &Direction, q: &Quote) -> Result<(), String> {
     }
     let kind = super::trade_ops::kind(core, &d.buy_on)?;
     let deals = lk(&core.inner.deals);
-    for r in rides.iter().filter(|r| r.buy_on == d.buy_on && super::coin_ride::same_pair(&r.buy_cash, &d.buy_cash)) {
+    for r in rides.iter().filter(|r| r.buy_on == d.buy_on) {
         let Some(b) = deals.get(&r.deal_id).and_then(|x| x.buy.as_ref()) else {
             continue;
         };

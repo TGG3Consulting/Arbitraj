@@ -19,7 +19,7 @@ fn buy_share(core: &Core, venue: &VenueId, gross: Option<(super::types::Side, De
             || core.inner.deps.settings.decimal("send.buy_tip_share_pct", at).is_ok())
 }
 
-pub fn admitted(
+pub(super) fn admitted(
     core: &Core,
     venue: &VenueId,
     direction: &Direction,
@@ -63,29 +63,32 @@ pub fn admitted(
     let mut best_capacity = Decimal::ZERO;
     // Решение 530: книги бирж в валюте сети площадки DEX (раньше — зашитый USDT).
     let cash = super::net_cash::of_venue(core, venue).ok()?;
-    // Решение 770: и книги других валют биржи — через K (gas_cash.rs); списков валют нет — как раньше.
-    for (cex, pair, k) in super::gas_cash::books(core, &cash) {
+    for cex in core.cex_ids() {
+        if super::balance_sell_check::quote_of(core, &cex)
+            .ok()
+            .as_deref()
+            != Some(cash.as_str())
+        {
+            continue;
+        }
         let Some(ttl) = limit("venue.book_stale_ms", &cex) else {
             continue;
         };
         let market = crate::market_rd!(core.inner.market);
-        let Some(book) = super::ask::own_book(&market, &cex, &ticker, &pair) else {
+        let Some(book) = market.book(&cex, &ticker) else {
             continue;
         };
-        let Some(expires) = ProfitBudget::deadline(book.at(), ttl) else {
+        let Some(expires) = ProfitBudget::deadline(book.received_at, ttl) else {
             continue;
         };
         let Some(level) = book
-            .rows(super::types::Side::Buy)
+            .asks
             .first()
             .filter(|a| a.price > Decimal::ZERO && a.qty > Decimal::ZERO)
         else {
             continue;
         };
-        let Some(price) = level.price.checked_mul(k) else {
-            continue;
-        };
-        let Some(capacity) = level.qty.checked_mul(price) else {
+        let Some(capacity) = level.qty.checked_mul(level.price) else {
             continue;
         };
         if capacity <= best_capacity {
@@ -103,10 +106,10 @@ pub fn admitted(
                         min_pct: pct,
                     }
                 } else {
-                    Gross::Sell { proceeds: value, rate: Decimal::ONE }
+                    Gross::Sell { proceeds: value }
                 }
             }),
-            native_usdt: Some(price),
+            native_usdt: Some(level.price),
             rate_capacity_usdt: Some(capacity),
             expires: expires.min(swap_expires),
         });

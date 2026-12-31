@@ -387,7 +387,7 @@ fn book_version_vs_frame_id() {
         .expect("кадр стакана");
     assert_eq!(first, 2065089062);
     let p = |id: i64| PairHealth {
-        pair: arb::core::types::Pair::for_test_coin("CAKE"),
+        ticker: "CAKE".into(),
         last_ms: Some(1),
         since_ms: 0,
         last_id: Some(id),

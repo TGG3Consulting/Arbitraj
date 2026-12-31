@@ -48,7 +48,6 @@ fn apply(lb: &mut LocalBook, d: &Depth) -> Option<Frame> {
         asks,
         exchange_time: d.exchange_time,
         received_at: chrono::Utc::now(),
-        cash: arb::core::types::Cash::Base,
     };
     let ver = Ver {
         ts: d.exchange_time,
@@ -81,7 +80,7 @@ fn standby_covers_main_gap_and_never_goes_back_in_time() {
 
     let (fed, sw) = arb.offer(
         Role::Main,
-        &arb::core::types::Pair::for_test_coin("MATIC"),
+        "MATIC",
         apply(&mut main, &snap).expect("чек-сумма снимка"),
         |f| f,
     );
@@ -91,7 +90,7 @@ fn standby_covers_main_gap_and_never_goes_back_in_time() {
     );
     let (fed, _) = arb.offer(
         Role::Standby,
-        &arb::core::types::Pair::for_test_coin("MATIC"),
+        "MATIC",
         apply(&mut spare, &snap).unwrap(),
         |f| f,
     );
@@ -100,7 +99,7 @@ fn standby_covers_main_gap_and_never_goes_back_in_time() {
         "страховка держится в памяти, пока основной сверен"
     );
 
-    let (fed, sw, lost) = arb.lost(Role::Main, &arb::core::types::Pair::for_test_coin("MATIC"), |f| f, none);
+    let (fed, sw, lost) = arb.lost(Role::Main, "MATIC", |f| f, none);
     let f = fed.expect("основной потерян — сразу стакан страховки");
     assert_eq!(
         (sw, lost, f.ver.crc),
@@ -110,7 +109,7 @@ fn standby_covers_main_gap_and_never_goes_back_in_time() {
 
     let (fed, sw) = arb.offer(
         Role::Standby,
-        &arb::core::types::Pair::for_test_coin("MATIC"),
+        "MATIC",
         apply(&mut spare, &upd).expect("чек-сумма изменения"),
         |f| f,
     );
@@ -125,23 +124,23 @@ fn standby_covers_main_gap_and_never_goes_back_in_time() {
     let mut main = LocalBook::new(10, 4, 8);
     assert!(apply(&mut main, &upd).is_none());
     assert!(matches!(
-        arb.lost(Role::Main, &arb::core::types::Pair::for_test_coin("MATIC"), |f| f, none),
+        arb.lost(Role::Main, "MATIC", |f| f, none),
         (None, None, false)
     ));
     // Новый снимок основного: то же время, другая чек-сумма — состояние старше отданного, ядру не уходит.
-    let (fed, sw) = arb.offer(Role::Main, &arb::core::types::Pair::for_test_coin("MATIC"), apply(&mut main, &snap).unwrap(), |f| f);
+    let (fed, sw) = arb.offer(Role::Main, "MATIC", apply(&mut main, &snap).unwrap(), |f| f);
     assert!(fed.is_none() && sw.is_none());
     // Изменение основного: то же время и та же чек-сумма, что у отданного, — обратно на основной.
-    let (fed, sw) = arb.offer(Role::Main, &arb::core::types::Pair::for_test_coin("MATIC"), apply(&mut main, &upd).unwrap(), |f| f);
+    let (fed, sw) = arb.offer(Role::Main, "MATIC", apply(&mut main, &upd).unwrap(), |f| f);
     assert!(fed.is_some());
     assert_eq!(sw, Some(Switch::ToMain));
 
     assert!(matches!(
-        arb.lost(Role::Standby, &arb::core::types::Pair::for_test_coin("MATIC"), |f| f, none),
+        arb.lost(Role::Standby, "MATIC", |f| f, none),
         (None, None, false)
     ));
     let mut blind = false;
-    let (fed, sw, lost) = arb.lost(Role::Main, &arb::core::types::Pair::for_test_coin("MATIC"), |f| f, || blind = true);
+    let (fed, sw, lost) = arb.lost(Role::Main, "MATIC", |f| f, || blind = true);
     assert!(
         fed.is_none() && sw.is_none() && lost && blind,
         "обе стороны недостоверны — «недостоверен», как раньше"

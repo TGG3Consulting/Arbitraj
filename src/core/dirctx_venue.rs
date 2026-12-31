@@ -11,7 +11,7 @@
 use chrono::Utc;
 use rust_decimal::Decimal;
 
-use crate::core::types::{Asset, Cash, CoinNetworkInfo, VenueId};
+use crate::core::types::{Asset, CoinNetworkInfo, VenueId};
 use crate::gateway::contract::VenueKind;
 use crate::gateway::events::SpotPairState;
 use crate::settings::read::At;
@@ -20,15 +20,15 @@ use super::engine::{Core, rd};
 use super::size::Fail;
 
 /// Правила спот-пары монеты на бирже — из последнего справочника пар (MarketEvent::SpotPairs). У DEX — None.
-/// Принимает: ядро, площадку, тикер, валюту пары. Ошибки: у биржи пары нет или шаг количества не больше нуля — сделки нет.
-pub fn pair_rules(core: &Core, v: &VenueId, ticker: &str, cash: &Cash) -> Result<Option<SpotPairState>, String> {
+/// Принимает: ядро, площадку, тикер. Ошибки: у биржи пары нет или шаг количества не больше нуля — сделки нет.
+pub fn pair_rules(core: &Core, v: &VenueId, ticker: &str) -> Result<Option<SpotPairState>, String> {
     let cex = rd(&core.inner.kinds)
         .iter()
         .any(|(id, k)| id == v && *k == VenueKind::Cex);
     if !cex {
         return Ok(None);
     }
-    match crate::market_rd!(core.inner.market).pair(v, ticker, cash) {
+    match crate::market_rd!(core.inner.market).pair(v, ticker) {
         Some(p) if p.step_size > Decimal::ZERO => Ok(Some(p.clone())),
         Some(p) => Err(format!(
             "{}: шаг количества пары {ticker} = {}",

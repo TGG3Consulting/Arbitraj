@@ -74,14 +74,12 @@ async fn stand(test: &str) -> (lost::Env, Core) {
         max_qty: None,
         order_block: None,
         price_band: None,
-        cash: arb::core::types::Cash::Base,
     };
     let ev = MarketEvent::SpotPairs {
         venue: VenueId(V.into()),
         tickers: vec!["FAR".into()],
         pairs: vec![pair],
         loaded_at: chrono::Utc::now(),
-        cut: vec![],
     };
     c.inner.market.write().unwrap().apply(ev);
     e.srv.on(place(V), too_big(V));

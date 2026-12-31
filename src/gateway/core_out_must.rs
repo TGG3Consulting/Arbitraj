@@ -62,8 +62,7 @@ impl Kind {
             | MarketEvent::Balance(_)
             | MarketEvent::Invalidated { .. }
             | MarketEvent::PoolCheck(_)
-            | MarketEvent::SpotPairs { .. }
-            | MarketEvent::Listed { .. } => Kind::Money,
+            | MarketEvent::SpotPairs { .. } => Kind::Money,
             MarketEvent::RfqMarkets { .. }
             | MarketEvent::Notice { .. }
             | MarketEvent::SendChannel(_)

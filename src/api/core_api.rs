@@ -48,9 +48,7 @@ pub async fn candidates(State(st): State<AppState>) -> Json<serde_json::Value> {
 
 /// Сделки, новые сверху. Ошибок нет.
 pub async fn deals(State(st): State<AppState>) -> Json<Vec<Deal>> {
-    // Решение 770: отпечаток счёта ордера обмена на экран не уходит.
-    let all = st.core.deals().into_iter().map(|d| crate::core::cash_return_state::shown(&d).into_owned());
-    Json(all.collect())
+    Json(st.core.deals())
 }
 
 /// История времени в пути. Ошибок нет.

@@ -52,7 +52,7 @@ async fn ledger_between_bearer_and_copies_saves() {
     arb::core::ledger::save(&core, &a).await;
     let b = member("B", Step::Selling, false);
     arb::core::ledger::save(&core, &b).await;
-    let ride = Ride { deal_id: "B".into(), buy_on: v("bingx"), sell_on: arb.clone(), buy_cash: Default::default(), sell_cash: Default::default(), group: Some("A".into()) };
+    let ride = Ride { deal_id: "B".into(), buy_on: v("bingx"), sell_on: arb.clone(), group: Some("A".into()) };
     core.inner.rides.lock().unwrap().insert(CoinKey::of(&b.direction.asset), vec![ride]);
     arb::core::coin_group::after_close(&core, &mut a).await;
     let mut b = member("B", Step::Closed, true);

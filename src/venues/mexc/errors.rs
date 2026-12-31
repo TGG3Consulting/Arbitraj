@@ -133,12 +133,6 @@ fn clock(code: i64, msg: &str, op: Op, raw: &str) -> GatewayError {
     GatewayError::new(rejected(op), Some(venue()), text).with_raw(raw)
 }
 
-/// Решение 770: отказ ордера обмена по существу (from_code): 700003 и 10073 — время запроса, 11444 — функция временно недоступна. Остальное — незнакомый код:
-/// ордер ищут. Ошибок нет.
-pub fn firm(e: &GatewayError) -> bool {
-    crate::venues::own_id::named(e, "MEXC, код ", &["700003", "10073", "11444"])
-}
-
 /// Ордер, вывод или перевод: запрос мог дойти, а ясного итога нет — «результат неизвестен» (OutcomeUnknown,
 /// решение 64): ядро такую операцию не повторяет. Остальные ошибки и Op::Other — как есть. Ошибок нет.
 pub fn unsure(e: GatewayError, op: Op) -> GatewayError {

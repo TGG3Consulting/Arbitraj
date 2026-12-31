@@ -53,7 +53,7 @@ async fn buy(
         qty,
         None,
         dec("0.9552"),
-        plan.map(arb::core::types::OwnPx::for_test),
+        plan,
         Some(cap),
         None,
         &mut seen,
@@ -72,7 +72,7 @@ async fn cex_buy_limit_is_plan_worst_not_order_time_book() {
     // Бюджет ровно spend_max плана: qty × 0.9552 = 20.95489104 — проходит, ордер дошёл до адаптера.
     let (e, seen) = buy(&core, Some(plan), spend_max).await;
     let w = seen.expect("лимит посчитан");
-    assert_eq!(w.price.get(), plan, "лимит = худший уровень плана");
+    assert_eq!(w.price, plan, "лимит = худший уровень плана");
     assert!(w.plan && !w.rest && w.book_age_ms.is_none());
     assert!(e.contains("venue.order_time_in_force"), "{e}");
     assert_eq!(
@@ -90,7 +90,7 @@ async fn cex_buy_limit_is_plan_worst_not_order_time_book() {
     assert_eq!(depth.load(Ordering::SeqCst), 0);
     // Прежний путь (стакан в момент ордера) на том же записанном стакане цены покупки не даёт: asks пусто.
     let v = VenueId("xt".into());
-    let old = arb::core::worst::worst_order(&core, &v, &btc(), &arb::core::types::Cash::Base, Side::Buy, dec("21.9377"), plan)
+    let old = arb::core::worst::worst_order(&core, &v, &btc(), Side::Buy, dec("21.9377"), plan)
         .await
         .unwrap_err();
     assert!(old.message.contains("не хватает"), "{}", old.message);

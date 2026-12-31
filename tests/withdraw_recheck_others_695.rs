@@ -68,7 +68,7 @@ fn coins_of_a_deal_on_its_way_are_not_ours() {
         k.c.here(level(GOOD, "500000"));
         let mut x = other(T, LEFT, Step::Transfer);
         (x.at, x.transit_to) = (v("bsc_dex"), Some(v("bingx")));
-        x.direction = Direction { asset: asset(), buy_on: v("bsc_dex"), sell_on: v("bingx"), buy_cash: arb::core::types::Cash::Base, sell_cash: arb::core::types::Cash::Base };
+        x.direction = Direction { asset: asset(), buy_on: v("bsc_dex"), sell_on: v("bingx") };
         k.put(x).await;
         k.spot(LEFT);
         k.refuse(refused(REST)).await;

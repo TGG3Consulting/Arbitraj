@@ -13,7 +13,7 @@ use tokio::sync::broadcast;
 /// (storage/ledger_db.rs path_near). Прежде основная база сама называлась ledger.sqlite — основная база и учёт были
 /// ОДНИМ файлом с двумя писателями (очередь журнала и писатель учёта), и запись учёта ловила «database is locked»
 /// (нестабильный тест channel_cost_recovery … recorded_fixed_transfer…, №48). Ошибок нет: сбой открытия — паника теста.
-pub(crate) async fn open(path: &Path) -> Core {
+pub(super) async fn open(path: &Path) -> Core {
     let db = Db::open(&path.join("state.sqlite")).unwrap();
     let (changes, _) = broadcast::channel(32);
     let (tx, _) = broadcast::channel(32);

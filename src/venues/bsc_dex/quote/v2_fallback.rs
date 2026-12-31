@@ -19,10 +19,6 @@ pub(super) async fn candidates(
     use super::{
         delta_pricing, frax_pricing, oasis_pricing, router_pricing, white_pricing, white_state,
     };
-    // Решение 770: снимок «без узла» (wallet/allow_cache.rs quiet) — формы, которым нужна симуляция кошелька, в выборе не участвуют: их цена не из памяти.
-    if q.allow.is_quiet() {
-        return (Vec::new(), true);
-    }
     let mut kinds = [false; 14];
     for e in &i.entries {
         kinds[5] |= e.family.variant==super::super::pools::family_variant::Variant::Surge || super::vista_pricing::is_vista(e) || (native && super::vista_pricing::native_router(e));

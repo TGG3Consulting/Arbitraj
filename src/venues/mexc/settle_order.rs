@@ -30,9 +30,9 @@ use super::symbols::{SymbolRules, Symbols};
 use super::{num, order_state};
 
 /// Что делает: относится ли сохранённая заявка к расчётной паре asset/quote. Символ пары — из справочника
-/// exchangeInfo (ключ — baseAsset и валюта пары), не склейка строк.
-/// Принимает: правила пары монеты asset (None — пары нет в справочнике), котируемую монету, для которой
-/// взяты правила (None — не задана), символ заявки, котируемую монету расчётной пары.
+/// exchangeInfo (ключ — baseAsset, котируемая — venue.quote_asset), не склейка строк.
+/// Принимает: правила пары монеты asset (None — пары нет в справочнике), котируемую монету справочника
+/// (venue.quote_asset; None — не задана), символ заявки, котируемую монету расчётной пары.
 /// Возвращает: true — символ заявки равен символу этой пары. Ошибок нет (нет данных — false).
 pub fn symbol_matches(
     rules: Option<&SymbolRules>,
@@ -49,11 +49,11 @@ pub fn symbol_matches(
 /// Что делает: matches для адаптера — правила пары из памяти справочника. Принимает: окружение, справочник, заявку,
 /// тикер монеты, котируемую монету. Возвращает: как symbol_matches. Ошибок нет.
 pub fn matches(ctx: &Ctx, symbols: &Symbols, p: &PendingRef, asset: &str, quote: &str) -> bool {
-    // Решение 770: пара — к валюте расчёта: основной или другой, пары к которой держит справочник.
-    let rules = ctx.cash_of(quote).and_then(|cash| symbols.rules(ctx, asset, &cash)).ok();
+    let rules = symbols.get(ctx, asset).ok();
+    let configured = ctx.text("venue.quote_asset").ok();
     symbol_matches(
         rules.as_ref(),
-        Some(quote),
+        configured.as_deref(),
         p.symbol.as_deref(),
         quote,
     )

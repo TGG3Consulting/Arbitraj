@@ -63,8 +63,6 @@ pub fn from_code(status: u16, code: &str, msg: &str, op: Op, raw: &str) -> Gatew
         {
             ErrorCode::PriceOutOfRange
         }
-        // Решение 770: invalid-client-order-id — «duplicate within the last 24h» (шапка файла).
-        (_, "invalid-client-order-id") if op == Op::Trade => ErrorCode::DuplicateOrderId,
         _ => rejected(op),
     };
     let msg = if msg.is_empty() {
@@ -92,21 +90,6 @@ fn busy(op: Op) -> ErrorCode {
     } else {
         ErrorCode::Timeout
     }
-}
-
-/// Решение 770: отказ ордера обмена по существу (шапка файла, «Trading → Error Code»): минимум суммы, точность цены и количества, цена, вид ордера, торги парой
-/// закрыты. Остальное — незнакомый код: ордер ищут. Ошибок нет.
-pub fn firm(e: &GatewayError) -> bool {
-    let codes = [
-        "order-value-min-error",
-        "order-orderprice-precision-error",
-        "order-orderamount-precision-error",
-        "order-invalid-price",
-        "order-type-invalid",
-        "base-symbol-trade-disabled",
-        "order-disabled",
-    ];
-    crate::venues::own_id::named(e, "HTX, код ", &codes)
 }
 
 /// Отказ по операции: ордер — OrderRejected, вывод — WithdrawRejected, остальное — BadResponse. Ошибок нет.
@@ -191,11 +174,11 @@ pub fn bad(what: &str, raw: &str) -> GatewayError {
     .with_raw(raw)
 }
 
-/// Решение 770: на запрос ордера по своему ID биржа ответила base-record-invalid — так она называет «ордера нет»
-/// (GET /v1/order/orders/getClientOrder, https://huobiapi.github.io/docs/spot/v1/en/). Лимит и
-/// сбой с этим же кодом в теле — не ответ; not-found и base-not-found для этого запроса документы не называют. Ошибок нет.
-pub fn no_order(e: &GatewayError) -> bool {
-    e.code == ErrorCode::BadResponse && !e.server_error && e.message.starts_with("HTX, код base-record-invalid:")
+/// «Запись не найдена» у HTX (ордер ещё или уже не виден) — по кодам документации. Ошибок нет.
+pub fn is_not_found(e: &GatewayError) -> bool {
+    ["base-record-invalid", "not-found", "base-not-found"]
+        .iter()
+        .any(|c| e.message.contains(&format!("код {c}:")))
 }
 
 /// Площадка HTX для ошибок.

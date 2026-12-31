@@ -57,7 +57,7 @@ fn plan(
 /// Возвращает: Quote. Ошибки: стакана нет, ставки нет, плана нет.
 fn quote(m: &MarketState, s: &SideIn, side: Side, q: &str, qty: Decimal) -> Result<Quote, String> {
     let book = m
-        .book_raw(s.venue, s.ticker, &crate::core::types::Cash::Base)
+        .book(s.venue, s.ticker)
         .ok_or_else(|| format!("{}: стакана {} нет", s.venue.0, s.ticker))?
         .clone();
     let rate = s.fee.clone()?;
@@ -108,7 +108,13 @@ pub fn prices(
     b: &SideIn,
 ) -> Result<Prices, String> {
     let at = |v: &VenueId| {
-        crate::settings::venue_quotes::base(s, At { venue: Some(&v.0), coin: None })
+        s.text(
+            "venue.quote_asset",
+            At {
+                venue: Some(&v.0),
+                coin: None,
+            },
+        )
         .map_err(|e| e.message)
     };
     let (qa_t, qb_t) = (at(a.venue)?, at(b.venue)?);
@@ -118,7 +124,7 @@ pub fn prices(
         ));
     }
     let ref_price = m
-        .best_raw(a.venue, a.ticker, &crate::core::types::Cash::Base, Side::Buy)
+        .best(a.venue, a.ticker, Side::Buy)
         .filter(|p| *p > Decimal::ZERO)
         .ok_or("нет опорной цены: стакан монеты не пришёл ни с одной биржи")?;
     let vd = venue_dir::rule(dir, Some(VenueKind::Cex), Some(VenueKind::Cex));
@@ -163,6 +169,5 @@ pub fn prices(
         qty,
         buy_at: qa.at,
         sell_at: qb.at,
-        own: None,
     })
 }

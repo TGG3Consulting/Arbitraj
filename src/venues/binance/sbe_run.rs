@@ -27,7 +27,7 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use zeroize::Zeroizing;
 
-use crate::core::types::Pair;
+use crate::core::types::Asset;
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
 
@@ -123,13 +123,13 @@ pub async fn connect(url: &str, key: &str, timeout: Duration) -> Result<Ws, Stri
 }
 
 /// Что делает: арбитр пачки и, если SBE настроен, задача соединения SBE. Принимает: окружение, имя соединения JSON,
-/// пары пачки, стаканы, канал ядра, первая ли пачка подписки (запись «не включён» — одна на подписку).
+/// монеты пачки, стаканы, канал ядра, первая ли пачка подписки (запись «не включён» — одна на подписку).
 /// Возвращает: арбитр (выключенный — без SBE) и задачу. Ошибок нет: SBE не настроен — запись журнала, стакан JSON как
 /// раньше.
 pub async fn start(
     ctx: &Ctx,
     name: &str,
-    assets: &[(Pair, String)],
+    assets: &[(Asset, String)],
     books: &Books,
     out: &mpsc::Sender<MarketEvent>,
     first: bool,
@@ -146,7 +146,8 @@ pub async fn start(
     let levels = ws::config(ctx)
         .map(|c| c.levels as usize)
         .unwrap_or_default();
-    let fast = Fast::new(ctx, name, assets, books, out, levels);
+    let tickers: Vec<String> = assets.iter().map(|(a, _)| a.ticker.clone()).collect();
+    let fast = Fast::new(ctx, name, &tickers, books, out, levels);
     let task = tokio::spawn(run(
         ctx.clone(),
         format!("{name}-sbe"),
@@ -161,7 +162,7 @@ pub async fn start(
 async fn run(
     ctx: Ctx,
     name: String,
-    assets: Vec<(Pair, String)>,
+    assets: Vec<(Asset, String)>,
     fast: Fast,
     out: mpsc::Sender<MarketEvent>,
 ) {

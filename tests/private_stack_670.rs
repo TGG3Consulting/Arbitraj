@@ -67,10 +67,10 @@ impl Venue for Seat {
     fn for_account(&self, _: &DexAccountId) -> GatewayResult<Arc<dyn Venue>> {
         Ok(Arc::new(Seat(self.0.clone())))
     }
-    async fn quote(&self, a: &arb::core::types::Pair, side: Side, qty: Decimal) -> GatewayResult<Quote> {
+    async fn quote(&self, a: &Asset, side: Side, qty: Decimal) -> GatewayResult<Quote> {
         Ok(Quote {
             venue: self.id(),
-            asset: a.asset().clone(),
+            asset: a.clone(),
             side,
             qty,
             fillable_qty: qty,
@@ -80,8 +80,6 @@ impl Venue for Seat {
             signal_route: None,
             pick: None,
             at: chrono::Utc::now(),
-            cash: arb::core::types::Cash::Base,
-            raw: None,
         })
     }
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
@@ -99,7 +97,7 @@ impl Venue for Seat {
     ) -> GatewayResult<Option<TradeResult>> {
         Ok(Some(TradeResult {
             filled_qty: req.qty,
-            avg_price: req.worst_price.get(),
+            avg_price: req.worst_price,
             request: req,
             status: TradeStatus::Filled,
             fees: Vec::new(),
@@ -123,7 +121,7 @@ impl Venue for Seat {
     }
     async fn check_connection(&self) -> GatewayResult<ConnectionCheck> { unused() }
     async fn coin_networks(&self) -> GatewayResult<Vec<CoinNetworkInfo>> { unused() }
-    async fn subscribe_market(&self, _: Vec<arb::core::types::Pair>, _loaded: Vec<String>, _: mpsc::Sender<MarketEvent>) -> GatewayResult<()> {
+    async fn subscribe_market(&self, _: Vec<Asset>, _: mpsc::Sender<MarketEvent>) -> GatewayResult<()> {
         unused()
     }
     async fn deposit_address(&self, _: &Asset, _: &str) -> GatewayResult<String> {

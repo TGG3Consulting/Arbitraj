@@ -16,7 +16,6 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 use crate::core::cash_return_job::Job;
-use crate::core::cash_return_parts::Spot;
 use crate::core::deal::{Deal, Step};
 use crate::core::engine::{Core, lk};
 use crate::core::types::VenueId;
@@ -60,22 +59,6 @@ pub fn guarded(d: &Deal) -> bool {
 pub fn sum_at(d: &Deal, v: &VenueId) -> Decimal {
     let here = d.human_sales.iter().filter(|h| h.venue == *v);
     here.map(|h| h.amount).sum()
-}
-
-/// Чья это часть — та, в чьих деньгах ввод человека (решение 770): ввод — в основной валюте площадки `main`, поэтому первая часть площадки в ней, и
-/// законченная тоже: деньги ушли с ней. Части в ней нет (основную валюту сменили) или частей ещё нет — первая: чей-то ввод быть обязан, иначе
-/// сомнение о нём не остановило бы отправку. Попытка любой другой части ввода не касается. Принимает: сделку, место части, основную валюту. Ошибок нет.
-pub fn holder(d: &Deal, spot: &Spot, main: &str) -> bool {
-    let here: Vec<_> = crate::core::cash_return_parts::all(d).into_iter().filter(|p| *p.venue() == spot.at).collect();
-    let first = |all: &[&crate::core::cash_return_state::UsdtReturn]| all.iter().map(|p| p.spot().no).min();
-    let main: Vec<_> = here.iter().copied().filter(|p| p.cur().is_none_or(|c| c == main)).collect();
-    first(&main).or_else(|| first(&here)).unwrap_or_default() == spot.no
-}
-
-/// Основная валюта площадки, в которой ввод: у биржи со списком валют — закреплённая, иначе нынешняя. Ошибок нет.
-pub fn main_of(core: &Core, v: &VenueId) -> String {
-    let fixed = crate::settings::venue_quotes::fixed(&core.inner.deps.settings, &v.0);
-    fixed.unwrap_or_else(|| crate::core::quote_unit::of(core, v))
 }
 
 /// Неподтверждённый ввод на площадке (hold = нет) — в резерв не входит. Принимает: сделку, площадку. Ошибок нет.

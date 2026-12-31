@@ -12,17 +12,16 @@
 //! «whether deviation between the price corresponding to the transaction depth and the spread exceeds the threshold»
 //! (лимитный — «directly cancelled», рыночный — «partially execute»).
 
-use crate::core::types::Pair;
 use crate::gateway::errors::GatewayResult;
 use crate::gateway::sell_band::SellBand;
 
 use super::ctx::Ctx;
 use super::symbols::Symbols;
 
-/// Что делает: коридор продажи пары. Принимает: окружение, справочник, пару. Возвращает: None — priceLimitRate нет;
+/// Что делает: коридор продажи пары. Принимает: окружение, справочник, тикер. Возвращает: None — priceLimitRate нет;
 /// Some — доли от лучшего bid. Ошибки: BadResponse — пары нет в справочнике.
-pub fn read(ctx: &Ctx, symbols: &Symbols, on: &Pair) -> GatewayResult<Option<SellBand>> {
-    let r = symbols.rules(ctx, &on.ticker, on.cash())?;
+pub fn read(ctx: &Ctx, symbols: &Symbols, ticker: &str) -> GatewayResult<Option<SellBand>> {
+    let r = symbols.get(ctx, ticker)?;
     Ok(r.price_limit_rate.map(|x| SellBand {
         limit_below_best: Some(x),
         market_below_best: Some(x),

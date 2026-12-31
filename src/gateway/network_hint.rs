@@ -6,12 +6,11 @@
 //! из них берутся имена (поле network ядра — то, с чем ядро сравнивает venue.bsc_network).
 //! Тот же текст подсказки дописывается к ошибке справочника сетей «не задана venue.bsc_network» (журнал core.registry,
 //! core/registry_sync.rs): Тигран сразу видит, какое имя задать.
-//! Монета подсказки — основная валюта биржи (USDT): у неё сеть BSC есть на каждой бирже; у биржи со списком валют
-//! (решение 770, venue.quote_list) — каждая валюта списка.
+//! Монета подсказки — котируемая монета биржи (venue.quote_asset, USDT): у неё сеть BSC есть на каждой бирже.
 //! Решение 533: в новой базе venue.bsc_network не обязательна — подсказка, когда у биржи нет ни одного имени сети.
 //! Кто вызывает: api/check.rs (venue), core/registry_sync.rs (ошибка справочника сетей).
 //! От чего зависит: gateway/contract.rs, gateway/errors.rs, settings/hint.rs, settings/read.rs.
-//! Настройки: venue.bsc_network (только если не задана); venue.quote_list, venue.quote_asset (по площадке).
+//! Настройки: venue.bsc_network (только если не задана), venue.quote_asset (по площадке).
 
 use crate::settings::read::At;
 use crate::settings::store::Store;
@@ -46,27 +45,22 @@ pub async fn text(v: &dyn Venue, settings: &Store) -> String {
         venue: Some(&id),
         coin: None,
     };
-    let quotes = match crate::settings::venue_quotes::list(settings, at) {
+    let quote = match settings.text("venue.quote_asset", at) {
         Ok(q) => q,
         Err(e) => {
             return format!("{unset}; имена сетей показать нельзя: {}", e.message);
         }
     };
-    // Решение 770: у биржи со списком валют сети у каждой валюты свои — по строке на валюту.
-    let mut out = vec![];
-    for quote in quotes {
-        out.push(match names(v, &quote).await {
-            Ok(n) if !n.is_empty() => {
-                format!("{unset} — сети {quote} у {id}: {}; {pick}", n.join(", "))
-            }
-            Ok(_) => format!("{unset}; у {id} нет сетей {quote} в справочнике"),
-            Err(e) => format!(
-                "{unset}; справочник сетей {quote} не получен: {}",
-                e.message
-            ),
-        });
+    match names(v, &quote).await {
+        Ok(n) if !n.is_empty() => {
+            format!("{unset} — сети {quote} у {id}: {}; {pick}", n.join(", "))
+        }
+        Ok(_) => format!("{unset}; у {id} нет сетей {quote} в справочнике"),
+        Err(e) => format!(
+            "{unset}; справочник сетей {quote} не получен: {}",
+            e.message
+        ),
     }
-    out.join(". ")
 }
 
 /// Имена сетей монеты у биржи по её живому справочнику, без повторов, по алфавиту. Принимает: адаптер, тикер.

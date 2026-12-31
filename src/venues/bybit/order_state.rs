@@ -23,8 +23,6 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
-use crate::gateway::order_proof::{OrderFound, asked};
-use crate::gateway::pending::PendingRef;
 
 use super::ctx::Ctx;
 use super::errors::Op;
@@ -118,16 +116,6 @@ async fn poll_final(
         }
         // Событие потока будит раньше срока опроса.
         ctx.private.wait(poll).await;
-    }
-}
-
-/// Решение 770: есть ли ордер с этим своим ID — без отмены и ожидания (Venue::find_order). Кода «ордера нет» у этого запроса нет: «нет» — это retCode 0 и пустой
-/// список в обоих ответах, realtime и history. Ошибки: не прочитали хотя бы один.
-pub async fn find(ctx: &Ctx, p: &PendingRef) -> GatewayResult<OrderFound> {
-    let (_, client) = asked(p)?;
-    match query(ctx, ("orderLinkId", client)).await? {
-        Some(s) => OrderFound::there(client, num::text_opt(&s, "orderLinkId"), num::text_opt(&s, "orderId")),
-        None => Ok(OrderFound::Absent),
     }
 }
 

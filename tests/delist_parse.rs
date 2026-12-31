@@ -27,7 +27,7 @@ fn gate_recorded_pairs() {
     let got = arb::venues::gate::delist::parse(&data, "USDT").unwrap();
     assert!(!got.is_unknown());
     assert_eq!(got.items.len(), 34);
-    let wag = got.find("WAG", &arb::core::types::Cash::Base, false).unwrap();
+    let wag = got.find("WAG", false).unwrap();
     assert_eq!(wag.symbol, "WAG_USDT");
     assert_eq!(
         wag.trading_end,
@@ -35,7 +35,7 @@ fn gate_recorded_pairs() {
     );
     assert_eq!(wag.withdraw_end, None);
     // Пара без delisting_time в делистинг не попадает.
-    assert!(got.find("ALEPH", &arb::core::types::Cash::Base, false).is_none());
+    assert!(got.find("ALEPH", false).is_none());
     // Другая котируемая монета — своих пар нет.
     assert!(
         arb::venues::gate::delist::parse(&data, "NOPE")
@@ -69,7 +69,7 @@ fn coinex_doc_fields() {
     ]);
     let got = arb::venues::coinex::delist::parse(&data, "USDT").unwrap();
     assert_eq!(got.items.len(), 1);
-    let cet = got.find("CET", &arb::core::types::Cash::Base, false).unwrap();
+    let cet = got.find("CET", false).unwrap();
     assert_eq!(cet.symbol, "CETUSDT");
     assert_eq!(
         cet.trading_end,
@@ -81,9 +81,10 @@ fn coinex_doc_fields() {
 fn bingx_recorded_no_pre_delisted() {
     let data = load("tests/data/bingx_2026-10-24/symbols.json");
     let map = arb::venues::bingx::symbols::parse_list(&data["data"], "USDT").unwrap();
-    let all = arb::venues::bingx::symbols::Symbols::default();
-    all.load(map, Utc::now());
-    let pre = all.with_status(arb::venues::bingx::delist::STATUS_PRE_DELISTED);
+    let pre = arb::venues::bingx::symbols::with_status(
+        &map,
+        arb::venues::bingx::delist::STATUS_PRE_DELISTED,
+    );
     let got = arb::venues::bingx::delist::build(pre);
     assert!(!got.is_unknown());
     assert!(got.items.is_empty());

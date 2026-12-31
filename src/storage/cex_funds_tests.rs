@@ -286,8 +286,6 @@ async fn local_deal_return_and_mixed_budget_are_read_from_the_current_ledger_cut
             },
             buy_on: v.clone(),
             sell_on: other.clone(),
-            buy_cash: crate::core::types::Cash::Base,
-            sell_cash: crate::core::types::Cash::Base,
         },
         serde_json::json!({"settlement_cycle":{"market":{"cex":v,"quote":"USDT"},"quote_cap":"45"}}),
         Decimal::ZERO,
@@ -297,9 +295,6 @@ async fn local_deal_return_and_mixed_budget_are_read_from_the_current_ledger_cut
         amount: money(30),
         from: v,
         to: other,
-        cur: None,
-        no: None,
-        unasked: false,
     });
     crate::core::persist::save(&db, crate::core::ledger::KIND, &d.id, &d)
         .await
@@ -327,38 +322,14 @@ async fn local_deal_return_and_mixed_budget_are_read_from_the_current_ledger_cut
         Admission::Send
     );
     let plan=l.read(move|c| {
-        c.prepare(&format!("EXPLAIN QUERY PLAN SELECT body FROM core_state INDEXED BY {HOLD_INDEX} WHERE {HOLD_FILTER}"))?
+        c.prepare(&format!("EXPLAIN QUERY PLAN SELECT body FROM core_state INDEXED BY cex_funds_held_deals WHERE {HOLD_FILTER}"))?
           .query_map([],|row|row.get::<_,String>(3))?.collect::<rusqlite::Result<Vec<_>>>()
     }).await.unwrap();
     assert!(
         plan.iter()
-            .any(|line| line.contains(HOLD_INDEX)),
+            .any(|line| line.contains("cex_funds_held_deals")),
         "{plan:?}"
     );
     drop(db);
     std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
-}
-
-/// Решение 770, 7.1: условие индекса меняется только вместе с его именем — иначе в живой базе останется индекс со старым условием, и чтение
-/// брони откажет. Новое условие видит и обмен (converting), и сделку, ждущую K.
-#[test]
-fn hold_index_name_changes_with_filter() {
-    use sha2::{Digest, Sha256};
-    let hash = |s: &str| Sha256::digest(s.as_bytes()).iter().map(|b| format!("{b:02x}")).collect::<String>();
-    let prev = include_str!("../../tests/data/multicur_770/cex_funds_held_prev.sql");
-    let known = [("cex_funds_held_deals", hash(prev)), (HOLD_INDEX, "0a0b617ef6bab1af3e4561b84ce2047fa95144300744a737725d512793449d2e".to_string())];
-    assert_eq!(known[1], ("cex_funds_held_deals_v2", hash(HOLD_FILTER)), "сменили условие — смените имя индекса и снимите прежний");
-    assert_ne!(known[0].1, known[1].1);
-    let c = Connection::open_in_memory().unwrap();
-    c.execute_batch("CREATE TABLE core_state(kind TEXT, id TEXT, body TEXT)").unwrap();
-    for (id, body) in [
-        ("обмен", r#"{"step":"Closed","usdt_return":{"state":"converting"}}"#),
-        ("обмен второй части", r#"{"step":"Closed","usdt_return":{"state":"done"},"usdt_return_parts":[{"state":"converting"}]}"#),
-        ("ждёт K", r#"{"step":"Halted","buy":{},"cash":{"closing":"продано"}}"#),
-        ("закрыта", r#"{"step":"Closed","buy":{},"cash":{"unit":"USDC"},"usdt_return":{"state":"done"}}"#),
-    ] {
-        c.execute("INSERT INTO core_state VALUES('deal',?1,?2)", params![id, body]).unwrap();
-    }
-    let count = |filter: &str| c.query_row(&format!("SELECT count(*) FROM core_state WHERE {filter}"), [], |r| r.get::<_, i64>(0)).unwrap();
-    assert_eq!((count(prev), count(HOLD_FILTER)), (0, 3));
 }

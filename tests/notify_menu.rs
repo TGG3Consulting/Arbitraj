@@ -169,8 +169,6 @@ async fn halted_record_sold_manually_from_telegram_once() {
         },
         buy_on: VenueId("bingx".into()),
         sell_on: VenueId("bsc_dex".into()),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     };
     let mut deal = Deal::new("t1CAKE".into(), dir, json!(null), Decimal::ONE);
     deal.step = Step::Halted;

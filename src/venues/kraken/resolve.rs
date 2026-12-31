@@ -40,11 +40,7 @@ pub async fn trade(ctx: &Ctx, symbols: &Symbols, req: TradeRequest, p: &PendingR
     let Some((id, mut s)) = order_state::by_own_id(ctx, client).await? else {
         return Ok(None);
     };
-    // Решение 770: имя — по паре самого ордера: его валюта могла уйти из набора ядра.
-    let short = symbols
-        .wsname(symbol)
-        .ok_or_else(|| errors::bad("пары ордера нет в справочнике AssetPairs", symbol))?
-        .replace('/', "");
+    let short = symbols.get(ctx, &req.asset.ticker)?.wsname.replace('/', "");
     let pair = num::text_opt(&s["descr"], "pair");
     let seen = Seen {
         client: num::text_opt(&s, "cl_ord_id"),

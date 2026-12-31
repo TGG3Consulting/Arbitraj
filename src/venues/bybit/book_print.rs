@@ -31,7 +31,7 @@ use std::str::FromStr;
 use rust_decimal::Decimal;
 use serde_json::Value;
 
-use crate::core::types::{Pair, PriceLevel};
+use crate::core::types::PriceLevel;
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::feed_health::{BookPrint, BookPrints, BookVersion};
 
@@ -46,15 +46,15 @@ const PATH: &str = "/v5/market/orderbook";
 /// WebSocket orderbook stream» (Get Orderbook).
 pub const U_LEVELS: u64 = 1000;
 
-/// Версия стакана пары для сторожа ядра. Принимает: окружение, стаканы в памяти, пару (тикер Bybit, решение 211; валюта, решение 770).
+/// Версия стакана пары для сторожа ядра. Принимает: окружение, стаканы в памяти, тикер Bybit (решение 211).
 /// Возвращает: BookVersion — print всегда; id = u ответа только при venue.depth_levels = U_LEVELS.
 /// Ошибки: NotConfigured (venue.depth_levels, venue.quote_asset, адрес REST), связь, RateLimited, коды Bybit (rest.rs),
 /// BadResponse — вид ответа.
-pub async fn book_version(ctx: &Ctx, books: &Books, on: &Pair) -> GatewayResult<BookVersion> {
+pub async fn book_version(ctx: &Ctx, books: &Books, ticker: &str) -> GatewayResult<BookVersion> {
     let n = ctx.int("venue.depth_levels")?;
     let p = vec![
         ("category", "spot".to_string()),
-        ("symbol", ctx.symbol(on)?),
+        ("symbol", ctx.symbol(ticker)?),
         ("limit", n.to_string()),
     ];
     let v = rest::public(ctx, PATH, p).await?;
@@ -62,7 +62,7 @@ pub async fn book_version(ctx: &Ctx, books: &Books, on: &Pair) -> GatewayResult<
         ctx.tag(GatewayError::new(
             ErrorCode::BadResponse,
             None,
-            format!("Bybit {PATH} {on}: {why}"),
+            format!("Bybit {PATH} {ticker}: {why}"),
         ))
     };
     let rest = parse(&v, n as usize).map_err(bad)?;
@@ -72,7 +72,7 @@ pub async fn book_version(ctx: &Ctx, books: &Books, on: &Pair) -> GatewayResult<
         None
     };
     // Свой стакан — ПОСЛЕ ответа: кадр, пришедший во время запроса, ядро увидит в свежем снимке feed_health.
-    let ours = books.print(on, n as usize);
+    let ours = books.print(ticker, n as usize);
     Ok(BookVersion {
         id,
         print: Some(BookPrints {
@@ -85,15 +85,15 @@ pub async fn book_version(ctx: &Ctx, books: &Books, on: &Pair) -> GatewayResult<
 }
 
 /// Решение 238: снимок стакана пары по REST для ордера — GET /v5/market/orderbook (category spot, symbol, limit = venue.depth_levels; раздел и лимит — в шапке). Принимает: окружение,
-/// пару (тикер площадки). Возвращает: стакан (все уровни ответа, от лучшей цены). Ошибки: как у отпечатка.
+/// монету (тикер площадки). Возвращает: стакан (все уровни ответа, от лучшей цены). Ошибки: как у отпечатка.
 pub async fn snapshot(
     ctx: &Ctx,
-    asset: &Pair,
+    asset: &crate::core::types::Asset,
 ) -> GatewayResult<crate::core::types::OrderBook> {
     let n = ctx.int("venue.depth_levels")?;
     let p = vec![
         ("category", "spot".to_string()),
-        ("symbol", ctx.symbol(asset)?),
+        ("symbol", ctx.symbol(&asset.ticker)?),
         ("limit", n.to_string()),
     ];
     let v = rest::public(ctx, PATH, p).await?;
@@ -101,12 +101,16 @@ pub async fn snapshot(
         ctx.tag(GatewayError::new(
             ErrorCode::BadResponse,
             None,
-            format!("Bybit {PATH} {asset}: {why}"),
+            format!("Bybit {PATH} {}: {why}", asset.ticker),
         ))
     };
     let bids = side(&v, "b").map_err(bad)?;
     let asks = side(&v, "a").map_err(bad)?;
-    Ok(crate::gateway::rest_book::pair_book(ctx.venue(), asset, bids, asks, None))
+    let ts = None;
+    let (venue, asset) = (ctx.venue(), asset.clone());
+    Ok(crate::gateway::rest_book::book(
+        venue, asset, bids, asks, ts,
+    ))
 }
 
 /// Номер u ответа (число или строка с числом). Ошибка — текст.

@@ -36,7 +36,7 @@ use std::sync::{LazyLock, Mutex, MutexGuard};
 use chrono::Utc;
 use rust_decimal::Decimal;
 
-use crate::core::types::{Cash, ManualAction, Side, VenueId};
+use crate::core::types::{ManualAction, Side, VenueId};
 use crate::gateway::errors::ErrorCode;
 use crate::storage::journal::Level;
 
@@ -301,7 +301,6 @@ async fn buy(
         &id,
         &cex,
         &p.asset,
-        &Cash::Base,
         Side::Buy,
         p.qty,
         None,

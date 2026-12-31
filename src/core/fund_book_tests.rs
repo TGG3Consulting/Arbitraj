@@ -120,17 +120,14 @@ fn refused_move_is_removed_before_next_begin() {
     assert_eq!(fund_book::owned(&k).unwrap(), dec("794.42209821"), "в книге — сумма второго запроса");
 }
 
-/// T4: очередь писателя — опоздавший снимок (меньший ver) не вытесняет новый; Done — снимок, не удаление. Очередь одна на процесс: соседний тест мог забрать её между
-/// двумя записями, и тогда проверка ничего не говорит — повтор. Вытеснил бы старый новый — не вышло бы ни разу.
+/// T4: очередь писателя — опоздавший снимок (меньший ver) не вытесняет новый; Done — снимок, не удаление.
 #[test]
 fn late_snapshot_never_replaces_newer() {
     let k = key("t4-queue-SQR");
-    let kept = || {
-        fund_book_queue::push(k.clone(), fund_book::Snap { ver: u64::MAX - 1, step: Step::Done });
-        fund_book_queue::push(k.clone(), fund_book::Snap { ver: u64::MAX - 2, step: Step::Moving { sent: sent(dec("1"), Dest::WithdrawAcc), prev: None } });
-        fund_book_queue::take().get(&k).map(|s| s.step.clone()) == Some(Step::Done)
-    };
-    assert!((0..100).any(|_| kept()));
+    fund_book_queue::push(k.clone(), fund_book::Snap { ver: u64::MAX - 1, step: Step::Done });
+    fund_book_queue::push(k.clone(), fund_book::Snap { ver: u64::MAX - 2, step: Step::Moving { sent: sent(dec("1"), Dest::WithdrawAcc), prev: None } });
+    let q = fund_book_queue::take();
+    assert_eq!(q.get(&k).map(|s| s.step.clone()), Some(Step::Done));
 }
 
 /// T6 (перенос ward-тестов cash_return_funding.rs): записанная квитанция KuCoin 6b1300fa9b6a9b0007b5b7e4 на

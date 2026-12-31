@@ -266,7 +266,6 @@ async fn send(ctx: &Ctx, c: Call<'_>) -> GatewayResult<Value> {
     let (op, raw, path) = (c.op, c.raw, c.path.to_string());
     match crate::gateway::http::exchange_full(req, lim).await {
         Ok(r) => {
-            let status = r.status.as_u16();
             let parsed = if HEAVY.try_with(|h| *h).unwrap_or(false) {
                 let (cx, p) = (ctx.clone(), path.clone());
                 tokio::task::spawn_blocking(move || reply::parse(&cx, &p, &r, op, raw))
@@ -275,7 +274,7 @@ async fn send(ctx: &Ctx, c: Call<'_>) -> GatewayResult<Value> {
             } else {
                 reply::parse(ctx, &path, &r, op, raw)
             };
-            parsed.map_err(|e| errors::unsure(e, op).answered(status))
+            parsed.map_err(|e| errors::unsure(e, op))
         }
         Err(f) => Err(errors::fail_for(&f, &lim, op)),
     }

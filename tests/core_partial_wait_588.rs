@@ -48,7 +48,7 @@ fn bought(id: &str, tag: &str) -> Deal {
     let s = |k: &str| r[k].as_str().unwrap();
     let asset = Asset { ticker: format!("NUM{tag}"), chain: None, contract: None };
     let (a, b) = (VenueId(s("buy_on").into()), VenueId(s("sell_on").into()));
-    let dir = Direction { asset: asset.clone(), buy_on: a.clone(), sell_on: b, buy_cash: arb::core::types::Cash::Base, sell_cash: arb::core::types::Cash::Base };
+    let dir = Direction { asset: asset.clone(), buy_on: a.clone(), sell_on: b };
     let mut x = Deal::new(format!("{id}{tag}"), dir, json!(null), Decimal::ONE);
     let (qty, avg) = (d(s("buy_filled")), d(s("buy_avg")));
     let request = TradeRequest {
@@ -56,13 +56,11 @@ fn bought(id: &str, tag: &str) -> Deal {
         asset,
         side: Side::Buy,
         qty: d(s("plan_qty")),
-        worst_price: arb::core::types::OwnPx::for_test(avg),
+        worst_price: avg,
         deal_id: x.id.clone(),
         route: None,
         exit_position: false,
         remeasure: None,
-        cash: arb::core::types::Cash::Base,
-        client_id: None,
     };
     x.buy = Some(TradeResult {
         request,

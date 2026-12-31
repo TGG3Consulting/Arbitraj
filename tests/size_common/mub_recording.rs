@@ -30,7 +30,6 @@ fn pair(ticker: &str, step: Decimal) -> SpotPairState {
         max_qty: None,
         order_block: None,
         price_band: None,
-        cash: arb::core::types::Cash::Base,
     }
 }
 
@@ -103,7 +102,7 @@ impl Recording {
                 price,
                 qty: num(model, "single_level_depth"),
             }];
-            arb::core::ask::View::over(Arc::new(FrozenBook {
+            Arc::new(FrozenBook {
                 venue: venue.clone(),
                 asset: dir.asset.clone(),
                 side,
@@ -116,9 +115,8 @@ impl Recording {
                     received_at: taken_at,
                     bids: levels.clone(),
                     asks: levels,
-                    cash: arb::core::types::Cash::Base,
                 },
-            }))
+            })
         };
         let books = Frozen {
             a: leg(Side::Buy, 0, fee, &dir.buy_on, num(plan, "buy_avg")),
@@ -154,13 +152,11 @@ impl Recording {
             return_per_trade: true,
             pair_a: Some(pair_a),
             pair_b: Some(pair_b),
-            cash: None,
             usdt_b: Some(ret),
             transfer_tax: Some(Decimal::ZERO),
             sell_max: None,
             band_a: None,
             band_b: None,
-            unit: None,
         };
         Self {
             cx,
@@ -195,7 +191,7 @@ impl Source for TransferReplay<'_> {
         sell: bool,
         qty: Decimal,
         avg: Decimal,
-    ) -> Result<arb::core::types::OwnPx, Fail> {
+    ) -> Result<Decimal, Fail> {
         self.live.worst(dir, sell, qty, avg)
     }
     async fn withdraw(&self, cx: &DirCtx, sent: Decimal) -> Result<Vec<Cost>, Fail> {

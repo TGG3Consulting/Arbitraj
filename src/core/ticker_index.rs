@@ -4,9 +4,8 @@
 //! же тикером на другой бирже; (площадка, адрес) → тикер площадки (core/venue_ticker.rs); адрес → монеты
 //! (by_tokens, решение 129) для события пула. Журнал: у адреса на ОДНОЙ бирже несколько тикеров и выбрать нельзя
 //! (registry_merge.rs) — одна запись на изменение; эти конфликты отдаются интерфейсу (ticker_splits).
-//! Монета незаконченной сделки на бирже, которой в справочнике сейчас нет, тикер сохраняет — ticker_kept.rs.
 //! Кто вызывает: core/rebuild.rs (после сборки справочника), core/tick.rs (поиск монеты по событию), api/coins.rs.
-//! От чего зависит: registry.rs (CoinEntry), core/types, deps.rs (журнал), ticker_kept.rs.
+//! От чего зависит: registry.rs (CoinEntry), core/types, deps.rs (журнал).
 //! Настройки: нет.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -75,25 +74,6 @@ impl TickerIndex {
         self.map.get(&(venue.clone(), ticker.to_string())).cloned()
     }
 
-    /// Ставит тикер монеты на площадке в обе стороны. Возвращает: нет — тикер там уже у другой монеты той же сети, ничего не изменено; та же
-    /// монета другой сети (адреса разные, биржевая пара одна) не мешает. Ошибок нет.
-    pub(super) fn put(&mut self, venue: &VenueId, asset: &Asset, ticker: &str, network: Option<String>) -> bool {
-        let place = (venue.clone(), ticker.to_string());
-        let mut same = self.map.get(&place).into_iter().chain(self.book_networks.get(&place).into_iter().flatten());
-        if same.any(|a| a.chain == asset.chain && a != asset) {
-            return false;
-        }
-        let first = self.map.entry(place.clone()).or_insert_with(|| asset.clone());
-        if first != asset {
-            let others = self.book_networks.entry(place).or_default();
-            if !others.contains(asset) {
-                others.push(asset.clone());
-            }
-        }
-        self.venue_ticker.insert((venue.clone(), asset.clone()), (ticker.to_string(), network));
-        true
-    }
-
     pub(super) fn declared_unit(
         &self,
         id: &VenueId,
@@ -140,16 +120,22 @@ impl TickerIndex {
 /// пишет в журнал новые конфликты тикеров (у адреса на одной бирже несколько тикеров, выбрать нельзя —
 /// registry_merge.rs). Принимает: ядро, справочник. Ошибок нет.
 pub async fn rebuild(core: &Core, coins: &[CoinEntry]) {
-    let mut new = index_of(coins);
-    let held = super::ticker_kept::held(core);
+    let TickerIndex {
+        map,
+        book_networks,
+        venue_ticker,
+        by_token,
+        pos,
+        splits,
+        ..
+    } = index_of(coins);
     let mut unit_venues = HashMap::new();
     for id in core.inner.deps.gw.ids().await {
         if let Ok(venue) = core.inner.deps.gw.get(&id).await {
             unit_venues.insert(id, venue);
         }
     }
-    let conflicts: HashMap<Address, String> = new
-        .splits
+    let conflicts: HashMap<Address, String> = splits
         .iter()
         .map(|(a, v)| {
             let list: Vec<String> = v.iter().map(|(venue, t)| format!("{venue}: {t}")).collect();
@@ -158,30 +144,27 @@ pub async fn rebuild(core: &Core, coins: &[CoinEntry]) {
         .collect();
     // Решение 507: старые карты вынимаются под замком (mem::replace — O(1)) и освобождаются ПОСЛЕ его отпускания:
     // освобождение карт на тысячи монет не держит wr(tickers), который читает поток тика (schedule_book).
-    let (fresh, taken, old): (Vec<(Address, String)>, _, _) = {
+    let (fresh, old): (Vec<(Address, String)>, _) = {
         use std::mem::replace;
         let mut idx = wr(&core.inner.tickers);
-        // Монеты незаконченных сделок на биржах, которых справочник сейчас не ведёт (ticker_kept.rs): их единицы, сделок нет — ничего.
-        let taken = super::ticker_kept::fill(&idx, &mut new, &held);
         let old = (
-            replace(&mut idx.map, new.map),
-            replace(&mut idx.book_networks, new.book_networks),
-            replace(&mut idx.venue_ticker, new.venue_ticker),
+            replace(&mut idx.map, map),
+            replace(&mut idx.book_networks, book_networks),
+            replace(&mut idx.venue_ticker, venue_ticker),
             replace(&mut idx.unit_venues, unit_venues),
-            replace(&mut idx.by_token, new.by_token),
-            replace(&mut idx.pos, new.pos),
-            replace(&mut idx.splits, new.splits),
+            replace(&mut idx.by_token, by_token),
+            replace(&mut idx.pos, pos),
+            replace(&mut idx.splits, splits),
         );
-        let fresh = conflicts
+        let new = conflicts
             .iter()
             .filter(|(a, t)| idx.told.get(*a) != Some(*t))
             .map(|(a, t)| (*a, t.clone()))
             .collect();
         let told = replace(&mut idx.told, conflicts);
-        (fresh, taken, (old, told))
+        (new, (old, told))
     };
     drop(old);
-    super::ticker_kept::report_taken(core, taken).await;
     for (a, t) in fresh {
         let text = format!(
             "У адреса {a} на бирже несколько тикеров, выбрать нельзя ({t}) — монета на этой бирже не торгуется (решение 211)"

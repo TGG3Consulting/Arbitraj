@@ -65,8 +65,6 @@ async fn slow_return_alarms_once_even_in_quarantine_and_clears() {
         at: v("bingx"),
         why: "отказ площадки".into(),
         maybe_sent: Some(false),
-        cur: None,
-        no: None,
     });
     save(&core, &x).await;
     press(&core, ManualAction::UsdtRetry { deal_id: "s1JCT".into(), not_sent: None }).await.unwrap();

@@ -35,8 +35,7 @@ pub(crate) fn reduced_buy(expected: Decimal, paid: Decimal) -> Option<oneshot::R
     Some(receive)
 }
 
-/// Прибыль плана, если покупка принесёт `expected` за `paid`, и срок, до которого она верна. None — не посчитать. Открыта для теста решения 770. Ошибок нет.
-pub async fn reprice(
+async fn reprice(
     core: &Core,
     plan: &Calc,
     frozen: Option<Frozen>,
@@ -57,7 +56,7 @@ pub async fn reprice(
         Some(f) => (f.b, f.decided?),
         None => {
             let settings = core.inner.deps.settings.pinned();
-            let b = super::frozen::side(core, d, &d.sell_on, Side::Sell, None)
+            let b = super::frozen::side(core, d, &d.sell_on, Side::Sell)
                 .await
                 .ok()?;
             (b, super::frozen::decision(core, plan, settings).ok()?)
@@ -71,9 +70,7 @@ pub async fn reprice(
     {
         return None;
     }
-    // Решение 770: цены пары — коридор биржи и её уровни сверяются в них; в валюту сети котировку переводит costs_exit.rs.
-    let snapshot = snapshot.raw();
-    let book = snapshot.own()?;
+    let book = snapshot.book()?;
     let ttl = decided
         .settings
         .integer(
@@ -84,10 +81,10 @@ pub async fn reprice(
             },
         )
         .ok()?;
-    let expiry = ProfitBudget::deadline(book.at(), ttl)?;
+    let expiry = ProfitBudget::deadline(book.received_at, ttl)?;
     let (offset, group) = super::tip_reprice_source::competition(core, d)?;
     let ahead = if offset > Decimal::ZERO {
-        let q = snapshot.price_own(offset).await.ok()?;
+        let q = snapshot.quote(offset).await.ok()?;
         if q.fillable_qty < offset {
             return None;
         }
@@ -120,11 +117,11 @@ pub async fn reprice(
     // Respect the IOC price band read by this order's precheck. Its observed
     // bounds may be reused only on the very book used to admit that order.
     if pair.price_band.is_some() || band.is_some() {
-        let worst = |qty| book.deepest(Side::Sell, qty).map(|p| p.get());
+        let worst = |qty| crate::gateway::frozen::deepest(book, Side::Sell, qty);
         let target_price = worst(sale.sell_qty.checked_add(offset)?)?;
         let old_price = || offset.is_zero().then(|| worst(plan.sell_qty)).flatten();
         if !band_allows(
-            book.at() == plan.sell_quote.at,
+            book.received_at == plan.sell_quote.at,
             band.as_deref(),
             target_price,
             old_price,
@@ -203,7 +200,6 @@ mod tests {
             max_notional: Some(rule("maxNotional")),
             order_block: None,
             price_band: None,
-            cash: crate::core::types::Cash::Base,
         };
         let bids: Vec<PriceLevel> = p["bids"]
             .as_array()

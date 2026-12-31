@@ -104,7 +104,6 @@ pub fn pair(max: Option<&str>) -> SpotPairState {
         max_qty: None,
         order_block: None,
         price_band: None,
-        cash: arb::core::types::Cash::Base,
     }
 }
 

@@ -91,7 +91,6 @@ fn book(v: &str, t: &str) -> OrderBook {
         asks: vec![lv("0.0074", "10000")],
         exchange_time: None,
         received_at: chrono::Utc::now(),
-        cash: arb::core::types::Cash::Base,
     }
 }
 
@@ -129,7 +128,7 @@ async fn mexc_stale_pair_has_no_quote_unless_confirmed() {
     // Соединение живо (кадры других пар идут), а кадра пары нет дольше venue.book_stale_ms.
     alive.store(now_ms(), std::sync::atomic::Ordering::Relaxed);
     let err = books
-        .freeze(&ctx, &fees, &arb::core::types::Pair::for_test(&asset("XTER"), arb::core::types::Cash::Base), Side::Sell)
+        .freeze(&ctx, &fees, &asset("XTER"), Side::Sell)
         .unwrap_err();
     assert_eq!(err.code, ErrorCode::StaleData);
     assert!(
@@ -143,9 +142,9 @@ async fn mexc_stale_pair_has_no_quote_unless_confirmed() {
         err.message
     );
     // Подтверждение тихой пары до срока — проверка возраста пройдена (дальше — ставка комиссии, её здесь нет).
-    books.confirm(&arb::core::types::Pair::for_test_coin("XTER"), now_ms() + 60_000);
+    books.confirm("XTER", now_ms() + 60_000);
     let err = books
-        .freeze(&ctx, &fees, &arb::core::types::Pair::for_test(&asset("XTER"), arb::core::types::Cash::Base), Side::Sell)
+        .freeze(&ctx, &fees, &asset("XTER"), Side::Sell)
         .unwrap_err();
     assert!(err.message.contains("ставка комиссии"), "{}", err.message);
 }
@@ -170,7 +169,7 @@ async fn bingx_requires_book_stale_ms() {
     let fees = arb::venues::bingx::fees::Fees::default();
     books.put(book("bingx", "XTER"), Arc::new(AtomicI64::new(now_ms())));
     let err = books
-        .freeze(&ctx, &fees, &arb::core::types::Pair::for_test(&asset("XTER"), arb::core::types::Cash::Base), Side::Sell)
+        .freeze(&ctx, &fees, &asset("XTER"), Side::Sell)
         .unwrap_err();
     assert_eq!(err.code, ErrorCode::NotConfigured, "{}", err.message);
     assert!(
@@ -196,7 +195,7 @@ async fn gate_live_order_book_parses_to_book() {
         taps: Default::default(),
     };
     let v = read("tests/data/cex_samples_2026_11_04/gate_spot_order_book_CAKE_USDT.json");
-    let b = arb::venues::gate::book_version::rest_book(&ctx, &v, &arb::core::types::Pair::for_test(&asset("CAKE"), arb::core::types::Cash::Base)).unwrap();
+    let b = arb::venues::gate::book_version::rest_book(&ctx, &v, &asset("CAKE")).unwrap();
     assert_eq!(b.asks[0], lv("1.896", "587.88"));
     assert_eq!(b.bids[0], lv("1.8902", "72.51"));
     assert_eq!(b.asks.len(), 20);
@@ -305,7 +304,7 @@ async fn gate_rest_quote_identifies_the_stage_of_failure() {
         taps: Default::default(),
     }));
     let coin = asset("ACE");
-    let first = gate.quote_rest(&arb::core::types::Pair::for_test(&coin, arb::core::types::Cash::Base), Side::Sell).await.err().unwrap();
+    let first = gate.quote_rest(&coin, Side::Sell).await.err().unwrap();
     assert_eq!(first.code, ErrorCode::BadResponse);
     assert!(
         first.message.contains("не получен или не разобран"),
@@ -313,7 +312,7 @@ async fn gate_rest_quote_identifies_the_stage_of_failure() {
         first.message
     );
     for _ in 0..2 {
-        let err = gate.quote_rest(&arb::core::types::Pair::for_test(&coin, arb::core::types::Cash::Base), Side::Sell).await.err().unwrap();
+        let err = gate.quote_rest(&coin, Side::Sell).await.err().unwrap();
         assert_eq!(err.code, ErrorCode::StaleData);
         assert!(
             err.message.contains("REST-стакан ACE получен и разобран"),
@@ -350,7 +349,7 @@ async fn gate_rest_quote_identifies_the_stage_of_failure() {
     })
     .await;
     let venue = gate.id();
-    let quote = || arb::core::exec_book::book(&core, &venue, &coin, &arb::core::types::Cash::Base, Side::Sell);
+    let quote = || arb::core::exec_book::book(&core, &venue, &coin, Side::Sell);
     let reject = quote().await.err().unwrap();
     assert!(
         reject.message.contains("REST-стакан не запрошен")
@@ -386,7 +385,7 @@ async fn gate_rest_quote_identifies_the_stage_of_failure() {
             .unwrap();
     }
     let (out, _keep_rx) = tokio::sync::mpsc::channel(32);
-    gate.subscribe_market(vec![arb::core::types::Pair::for_test(&coin, arb::core::types::Cash::Base)], vec![], out)
+    gate.subscribe_market(vec![coin.clone()], out)
         .await
         .unwrap();
     let wait = std::time::Duration::from_secs(5);
@@ -394,7 +393,7 @@ async fn gate_rest_quote_identifies_the_stage_of_failure() {
         .await
         .unwrap();
     assert!(
-        gate.rest_book_prerequisite(&arb::core::types::Pair::for_test(&coin, arb::core::types::Cash::Base))
+        gate.rest_book_prerequisite(&coin)
             .unwrap_err()
             .message
             .contains("получение ставки началось")
@@ -402,7 +401,7 @@ async fn gate_rest_quote_identifies_the_stage_of_failure() {
     fee_reply.notify_one();
     tokio::time::timeout(wait, async {
         loop {
-            let err = gate.rest_book_prerequisite(&arb::core::types::Pair::for_test(&coin, arb::core::types::Cash::Base)).unwrap_err();
+            let err = gate.rest_book_prerequisite(&coin).unwrap_err();
             if err.message.contains("BadResponse") && err.message.contains("venue.fees ACE_USDT") {
                 break;
             }
@@ -422,7 +421,7 @@ async fn gate_rest_quote_identifies_the_stage_of_failure() {
         .unwrap();
     fee_reply.notify_one();
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        while gate.rest_book_prerequisite(&arb::core::types::Pair::for_test(&coin, arb::core::types::Cash::Base)).is_err() {
+        while gate.rest_book_prerequisite(&coin).is_err() {
             tokio::time::sleep(std::time::Duration::from_millis(2)).await;
         }
     })
@@ -433,7 +432,7 @@ async fn gate_rest_quote_identifies_the_stage_of_failure() {
         .expect("готовая ставка разрешает REST сразу внутри окна");
     assert!(fresh.rest);
     assert_eq!(
-        fresh.snap.price(dec("1")).await.unwrap().costs[0].amount,
+        fresh.snap.quote(dec("1")).await.unwrap().costs[0].amount,
         dec("0.0018902")
     );
     assert_eq!(requests.load(Ordering::SeqCst), 4);
@@ -453,7 +452,7 @@ async fn xt_doc_depth_parses_to_book() {
         raw: e.raw.clone(),
     };
     let v = read("tests/data/rest_book_2026-11-09/xt_depth_doc.json");
-    let b = arb::venues::xt::book_version::rest_book(&ctx, &v["result"], &arb::core::types::Pair::for_test_coin("BTC")).unwrap();
+    let b = arb::venues::xt::book_version::rest_book(&ctx, &v["result"], &asset("BTC")).unwrap();
     assert_eq!(
         b.bids,
         vec![lv("200", "0.996"), lv("100", "0.001"), lv("20", "10")]

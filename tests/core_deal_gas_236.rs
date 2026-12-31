@@ -144,8 +144,6 @@ async fn no_bnb_price_keeps_spent_and_says_so_once() {
     dg::charge(&core, &mut x, &VenueId("mexc".into()), &mut list).await;
     assert!(list.is_empty(), "статьи забраны — второй раз не войдут");
     assert_eq!(x.spent, spent, "нет живой цены BNB — итог без газа");
-    // Решение 770 (критик правок П8.1, Н3): итог без газа — неточный, как и без комиссии.
-    assert_eq!(x.uncounted, ["0.0000265327 монеты газа: нет живой цены"]);
     // Аудит 28.11.2026: подпись газа — dex.gas_ticker площадки DEX сети; площадки DEX в тесте нет — «монеты газа».
     assert!(
         x.timeline
@@ -201,7 +199,6 @@ async fn closed_without_deal_or_price() {
     let after = core.deals().into_iter().find(|y| y.id == "g2DOGE").unwrap();
     assert_eq!(after.result_usd, before.result_usd);
     assert_eq!(after.spent, before.spent);
-    assert_eq!((before.uncounted.len(), after.uncounted.as_slice()), (0, ["0.0000265327 монеты газа: нет живой цены".to_string()].as_slice()));
     assert!(
         after
             .timeline

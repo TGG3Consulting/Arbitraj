@@ -20,10 +20,10 @@ use std::time::{Duration, Instant};
 use alloy_primitives::Address;
 use rust_decimal::Decimal;
 
-use crate::core::types::{Cash, Quote, VenueId};
+use crate::core::types::{Quote, VenueId};
 
-/// Ключ: площадка, адрес токена, покупка (true) / продажа, за какую монету (решение 770: у DEX — Base или Token).
-pub type Key = (VenueId, Address, bool, Cash);
+/// Ключ: площадка, адрес токена, покупка (true) / продажа.
+pub type Key = (VenueId, Address, bool);
 
 /// Память котировок DEX и поколения пулов.
 #[derive(Default)]

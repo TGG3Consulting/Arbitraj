@@ -46,8 +46,6 @@ fn dir() -> Direction {
         },
         buy_on: VenueId("gate".into()),
         sell_on: VenueId("base_dex".into()),
-        buy_cash: crate::core::types::Cash::Base,
-        sell_cash: crate::core::types::Cash::Base,
     }
 }
 
@@ -95,7 +93,6 @@ async fn new_network_gets_sigma_from_signal_prices() {
             qty: Decimal::ONE,
             buy_at: at,
             sell_at: at,
-            own: None,
         };
         crate::core::evaluate::sample(&core, &d, &p, at);
         if i == 0 {
@@ -106,7 +103,7 @@ async fn new_network_gets_sigma_from_signal_prices() {
     let sigma = sigma_at(&core, &s, &d, &Moment::Entry).unwrap();
     assert!(sigma > Decimal::ZERO);
     let series = lk(&core.inner.vol)
-        .sigma(&d.sell_on, &d.asset, &d.sell_cash, Side::Sell, &d.buy_on, 60, Utc::now())
+        .sigma(&d.sell_on, &d.asset, Side::Sell, &d.buy_on, 60, Utc::now())
         .unwrap();
     assert_eq!(sigma, series);
 }

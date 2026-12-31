@@ -144,21 +144,21 @@ pub fn holding_record(h: &ManualHolding, bot: Decimal, unit: &str) -> ManualReco
 /// Как holding_record; решение 587 — вопрос «Продано вручную» по сделке учёта (manual_own/sold_text.rs). Ошибок нет.
 pub fn holding_record_ask(h: &ManualHolding, ask: &Ask) -> ManualRecord {
     let (t, v) = (&h.asset.ticker, &h.venue.0);
-    let mut text = Msg::new(hu::INFO, "Монеты у вас («Беру на себя»)")
-        .kv("Монеты", format!("{} {t} на {}", hu::qty(h.qty), hu::venue(v)))
-        .reason(&h.reason)
-        .kv("Взяты", when(h.taken_at));
-    // Решение 770: часть выручки ждёт K, а он сам не придёт (proceeds_wait.rs advice).
-    if let Some(a) = &ask.advice {
-        text = text.kv("K сам не придёт", a);
-    }
     ManualRecord {
         key: ManualRecord::key_of(RecordKind::Holding, &h.id),
         kind: RecordKind::Holding,
         object_id: h.id.clone(),
         deal_id: h.deal_id.clone(),
         venue: v.clone(),
-        text: text.id(&h.deal_id).render(),
+        text: Msg::new(hu::INFO, "Монеты у вас («Беру на себя»)")
+            .kv(
+                "Монеты",
+                format!("{} {t} на {}", hu::qty(h.qty), hu::venue(v)),
+            )
+            .reason(&h.reason)
+            .kv("Взяты", when(h.taken_at))
+            .id(&h.deal_id)
+            .render(),
         reason: crate::notify::reason::short(&h.reason),
         reason_full: h.reason.clone(),
         holders: Vec::new(),

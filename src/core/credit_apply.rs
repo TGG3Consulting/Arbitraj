@@ -166,11 +166,9 @@ fn measurable(core: &Core, deal: &Deal, sp: &Split, share: Decimal) -> bool {
     if !sp.measurable || super::risk_count::is_manual() {
         return false;
     }
-    // Решение 770: правила пары и цена — в одной валюте, валюте пары сделки здесь.
-    let cash = super::deal_cash::pair_at(deal, &deal.at);
-    let Some(price) = super::deal_cash::price_at(deal, &deal.at, &cash) else {
+    let Some(price) = deal.buy.as_ref().map(|b| b.avg_price) else {
         return false;
     };
     let on = super::venue_ticker::ticker_on(core, deal.held_asset(), &deal.at);
-    !super::dust::is_dust(core, &deal.at, &on, &cash, share, price)
+    !super::dust::is_dust(core, &deal.at, &on, share, price)
 }

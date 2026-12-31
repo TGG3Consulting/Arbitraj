@@ -112,7 +112,13 @@ impl Mexc {
             return vec![Decoded::Skip];
         };
         let t = (*ti).max(*ta);
-        let Ok(quote) = crate::settings::venue_quotes::base(s, At { venue: Some(ID), coin: None }) else {
+        let Ok(quote) = s.text(
+            "venue.quote_asset",
+            At {
+                venue: Some(ID),
+                coin: None,
+            },
+        ) else {
             return vec![Decoded::NoInput(
                 "mexc: venue.quote_asset не задана — справочник пар не разобран".into(),
             )];

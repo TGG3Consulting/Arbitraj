@@ -42,7 +42,6 @@ pub async fn load(core: &Core) {
         Ok(d) => d,
         Err(e) => {
             deps.log(Level::Error, "core.ledger", None, format!("Сделки не загружены: {e}"), None).await;
-            super::ticker_kept::freeze(core);
             super::fund_book_restart::note_resumed(core);
             return;
         }
@@ -57,10 +56,10 @@ pub async fn load(core: &Core) {
         .collect();
     let known: std::collections::HashSet<String> = deals.iter().map(|d| d.id.clone()).collect();
     // Решение 587: группы, чей общий возврат начинался, а носитель о нём в базе не знает, — перевод мог уйти.
-    let started: std::collections::HashSet<(String, String)> = deals
+    let started: std::collections::HashSet<String> = deals
         .iter()
-        .filter_map(|d| Some((d, d.group.as_ref().filter(|g| g.shared_in.is_some() && !shared.contains_key(&d.id))?)))
-        .map(|(d, g)| (g.id.clone(), super::coin_group_left::waits_in(d)))
+        .filter_map(|d| d.group.as_ref().filter(|g| g.shared_in.is_some() && !shared.contains_key(&d.id)))
+        .map(|g| g.id.clone())
         .collect();
     let mut resolving: Vec<String> = Vec::new();
     let mut back = super::cash_return_state::restart::Batch::default();
@@ -125,8 +124,9 @@ pub async fn load(core: &Core) {
                 g.wait = None;
                 g.shared_in = Some(bearer.clone());
             }
-            let cur = super::coin_group_left::waits_in(&d);
-            d.note(format!("Возврат {cur}: 0 — общий возврат группы в сделке {bearer} (восстановлено при запуске, решение 394)"));
+            d.note(format!(
+                "Возврат USDT: 0 — общий возврат группы в сделке {bearer} (восстановлено при запуске, решение 394)"
+            ));
             back.closed(&d); // Решение 672: её сообщение не ждёт возврата, а уйти не успело.
             save(core, &d).await;
         } else if let Some((from, amount, text, maybe)) = super::coin_group_left::unsent(core, &d, &shared, &known, &started) {
@@ -134,9 +134,7 @@ pub async fn load(core: &Core) {
                 (g.wait, g.shared_in) = (None, None);
             }
             let why = super::cash_return_state::Why { text: &text, maybe };
-            // Решение 770: и эта часть подписана валютой выручки; неясна — «Перегнать» откажет с причиной (cash_return_drift.rs).
-            let cur = super::cash_return_drift::sign(core, &d, &from, &d.direction.buy_on, &[]).await.ok().flatten();
-            super::cash_return_deal::not_returned_in(core, &mut d, (amount, cur), &from, why).await;
+            super::cash_return_deal::not_returned(core, &mut d, amount, &from, why).await;
             super::deal_return_cost::apply(&mut d);
             let notice = super::deal_closed::take_ready(&mut d);
             save(core, &d).await;
@@ -160,7 +158,6 @@ pub async fn load(core: &Core) {
     super::chain_open_load::restore(core).await; // решение 618: реестр выводов, засчитанных по блокчейну
     super::fund_book_restart::note_resumed(core); // решения 577, 633: до первого поиска приходов
     back.start(core);
-    super::cash_swap::resume(core); // решение 770: обмен валют продолжается с записанного шага
     if !resolving.is_empty() {
         super::restart_resolve::spawn(core, resolving);
     }

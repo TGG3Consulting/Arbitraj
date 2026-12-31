@@ -113,13 +113,12 @@ pub fn usable_role(
     // Спящий пул (при ws слушается только добавление ликвидности — состояние может быть старым) — не котируется;
     // глубину не посчитать (не задана настройка, нет курса) — как раньше, причина.
     super::select_static::sleep(e)?;
-    // Решение 770: глубина — в расчётной монете площадки и при продаже за другую валюту.
     let shallow = deep_side_with(
         ctx,
         &q.reg,
-        q.tokens.home(),
+        &q.tokens,
         e,
-        q.tokens.home_dec(ctx, usdt_decimals)?,
+        usdt_decimals,
         Need::Side(side),
         prep,
     )?;

@@ -46,8 +46,6 @@ pub fn from_code(status: u16, code: &str, msg: &str, op: Op, raw: &str) -> Gatew
         (500..=599, _) if op != Op::Other => ErrorCode::Timeout,
         (500..=599, _) => ErrorCode::Unreachable,
         (_, c) if NO_FUNDS.contains(&c) => ErrorCode::InsufficientBalance,
-        // Решение 770: 11085 TE_CL_ORD_ID_DUPLICATE (https://phemex-docs.github.io/#error-codes).
-        (_, "11085") if op == Op::Trade => ErrorCode::DuplicateOrderId,
         _ => rejected(op),
     };
     let msg = if msg.is_empty() { "(без msg)" } else { msg };
@@ -76,12 +74,6 @@ pub fn rejected(op: Op) -> ErrorCode {
         Op::Withdraw => ErrorCode::WithdrawRejected,
         Op::Move | Op::Other => ErrorCode::BadResponse,
     }
-}
-
-/// Решение 770: отказ ордера обмена по существу (таблица BizError, шапка файла): 11053 и 11055 цена, 11056 и 11058 количество, 11114 и 11115 сумма. Дубли 10001,
-/// 11033, 19999 отказом не считаются: ордер, может быть, уже есть. Остальное — незнакомый код: ордер ищут. Ошибок нет.
-pub fn firm(e: &GatewayError) -> bool {
-    crate::venues::own_id::named(e, "Phemex, код ", &["11053", "11055", "11056", "11058", "11114", "11115"])
 }
 
 /// Ордер, вывод или перевод: запрос мог дойти, а ясного итога нет — «результат неизвестен» (OutcomeUnknown,

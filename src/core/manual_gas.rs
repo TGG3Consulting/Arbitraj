@@ -126,20 +126,17 @@ pub async fn probe(
         return None;
     }
     let d = (at.clone(), deal.to_string());
-    let probe = super::trade_ops::sell_quote_of(core, acc, at, asset, &crate::core::types::Cash::Base, qty, Some(deal));
+    let probe = super::trade_ops::sell_quote_of(core, acc, at, asset, qty, Some(deal));
     let (res, over) = crate::gateway::exit_scope::manual_scope(probe).await;
     let (cap, need) = over?;
     let gas_coin: Option<Decimal> = res.ok().map(|(_, (_, q, _))| {
         q.costs.iter().filter(|c| matches!(c.kind, CostKind::Gas | CostKind::ApproveGas)).map(|c| c.amount).sum()
     });
-    // Решение 770: газ — в валюте сети сделки по её K.
-    let held = super::engine::lk(&core.inner.deals).get(&d.1).filter(|x| x.cash.is_some()).cloned();
-    let unit = held.and_then(|x| super::cash_rate::unit_of_deal(core, &x));
     let price = match (&gas_coin, super::gas_ticker::for_venue(core, &d.0)) {
         (Some(g), Ok(t)) => {
             let cex: Vec<VenueId> =
                 rd(&core.inner.kinds).iter().filter(|(_, k)| *k == VenueKind::Cex).map(|(v, _)| v.clone()).collect();
-            super::convert::price_of(&core.inner.deps, &cex, &t, *g, unit.as_ref()).await.ok()
+            super::convert::price_of(&core.inner.deps, &cex, &t, *g).await.ok()
         }
         _ => None,
     };
@@ -148,7 +145,7 @@ pub async fn probe(
     let cap_usdt = need_usdt.filter(|_| !ng.is_zero()).map(|n| (n * cg / ng).round_dp(4));
     let g = GasNeed { deal: d.1.clone(), cap_gwei: cg, need_gwei: ng, cap_usdt, need_usdt, action: a.clone() };
     ASKED.lock().unwrap_or_else(|p| p.into_inner()).insert(d.1.clone(), g);
-    let usd = |x: Option<Decimal>| x.map_or_else(String::new, |v| format!(" (≈{v} {})", unit.as_ref().map_or("USDT", |u| u.d())));
+    let usd = |x: Option<Decimal>| x.map_or_else(String::new, |v| format!(" (≈{v} USDT)"));
     Some(Err(format!(
         "{NEED}: сделка {} — потолок газа {cg} gwei{}, сейчас для продажи нужно {ng} gwei{}. Продать?",
         d.1,

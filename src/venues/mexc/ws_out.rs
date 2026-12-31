@@ -18,7 +18,7 @@ use std::sync::atomic::AtomicI64;
 use chrono::{DateTime, Utc};
 use tokio::sync::mpsc;
 
-use crate::core::types::{OrderBook, Pair, PriceLevel};
+use crate::core::types::{Asset, OrderBook, PriceLevel};
 use crate::gateway::core_out_book::{BookOut, Fed};
 use crate::gateway::events::MarketEvent;
 
@@ -78,11 +78,11 @@ impl<'a> Out<'a> {
         }
     }
 
-    /// Что делает: стакан пары ядру (правила — шапка). Принимает: пару, символ MEXC, уровни, время биржи.
+    /// Что делает: стакан пары ядру (правила — шапка). Принимает: монету, символ MEXC, уровни, время биржи.
     /// Возвращает: Gave. Ошибок нет.
     pub fn give(
         &mut self,
-        asset: &Pair,
+        asset: &Asset,
         symbol: &str,
         bids: Vec<PriceLevel>,
         asks: Vec<PriceLevel>,
@@ -94,7 +94,7 @@ impl<'a> Out<'a> {
     /// Что делает: как give, но время кадра пары — seen_ms (unix мс, часы бота; None — сейчас). Ошибок нет.
     pub fn give_seen(
         &mut self,
-        asset: &Pair,
+        asset: &Asset,
         symbol: &str,
         (bids, asks): (Vec<PriceLevel>, Vec<PriceLevel>),
         time: Option<DateTime<Utc>>,
@@ -113,7 +113,7 @@ impl<'a> Out<'a> {
                 .last
                 .get(symbol)
                 .is_some_and(|(b, a)| *b == bids && *a == asks)
-            && self.books.touch(asset)
+            && self.books.touch(&asset.ticker)
         {
             return Gave::Same;
         }
@@ -122,7 +122,7 @@ impl<'a> Out<'a> {
         if let Some(t) = ms {
             self.last_ms.insert(symbol.to_string(), t);
         }
-        let book = depth::to_book(asset, bids, asks, time);
+        let book = depth::to_book(asset.clone(), bids, asks, time);
         match seen_ms {
             Some(ms) => self.books.put_at(book.clone(), self.alive.clone(), ms),
             None => self.books.put(book.clone(), self.alive.clone()),
@@ -155,7 +155,6 @@ impl Books {
         let mut m = self.map.write().unwrap_or_else(|p| p.into_inner());
         let seen = Arc::new(AtomicI64::new(seen_ms));
         let until = Arc::new(AtomicI64::new(0));
-        let (ticker, cash) = (book.asset.ticker.clone(), book.cash.clone());
-        m.insert(&ticker, &cash, (book, alive, seen, until, false));
+        m.insert(book.asset.ticker.clone(), (book, alive, seen, until, false));
     }
 }

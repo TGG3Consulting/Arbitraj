@@ -18,7 +18,7 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
-use crate::core::types::Pair;
+use crate::core::types::Asset;
 use crate::gateway::core_out_book::Fed;
 
 use super::book::Alive;
@@ -33,8 +33,8 @@ use super::sbe_snap::{self, Done};
 pub struct Pairs<'a> {
     pub ctx: &'a Ctx,
     pub fast: &'a Fast,
-    /// Символ строчными → (пара, символ Binance).
-    pub by_key: HashMap<String, (&'a Pair, &'a str)>,
+    /// Символ строчными → (монета, символ Binance).
+    pub by_key: HashMap<String, (&'a Asset, &'a str)>,
     pub levels: usize,
     pub resync_pause: Duration,
     pub snap_tx: mpsc::Sender<Done>,
@@ -45,12 +45,12 @@ pub struct Pairs<'a> {
 }
 
 impl<'a> Pairs<'a> {
-    /// Что делает: пары соединения. Принимает: окружение, арбитр, пары (пара, символ), уровней ядру, паузу
+    /// Что делает: пары соединения. Принимает: окружение, арбитр, монеты (монета, символ), уровней ядру, паузу
     /// после пропуска, канал снимков, живость соединения. Ошибок нет.
     pub fn new(
         ctx: &'a Ctx,
         fast: &'a Fast,
-        assets: &'a [(Pair, String)],
+        assets: &'a [(Asset, String)],
         levels: usize,
         resync_pause: Duration,
         snap_tx: mpsc::Sender<Done>,
@@ -113,14 +113,14 @@ impl<'a> Pairs<'a> {
         }
     }
 
-    /// Что делает: пересинхронизация пары — быстрый стакан заново со снимка. Принимает: пару, после паузы ли:
+    /// Что делает: пересинхронизация пары — быстрый стакан заново со снимка. Принимает: тикер, после паузы ли:
     /// false — сторож ядра переподписал пару (снимок сразу); true — быстрый разошёлся со страховкой JSON (ревью 425,
     /// fast_check.rs): снимок не раньше venue.ws_reconnect_pause_ms, как после пропуска (без круга ресинков). Ошибок нет.
-    pub fn resync(&mut self, on: &Pair, paused: bool) {
+    pub fn resync(&mut self, ticker: &str, paused: bool) {
         let Some(key) = self
             .by_key
             .iter()
-            .find(|(_, (a, _))| *a == on)
+            .find(|(_, (a, _))| a.ticker == ticker)
             .map(|(k, _)| k.clone())
         else {
             return;
@@ -159,7 +159,7 @@ impl<'a> Pairs<'a> {
                     .get(key)
                     .map(|l| l.top(self.levels))
                     .unwrap_or_default();
-                let mut ob = depth::to_book(asset, bids, asks);
+                let mut ob = depth::to_book(asset.clone(), bids, asks);
                 ob.exchange_time = event_us.and_then(chrono::DateTime::from_timestamp_micros);
                 self.fast.fast_book(ob, &self.alive) != Fed::Closed
             }

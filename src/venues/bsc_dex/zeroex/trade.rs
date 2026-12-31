@@ -34,7 +34,7 @@ pub(in crate::venues::bsc_dex) async fn trade(
     let (asset, cash, cd, sd) = t.units(buy);
     let bound = req
         .qty
-        .checked_mul(req.worst_price.get())
+        .checked_mul(req.worst_price)
         .filter(|n| *n > Decimal::ZERO)
         .ok_or_else(reject)?;
     let money = num::to_decimal(cash, sd).ok_or_else(reject)?;

@@ -85,7 +85,7 @@ fn coins(fx: &Value, market: &MarketState, kinds: &[(VenueId, VenueKind)]) -> Ve
         .map(|p| bsc_net(p["ticker"].as_str().unwrap(), addr(&p["token"])))
         .collect();
     let networks = HashMap::from([(bingx(), std::sync::Arc::new(nets))]);
-    let quote = HashMap::from([(bingx(), "USDT".to_string().into())]);
+    let quote = HashMap::from([(bingx(), "USDT".to_string())]);
     let bsc_network = HashMap::from([(bingx(), "BEP20".to_string())]);
     // Свежесть справочника пар (pairs_fresh.rs) на подписку DEX не влияет — не проверяется.
     let pairs_fresh = HashMap::new();
@@ -174,7 +174,6 @@ fn coin_without_bingx_pair_is_not_in_dex_subscription() {
         venue: bingx(),
         ticker: "CAKE".into(),
         address: None,
-        cash: arb::core::types::Cash::Base,
     });
     assert_eq!(dex_list(&fx, &m, &kinds), vec!["CAKE", "TWT"]);
     // Биржа выключена — её подписка пустая, пар нет: DEX слушать незачем.
@@ -183,7 +182,6 @@ fn coin_without_bingx_pair_is_not_in_dex_subscription() {
         tickers: vec![],
         pairs: vec![],
         loaded_at: Utc::now(),
-        cut: vec![],
     });
     assert!(dex_list(&fx, &m, &kinds).is_empty());
 }

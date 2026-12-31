@@ -99,10 +99,6 @@ fn closed_result(d: &Deal, why: &str, ceil: Option<&Ceiling>) -> String {
     } else {
         m.kv("Итого минус", h::usd(fact))
     };
-    // Решение 770: комиссия, которую не посчитать, — итог не выдаётся за точный.
-    if !d.uncounted.is_empty() {
-        m = m.kv("Итог неточный", format!("комиссия не учтена: {}", d.uncounted.join("; ")));
-    }
     if let Some(r) = return_line(d) {
         // Решение 530: возврат выручки — только в валюте сети сделки (settlement::direct_return).
         m = m.kv(
@@ -136,7 +132,7 @@ pub fn return_line(d: &Deal) -> Option<String> {
     let cost = d.return_cost_usd.filter(|c| !c.is_zero());
     let mut parts = vec![];
     if let Some(c) = cost {
-        parts.push(cost_words(d, c));
+        parts.push(format!("−{} (комиссия вывода, газ) — в факте", h::usd(c)));
     }
     if rc::in_progress(d) {
         parts.push("идёт — затраты войдут в итог по факту".into());
@@ -147,18 +143,6 @@ pub fn return_line(d: &Deal) -> Option<String> {
         );
     }
     (!parts.is_empty()).then(|| parts.join("; "))
-}
-
-/// Учтённые затраты возврата словами. Решение 770: обмены валют и пересчёт выручки других сделок группы — своими словами и со своим знаком: затраты бывают и меньше нуля. Нет
-/// ни того, ни другого, и возврат чего-то стоил — текст прежний; без снимка валют он прежний всегда. Ошибок нет.
-fn cost_words(d: &Deal, cost: Decimal) -> String {
-    let (swaps, others) = super::deal_return_cost::named(d);
-    if d.cash.is_none() || (swaps.is_zero() && others.is_zero() && cost > Decimal::ZERO) {
-        return format!("−{} (комиссия вывода, газ) — в факте", h::usd(cost));
-    }
-    let rows = [(cost - swaps - others, "вывод: комиссия, газ и разница курсов бирж"), (swaps, "обмен валют"), (others, "курсы других сделок группы")];
-    let rows: Vec<String> = rows.into_iter().filter(|(x, _)| !x.is_zero()).map(|(x, what)| format!("{what} {}", h::signed_usd(-x))).collect();
-    format!("{} ({}) — в факте", h::signed_usd(-cost), rows.join(", "))
 }
 
 /// Факт закрытой сделки: итог из учёта, иначе выручка − вложено − затраты. Принимает: сделку. Ошибок нет.

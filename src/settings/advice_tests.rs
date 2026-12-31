@@ -75,24 +75,6 @@ async fn changed_advice_for_thirdfy_kind_is_visible() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// Решение 770: у биржи был список валют — основную валюту изменить нельзя, «Заполнить отличающиеся» её не зовёт.
-#[tokio::test]
-async fn frozen_currency_is_not_a_difference() {
-    let (s, dir) = store("frozen").await;
-    let mexc = Scope::Venue("mexc".into());
-    let shown = || {
-        let prefill = Some(Prefill { kind: "Venue".into(), id: Some("mexc".into()) });
-        let row = Rec { name: "venue.quote_asset".into(), value: Some("USDT".into()), prefill, ..Default::default() };
-        let rows = one(&s, vec![row]);
-        (rows[0].current.clone(), rows[0].diff)
-    };
-    s.set("venue.quote_asset", mexc.clone(), Some(json!("USDC")), "тест").await.unwrap();
-    assert_eq!(shown(), (Some("USDC".into()), Some(Diff::Value)));
-    s.set("venue.quote_list", mexc, Some(json!(["USDC", "USDT"])), "тест").await.unwrap();
-    assert_eq!(shown(), (Some("USDC".into()), None));
-    let _ = std::fs::remove_dir_all(dir);
-}
-
 /// Решение 707 (Н3): модуль размещён — вид и dex.router не зовут «Заполнить отличающиеся»; другое отличие видно, до размещения — тоже.
 #[tokio::test]
 async fn placed_module_is_not_a_difference() {

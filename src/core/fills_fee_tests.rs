@@ -89,8 +89,6 @@ async fn recorded_alias_fee_is_counted_once() {
             asset: credited.asset.clone(),
             buy_on: sent.venue.clone(),
             sell_on: credited.venue.clone(),
-            buy_cash: crate::core::types::Cash::Base,
-            sell_cash: crate::core::types::Cash::Base,
         };
         let mut deal = Deal::new(format!("fee-{known}"), d, Value::Null, Decimal::ZERO);
         deal.qty = sent.amount;

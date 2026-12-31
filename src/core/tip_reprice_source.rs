@@ -1,21 +1,20 @@
 //! Inputs for an exit-only reprice of a direct DEX buy. Every quote uses the
 //! same in-memory CEX book, including other group sales ahead of this order.
 use super::{
-    ask::View,
-    cash_route_cost::{Amount, Wallet},
     convert::Rates,
     costs_source::Source,
     dirctx::DirCtx,
     engine::Core,
     plan_costs::PlanCosts,
     size::Fail,
-    types::{Cost, Direction, OwnPx, Quote, Side},
+    types::{Cost, Direction, Quote, Side},
 };
+use crate::gateway::frozen::{QuoteSnapshot, deepest};
 use rust_decimal::Decimal;
 
 pub(super) struct Exit<'a> {
     pub core: &'a Core,
-    pub book: &'a View,
+    pub book: &'a QuoteSnapshot,
     pub plan: &'a PlanCosts,
     pub ahead: Option<Quote>,
     pub shared_return: bool,
@@ -36,10 +35,6 @@ pub(super) fn competition(core: &Core, d: &Direction) -> Option<(Decimal, Option
 /// A group can have been created by this order after its initial precheck.
 /// Only continue a shared return when the accepted plan actually used it.
 pub(super) fn shared_return(core: &Core, cx: &DirCtx, calc: &super::costs::Calc, plan: &PlanCosts) -> bool {
-    // Решение 770: у плана с маршрутом это записано в нём самом.
-    if let Some(route) = calc.cash.as_ref().and_then(|c| c.route.as_ref()) {
-        return route.shared;
-    }
     let Some(info) = &cx.usdt_b else {
         return false;
     };
@@ -89,7 +84,7 @@ impl Source for Exit<'_> {
         }
         let quote = self
             .book
-            .price_own(self.total(qty)?)
+            .quote(self.total(qty)?)
             .await
             .map_err(|e| super::costs_quote::classify(&d.sell_on.0, &e))?;
         let quote = group_quote(quote, self.ahead.as_ref(), qty);
@@ -98,15 +93,15 @@ impl Source for Exit<'_> {
         ))
     }
 
-    fn worst(&self, _: &Direction, sell: bool, qty: Decimal, _: Decimal) -> Result<OwnPx, Fail> {
+    fn worst(&self, _: &Direction, sell: bool, qty: Decimal, _: Decimal) -> Result<Decimal, Fail> {
         let book = self
             .book
-            .own()
+            .book()
             .ok_or_else(|| Fail::Stop("CEX book missing".into()))?;
         if !sell {
             return Err(Fail::Stop("exit source only quotes a sale".into()));
         }
-        book.deepest(Side::Sell, self.total(qty)?)
+        deepest(book, Side::Sell, self.total(qty)?)
             .ok_or_else(|| Fail::TooLarge("CEX sell depth".into()))
     }
 
@@ -115,12 +110,6 @@ impl Source for Exit<'_> {
     }
 
     async fn ret(&self, cx: &DirCtx, amount: Decimal) -> Result<Vec<Cost>, Fail> {
-        // Решение 770: возврат по маршруту плана (frozen.rs), с обменами валют.
-        if let Some(routes) = &cx.cash {
-            // Как в окончательном расчёте: обмен на кошельке — одна котировка на свой объём, не на верхний, о деньгах группы отдельно не спрашиваем.
-            let (wallet, amount) = (Wallet::last(), Amount { sum: amount, worst: Decimal::ONE });
-            return Box::pin(super::cash_route_cost::priced(self.core, cx, &routes.all, &wallet, amount, self.shared_return)).await.map(|(_, costs)| costs);
-        }
         if self.shared_return {
             return super::costs_withdraw::top_up_return(&self.core.inner.deps, cx, amount);
         }
@@ -182,7 +171,6 @@ mod tests {
                 asks: vec![],
                 exchange_time: None,
                 received_at,
-                cash: crate::core::types::Cash::Base,
             },
             venue,
             asset,

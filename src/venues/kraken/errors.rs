@@ -120,47 +120,6 @@ pub fn from_funding(status: u16, raw: &str, op: Op) -> GatewayError {
     .with_raw(raw)
 }
 
-/// Отказы ордера с кодом OrderRejected: https://docs.kraken.com/api/docs/guides/spot-errors/ . Там же: EService:Deadline elapsed, EGeneral:Internal error и
-/// EService:Unavailable о судьбе ордера не говорят — у ордера они «итог неизвестен» (unified).
-const FIRM: [&str; 9] = [
-    "EGeneral:Invalid arguments",
-    "EGeneral:Temporary lockout",
-    "EAPI:Invalid nonce",
-    "EOrder:Order minimum not met",
-    "EOrder:Cost minimum not met",
-    "EOrder:Tick size check failed",
-    "EOrder:Invalid price",
-    "EService:Market in cancel_only mode",
-    "EService:Market in post_only mode",
-];
-
-/// Строка названа отказом: из FIRM или единый код отказа ей даёт unified — ключ, права, лимит, «мало денег». Ошибок нет.
-fn refuses(x: &str) -> bool {
-    let short = |s: &str| s.replace(' ', "");
-    FIRM.iter().any(|known| short(x).starts_with(&short(known))) || !matches!(unified(x, Op::Trade), ErrorCode::OrderRejected | ErrorCode::Timeout)
-}
-
-/// Строки error[] сырого ответа; пусто — их нет (ответ без понятного тела). Ошибок нет.
-fn lines(e: &GatewayError) -> Vec<String> {
-    let raw = e.raw.as_deref().and_then(|r| serde_json::from_str::<serde_json::Value>(r).ok());
-    let all = raw.as_ref().and_then(|v| v.get("error")?.as_array());
-    all.into_iter().flatten().map(|x| x.as_str().unwrap_or_default().to_string()).collect()
-}
-
-/// Решение 770: отказ ордера обмена по существу. Ошибок в ответе может быть несколько — названа должна быть каждая. Остальное — незнакомая строка: ордер ищут.
-/// Ошибок нет.
-pub fn firm(e: &GatewayError) -> bool {
-    let all = lines(e);
-    !all.is_empty() && all.iter().all(|x| refuses(x))
-}
-
-/// Решение 770: единый код ответа — по первой строке или по строке о лимите, а рядом может стоять «EService:Deadline elapsed»: ордер мог встать. Хоть одна строка
-/// не названа отказом — у ордера обмена ответ неясен. Ошибок нет.
-pub fn exact(e: GatewayError, req: &crate::core::types::TradeRequest) -> GatewayError {
-    let murky = lines(&e).iter().any(|x| !refuses(x));
-    crate::venues::own_id::vague(e, req, murky)
-}
-
 /// Ответ спот REST без понятного тела. 5XX — сторона Kraken. Принимает: статус, сырой ответ. Возвращает: GatewayError.
 pub fn from_http(status: u16, raw: &str) -> GatewayError {
     let (code, text) = match status {

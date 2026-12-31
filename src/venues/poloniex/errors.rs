@@ -54,8 +54,6 @@ pub fn from_code(status: u16, code: &str, msg: &str, op: Op, raw: &str) -> Gatew
         // продажа код снимает (market_sell.rs).
         // Дополнение 268 (ревью 2): только у операции ордера (Op::Trade); у прочих операций — как до решения 268.
         (_, "21310" | "21311") if op == Op::Trade => ErrorCode::PriceOutOfRange,
-        // Решение 770: 21312 «Client orderId already exists» (Error Codes, ссылка выше).
-        (_, "21312") if op == Op::Trade => ErrorCode::DuplicateOrderId,
         _ => rejected(op),
     };
     let msg = if msg.is_empty() {
@@ -83,20 +81,6 @@ pub fn low(e: &GatewayError) -> Low {
 /// Принимает: ошибку ордера. Ошибок нет.
 pub fn cut_size(e: &GatewayError) -> bool {
     crate::venues::cut_sell::code_in(e, &["21356"])
-}
-
-/// Решение 770: на запрос ордера биржа ответила 21301 «Order not found» (Error Codes, https://api-docs.poloniex.com/spot/error-code) — не сбой чтения. Ошибок нет.
-pub fn no_order(e: &GatewayError) -> bool {
-    e.code == ErrorCode::BadResponse && !e.server_error && e.message.starts_with("Poloniex, код 21301:")
-}
-
-/// Решение 770: отказ ордера обмена по существу (шапка файла): меньше минимума, масштаб числа, обслуживание, торговля заморожена или закрыта счёту, объём
-/// слишком двигает цену. Остальное — незнакомый код: ордер ищут. Ошибок нет.
-pub fn firm(e: &GatewayError) -> bool {
-    let codes = [
-        "21322", "21330", "21350", "21335", "21336", "21337", "21340", "21341", "21351", "21352", "21353", "21354", "21356",
-    ];
-    crate::venues::own_id::named(e, "Poloniex, код ", &codes)
 }
 
 /// Отказ по операции: ордер — OrderRejected, вывод — WithdrawRejected, остальное — BadResponse. Ошибок нет.

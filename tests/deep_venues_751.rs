@@ -110,7 +110,7 @@ async fn nine_venues_ask_the_official_maximum() {
     let c = ctx!(e, mexc, taps);
     assert_eq!(mexc::book_print::DEEP_LEVELS, [5000]);
     say("mexc_WKC_5000");
-    let got = mexc::book_print::snapshot_rows(&c, &arb::core::types::Pair::for_test(&coin("WKC"), arb::core::types::Cash::Base), 5000).await;
+    let got = mexc::book_print::snapshot_rows(&c, &coin("WKC"), 5000).await;
     // Продавцов пришло ровно 2000 при limit = 5000: «меньше, чем просили» у MEXC — ещё не «весь стакан» (DEEP_SEEN).
     check(&e, got, "symbol=WKCUSDT&limit=5000", (290, mexc::book_print::DEEP_SEEN as usize));
 
@@ -118,45 +118,45 @@ async fn nine_venues_ask_the_official_maximum() {
     assert_eq!(binance::book_print::DEEP_LEVELS, [1000, 5000]);
     for n in [1000, 5000] {
         *e.srv.body.lock().unwrap() = r#"{"lastUpdateId":1027024,"bids":[["4.00000000","431.00000000"]],"asks":[["4.00000200","12.00000000"]]}"#.into();
-        let got = binance::book_print::snapshot_rows(&c, &arb::core::types::Pair::for_test(&coin("CAKE"), arb::core::types::Cash::Base), n).await;
+        let got = binance::book_print::snapshot_rows(&c, &coin("CAKE"), n).await;
         check(&e, got, &format!("symbol=CAKEUSDT&limit={n}"), (1, 1));
     }
 
     let c = ctx!(e, bingx, taps);
     assert_eq!(bingx::book_print::DEEP_LEVELS, [1000]);
     say("bingx_CAKE_1000");
-    let got = bingx::book_print::snapshot_rows(&c, &arb::core::types::Pair::for_test(&coin("CAKE"), arb::core::types::Cash::Base), 1000).await;
+    let got = bingx::book_print::snapshot_rows(&c, &coin("CAKE"), 1000).await;
     check(&e, got, "symbol=CAKE-USDT&limit=1000", (317, 1000));
 
     let c = ctx!(e, bitget);
     assert_eq!(bitget::rest_book::DEEP_LEVELS, [150]);
     say("bitget_XTER_150");
-    let got = bitget::rest_book::snapshot_rows(&c, "XTERUSDT", &arb::core::types::Pair::for_test(&coin("XTER"), arb::core::types::Cash::Base), 150).await;
+    let got = bitget::rest_book::snapshot_rows(&c, "XTERUSDT", &coin("XTER"), 150).await;
     check(&e, got, "symbol=XTERUSDT&type=step0&limit=150", (42, 150));
 
     let c = ctx!(e, htx);
     assert_eq!(htx::book_print::DEEP_LEVELS, [150]);
     say("htx_CAKE_full");
-    let got = htx::book_print::snapshot_depth(&c, "cakeusdt", &arb::core::types::Pair::for_test_coin("CAKE"), None).await;
+    let got = htx::book_print::snapshot_depth(&c, "cakeusdt", &coin("CAKE"), None).await;
     check(&e, got, "symbol=cakeusdt&type=step0", (92, 150));
 
     let c = ctx!(e, poloniex);
     assert_eq!(poloniex::book_print::DEEP_LEVELS, [150]);
     say("poloniex_DEOD_150");
-    let got = poloniex::book_print::snapshot_rows(&c, "DEOD_USDT", &arb::core::types::Pair::for_test_coin("DEOD"), 150).await;
+    let got = poloniex::book_print::snapshot_rows(&c, "DEOD_USDT", &coin("DEOD"), 150).await;
     check(&e, got, "limit=150", (62, 101));
 
     let c = ctx!(e, kucoin, taps);
     assert_eq!(kucoin::book_print::DEEP_LEVELS, [100]);
     say("kucoin_CAKE_100");
-    let got = kucoin::book_print::snapshot_size(&c, "CAKE-USDT", &arb::core::types::Pair::for_test(&coin("CAKE"), arb::core::types::Cash::Base), 100).await;
+    let got = kucoin::book_print::snapshot_size(&c, "CAKE-USDT", &coin("CAKE"), 100).await;
     check(&e, got, "symbol=CAKE-USDT", (100, 100));
     assert!(e.srv.asked.lock().unwrap().contains("/orderbook/level2_100?"));
 
     let c = ctx!(e, gate, taps);
     assert_eq!(gate::book_version::DEEP_LEVELS, [100]);
     say("gate_XTER_100");
-    let got = gate::book_version::snapshot_rows(&c, &arb::core::types::Pair::for_test(&coin("XTER"), arb::core::types::Cash::Base), 100).await;
+    let got = gate::book_version::snapshot_rows(&c, &coin("XTER"), 100).await;
     check(&e, got, "currency_pair=XTER_USDT&limit=100", (55, 100));
 
     // XT: пара — из справочника; запрос адаптера целиком (quote_deep) — tests/deep_book_751.rs.
@@ -164,7 +164,7 @@ async fn nine_venues_ask_the_official_maximum() {
     assert_eq!(xt::book_version::DEEP_LEVELS, [500]);
     say("xt_CAKE_500");
     let v: serde_json::Value = serde_json::from_str(&record("xt_CAKE_500")).unwrap();
-    let b = xt::book_version::rest_book(&c, &v["result"], &arb::core::types::Pair::for_test_coin("CAKE")).unwrap();
+    let b = xt::book_version::rest_book(&c, &v["result"], &coin("CAKE")).unwrap();
     assert_eq!((b.bids.len(), b.asks.len()), (208, 245));
 }
 
@@ -178,9 +178,9 @@ async fn the_ordinary_request_is_unchanged() {
     let say = |name: &str| *e.srv.body.lock().unwrap() = record(name);
     use arb::venues::{gate, htx, mexc};
     say("mexc_WKC_20");
-    check(&e, mexc::book_print::snapshot(&ctx!(e, mexc, taps), &arb::core::types::Pair::for_test(&coin("WKC"), arb::core::types::Cash::Base)).await, "symbol=WKCUSDT&limit=20", (20, 20));
+    check(&e, mexc::book_print::snapshot(&ctx!(e, mexc, taps), &coin("WKC")).await, "symbol=WKCUSDT&limit=20", (20, 20));
     say("htx_CAKE_20");
-    check(&e, htx::book_print::snapshot(&ctx!(e, htx), "cakeusdt", &arb::core::types::Pair::for_test_coin("CAKE")).await, "symbol=cakeusdt&depth=20&type=step0", (20, 20));
+    check(&e, htx::book_print::snapshot(&ctx!(e, htx), "cakeusdt", &coin("CAKE")).await, "symbol=cakeusdt&depth=20&type=step0", (20, 20));
     say("gate_CAKE_50");
-    check(&e, gate::book_version::snapshot(&ctx!(e, gate, taps), &arb::core::types::Pair::for_test(&coin("CAKE"), arb::core::types::Cash::Base)).await, "currency_pair=CAKE_USDT&limit=50", (50, 50));
+    check(&e, gate::book_version::snapshot(&ctx!(e, gate, taps), &coin("CAKE")).await, "currency_pair=CAKE_USDT&limit=50", (50, 50));
 }

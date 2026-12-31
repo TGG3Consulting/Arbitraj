@@ -12,7 +12,7 @@
 //! (количества кратны шагу биржи, поиск не грубее него).
 //! Кто вызывает: core/uncapped_recompute.rs.
 //! От чего зависит: uncapped_recompute_cfg.rs (старая запись, настройки, шаг), uncapped_replay.rs, window_at.rs,
-//! dirctx.rs, cash_chain.rs (сеть денег — by_coin), size_curve.rs, storage/episode_files.rs, settings.
+//! dirctx.rs, cash_chain.rs (сеть денег — by_kinds), size_curve.rs, storage/episode_files.rs, settings.
 //! Настройки: card.max_search_usdt, money.min_profit_usd, money.min_profit_pct, uncapped.max_evals,
 //! uncapped.ladder_usdt, size.*, venue.quote_asset [A, B], profit.price_move_k [монета], profit.liquidity_share_h [B],
 //! profit.closure_share [B] (решение 240, core/reserve.rs). Решение 242: пороги прибыли, k и доля — сначала площадка + тип
@@ -114,10 +114,10 @@ pub fn prepare(
     let sell_kind = if dex { VenueKind::Dex } else { VenueKind::Cex };
     let vd = super::venue_dir::rule(dir, Some(VenueKind::Cex), Some(sell_kind));
     let cfg = Cfg::read(s, vd)?;
-    let quote = |v: &VenueId| crate::settings::venue_quotes::base(s, venue_at(v)).map_err(|e| e.message);
+    let text = |n: &str, v: &VenueId| s.text(n, venue_at(v)).map_err(|e| e.message);
     let (qa, qb) = (
-        quote(&dir.buy_on)?,
-        quote(&dir.sell_on)?,
+        text("venue.quote_asset", &dir.buy_on)?,
+        text("venue.quote_asset", &dir.sell_on)?,
     );
     // Аудит Base/Ethereum: расчётная монета DEX-стороны (её venue.quote_asset; у base_dex — USDC) другая, чем у биржи —
     // нужен денежный круг конверсии, которого в пересчёте нет: честный отказ, а не расчёт с USDT 1:1.
@@ -201,8 +201,9 @@ pub fn prepare(
         net_b: String::new(),
         quote: vec![qa.clone(), qb],
         usdt: Asset {
-            // Как dirctx.rs (core/cash_chain.rs): сеть монеты — и на DEX, и биржа ↔ биржа (решение 770, С7).
-            chain: super::cash_chain::by_coin(dir.asset.chain.as_ref()),
+            // Как dirctx.rs (core/cash_chain.rs): продажа на DEX — сеть монеты, биржа ↔ биржа — сеть своего бота
+            // (решение 533: старая база — сеть по умолчанию, новая — сеть монеты).
+            chain: super::cash_chain::by_kinds(s.legacy_base(), dex, dir.asset.chain.as_ref()),
             ticker: qa,
             contract: settle_contract,
         },
@@ -218,12 +219,10 @@ pub fn prepare(
         pair_a: None,
         pair_b: None,
         usdt_b: None,
-        cash: None,
         transfer_tax: None,
         sell_max: None,
         band_a: None,
         band_b: None,
-        unit: None,
     };
     let (basis, group) = if dex {
         (BASIS_RECOMPUTED_DEX_PLAN, G_DEX)

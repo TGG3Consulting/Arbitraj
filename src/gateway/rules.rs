@@ -86,8 +86,7 @@ pub fn pick_rule<'a>(
 /// и не исполнился — отменяем, больше не пробуем» (CLAUDE.md, решение 64). Вместо повтора — остановка сделки
 /// до ручной проверки. Принимает: код. Ошибок нет.
 pub fn retry_allowed(code: ErrorCode) -> bool {
-    // Решение 770: «ордер с этим ID уже есть» — тоже ордер на бирже: повтор дал бы второй.
-    !matches!(code, ErrorCode::OutcomeUnknown | ErrorCode::DuplicateOrderId)
+    code != ErrorCode::OutcomeUnknown
 }
 
 /// Отказ вывода (решения 220, 225, 230): «вывод отклонён» (WithdrawRejected), «адрес отклонён» (InvalidAddress),

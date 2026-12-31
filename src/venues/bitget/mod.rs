@@ -115,8 +115,8 @@ impl Bitget {
 
     /// Решение 688: правила пары для подбора цены (venues/band_sell.rs) — те же check_rules, что у ордера. Зовётся только после
     /// отказа биржи по цене. Возвращает: None — пары или срока действия ордера нет. Ошибок нет.
-    fn band_pair(&self, asset: &crate::core::types::Pair) -> Option<Pair> {
-        let r = self.symbols.rules(&self.ctx, &asset.ticker, asset.cash()).ok()?;
+    fn band_pair(&self, asset: &Asset) -> Option<Pair> {
+        let r = self.symbols.get(&self.ctx, &asset.ticker).ok()?;
         let tif = self.ctx.text("venue.order_time_in_force").ok()?;
         Some(Pair {
             ioc: is_ioc(&tif),
@@ -170,8 +170,7 @@ impl Venue for Bitget {
     /// пары из справочника пар этой биржи (symbols.rs: tick_size, step_size — по официальной документации, ссылка в
     /// шапке symbols.rs). Настройки не читает. None — пары asset-quote нет в справочнике.
     fn quote_unit(&self, asset: &str, quote: &str) -> Option<rust_decimal::Decimal> {
-        let cash = self.ctx.cash_of(quote).ok()?;
-        let r = self.symbols.rules(&self.ctx, asset, &cash).ok()?;
+        let r = self.symbols.get(&self.ctx, asset).ok()?;
         crate::gateway::pair_amount::unit_for(&r.symbol, quote, &[r.tick_size], &[r.step_size])
     }
 
@@ -182,20 +181,14 @@ impl Venue for Bitget {
     /// Решение 521: коридор продажи по нажатию человека — sell_band.rs (lastPr × (1 − sellLimitPriceRatio)).
     async fn sell_band(
         &self,
-        asset: &crate::core::types::Pair,
+        asset: &Asset,
     ) -> GatewayResult<Option<crate::gateway::sell_band::SellBand>> {
-        self.symbols.quote.sure(ctx::ID, asset.cash())?;
-        self.symbols.ensure_pair(&self.ctx, asset.cash()).await?;
-        sell_band::read(&self.ctx, &self.symbols, asset).await
+        self.symbols.ensure_fresh(&self.ctx).await?;
+        sell_band::read(&self.ctx, &self.symbols, &asset.ticker).await
     }
 
     fn kind(&self) -> VenueKind {
         VenueKind::Cex
-    }
-
-    /// Решение 770: потока аккаунта у адаптера нет — изменений баланса он не присылает.
-    fn silent_balance(&self) -> bool {
-        true
     }
 
     async fn check_connection(&self) -> GatewayResult<ConnectionCheck> {
@@ -213,12 +206,9 @@ impl Venue for Bitget {
 
     async fn subscribe_market(
         &self,
-        assets: Vec<crate::core::types::Pair>,
-        loaded: Vec<String>,
+        assets: Vec<Asset>,
         out: mpsc::Sender<MarketEvent>,
     ) -> GatewayResult<()> {
-        // Решение 770: валюты, пары к которым нужны ядру; пара в другой — отказ всей подписке, набор остаётся прежним.
-        self.symbols.quote.take(ctx::ID, loaded, &assets)?;
         let parts = Parts {
             ctx: self.ctx.clone(),
             symbols: self.symbols.clone(),
@@ -228,17 +218,16 @@ impl Venue for Bitget {
         self.subs.subscribe(&parts, assets, out).await
     }
 
-    async fn quote(&self, asset: &crate::core::types::Pair, side: Side, qty: Decimal) -> GatewayResult<Quote> {
-        self.symbols.quote.sure(ctx::ID, asset.cash())?;
+    async fn quote(&self, asset: &Asset, side: Side, qty: Decimal) -> GatewayResult<Quote> {
         // Решение 201: у котировки исполнения справочник догружается, если пары ещё нет (symbols.rs get_exec).
         let symbol = self
             .symbols
-            .get_exec(&self.ctx, asset)
+            .get_exec(&self.ctx, &asset.ticker)
             .await?
             .symbol;
         // Решение 201: котировке исполнения при тихом или ещё не пришедшем стакане потока — снимок REST (rest_book.rs).
         if crate::gateway::patience::is_exec()
-            && self.books.exec_needs_rest(&self.ctx, asset)
+            && self.books.exec_needs_rest(&self.ctx, &asset.ticker)
         {
             let book = rest_book::snapshot(&self.ctx, &symbol, asset).await?;
             // Снимок — и в память адаптера, и ядру (худшая цена ордера core/worst.rs берёт стакан ядра). Ядро
@@ -263,12 +252,11 @@ impl Venue for Bitget {
     /// Решение 238: на пути ордера (gateway/patience.rs is_exec — core/exec_book.rs) — только стакан потока (book.rs
     /// freeze, мера venue.book_stale_ms) со справочником исполнения (symbols.rs get_exec, решение 201); устарел — ядро
     /// берёт снимок REST (quote_rest), а не снимок прошлой котировки по сроку feed.stale_after_ms (одна мера свежести).
-    async fn quote_snapshot(&self, asset: &crate::core::types::Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
-        self.symbols.quote.sure(ctx::ID, asset.cash())?;
+    async fn quote_snapshot(&self, asset: &Asset, side: Side) -> GatewayResult<QuoteSnapshot> {
         if crate::gateway::patience::is_exec() {
             let symbol = self
                 .symbols
-                .get_exec(&self.ctx, asset)
+                .get_exec(&self.ctx, &asset.ticker)
                 .await?
                 .symbol;
             let f = self
@@ -276,7 +264,7 @@ impl Venue for Bitget {
                 .freeze(&self.ctx, &self.fees, &symbol, asset, side)?;
             return Ok(std::sync::Arc::new(f));
         }
-        let symbol = self.symbols.rules(&self.ctx, &asset.ticker, asset.cash())?.symbol;
+        let symbol = self.symbols.get(&self.ctx, &asset.ticker)?.symbol;
         let f = self
             .books
             .freeze_decided(&self.ctx, &self.fees, &symbol, asset, side)?;
@@ -286,11 +274,10 @@ impl Venue for Bitget {
     /// Решение 238: снимок стакана по REST для ордера (стакан потока устарел) — rest_book.rs snapshot (GET
     /// /api/v2/spot/market/orderbook, «20 times/1s (IP)»), как у котировки исполнения решения 201: снимок — и в память
     /// адаптера (put_rest), и ядру; комиссия — тот же план (book.rs frozen).
-    async fn quote_rest(&self, asset: &crate::core::types::Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
-        self.symbols.quote.sure(ctx::ID, asset.cash())?;
+    async fn quote_rest(&self, asset: &Asset, side: Side) -> GatewayResult<QuoteSnapshot> {
         let symbol = self
             .symbols
-            .get_exec(&self.ctx, asset)
+            .get_exec(&self.ctx, &asset.ticker)
             .await?
             .symbol;
         let book = rest_book::snapshot(&self.ctx, &symbol, asset).await?;
@@ -307,9 +294,8 @@ impl Venue for Bitget {
 
     /// Решение 513 (как у Gate и MEXC): локальная предпосылка REST-стакана — ставка комиссии пары в памяти (без неё
     /// book::frozen откажет уже после HTTP). Нет — StaleData без запроса. Только память. Ошибки: StaleData, справочник.
-    fn rest_book_prerequisite(&self, asset: &crate::core::types::Pair) -> GatewayResult<()> {
-        self.symbols.quote.sure(ctx::ID, asset.cash())?;
-        let symbol = self.symbols.rules(&self.ctx, &asset.ticker, asset.cash())?.symbol;
+    fn rest_book_prerequisite(&self, asset: &Asset) -> GatewayResult<()> {
+        let symbol = self.symbols.get(&self.ctx, &asset.ticker)?.symbol;
         self.fees.get(&self.ctx, &symbol)?;
         Ok(())
     }
@@ -322,11 +308,10 @@ impl Venue for Bitget {
 
     /// Решение 751: самый полный стакан для продажи — GET /api/v2/spot/market/orderbook; комиссия — тот же план (book.rs
     /// frozen). В память адаптера и ядру не кладётся (без put_rest): иначе 150 строк увидели бы сигналы и покупка.
-    async fn quote_deep(&self, asset: &crate::core::types::Pair, side: Side, rows: u32) -> GatewayResult<QuoteSnapshot> {
-        self.symbols.quote.sure(ctx::ID, asset.cash())?;
+    async fn quote_deep(&self, asset: &Asset, side: Side, rows: u32) -> GatewayResult<QuoteSnapshot> {
         let symbol = self
             .symbols
-            .get_exec(&self.ctx, asset)
+            .get_exec(&self.ctx, &asset.ticker)
             .await?
             .symbol;
         let sent = chrono::Utc::now();
@@ -336,11 +321,7 @@ impl Venue for Bitget {
     }
 
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
-        self.symbols.quote.sure(ctx::ID, &req.cash).map_err(|e| crate::venues::own_id::unsent(e, &req))?;
-        // Решение 770: у ордера обмена справочник прочла prepare_order — между записью ID и ордером запроса нет.
-        if !crate::venues::own_id::fixed(&req) {
-            self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
-        }
+        self.symbols.ensure_fresh(&self.ctx).await?;
         // Решение 688: отказ по нижнему пределу цены у продажи — новый ордер внутри предела (venues/band_sell.rs);
         // предел — в тексте отказа, иначе последняя цена × (1 − sellLimitPriceRatio) (sell_band.rs).
         let band = Band {
@@ -351,51 +332,25 @@ impl Venue for Bitget {
             low: errors::low,
             spent: &AtomicU64::new(0),
         };
-        let limit = |a: crate::core::types::Pair| async move { self.sell_band(&a).await.map(|b| b.map(band_sell::from_sell)) };
-        let bids = |a: crate::core::types::Pair| async move { band_sell::bids(self.quote_snapshot(&a, Side::Sell).await) };
+        let limit = |a: Asset| async move { self.sell_band(&a).await.map(|b| b.map(band_sell::from_sell)) };
+        let bids = |a: Asset| async move { band_sell::bids(self.quote_snapshot(&a, Side::Sell).await) };
         let order = |r: TradeRequest| trade::trade(&self.ctx, &self.symbols, r, None);
         band_sell::trade(band, req, |a| self.band_pair(a), limit, bids, order).await
     }
 
     /// Решение 268: рыночная продажа — market_sell.rs (POST /api/v2/spot/trade/place-order, orderType market).
     async fn trade_market_sell(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
-        crate::venues::own_id::not_market(ctx::ID, &req)?;
-        self.symbols.quote.sure(ctx::ID, &req.cash)?;
-        self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
-        let symbol = self.symbols.rules(&self.ctx, &req.asset.ticker, &req.cash)?.symbol;
+        self.symbols.ensure_fresh(&self.ctx).await?;
+        let symbol = self.symbols.get(&self.ctx, &req.asset.ticker)?.symbol;
         // Решение 662: лучшие цены стакана из памяти (без запроса) — для рыночного предела биржи.
-        let on = crate::core::types::Pair::new(req.asset.clone(), req.cash.clone());
-        let book = self.books.freeze(&self.ctx, &self.fees, &symbol, &on, req.side);
+        let book = self.books.freeze(&self.ctx, &self.fees, &symbol, &req.asset, req.side);
         let top = crate::venues::market_cap::top(book);
         market_sell::sell(&self.ctx, &self.symbols, req, top).await
     }
 
-    /// Решение 770: метка времени — в пределах 30 с от часов биржи, опережение не названо — ещё одно окно; история ордеров — 90 дней:
-    /// https://www.bitget.com/docs/classic/rest-api , https://www.bitget.com/docs/catalog/classic-spot-trade/classic-spot-trade#get-history-orders
-    fn order_proof(&self) -> Option<crate::gateway::order_proof::OrderProof> {
-        Some(crate::gateway::order_proof::OrderProof::new(30, 30, 90 * 24))
-    }
-
-    /// Решение 770: есть ли ордер с этим своим ID — order_state.rs find.
-    async fn find_order(
-        &self,
-        p: &crate::gateway::pending::PendingRef,
-        sent: chrono::DateTime<chrono::Utc>,
-    ) -> GatewayResult<crate::gateway::order_proof::OrderFound> {
-        order_state::find(&self.ctx, p, sent).await
-    }
-
-    /// Решение 770: ордер обмена до отправки — trade.rs prepare.
-    async fn prepare_order(&self, req: TradeRequest) -> GatewayResult<(TradeRequest, crate::gateway::pending::PendingRef)> {
-        self.symbols.quote.sure(ctx::ID, &req.cash)?;
-        self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
-        trade::prepare(&self.ctx, &self.symbols, req).await
-    }
-
     /// Решение 134: те же правила, что у настоящего ордера (order_rules::ready); пробного ордера у Bitget нет.
     async fn check_order(&self, req: &TradeRequest) -> GatewayResult<()> {
-        self.symbols.quote.sure(ctx::ID, &req.cash)?;
-        self.symbols.ensure_pair(&self.ctx, &req.cash).await?;
+        self.symbols.ensure_fresh(&self.ctx).await?;
         order_rules::ready(&self.ctx, &self.symbols, req)
             .await
             .map(|_| ())
@@ -457,7 +412,7 @@ impl Venue for Bitget {
 
     /// Решение 226: делистинги — offTime пар GET /api/v2/spot/public/symbols и анонсы делистинга (delist.rs).
     async fn delistings(&self) -> GatewayResult<crate::core::types::Delistings> {
-        delist::delistings(&self.ctx, &self.symbols).await
+        delist::delistings(&self.ctx).await
     }
 
     async fn balances(&self) -> GatewayResult<Vec<Balance>> {
@@ -548,7 +503,7 @@ impl Venue for Bitget {
     ///   (book_print.rs, core/feed_print.rs).
     fn feed_health_for(
         &self,
-        pair: Option<(&str, &crate::core::types::Pair)>,
+        pair: Option<(&str, &str)>,
     ) -> Option<crate::gateway::feed_health::FeedHealth> {
         let catalog = self.symbols.dated_catalog();
         let now = std::time::Instant::now();
@@ -557,7 +512,7 @@ impl Venue for Bitget {
             conn.pairs.retain(|pair| {
                 catalog
                     .as_ref()
-                    .and_then(|(c, _)| c.rule(&pair.pair.ticker, pair.pair.cash(), now))
+                    .and_then(|(c, _)| c.rule(&pair.ticker, now))
                     .is_some_and(|r| r.tradable())
             });
             !conn.pairs.is_empty()
@@ -569,39 +524,31 @@ impl Venue for Bitget {
     /// справочника пар (symbols.rs). Ошибки: пары нет в справочнике (BadResponse), как у book_print::book_version.
     async fn book_version(
         &self,
-        on: &crate::core::types::Pair,
+        ticker: &str,
     ) -> GatewayResult<crate::gateway::feed_health::BookVersion> {
-        self.symbols.quote.sure(ctx::ID, on.cash())?;
-        let symbol = self.symbols.rules(&self.ctx, &on.ticker, on.cash())?.symbol;
-        book_print::book_version(&self.ctx, &self.books, &symbol, on).await
+        let symbol = self.symbols.get(&self.ctx, ticker)?.symbol;
+        book_print::book_version(&self.ctx, &self.books, &symbol, ticker).await
     }
 
     /// Решение 213: тихая пара подтверждена — стакан свежий в котировке до until_ms (book.rs, confirm).
-    fn book_confirmed(&self, on: &crate::core::types::Pair, until_ms: i64) {
-        if self.symbols.quote.sure(ctx::ID, on.cash()).is_err() {
-            return;
-        }
-        self.books.confirm(on, until_ms);
+    fn book_confirmed(&self, ticker: &str, until_ms: i64) {
+        self.books.confirm(ticker, until_ms);
     }
 
     /// Решение 367 (повторное ревью t163, Б1): снять подтверждение тихой пары (book.rs unconfirm).
-    fn book_unconfirmed(&self, on: &crate::core::types::Pair) {
-        if self.symbols.quote.sure(ctx::ID, on.cash()).is_err() {
-            return;
-        }
-        self.books.unconfirm(on);
+    fn book_unconfirmed(&self, ticker: &str) {
+        self.books.unconfirm(ticker);
     }
 
     /// Решение 202: переподписать одну пару в её соединении (unsubscribe + subscribe, ws_conn.rs).
-    async fn resubscribe_pair(&self, conn: &str, on: &crate::core::types::Pair) -> GatewayResult<()> {
-        self.symbols.quote.sure(ctx::ID, on.cash())?;
+    async fn resubscribe_pair(&self, conn: &str, ticker: &str) -> GatewayResult<()> {
         use crate::gateway::feed_health::Cmd;
         if self.symbols.loaded_at().is_some() {
-            self.symbols.rules(&self.ctx, &on.ticker, on.cash())?;
+            self.symbols.get(&self.ctx, ticker)?;
         }
         self.books
             .feed
-            .command(self.id(), conn, Cmd::Resub(on.clone()))
+            .command(self.id(), conn, Cmd::Resub(ticker.to_string()))
     }
 
     /// Решение 202: переподключить одно соединение с теми же парами (ws.rs подключается заново).

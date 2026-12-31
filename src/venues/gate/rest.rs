@@ -49,12 +49,6 @@ pub async fn signed(
     send(ctx, method, path, &params, body.as_ref(), true, op).await
 }
 
-/// Решение 770: запрос со сроком — после `until` (Unix, мс) биржа его не примет. Только ордер обмена: у подписи Gate срок официально не подтверждён.
-/// Заголовок x-gate-exptime — https://github.com/gateio/gateapi-python/blob/master/docs/SpotApi.md . Ошибки: как у самого запроса.
-pub async fn until<T>(until: i64, work: impl Future<Output = T>) -> T {
-    UNTIL.scope(until, work).await
-}
-
 /// Подписанный GET с большим ответом (весь список комиссий вывода): разбор — вне рабочих потоков tokio.
 pub async fn signed_heavy(ctx: &Ctx, path: &str, params: Params) -> GatewayResult<Value> {
     HEAVY
@@ -68,8 +62,6 @@ pub async fn signed_heavy(ctx: &Ctx, path: &str, params: Params) -> GatewayResul
 tokio::task_local! {
     /// Разбор ответа — вне рабочих потоков (public_heavy, signed_heavy).
     static HEAVY: bool;
-    /// Решение 770: до какого момента (Unix, мс) биржа вправе принять этот запрос. Не задано — заголовка нет.
-    static UNTIL: i64;
 }
 
 /// Что делает: строка параметров «k=v&k=v» — без кодирования (для подписи) или с кодированием (для отправки).
@@ -172,9 +164,6 @@ async fn send(
                 .header("Content-Type", "application/json")
                 .body(body.clone());
         }
-        if let Ok(until) = UNTIL.try_with(|t| *t) {
-            req = req.header("x-gate-exptime", until.to_string());
-        }
         if auth {
             for (k, v) in sign(ctx, &m, &full_path, &raw_q, &body)? {
                 req = req.header(k, v);
@@ -182,7 +171,6 @@ async fn send(
         }
         match crate::gateway::http::exchange_full(req, lim).await {
             Ok(r) => {
-                let status = r.status.as_u16();
                 let parsed = if HEAVY.try_with(|h| *h).unwrap_or(false) {
                     let (c, p) = (ctx.clone(), path.to_string());
                     tokio::task::spawn_blocking(move || reply::parse(&c, &p, &r, op))
@@ -194,7 +182,7 @@ async fn send(
                 } else {
                     reply::parse(ctx, path, &r, op)
                 };
-                return parsed.map_err(|e| errors::unsure(e, op).answered(status));
+                return parsed.map_err(|e| errors::unsure(e, op));
             }
             Err(f) if may_fallback(&f, op) => last = Some(errors::from_fail(&f, &lim)),
             Err(f) => return Err(errors::fail_for(&f, &lim, op)),

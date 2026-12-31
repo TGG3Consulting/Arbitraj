@@ -139,10 +139,6 @@ pub(super) async fn evaluate(
         o.buy = qty;
         o.clear();
     }
-    // Решение 770: есть маршруты возврата — маршрут, чья цена вошла в расчёт, остаётся в плане. Списка валют нет — маршрутов нет, расчёт прежний.
-    if let Some(routes) = &cx.cash {
-        return Box::pin(super::cash_route_final::evaluate(core, cx, routes, qty, capture)).await;
-    }
     let src = Live { core, src: None };
     crate::gateway::quote_stage::final_scope(super::costs::evaluate_observed(
         cx, qty, &src, None, capture,

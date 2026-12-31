@@ -19,7 +19,7 @@
 use chrono::{TimeZone, Utc};
 use serde_json::Value;
 
-use crate::core::types::{OrderBook, Pair};
+use crate::core::types::{Asset, OrderBook};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 
 use super::ctx::Ctx;
@@ -30,9 +30,9 @@ pub(super) const PATH: &str = "/api/v2/spot/market/orderbook";
 /// Решение 751: самый полный стакан — официально limit «≤ 150» (раздел в шапке).
 pub const DEEP_LEVELS: &[u32] = &[150];
 
-/// Снимок стакана пары. Принимает: окружение, символ Bitget, пару. Возвращает: стакан (asks по возрастанию цены, bids
+/// Снимок стакана пары. Принимает: окружение, символ Bitget, монету. Возвращает: стакан (asks по возрастанию цены, bids
 /// по убыванию). Ошибки: NotConfigured (venue.depth_levels), связь и коды Bitget (rest.rs), BadResponse — вид ответа.
-pub async fn snapshot(ctx: &Ctx, symbol: &str, asset: &Pair) -> GatewayResult<OrderBook> {
+pub async fn snapshot(ctx: &Ctx, symbol: &str, asset: &Asset) -> GatewayResult<OrderBook> {
     snapshot_rows(ctx, symbol, asset, ctx.int("venue.depth_levels")?).await
 }
 
@@ -40,7 +40,7 @@ pub async fn snapshot(ctx: &Ctx, symbol: &str, asset: &Pair) -> GatewayResult<Or
 pub async fn snapshot_rows(
     ctx: &Ctx,
     symbol: &str,
-    asset: &Pair,
+    asset: &Asset,
     limit: u64,
 ) -> GatewayResult<OrderBook> {
     let q = vec![
@@ -53,12 +53,12 @@ pub async fn snapshot_rows(
 }
 
 /// Разбор data ответа. Ошибки: BadResponse — нет asks / bids или уровень не [цена, количество].
-pub fn parse(ctx: &Ctx, data: &Value, asset: &Pair) -> GatewayResult<OrderBook> {
+pub fn parse(ctx: &Ctx, data: &Value, asset: &Asset) -> GatewayResult<OrderBook> {
     let bad = |why: String| {
         ctx.tag(GatewayError::new(
             ErrorCode::BadResponse,
             None,
-            format!("Bitget {PATH} {asset}: {why}"),
+            format!("Bitget {PATH} {}: {why}", asset.ticker),
         ))
     };
     let mut asks = depth::levels(data, "asks").map_err(bad)?;
@@ -72,11 +72,10 @@ pub fn parse(ctx: &Ctx, data: &Value, asset: &Pair) -> GatewayResult<OrderBook> 
     };
     Ok(OrderBook {
         venue: ctx.venue(),
-        asset: asset.asset().clone(),
+        asset: asset.clone(),
         bids,
         asks,
         exchange_time: ts.and_then(|ms| Utc.timestamp_millis_opt(ms).single()),
         received_at: Utc::now(),
-        cash: asset.cash().clone(),
     })
 }

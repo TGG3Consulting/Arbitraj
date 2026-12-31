@@ -6,31 +6,29 @@
 //! От чего зависит: tokio (mpsc).
 //! Настройки: нет.
 
+use std::collections::HashMap;
 use std::sync::Mutex;
 
 use tokio::sync::mpsc::UnboundedSender;
 
-use crate::core::types::Pair;
-use crate::gateway::by_pair::ByPair;
-
-/// Пара (решение 770: монета и валюта) → (символ HTX, канал соединения).
+/// Тикер → (символ HTX, канал соединения).
 #[derive(Default)]
-pub struct Resync(Mutex<ByPair<(String, UnboundedSender<String>)>>);
+pub struct Resync(Mutex<HashMap<String, (String, UnboundedSender<String>)>>);
 
 impl Resync {
-    /// Соединение быстрого канала берёт пары: (пара, символ) и свой канал. Ошибок нет.
-    pub fn register(&self, pairs: &[(Pair, String)], tx: &UnboundedSender<String>) {
+    /// Соединение быстрого канала берёт пары: (тикер, символ) и свой канал. Ошибок нет.
+    pub fn register(&self, pairs: &[(String, String)], tx: &UnboundedSender<String>) {
         let mut r = self.0.lock().unwrap_or_else(|p| p.into_inner());
-        for (on, symbol) in pairs {
-            r.insert(&on.ticker, on.cash(), (symbol.clone(), tx.clone()));
+        for (ticker, symbol) in pairs {
+            r.insert(ticker.clone(), (symbol.clone(), tx.clone()));
         }
     }
 
     /// Просит соединение пары пересинхронизировать её. Ошибок нет (соединения нет — ничего: новая сессия начнёт со
     /// снимка).
-    pub fn send(&self, on: &Pair) {
+    pub fn send(&self, ticker: &str) {
         let r = self.0.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some((symbol, tx)) = r.get(&on.ticker, on.cash()) {
+        if let Some((symbol, tx)) = r.get(ticker) {
             let _ = tx.send(symbol.clone());
         }
     }

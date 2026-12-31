@@ -123,7 +123,7 @@ fn deposit_and_withdrawal_history() {
 #[ignore = "приватная запись на живом боте: okx_trade_fee_CAKE.json — tests/README.md, раздел OKX"]
 fn trade_fee_sign() {
     let r =
-        fees::parse(rest::first(&data("okx_trade_fee_CAKE.json"), "trade-fee").unwrap(), None).unwrap();
+        fees::parse(rest::first(&data("okx_trade_fee_CAKE.json"), "trade-fee").unwrap()).unwrap();
     // Комиссия taker у обычного уровня — положительная доля (у OKX приходит отрицательной).
     assert!(r.taker > Decimal::ZERO, "{r:?}");
 }
@@ -176,7 +176,7 @@ fn book_print_docs_example() {
         (d("41006.3"), d("0.30178218"))
     );
     let pair = PairHealth {
-        pair: arb::core::types::Pair::for_test_coin("BTC"),
+        ticker: "BTC".into(),
         last_ms: Some(1),
         since_ms: 0,
         last_id: None,

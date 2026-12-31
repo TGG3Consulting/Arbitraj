@@ -50,8 +50,6 @@ fn coin(ticker: &str, a: Address) -> CoinEntry {
             excluded: vec![],
             info: None,
             via: None,
-            more: vec![],
-            base_off: vec![],
         }],
         block: None,
         problem: None,

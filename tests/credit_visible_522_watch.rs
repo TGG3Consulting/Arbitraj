@@ -140,7 +140,6 @@ fn gain_over_record_is_not_returned() {
             tickers: vec![],
             pairs: vec![],
             loaded_at: chrono::Utc::now(),
-            cut: vec![],
         };
         core.inner.market.write().unwrap().apply(event);
         *stand.mcrt.lock().unwrap() = Some("75751.9434".into());

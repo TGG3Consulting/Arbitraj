@@ -22,7 +22,6 @@
 
 use serde_json::Value;
 
-use crate::core::types::Pair;
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::feed_health::{BookPrint, BookPrints, BookVersion};
 
@@ -31,14 +30,14 @@ use super::ctx::Ctx;
 use super::rest_book::PATH;
 use super::{depth, rest};
 
-/// Отпечатки стакана пары для сторожа ядра. Принимает: окружение, стаканы в памяти, символ Bitget пары, пару
-/// (тикер Bitget, решение 211; валюта, решение 770). Возвращает: BookVersion с print (id, changed_ms, server_ms — None). Ошибки: NotConfigured
+/// Отпечатки стакана пары для сторожа ядра. Принимает: окружение, стаканы в памяти, символ Bitget пары, тикер Bitget
+/// (решение 211). Возвращает: BookVersion с print (id, changed_ms, server_ms — None). Ошибки: NotConfigured
 /// (venue.depth_levels, адрес REST), связь и коды Bitget (rest.rs), BadResponse — вид ответа.
 pub async fn book_version(
     ctx: &Ctx,
     books: &Books,
     symbol: &str,
-    on: &Pair,
+    ticker: &str,
 ) -> GatewayResult<BookVersion> {
     let n = ctx.int("venue.depth_levels")?;
     let q = vec![
@@ -51,11 +50,11 @@ pub async fn book_version(
         ctx.tag(GatewayError::new(
             ErrorCode::BadResponse,
             None,
-            format!("Bitget {PATH} {on}: {why}"),
+            format!("Bitget {PATH} {ticker}: {why}"),
         ))
     })?;
     // Свой стакан — ПОСЛЕ ответа: кадр, пришедший во время запроса, ядро увидит в свежем снимке feed_health.
-    let ours = books.print(on, n as usize);
+    let ours = books.print(ticker, n as usize);
     Ok(BookVersion {
         print: Some(BookPrints {
             levels: n as usize,

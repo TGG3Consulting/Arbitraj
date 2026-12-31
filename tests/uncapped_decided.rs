@@ -61,8 +61,6 @@ fn dir() -> Direction {
         asset: cake(),
         buy_on: VenueId("bingx".into()),
         sell_on: VenueId("mexc".into()),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     }
 }
 
@@ -75,7 +73,6 @@ fn book(rec: &Rec, v: &str) -> OrderBook {
         asks: rec.asks.clone(),
         exchange_time: None,
         received_at: Utc::now(),
-        cash: arb::core::types::Cash::Base,
     }
 }
 
@@ -92,8 +89,6 @@ fn cx(rec: &Rec, sigma: Decimal) -> DirCtx {
         excluded: vec![],
         info: Some(rec.net.clone()),
         via: None,
-        more: vec![],
-        base_off: vec![],
     };
     DirCtx {
         units_b_per_a: Default::default(),
@@ -119,13 +114,11 @@ fn cx(rec: &Rec, sigma: Decimal) -> DirCtx {
         return_per_trade: false,
         pair_a: Some(rec.pair.clone()),
         pair_b: Some(rec.pair.clone()),
-        cash: None,
         usdt_b: None,
         transfer_tax: Some(Decimal::ZERO),
         sell_max: None,
         band_a: None,
         band_b: None,
-        unit: None,
     }
 }
 
@@ -209,8 +202,8 @@ fn tmp(name: &str) -> std::path::PathBuf {
 fn frozen(rec: &Rec, sigma: Decimal, plan: &costs::Calc, s: &Store) -> Frozen {
     let lines = PlanCosts::lines_of(&plan.costs);
     Frozen {
-        a: arb::core::ask::View::over(Arc::new(side(&book(rec, "bingx"), Side::Buy))),
-        b: arb::core::ask::View::over(Arc::new(side(&book(rec, "mexc"), Side::Sell))),
+        a: Arc::new(side(&book(rec, "bingx"), Side::Buy)),
+        b: Arc::new(side(&book(rec, "mexc"), Side::Sell)),
         at: Utc::now(),
         decided: Some(Arc::new(Decided {
             cx: cx(rec, sigma),
@@ -242,8 +235,8 @@ fn battle(plan: &costs::Calc) -> Battle {
 /// План сделки — расчёт той же модели по снимку на объёме qty с σ плана.
 async fn plan(core: &Core, rec: &Rec, sigma: Decimal, qty: Decimal) -> costs::Calc {
     let raw = Frozen {
-        a: arb::core::ask::View::over(Arc::new(side(&book(rec, "bingx"), Side::Buy))),
-        b: arb::core::ask::View::over(Arc::new(side(&book(rec, "mexc"), Side::Sell))),
+        a: Arc::new(side(&book(rec, "bingx"), Side::Buy)),
+        b: Arc::new(side(&book(rec, "mexc"), Side::Sell)),
         at: Utc::now(),
         decided: None,
     };
@@ -277,7 +270,7 @@ async fn compute_uses_plan_sigma() {
         src: Some(&fz),
     };
     let c = cx(&rec, sigma);
-    let price = fz.book(false).unwrap().rows(Side::Buy)[0].price;
+    let price = fz.book(false).unwrap().asks[0].price;
     let mut pr = params(&core, &c, d("5000"), price, Some(&fz)).unwrap();
     pr.max_evals = 300;
     let ladder = [d("50"), d("200")];
@@ -379,7 +372,7 @@ async fn invested_point_beyond_max_evals() {
         src: Some(&fz),
     };
     let c = cx(&rec, sigma);
-    let price = fz.book(false).unwrap().rows(Side::Buy)[0].price;
+    let price = fz.book(false).unwrap().asks[0].price;
     let mut pr = params(&core, &c, d("5000"), price, Some(&fz)).unwrap();
     pr.max_evals = 60;
     let mut curve = SourceCurve { cx: &c, src: &live };

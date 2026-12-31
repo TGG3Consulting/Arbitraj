@@ -90,7 +90,7 @@ async fn base_usdc_pool_and_ethereum_usdt_use_independent_providers_at_cold_star
         gate_eth["name"].as_str().unwrap(),
         "ethereum",
     );
-    let quotes = [(cex.clone(), "USDT".to_string().into())].into_iter().collect();
+    let quotes = [(cex.clone(), "USDT".to_string())].into_iter().collect();
     let nets = [(cex.clone(), Arc::new(vec![b.clone(), e.clone()]))]
         .into_iter()
         .collect();

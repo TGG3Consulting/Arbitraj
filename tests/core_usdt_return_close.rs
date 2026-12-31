@@ -90,8 +90,6 @@ fn deal(id: &str, buy: &str, at: &str) -> Deal {
         },
         buy_on: VenueId(buy.into()),
         sell_on: VenueId(at.into()),
-        buy_cash: arb::core::types::Cash::Base,
-        sell_cash: arb::core::types::Cash::Base,
     };
     let mut x = Deal::new(id.into(), d, json!(null), Decimal::ONE);
     x.at = VenueId(at.into());
@@ -140,9 +138,6 @@ async fn relay_sold_here_close_starts_return_and_failure_alarms() {
             amount: Decimal::new(2469, 2),
             from: VenueId("bsc_dex".into()),
             to: VenueId("bingx".into()),
-            cur: None,
-            no: None,
-            unasked: false,
         })
     );
     assert_eq!(
@@ -248,9 +243,6 @@ async fn pending_return_after_restart_is_not_returned() {
             amount: Decimal::new(2469, 2),
             from: VenueId("bsc_dex".into()),
             to: VenueId("bingx".into()),
-            cur: None,
-            no: None,
-            unasked: false,
         });
         arb::core::ledger::save(&core, &x).await;
     }

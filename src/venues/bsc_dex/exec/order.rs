@@ -23,12 +23,12 @@ use super::plan::Order;
 
 /// Худшая допустимая цена больше нуля (иначе минимум выхода не считается). Ошибки: QuoteMismatch.
 pub fn worst_positive(ctx: &Ctx, req: &TradeRequest) -> GatewayResult<()> {
-    if req.worst_price.get() <= Decimal::ZERO {
+    if req.worst_price <= Decimal::ZERO {
         return Err(ctx.err(
             ErrorCode::QuoteMismatch,
             format!(
                 "Худшая допустимая цена {} ≤ 0 — минимум выхода не считается, сделки нет",
-                req.worst_price.get()
+                req.worst_price
             ),
         ));
     }
@@ -49,8 +49,8 @@ pub fn check_price(
     }
     let price = usdt / coins;
     let worse = match req.side {
-        Side::Buy => price > req.worst_price.get(),
-        Side::Sell => price < req.worst_price.get(),
+        Side::Buy => price > req.worst_price,
+        Side::Sell => price < req.worst_price,
     };
     if worse {
         // Решение 381 (ревью t167, Н2): «цена ушла» до отправки — ядро может посчитать план покупки заново.
@@ -59,7 +59,7 @@ pub fn check_price(
                 ErrorCode::QuoteMismatch,
                 format!(
                     "Цена в пуле сейчас {price} хуже допустимой {}",
-                    req.worst_price.get()
+                    req.worst_price
                 ),
             )
             .price_moved());
@@ -91,14 +91,14 @@ pub fn order(
             token_in: e.usdt,
             token_out: e.coin,
             amount_in: num::to_units(usdt, usdt_dec).ok_or_else(bad)?,
-            min_out: num::to_units((usdt / req.worst_price.get()).max(coins * slip), coin_dec)
+            min_out: num::to_units((usdt / req.worst_price).max(coins * slip), coin_dec)
                 .ok_or_else(bad)?,
         },
         Side::Sell => Order {
             token_in: e.coin,
             token_out: e.usdt,
             amount_in: num::to_units(qty, coin_dec).ok_or_else(bad)?,
-            min_out: num::to_units((qty * req.worst_price.get()).max(usdt * slip), usdt_dec)
+            min_out: num::to_units((qty * req.worst_price).max(usdt * slip), usdt_dec)
                 .ok_or_else(bad)?,
         },
     };

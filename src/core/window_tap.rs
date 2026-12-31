@@ -16,11 +16,10 @@ use serde_json::json;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use crate::core::types::{Asset, Cash, VenueId};
+use crate::core::types::{Asset, VenueId};
 use crate::gateway::tap::{TapData, TapFrame, TapInfo, TapSink, TapStream};
 use crate::settings::read::At;
 
-use super::ask::Ask;
 use super::engine::{Core, lk};
 
 /// Счётчики записи окна.
@@ -167,17 +166,17 @@ fn stream(s: TapStream) -> &'static str {
 pub async fn tap(core: &Core, v: &VenueId, a: &Asset, sink: TapSink) -> Result<TapInfo, String> {
     let venue = core.inner.deps.gw.get(v).await.map_err(|e| e.message)?;
     // Решение 211: площадке — её тикер монеты.
-    let on = super::venue_ticker::on_venue(core, a, v);
-    let ask = Ask::of_coin(venue.as_ref(), on, &Cash::Base, None);
-    ask.tap(sink).await.map_err(|e| e.message)
+    let a = &super::venue_ticker::on_venue(core, a, v);
+    venue.window_tap(a, sink).await.map_err(|e| e.message)
 }
 
 /// Что делает: выключает запись монеты на бирже. Возвращает: выключена ли. Ошибок нет — сбой в журнал.
 pub async fn untap(core: &Core, v: &VenueId, a: &Asset) -> bool {
     let r = match core.inner.deps.gw.get(v).await {
         Ok(venue) => {
-            let on = super::venue_ticker::on_venue(core, a, v);
-            Ask::of_coin(venue.as_ref(), on, &Cash::Base, None).untap().await
+            venue
+                .window_untap(&super::venue_ticker::on_venue(core, a, v))
+                .await
         }
         Err(e) => Err(e),
     };

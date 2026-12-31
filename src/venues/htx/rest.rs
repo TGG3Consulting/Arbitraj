@@ -121,7 +121,6 @@ async fn send_with(
         }
         match crate::gateway::http::exchange_full(req, lim).await {
             Ok(reply) => {
-                let status = reply.status.as_u16();
                 let parsed = if r.heavy {
                     let (c, p, op) = (ctx.clone(), r.path.to_string(), r.op);
                     tokio::task::spawn_blocking(move || parse(&c, &p, &reply, op))
@@ -136,7 +135,7 @@ async fn send_with(
                 } else {
                     parse(ctx, r.path, &reply, r.op)
                 };
-                return parsed.map_err(|e| errors::unsure(e, r.op).answered(status));
+                return parsed.map_err(|e| errors::unsure(e, r.op));
             }
             // Резерв — только если запрос точно не дошёл; иначе ордер или вывод мог исполниться — не повторяем.
             Err(f) if f.not_sent() || (r.op == Op::Other && f.is_timeout()) => {

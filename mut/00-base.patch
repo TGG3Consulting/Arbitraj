@@ -1,0 +1,11 @@
+--- a/src/core/cash_return_split.rs
++++ b/src/core/cash_return_split.rs
+@@ -20,7 +20,7 @@
+ 
+ /// Часть возврата к отправке: место, сумма, валюта выручки (None — в записи не названа: её узнаёт cash_return_drift.rs sign).
+ #[derive(Debug, Clone, PartialEq)]
+-pub struct Share {
++pub  struct Share {
+     pub from: Spot,
+     pub amount: Decimal,
+     pub cur: Option<String>,

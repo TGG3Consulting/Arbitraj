@@ -124,7 +124,8 @@ fn revenue_is_swapped_and_goes_home() {
 fn other_currency_does_not_wait_for_the_swap() {
     big(async {
         let (core, mexc, _, tills) = both("770-rs-two").await;
-        (mexc.put("USDC", "100"), mexc.put("USDT", "60"));
+        mexc.put("USDC", "100");
+        mexc.put("USDT", "60");
         mexc.act(&[Act::Hang]);
         let mut x = sold(&core, "a1", &[("mexc", "USDC", "100"), ("mexc", "USDT", "60")]).await;
         planned(&core, &mut x);
@@ -396,7 +397,8 @@ fn swapped_part_goes_whole_after_a_refusal() {
                 ledger::save(&core, &x).await;
                 cash_swap::resume(&core);
             } else {
-                (mexc.put("USDC", "150"), mexc.put("USDT", "40"));
+                mexc.put("USDC", "150");
+                mexc.put("USDT", "40");
                 let mut x = sold(&core, "a1", &[("mexc", "USDC", "150"), ("mexc", "USDT", "40")]).await;
                 planned(&core, &mut x);
                 close(&core, x).await;
@@ -614,7 +616,8 @@ fn pressed_return_needs_the_record() {
 fn unproven_input_stops_only_its_own_currency() {
     big(async {
         let (core, mexc, _, tills) = both("770-rs-input").await;
-        (mexc.put("USDC", "40"), mexc.put("USDT", "500"));
+        mexc.put("USDC", "40");
+        mexc.put("USDT", "500");
         let mut x = sold(&core, "a1", &[("mexc", "USDC", "40"), ("mexc", "USDT", "10")]).await;
         arb::core::proceeds_ledger::add(&core, &mut x, &v("mexc"), &Cash::Base, d("30")).await;
         x.human_sales.push(arb::core::manual_own::human_sale::HumanSale {

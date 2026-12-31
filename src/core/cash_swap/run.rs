@@ -165,6 +165,10 @@ async fn drive(core: &Core, key: &Key, mut old: Option<String>) {
     // Сколько ищем ордер, пока площадки нет.
     let mut away: Option<Hunt> = None;
     while let Some(c) = read(core, key) {
+        // Решает человек — до всего прочего: иначе причина «площадки нет» стёрла бы этот шаг, и бот пошёл бы дальше сам.
+        if matches!(c.step, Swap::Refused { wait: WaitFor::Person, .. } | Swap::Human { maybe_sent: true, .. }) {
+            return;
+        }
         let wallet = match crate::core::trade_ops::kind(core, &c.at) {
             Ok(kind) => kind == VenueKind::Dex,
             // Площадка не подключена: чем меняют, неизвестно. Причина — в записи; у отправленного — человек, как у любого поиска.
@@ -181,16 +185,14 @@ async fn drive(core: &Core, key: &Key, mut old: Option<String>) {
             }
         };
         match &c.step {
-            Swap::Refused { wait: WaitFor::Person, .. } => return,
             Swap::Sent { .. } if wallet => {
                 let past = old.take().is_some_and(|id| client(&c.step) == Some(&id));
                 if !super::wallet::follow(core, key, &c, past, &mut local).await {
                     return;
                 }
             }
-            Swap::Ready { .. } | Swap::Refused { .. } | Swap::Human { maybe_sent: false, .. } if wallet => super::wallet::attempt(core, key, &c, &mut local).await,
-            Swap::Ready { .. } | Swap::Refused { .. } | Swap::Human { maybe_sent: false, .. } => super::send::attempt(core, key, &c, &mut local).await,
-            Swap::Human { maybe_sent: true, .. } => return,
+            Swap::Ready { .. } | Swap::Refused { .. } | Swap::Human { .. } if wallet => super::wallet::attempt(core, key, &c, &mut local).await,
+            Swap::Ready { .. } | Swap::Refused { .. } | Swap::Human { .. } => super::send::attempt(core, key, &c, &mut local).await,
             Swap::Sent { .. } => {
                 let past = old.take().is_some_and(|id| client(&c.step) == Some(&id));
                 if !super::resolve::follow(core, key, &c, past, &mut local).await {

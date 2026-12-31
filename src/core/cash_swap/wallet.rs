@@ -24,7 +24,7 @@ use crate::core::cash_return_state::{Change, Swap};
 use crate::core::deal::{Deal, Step};
 use crate::core::deal_gas::{self, Wasted};
 use crate::core::engine::{Core, lk};
-use crate::core::types::{Asset, Cash, ChainTx, CostKind, DexAccountId, Quote, Side, TradeRequest, TradeResult, VenueId, WalletQueueState};
+use crate::core::types::{Asset, Cash, ChainTx, CostKind, DexAccountId, Quote, Side, TradeRequest, TradeResult, TxOutcome, VenueId, WalletQueueState};
 use crate::core::{cash_rate, cash_route, dex_account, fills, outcome_resolve, registry_chains, relay_owner, worst};
 use crate::gateway::contract::Venue;
 use crate::gateway::errors::{ErrorCode, GatewayError};
@@ -45,6 +45,13 @@ struct Desk {
     deal: Deal,
     /// Токен R в сети сделки.
     asset: Asset,
+}
+
+impl Desk {
+    /// Токен для чтения остатка — по адресу: тикер у токенов не один. Ошибок нет.
+    fn token(&self) -> String {
+        self.asset.contract.map(|a| a.to_string()).unwrap_or_default()
+    }
 }
 
 /// Готовый обмен.
@@ -157,9 +164,7 @@ fn waits(core: &Core, c: &Change, acc: Option<&DexAccountId>, why: String) -> St
 /// Всё до записи ID. Ошибки: чего ждать; Stop::Finish — менять больше нечего.
 async fn order(core: &Core, key: &Key, c: &Change, desk: &Desk) -> Result<Order, Stop> {
     let fail = |why: String| later(core, c, why);
-    // По адресу: тикер у токенов не один.
-    let id = desk.asset.contract.map(|a| a.to_string()).unwrap_or_default();
-    let row = desk.x.balance(&id).await.map_err(|e| fail(format!("балансы: {}", e.message)))?;
+    let row = desk.x.balance(&desk.token()).await.map_err(|e| fail(format!("балансы: {}", e.message)))?;
     let free = row.ok_or_else(|| fail(format!("кошелёк не знает токен {}", c.give)))?.free;
     let seen = (visible::of(core, &key.deal, c, desk.acc.as_ref(), free) - coins(core, c, desk)).max(Decimal::ZERO);
     let sum = c.left().min(seen);
@@ -223,24 +228,24 @@ async fn approve(core: &Core, key: &Key, c: &Change, desk: &Desk, req: &TradeReq
     }
     let answer = desk.x.dex_preapprove(req, 0).await;
     let spent = |what: &str, bnb: Option<Decimal>| bnb.filter(|x| !x.is_zero()).map(|bnb| Wasted { tx_hash: None, what: what.into(), kind: CostKind::ApproveGas, bnb });
-    let (mut gas, fail): (Vec<Wasted>, _) = match answer {
+    let (gas, fail): (Vec<Wasted>, _) = match answer {
         // Разрешения идут одной транзакцией с обменом или не нужны — их сделает он.
         Err(e) if e.code == ErrorCode::NotApplicable => (vec![], None),
         Ok(bnb) => (spent("approve обмена", bnb).into_iter().collect(), None),
         Err(e) => {
-            let cancel = e.tx.as_ref().and_then(|t| t.cancel_gas_bnb);
-            let gas = [spent("approve обмена", e.approve_gas()), spent("отмена approve обмена", cancel)];
-            (gas.into_iter().flatten().collect(), Some(e))
+            // approve_gas — разрешения, вошедшие до этого; газ самого откатившегося — в факте транзакции.
+            let mut gas = e.tx.as_ref().map(|tx| deal_gas::of_failed_tx(tx, "approve обмена", CostKind::ApproveGas)).unwrap_or_default();
+            gas.extend(deal_gas::of_err_approve(&e));
+            (gas, Some(e))
         }
     };
-    let paid = !gas.is_empty();
-    // Хеша разрешения площадка не называет: падение до этой записи потеряет его газ, второй раз он не спишется.
-    deal_gas::charge_closed(core, &req.deal_id, &c.at, &mut gas).await;
+    // Хеша вошедшего разрешения площадка не называет: падение до этой записи потеряет его газ, второй раз он не спишется.
+    charge(core, key, (&req.deal_id, &c.at), gas, None).await;
     let Some(e) = fail else {
         local.approved = true;
         return None;
     };
-    Some(again(core, key, c, &format!("разрешение на {} не прошло: {}", c.give, e.message), paid).await)
+    Some(again(core, key, c, &format!("разрешение на {} не прошло: {}", c.give, e.message), burnt(e.tx.as_deref())).await)
 }
 
 /// Отправка и разбор ответа. Возвращает: чего ждать; None — итог записан или исход надо искать. Ошибок нет.
@@ -255,11 +260,17 @@ async fn place(core: &Core, key: &Key, desk: &Desk, o: Order, sent: &Change, loc
         return Some(stop);
     }
     local.approved = false;
+    let id = o.req.deal_id.clone();
     match desk.x.trade(o.req).await {
         Ok(r) => done(core, key, sent, &r, local).await,
         Err(e) if unknown(&e) => {
+            if dropped(&e) && whole(desk, sent).await {
+                return Some(failed(core, key, sent, &e).await);
+            }
             let text = format!("Сделка {}: исход обмена на {} неизвестен — {}", key.deal, sent.at.0, e.message);
             core.inner.deps.log(Level::Warn, LOG, Some(&sent.at.0), text, None).await;
+            // Разрешения, вошедшие перед обменом: поиск их уже не назовёт. Без хеша обмена — иначе его чаевые сочлись бы списанными.
+            charge(core, key, (&id, &sent.at), deal_gas::of_err_approve(&e), None).await;
             if let Some(p) = e.pending {
                 save(core, key, sent, &p).await;
             }
@@ -269,9 +280,22 @@ async fn place(core: &Core, key: &Key, desk: &Desk, o: Order, sent: &Change, loc
     }
 }
 
-/// Не доказано ли, что обмена не будет: ушёл в сеть, а окончательного ответа нет. Ошибок нет.
+/// Не доказано ли, что обмена не будет: ушёл в сеть или есть чем его найти, а окончательного ответа нет. Ошибок нет.
 fn unknown(e: &GatewayError) -> bool {
-    e.code == ErrorCode::OutcomeUnknown || (e.tx.is_some() && !outcome_resolve::definitive(e))
+    e.code == ErrorCode::OutcomeUnknown || ((e.tx.is_some() || e.pending.is_some()) && !outcome_resolve::definitive(e))
+}
+
+/// Выброшена сетью без отмены, и очередь кошелька уже свободна (dex.gas_mode = eip1559_l1): газа не стоила. Как у обычной продажи (op_error.rs not_included_free) — верим
+/// только вместе со сверкой остатка. Ошибок нет.
+fn dropped(e: &GatewayError) -> bool {
+    e.code == ErrorCode::TxNotIncluded && e.tx.as_ref().is_some_and(|t| t.outcome == TxOutcome::NotIncluded && t.cancel_hash.is_none())
+}
+
+/// Всё ли, что отдавал обмен, на кошельке. Не прочитали — нет. Ошибок нет.
+async fn whole(desk: &Desk, sent: &Change) -> bool {
+    let Swap::Sent { req, .. } = &sent.step else { return false };
+    let row = desk.x.balance(&desk.token()).await;
+    row.is_ok_and(|b| b.is_some_and(|b| b.free >= req.qty))
 }
 
 /// «Чем найти» — в запись. Ошибок нет.
@@ -292,7 +316,7 @@ async fn done(core: &Core, key: &Key, sent: &Change, r: &TradeResult, local: &mu
         return Some(free(core, key, sent, "обмен ничего не исполнил", gas, r.chain.as_ref()).await);
     }
     // Траты — до итога: упала программа между ними — итог найдут снова, а списанное второй раз не спишется.
-    charge(core, key, sent, deal_gas::of_filled(r), r.chain.as_ref()).await;
+    charge(core, key, (&r.request.deal_id, &sent.at), deal_gas::of_filled(r), r.chain.as_ref()).await;
     settle::apply(core, key, sent, r).await;
     local.approved = false;
     None
@@ -313,9 +337,8 @@ fn burnt(tx: Option<&ChainTx>) -> bool {
 }
 
 /// Траты транзакции вне комиссий итога — в сделку, каждый хеш один раз: списанное записано в сделке по хешу (channel_costs) той же записью. Своего хеша у статьи нет
-/// (разрешение внутри обмена) — берёт хеш обмена. Ошибок нет.
-async fn charge(core: &Core, key: &Key, sent: &Change, mut gas: Vec<Wasted>, tx: Option<&ChainTx>) {
-    let Swap::Sent { req, .. } = &sent.step else { return };
+/// (разрешение внутри обмена) — берёт хеш `tx`. Принимает: ядро, часть, ID операции и площадку, статьи, транзакцию. Ошибок нет.
+async fn charge(core: &Core, key: &Key, (id, at): (&str, &VenueId), mut gas: Vec<Wasted>, tx: Option<&ChainTx>) {
     for w in &mut gas {
         w.tx_hash = w.tx_hash.or_else(|| tx.map(|t| t.hash));
     }
@@ -325,12 +348,14 @@ async fn charge(core: &Core, key: &Key, sent: &Change, mut gas: Vec<Wasted>, tx:
         let paid = |w: &Wasted| known.zip(w.tx_hash).is_some_and(|(k, h)| k.regular.contains_key(&h));
         gas.retain(|w| !paid(w));
     }
-    deal_gas::charge_closed(core, &req.deal_id, &sent.at, &mut gas).await;
+    deal_gas::charge_closed(core, id, at, &mut gas).await;
 }
 
 /// Шаг снова свободен: траты — в сделку, причина — в запись, деньги — ждущим обменам. Ошибок нет.
 async fn free(core: &Core, key: &Key, sent: &Change, why: &str, gas: Vec<Wasted>, tx: Option<&ChainTx>) -> Stop {
-    charge(core, key, sent, gas, tx).await;
+    if let Swap::Sent { req, .. } = &sent.step {
+        charge(core, key, (&req.deal_id, &sent.at), gas, tx).await;
+    }
     let stop = again(core, key, sent, why, burnt(tx)).await;
     send::idle(core, sent);
     stop

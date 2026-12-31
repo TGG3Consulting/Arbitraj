@@ -52,7 +52,7 @@ pub(super) async fn close(core: &Core, x: &Lost, found: Found, told: &mut Told) 
         let line = format!("{} {} → {}, зачислено {} {unit}", x.deal, h::venue(&x.from.0), h::venue(&x.to.0), r.credited);
         d.note(format!("USDT вернулись (выяснено после перезапуска, вывод {}): зачислено {} {unit}{}", x.relay, r.credited, r.tail(&unit)));
         // Кусок общего возврата группы (cash_return_pieces.rs): остаток не отправлялся — его решает человек.
-        let kept = d.group.as_ref().map(|g| g.pieces.as_ref().map_or(Decimal::ZERO, |p| p.amount));
+        let kept = d.group.is_some().then(|| pieces::of(d, &spot).map_or(Decimal::ZERO, |p| p.amount));
         if let Some(done) = kept.filter(|_| x.relay.strip_prefix(&x.deal).is_some_and(|s| s.contains("up"))) {
             let rest = pieces::ok(d, (&spot, &x.to), done + x.part, piece, &r);
             let why = "общий возврат группы прерван перезапуском; остаток не отправлен";

@@ -57,10 +57,10 @@ pub async fn load(core: &Core) {
         .collect();
     let known: std::collections::HashSet<String> = deals.iter().map(|d| d.id.clone()).collect();
     // Решение 587: группы, чей общий возврат начинался, а носитель о нём в базе не знает, — перевод мог уйти.
-    let started: std::collections::HashSet<String> = deals
+    let started: std::collections::HashSet<(String, String)> = deals
         .iter()
-        .filter_map(|d| d.group.as_ref().filter(|g| g.shared_in.is_some() && !shared.contains_key(&d.id)))
-        .map(|g| g.id.clone())
+        .filter_map(|d| Some((d, d.group.as_ref().filter(|g| g.shared_in.is_some() && !shared.contains_key(&d.id))?)))
+        .map(|(d, g)| (g.id.clone(), super::coin_group_left::waits_in(d)))
         .collect();
     let mut resolving: Vec<String> = Vec::new();
     let mut back = super::cash_return_state::restart::Batch::default();
@@ -125,9 +125,8 @@ pub async fn load(core: &Core) {
                 g.wait = None;
                 g.shared_in = Some(bearer.clone());
             }
-            d.note(format!(
-                "Возврат USDT: 0 — общий возврат группы в сделке {bearer} (восстановлено при запуске, решение 394)"
-            ));
+            let cur = super::coin_group_left::waits_in(&d);
+            d.note(format!("Возврат {cur}: 0 — общий возврат группы в сделке {bearer} (восстановлено при запуске, решение 394)"));
             back.closed(&d); // Решение 672: её сообщение не ждёт возврата, а уйти не успело.
             save(core, &d).await;
         } else if let Some((from, amount, text, maybe)) = super::coin_group_left::unsent(core, &d, &shared, &known, &started) {

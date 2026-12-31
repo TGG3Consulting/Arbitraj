@@ -47,6 +47,26 @@ pub struct DealGroup {
     /// Решение 770: валюта ожидания группы (wait); None — основная валюта площадки.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cur: Option<String>,
+    /// Решение 770: во сколько в валюте сети выручка остальных сделок общего возврата записана по их K. Затраты возврата считаются от неё, а не по K этой сделки
+    /// (deal_return_cost.rs shift). None — столько же или валюта одна.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub booked: Option<Decimal>,
+    /// Решение 770: группа вернулась несколькими выводами (coin_group_flush.rs flush): итог у этой сделки — только её вывода, не всей группы.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub split: bool,
+    /// Решение 770: дошедшие куски частей, кроме первой: счёт у каждой свой (cash_return_pieces.rs of). У первой — `pieces`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub other_pieces: Vec<PartPieces>,
+}
+
+/// Дошедшие куски одной части.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PartPieces {
+    /// Место части: площадка-отправитель и номер.
+    pub at: VenueId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no: Option<u32>,
+    pub done: PiecesDone,
 }
 
 /// Итог дошедших кусков общего возврата (ревью 3, Б1).
@@ -131,7 +151,7 @@ impl DealGroup {
             }
             return out;
         }
-        if self.id != deal_id || self.sum.is_some() || self.wait.is_some() {
+        if self.id != deal_id || self.sum.is_some() || self.wait.is_some() || self.split {
             out.push(("Группа", format!("докупка, группа {}", self.id)));
         }
         if let Some(x) = &self.shared_in {
@@ -145,11 +165,12 @@ impl DealGroup {
         if let Some(s) = &self.sum {
             let total = s.others + result.unwrap_or_default();
             out.push((
-                "Итог группы",
+                if self.split { "Итог этих сделок" } else { "Итог группы" },
                 format!(
-                    "{} сделок, {} USDT (один общий возврат выручки — в этой сделке)",
+                    "{} сделок, {} USDT (один общий возврат {} — в этой сделке)",
                     s.deals.len() + 1,
-                    total.round_dp(4)
+                    total.round_dp(4),
+                    s.cur.as_deref().unwrap_or("выручки")
                 ),
             ));
         }

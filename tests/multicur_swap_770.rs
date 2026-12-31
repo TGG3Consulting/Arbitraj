@@ -36,6 +36,8 @@ fn swap_before_withdraw_costs_once() {
     big(async {
         let (core, bank) = stand("770-swap-before").await;
         bank.put("USDC", "300");
+        // Справочника сетей получателя нет — вывод полученного ждёт его, и состояние между обменом и выводом видно.
+        core.inner.networks.write().unwrap().remove(&v("bingx"));
         run(&core, "a1", change("USDC", "USDT", "300", "bingx", ready())).await;
         until("обмен", &core, || !going(&core, "a1")).await;
         let got = d("299.97");

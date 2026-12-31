@@ -46,6 +46,13 @@ async fn told(core: &Core, kind: &str) -> usize {
     core.inner.deps.journal.list(1000, None).await.unwrap().iter().filter(|e| e.kind == kind).count()
 }
 
+/// Тексты записей журнала этого вида, старые — первыми.
+async fn texts(core: &Core, kind: &str) -> Vec<String> {
+    let mut all = core.inner.deps.journal.list(1000, None).await.unwrap();
+    all.sort_by_key(|e| e.id);
+    all.into_iter().filter(|e| e.kind == kind).map(|e| e.message).collect()
+}
+
 async fn stand(name: &str) -> Core {
     let (core, _) = two(name).await;
     for id in ["bingx", "mexc"] {
@@ -141,7 +148,11 @@ fn r_on_the_wallet_is_expected_by_the_event() {
         let mut c = change("USDC", came, BalanceKind::Deposit, false);
         (c.venue, c.asset, c.account) = (v("ethereum_dex"), asset.clone(), Some(DexAccountId("w".into())));
         credit_event::on_change(&core, c).await;
-        assert_eq!((told(&core, "core.balance_external").await, told(&core, "core.credit_event").await), (0, 1));
+        assert_eq!(told(&core, "core.balance_external").await, 0);
+        let all = texts(&core, "core.credit_event").await;
+        let [asked, came] = &all[..] else { panic!("{all:#?}") };
+        assert!(asked.starts_with("a2u: зачисление USDC только по опросу статуса"), "{asked}");
+        assert!(came.contains("a2u: ожидалось "), "{came}");
         drop(ticket);
     });
 }

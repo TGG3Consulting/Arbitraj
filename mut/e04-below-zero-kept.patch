@@ -1,0 +1,11 @@
+--- a/src/core/cash_route_cost.rs
++++ b/src/core/cash_route_cost.rs
+@@ -447,7 +447,7 @@
+                 let slope = first.as_ref().filter(|a| more(a) > Decimal::ZERO).map(|a| (a.avg_price - q.avg_price) / more(a));
+                 if together {
+                     // Меньше нуля — округление: пул ровный.
+-                    rates.sloped(&x.at, &x.give, slope.map(|x| x.max(Decimal::ZERO)));
++                    rates.sloped(&x.at, &x.give, slope);
+                 } else if slope.is_some_and(|x| x >= Decimal::ZERO) {
+                     // Меньше нуля — между вызовами сдвинулись сами пулы: это не наклон.
+                     rates.sloped(&x.at, &x.give, slope);

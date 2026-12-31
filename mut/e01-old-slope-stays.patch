@@ -1,0 +1,11 @@
+--- a/src/core/cash_route_cost.rs
++++ b/src/core/cash_route_cost.rs
+@@ -438,7 +438,7 @@
+             if let Some(first) = group {
+                 // Не ответили — тоже ответ: второй раз не спрашиваем, даже если не вышла котировка всего объёма. Наклон прежнего замера к нему не относится.
+                 before.insert(asset.ticker.clone(), first);
+-                rates.sloped(&x.at, &x.give, None);
++                let _ = rates;
+             }
+             whole?.into_iter().for_each(|q| drop(seen.insert(asset.ticker.clone(), q)));
+             // По двум ответам виден наклон цены: он нужен расчётам без котировки денег группы. Средняя — за исполнимое, а не за спрошенное.

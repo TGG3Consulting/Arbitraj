@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/wallet.rs
++++ b/src/core/cash_swap/wallet.rs
+@@ -371,7 +371,7 @@
+ /// Шаг снова свободен: траты — в сделку, причина — в запись, деньги — ждущим обменам. Ошибок нет.
+ async fn free(core: &Core, key: &Key, sent: &Change, why: &str, gas: Vec<Wasted>, tx: Option<&ChainTx>) -> Stop {
+     if let Swap::Sent { req, .. } = &sent.step {
+-        charge(core, key, (&req.deal_id, &sent.at), gas, tx).await;
++        charge(core, key, (&req.deal_id, &sent.at), gas.into_iter().take(0).collect(), tx).await;
+     }
+     let stop = again(core, key, sent, why, burnt(tx)).await;
+     send::idle(core, sent);

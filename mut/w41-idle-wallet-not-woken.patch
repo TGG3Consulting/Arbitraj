@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/wake.rs
++++ b/src/core/cash_swap/wake.rs
+@@ -119,7 +119,7 @@
+     /// Записана сделка кошелька. Обменов нет — одно чтение счётчика. Ошибок нет.
+     fn wallet(&self, acc: &DexAccountId) {
+         if self.running.load(Ordering::SeqCst) != 0 {
+-            self.happened(Event::Wallet(acc.clone()));
++            let _ = acc;
+         }
+     }
+ 

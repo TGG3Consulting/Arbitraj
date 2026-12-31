@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/wallet.rs
++++ b/src/core/cash_swap/wallet.rs
+@@ -281,7 +281,7 @@
+     match desk.x.trade(o.req).await {
+         Ok(r) => done(core, key, sent, &r, local).await,
+         Err(e) if unknown(&e) => {
+-            if dropped(&e) && whole(desk, sent).await {
++            if dropped(&e) && whole(desk, sent).await && e.message.is_empty() {
+                 return Some(failed(core, key, sent, &e).await);
+             }
+             let text = format!("Сделка {}: исход обмена на {} неизвестен — {}", key.deal, sent.at.0, e.message);

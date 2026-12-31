@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/wallet.rs
++++ b/src/core/cash_swap/wallet.rs
+@@ -397,7 +397,7 @@
+ /// могла ещё не лечь. Возвращает: true — обмен идёт дальше; false — искать нечем, решает человек. Ошибок нет.
+ pub(super) async fn follow(core: &Core, key: &Key, sent: &Change, past: bool, local: &mut Local) -> bool {
+     let mut hunt = Hunt::new();
+-    let mut now = past;
++    let mut now = past || !past;
+     loop {
+         if !std::mem::replace(&mut now, false) {
+             rest(core, &sent.at).await;

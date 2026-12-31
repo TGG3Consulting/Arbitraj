@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/run.rs
++++ b/src/core/cash_swap/run.rs
+@@ -180,7 +180,7 @@
+             }
+             Err(why) => {
+                 let ticket = super::send::ticket(core, &c);
+-                super::send::rest(core, key, &ticket, super::send::later(core, &c, why)).await;
++                super::send::rest(core, key, &ticket, super::send::later(core, &c, why.chars().take(0).collect::<String>())).await;
+                 continue;
+             }
+         };

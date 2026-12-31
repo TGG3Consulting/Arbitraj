@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/wallet.rs
++++ b/src/core/cash_swap/wallet.rs
+@@ -383,7 +383,7 @@
+     let burnt = was.burnt + u32::from(paid);
+     let step = match burnt {
+         _ if !paid => Swap::Ready { why: Some(why.to_string()) },
+-        1 => Swap::Refused { why: why.to_string(), wait: WaitFor::Gas },
++        1.. => Swap::Refused { why: why.to_string(), wait: WaitFor::Gas },
+         _ => Swap::Refused { why: why.to_string(), wait: WaitFor::Person },
+     };
+     let done = edit(core, key, was, |_, c| (c.burnt, c.step) = (burnt, step.clone())).await;

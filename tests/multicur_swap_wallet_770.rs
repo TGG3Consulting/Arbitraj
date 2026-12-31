@@ -405,7 +405,16 @@ impl Desk {
     }
 
     async fn over(&self) {
-        until("обмен", &self.core, || self.back().swap().is_none()).await;
+        until("обмен", &self.core, || {
+            self.named();
+            self.back().swap().is_none()
+        })
+        .await;
+    }
+
+    /// Адрес валюты — в памяти ядра. USDT сети Base записанные справочники не называют, и пересборка составленный адрес убирает.
+    fn named(&self) {
+        self.core.inner.cash_addr.write().unwrap().insert((Some(self.bot.chain()), self.w.cur.into()), self.w.token);
     }
 
     /// Новый процесс на той же базе; прежний свои сделки больше не ведёт.
@@ -610,8 +619,6 @@ fn missing_wallet_is_told() {
         t.go().await;
         until("причина", &t.core, || t.why().contains("нет в реестре")).await;
         *t.core.inner.kinds.write().unwrap() = kinds;
-        // Справочник, пересобранный без площадки, адреса валюты не знает.
-        t.core.inner.cash_addr.write().unwrap().insert((Some(t.bot.chain()), t.w.cur.into()), t.w.token);
         t.over().await;
     });
 }

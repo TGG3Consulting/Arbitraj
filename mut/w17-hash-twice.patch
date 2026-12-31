@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/wallet.rs
++++ b/src/core/cash_swap/wallet.rs
+@@ -363,7 +363,7 @@
+         let deals = lk(&core.inner.deals);
+         let known = deals.get(&key.deal).and_then(|d| d.channel_costs.as_ref());
+         let paid = |w: &Wasted| known.zip(w.tx_hash).is_some_and(|(k, h)| k.regular.contains_key(&h));
+-        gas.retain(|w| !paid(w));
++        let _ = paid;
+     }
+     deal_gas::charge_closed(core, id, at, &mut gas).await;
+ }

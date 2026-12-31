@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/wallet.rs
++++ b/src/core/cash_swap/wallet.rs
+@@ -157,7 +157,7 @@
+         }
+     }
+     let deals = lk(&core.inner.deals);
+-    let moves = |d: &Deal| matches!(d.step, Step::Buying | Step::Transfer | Step::Selling) && [&d.direction.buy_on, &d.direction.sell_on].contains(&&c.at);
++    let moves = |d: &Deal| matches!(d.step, Step::Buying | Step::Transfer | Step::Selling | Step::Stuck | Step::Halted) && [&d.direction.buy_on, &d.direction.sell_on].contains(&&c.at);
+     deals.values().any(|d| moves(d) && ours(d, acc)).then(|| "кошелёк занят сделкой".into())
+ }
+ 

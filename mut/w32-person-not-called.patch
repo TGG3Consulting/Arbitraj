@@ -1,0 +1,12 @@
+--- a/src/core/cash_swap/resolve.rs
++++ b/src/core/cash_swap/resolve.rs
+@@ -218,8 +218,7 @@
+     /// Спросить об ордере не вышло: как failed, а вышел срок — человек. Площадки нет — тоже попытка: сама она может и не появиться. Ошибок нет.
+     pub(super) async fn lost(&mut self, core: &Core, key: &Key, c: &Change, e: &GatewayError) {
+         self.failed(core, key, c, e).await;
+-        self.missed += u32::from(e.code == ErrorCode::VenueNotConnected);
+-        if self.over(core, &c.at) {
++        if self.over(core, &c.at) && e.code == ErrorCode::BadResponse {
+             ask(core, key, c, &format!("об ордере не спросить: {}", e.message), SEARCH).await;
+         }
+     }

@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/wallet.rs
++++ b/src/core/cash_swap/wallet.rs
+@@ -373,7 +373,7 @@
+     if let Swap::Sent { req, .. } = &sent.step {
+         charge(core, key, (&req.deal_id, &sent.at), gas, tx).await;
+     }
+-    let stop = again(core, key, sent, why, burnt(tx)).await;
++    let stop = again(core, key, sent, why, tx.is_none() || burnt(tx)).await;
+     send::idle(core, sent);
+     stop
+ }

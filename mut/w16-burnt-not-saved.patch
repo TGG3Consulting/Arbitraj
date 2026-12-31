@@ -1,0 +1,11 @@
+--- a/src/core/cash_return_state.rs
++++ b/src/core/cash_return_state.rs
+@@ -159,7 +159,7 @@
+         /// Номер ордера обмена.
+         n: u32,
+         /// Обмен кошельком DEX: транзакций подряд, стоивших газа и ничего не давших. Переживает перезапуск на любом шаге; у вошедшей — снова ноль.
+-        #[serde(default, skip_serializing_if = "none")]
++        #[serde(skip)]
+         burnt: u32,
+         step: Swap,
+     },

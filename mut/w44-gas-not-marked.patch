@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/wallet.rs
++++ b/src/core/cash_swap/wallet.rs
+@@ -249,7 +249,7 @@
+     };
+     // Хеша вошедшего разрешения площадка не называет: падение до этой записи потеряет его газ, второй раз он не спишется.
+     charge(core, key, (&req.deal_id, &c.at), gas, None).await;
+-    if fail.as_ref().is_some_and(unnamed) {
++    if fail.as_ref().is_some_and(unnamed) && key.deal.is_empty() {
+         let what = format!("газ разрешения на {} на {}: площадка его не назвала", c.give, h::venue(&c.at.0));
+         commit::commit(core, &key.deal, |d| deal_cash::uncounted(d, what)).await;
+     }

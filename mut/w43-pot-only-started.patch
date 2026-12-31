@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/wallet.rs
++++ b/src/core/cash_swap/wallet.rs
+@@ -131,7 +131,7 @@
+ /// Выручка кругов DEX ↔ DEX в этой валюте на том же кошельке — вся копилка: и ждущая своего обмена, и в уже идущем. Ошибок нет.
+ fn pot(core: &Core, c: &Change, desk: &Desk) -> Decimal {
+     let pot = desk.acc.as_ref().and_then(|w| proceeds_pot::get(core, &proceeds_pot::key(&c.at, &w.0, &desk.asset)));
+-    pot.map_or(Decimal::ZERO, |p| p.total().0)
++    pot.map_or(Decimal::ZERO, |p| p.reserved)
+ }
+ 
+ /// Монеты R открытых сделок этого кошелька: их купили, а не выручили. Ошибок нет.

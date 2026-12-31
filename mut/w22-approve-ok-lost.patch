@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/wallet.rs
++++ b/src/core/cash_swap/wallet.rs
+@@ -239,7 +239,7 @@
+     let (gas, fail): (Vec<Wasted>, _) = match answer {
+         // Разрешения идут одной транзакцией с обменом или не нужны — их сделает он.
+         Err(e) if e.code == ErrorCode::NotApplicable => (vec![], None),
+-        Ok(bnb) => (spent("approve обмена", bnb).into_iter().collect(), None),
++        Ok(bnb) => (spent("approve обмена", bnb).into_iter().take(0).collect(), None),
+         Err(e) => {
+             // approve_gas — разрешения, вошедшие до этого; газ самого откатившегося — в факте транзакции.
+             let mut gas = e.tx.as_ref().map(|tx| deal_gas::of_failed_tx(tx, "approve обмена", CostKind::ApproveGas)).unwrap_or_default();

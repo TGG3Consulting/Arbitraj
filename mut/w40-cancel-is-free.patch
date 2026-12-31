@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/wallet.rs
++++ b/src/core/cash_swap/wallet.rs
+@@ -350,7 +350,7 @@
+ 
+ /// Заплачен ли газ сорванной транзакции или её отмены. Ошибок нет.
+ fn burnt(tx: Option<&ChainTx>) -> bool {
+-    tx.is_some_and(|t| [t.gas_bnb, t.cancel_gas_bnb].into_iter().flatten().any(|x| !x.is_zero()))
++    tx.is_some_and(|t| [t.gas_bnb, None].into_iter().flatten().any(|x| !x.is_zero()))
+ }
+ 
+ /// Траты транзакции вне комиссий итога — в сделку, каждый хеш один раз: списанное записано в сделке по хешу (channel_costs) той же записью. Своего хеша у статьи нет

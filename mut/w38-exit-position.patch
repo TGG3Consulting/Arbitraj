@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/wallet.rs
++++ b/src/core/cash_swap/wallet.rs
+@@ -210,7 +210,7 @@
+         deal_id: id.clone(),
+         route: q.route.clone(),
+         // Не выход сделки: одна попытка, без внутренних повторов закрытой продажи.
+-        exit_position: false,
++        exit_position: true,
+         remeasure: None,
+         cash: Cash::Base,
+         client_id: Some(id),

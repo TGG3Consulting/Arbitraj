@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/wallet.rs
++++ b/src/core/cash_swap/wallet.rs
+@@ -173,7 +173,7 @@
+     let row = desk.x.balance(&desk.token()).await.map_err(|e| fail(format!("балансы: {}", e.message)))?;
+     let free = row.ok_or_else(|| fail(format!("кошелёк не знает токен {}", c.give)))?.free;
+     let pot = pot(core, c, desk);
+-    let seen = (visible::of(core, &key.deal, c, desk.acc.as_ref(), free) - coins(core, c, desk) - pot).max(Decimal::ZERO);
++    let seen = (visible::of(core, &key.deal, c, desk.acc.as_ref(), free) - coins(core, c, desk) * Decimal::ZERO - pot).max(Decimal::ZERO);
+     let sum = c.left().min(seen);
+     if sum.is_zero() {
+         if !c.given.is_zero() {

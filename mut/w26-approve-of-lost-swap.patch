@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/wallet.rs
++++ b/src/core/cash_swap/wallet.rs
+@@ -287,7 +287,7 @@
+             let text = format!("Сделка {}: исход обмена на {} неизвестен — {}", key.deal, sent.at.0, e.message);
+             core.inner.deps.log(Level::Warn, LOG, Some(&sent.at.0), text, None).await;
+             // Разрешения, вошедшие перед обменом: поиск их уже не назовёт. Без хеша обмена — иначе его чаевые сочлись бы списанными.
+-            charge(core, key, (&id, &sent.at), deal_gas::of_err_approve(&e), None).await;
++            charge(core, key, (&id, &sent.at), deal_gas::of_err_approve(&e).into_iter().take(0).collect(), None).await;
+             if let Some(p) = e.pending {
+                 save(core, key, sent, &p).await;
+             }

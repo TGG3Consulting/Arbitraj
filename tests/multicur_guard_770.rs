@@ -291,6 +291,7 @@ async fn towards(name: &str, (here, there): (&str, &str), set: &[(&str, Option<&
     x.step = arb::core::deal::Step::Stuck;
     let mut t = stuck(&r.s, x).await;
     t.push(format!("вывод {:?}, ордера на цели {:?}", r.sent(), r.there()));
+    t.extend(r.journal().await.into_iter().filter(|(kind, _)| kind == "core.relay").map(|(_, text)| format!("журнал: {text}")));
     t
 }
 

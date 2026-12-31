@@ -8,6 +8,7 @@ mod multicur_ledger_common;
 mod multicur_money_common;
 mod multicur_net_common;
 mod multicur_swap_common;
+mod multicur_way_common;
 mod t533_common;
 
 use std::collections::VecDeque;
@@ -121,6 +122,8 @@ struct State {
     asked: usize,
     /// Больше этого пулы за раз не берут.
     most: Option<Decimal>,
+    /// Что пришло на кошелёк переводом: сумма; назвать можно один раз прибавив.
+    came: Option<Decimal>,
     /// Что случается, пока считается котировка.
     meanwhile: Option<Box<dyn FnOnce() + Send>>,
 }
@@ -309,8 +312,14 @@ impl Venue for Wallet {
     async fn check_connection(&self) -> GatewayResult<ConnectionCheck> { unused() }
     async fn coin_networks(&self) -> GatewayResult<Vec<CoinNetworkInfo>> { unused() }
     async fn subscribe_market(&self, _: Vec<Pair>, _: Vec<String>, _: mpsc::Sender<MarketEvent>) -> GatewayResult<()> { unused() }
-    async fn deposit_address(&self, _: &Asset, _: &str) -> GatewayResult<String> { unused() }
-    async fn deposit_status(&self, _: &Asset, _: &str) -> GatewayResult<Transfer> { unused() }
+    async fn deposit_address(&self, _: &Asset, _: &str) -> GatewayResult<String> { Ok("0x1111111111111111111111111111111111111111".into()) }
+    async fn deposit_status(&self, a: &Asset, tx: &str) -> GatewayResult<Transfer> {
+        assert_eq!(a.contract, Some(self.token));
+        let mut s = self.st();
+        let amount = s.came.ok_or_else(|| self.fail(ErrorCode::BadResponse, "прихода нет"))?;
+        if s.free.is_zero() { s.free = amount; }
+        Ok(Transfer { venue: self.id(), asset: a.clone(), network: "ERC20".into(), amount, status: TransferStatus::Credited, venue_ref: String::new(), tx_hash: Some(tx.into()), fee: None, updated_at: chrono::Utc::now() })
+    }
     async fn withdraw_cost(&self, _: &Asset, _: &str, _: Decimal) -> GatewayResult<Vec<Cost>> { unused() }
     async fn recheck_coins(&self, _: Vec<Asset>) -> GatewayResult<()> { unused() }
     async fn dex_families(&self) -> GatewayResult<Vec<DexFamily>> { unused() }
@@ -344,7 +353,7 @@ impl Desk {
         core.inner.cash_addr.write().unwrap().insert((Some(bot.chain()), cur.into()), token);
         let state = State {
             free: d("100"), price: d("0.999"), gas: d("0.0001"), approve: None, allows: VecDeque::new(), alone: true, acts: VecDeque::new(), sent: vec![], approved: 0, quoted: 0, row: None, remembers: true,
-            row_at: None, last: None, reverted: None, down: false, blind: false, asked: 0, most: None, meanwhile: None,
+            row_at: None, last: None, reverted: None, down: false, blind: false, asked: 0, most: None, came: None, meanwhile: None,
         };
         let w = Wallet { id, cur, token, state: Arc::new(Mutex::new(state)), open: Arc::default() };
         core.inner.deps.gw.register(Arc::new(w.clone())).await;
@@ -1156,5 +1165,45 @@ fn unknown_token_is_explained() {
         assert_eq!(t.w.sent(), 0);
         set(&t.core, "dex.intermediate_enabled", Scope::Venue(t.w.id.into()), json!(true)).await;
         t.over().await;
+    });
+}
+
+/// Продано на MEXC за USDC, домой — на кошелёк Ethereum, куплено за USDT: вывод USDC, приход на кошелёк, обмен на нём, часть вернулась; затраты перевода и обмена — по разу.
+#[test]
+fn revenue_comes_to_the_wallet_and_is_swapped_there() {
+    use arb::core::deal_cash::{Back, Goes, SwapPlan};
+    big(async {
+        let t = Desk::new("770-wallet-home", ETHEREUM).await;
+        for (key, x) in [("usdt_return.mode", json!("per_trade")), ("venue.networks_stale_s", json!(60_000))] {
+            let at = if key.starts_with("venue") { Scope::Venue("mexc".into()) } else { Scope::Global };
+            set(&t.core, key, at, x).await;
+        }
+        for (key, x) in [("venue.bsc_network", json!("ERC20")), ("venue.status_poll_ms", json!(20))] {
+            set(&t.core, key, Scope::Venue(t.w.id.into()), x).await;
+        }
+        let tills = multicur_way_common::Tills::default();
+        t.core.inner.deps.gw.register(Arc::new(tills.till("mexc", VenueKind::Cex))).await;
+        tills.put("mexc", "USDC", "100");
+        (t.w.st().free, t.w.st().came) = (d("0"), Some(d("99")));
+        let mut x = t.sold(ready());
+        (x.usdt_return, x.step, x.at) = (None, Step::Selling, v("mexc"));
+        let cash = x.cash.as_mut().unwrap();
+        let after = SwapPlan { at: v(t.w.id), give: "USDC".into(), take: "USDT".into(), base: "USDC".into(), buy: false };
+        let asset = Asset { ticker: "USDC".into(), chain: Some(t.bot.chain()), contract: Some(t.w.token) };
+        (cash.buy, cash.sell, cash.goes) = ("USDT".into(), "USDC".into(), Some(Goes::Route));
+        cash.back = Some(Back { cur: "USDC".into(), asset, net: "ETH".into(), before: None, after: Some(after) });
+        x.cash_parts.clear();
+        x.sells.clear();
+        arb::core::proceeds_ledger::add(&t.core, &mut x, &v("mexc"), &Cash::Named("USDC".into()), d("100")).await;
+        arb::core::ledger::save(&t.core, &x).await;
+        arb::core::ledger::finish(&t.core, &mut x, Step::Closed, "продано").await;
+        let state = || part(&t.deal(), &Spot::from(&v("mexc"))).cloned();
+        multicur_way_common::until("вернулась", &t.core, || state().is_some_and(|p| p.finished())).await;
+        assert_eq!(tills.sent().iter().map(|x| (x.0.as_str(), x.1.as_str(), x.3)).collect::<Vec<_>>(), [("mexc", "USDC", d("100"))]);
+        assert_eq!((t.w.sent(), t.w.st().sent[0].qty), (1, d("99")));
+        let Some(UsdtReturn::Done { cur, credited, cost, .. }) = state() else { unreachable!() };
+        // K = 1: в пути потерян 1, на обмене 0,099, газ обмена 0,3.
+        assert_eq!((cur.as_deref(), credited, cost), (Some("USDT"), d("98.901"), Some(d("1") + d("0.099") + d("0.0001") * Decimal::from(ETH))));
+        assert_eq!(held(&t.core, &v("mexc"), None, "USDC").amount, d("0"));
     });
 }

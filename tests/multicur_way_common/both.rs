@@ -135,15 +135,21 @@ async fn register(core: &Core, bank: &Bank, tills: &Tills) {
 
 /// Новый процесс на той же базе и с теми же биржами; прежний свои сделки больше не ведёт, и биржи ему не отвечают.
 pub async fn restart(old: Core, banks: [&Bank; 2], tills: &Tills) -> Core {
-    old.inner.deals.lock().unwrap().clear();
-    tills.st().process += 1;
-    for bank in banks {
-        register(&old, bank, tills).await;
-    }
-    let core = Core::start(old.inner.deps.clone()).await;
+    let core = process(&old, banks, tills).await;
     *core.inner.networks.write().unwrap() = old.inner.networks.read().unwrap().clone();
     *core.inner.cash_addr.write().unwrap() = old.inner.cash_addr.read().unwrap().clone();
     *core.inner.usdt_other.write().unwrap() = old.inner.usdt_other.read().unwrap().clone();
+    core
+}
+
+/// То же, но справочников сетей и адресов валют у нового процесса ещё нет: биржи не ответили.
+pub async fn process(old: &Core, banks: [&Bank; 2], tills: &Tills) -> Core {
+    old.inner.deals.lock().unwrap().clear();
+    tills.st().process += 1;
+    for bank in banks {
+        register(old, bank, tills).await;
+    }
+    let core = Core::start(old.inner.deps.clone()).await;
     *core.inner.kinds.write().unwrap() = old.inner.kinds.read().unwrap().clone();
     for id in ["mexc", "bingx"] {
         pairs(&core, id, vec![rules("0.1", "5")]);

@@ -119,6 +119,8 @@ struct State {
     /// Остаток не читается.
     blind: bool,
     asked: usize,
+    /// Больше этого пулы за раз не берут.
+    most: Option<Decimal>,
     /// Что случается, пока считается котировка.
     meanwhile: Option<Box<dyn FnOnce() + Send>>,
 }
@@ -207,7 +209,7 @@ impl Venue for Wallet {
         s.quoted += 1;
         let mut costs = vec![Cost::new(CostKind::Gas, s.gas, "ETH", false), Cost::new(CostKind::PoolFee, d("0.0001"), self.cur, true)];
         costs.extend(s.approve.map(|x| Cost::new(CostKind::ApproveGas, x, "ETH", false)));
-        Ok(Quote { venue: self.id(), asset: on.asset().clone(), side, qty, fillable_qty: qty, avg_price: s.price, costs, route: None, signal_route: None, pick: None,
+        Ok(Quote { venue: self.id(), asset: on.asset().clone(), side, qty, fillable_qty: s.most.map_or(qty, |x| x.min(qty)), avg_price: s.price, costs, route: None, signal_route: None, pick: None,
             at: chrono::Utc::now(), cash: Cash::Base, raw: None })
     }
     async fn dex_preapprove(&self, req: &TradeRequest, _: u64) -> GatewayResult<Option<Decimal>> {
@@ -342,7 +344,7 @@ impl Desk {
         core.inner.cash_addr.write().unwrap().insert((Some(bot.chain()), cur.into()), token);
         let state = State {
             free: d("100"), price: d("0.999"), gas: d("0.0001"), approve: None, allows: VecDeque::new(), alone: true, acts: VecDeque::new(), sent: vec![], approved: 0, quoted: 0, row: None, remembers: true,
-            row_at: None, last: None, reverted: None, down: false, blind: false, asked: 0, meanwhile: None,
+            row_at: None, last: None, reverted: None, down: false, blind: false, asked: 0, most: None, meanwhile: None,
         };
         let w = Wallet { id, cur, token, state: Arc::new(Mutex::new(state)), open: Arc::default() };
         core.inner.deps.gw.register(Arc::new(w.clone())).await;
@@ -948,6 +950,34 @@ fn deal_comes_between_approve_and_swap() {
         keep(&t.core, &[y]).await;
         t.over().await;
         assert_eq!(t.w.st().approved, 1);
+    });
+}
+
+/// Обмен частями: откат за газ — вошло 40 — откат — вошло 40 — счёт откатов каждый раз с начала, бот продолжает. Два отката подряд — стоит и зовёт человека.
+#[test]
+fn landed_part_resets_the_count_of_burnt_gas() {
+    big(async {
+        let t = Desk::new("770-wallet-reset", ETHEREUM).await;
+        t.w.st().most = Some(d("40"));
+        let landed = Act::Tip("0.00001", "0.00001");
+        t.w.act(&[Act::Revert("0.0001"), landed, Act::Revert("0.0001"), landed]);
+        t.w.act(&[Act::Revert("0.0001"), Act::Revert("0.0001")]);
+        let gas = Arc::new(Mutex::new(vec![]));
+        t.go().await;
+        until("стоп", &t.core, || {
+            // Шаг после каждой отправки: до пятой человека не зовут.
+            let row = (t.w.sent(), t.stopped());
+            let mut seen = gas.lock().unwrap();
+            if seen.last() != Some(&row) {
+                seen.push(row);
+            }
+            row.1
+        })
+        .await;
+        a_while().await;
+        let c = t.back().swap().unwrap();
+        assert_eq!((t.w.sent(), c.given, c.burnt), (6, d("80"), 2), "{:?}", gas.lock().unwrap());
+        assert_eq!(calls(&t.core).await.0, 1, "человека позвали один раз");
     });
 }
 

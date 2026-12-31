@@ -100,7 +100,8 @@ fn rate(x: &mut Deal, k: &str) {
 fn flush_refuses_mixed() {
     big(async {
         let (core, mexc, _, tills) = both("770-g-mixed").await;
-        (mexc.put("USDT", "60"), mexc.put("USDC", "50"));
+        mexc.put("USDT", "60");
+        mexc.put("USDC", "50");
         coin_group::join(&core, G);
         for (id, cur, sum) in [("a1", "USDT", "60"), ("b1", "USDC", "40"), ("c1", "USDC", "10")] {
             close(&core, id, (cur, sum), |_| {}).await;
@@ -261,7 +262,8 @@ fn two_parts_count_their_own_pieces() {
 fn small_rest_goes_to_the_person() {
     big(async {
         let (core, mexc, _, tills) = both("770-g-small").await;
-        (mexc.put("USDT", "60"), mexc.put("USDC", "40"));
+        mexc.put("USDT", "60");
+        mexc.put("USDC", "40");
         limit(&core, "USDC", |i| i.withdraw_min = Some(d("50")));
         tills.st().least.insert("USDC".into(), d("50"));
         coin_group::join(&core, G);
@@ -284,7 +286,8 @@ fn small_rest_goes_to_the_person() {
 fn restart_keeps_two_returns() {
     big(async {
         let (core, mexc, bingx, tills) = both("770-g-restart").await;
-        (mexc.put("USDT", "60"), mexc.put("USDC", "50"));
+        mexc.put("USDT", "60");
+        mexc.put("USDC", "50");
         coin_group::join(&core, G);
         for (id, cur, sum) in [("a1", "USDT", "60"), ("b1", "USDC", "40"), ("c1", "USDC", "10")] {
             close(&core, id, (cur, sum), |_| {}).await;

@@ -953,26 +953,21 @@ fn deal_comes_between_approve_and_swap() {
     });
 }
 
-/// На кошельке 110, из них 30 — возврат другой сделки в той же валюте: обмен отдаёт только своё, 80. Та сделка своё забрала — доменял остаток.
+/// На кошельке 110, из них 30 — возврат другой сделки в той же валюте: обмен отдаёт только своё, 80. Больше своего на кошельке нет — обмен закончен, 20 записаны остатком.
 #[test]
 fn money_of_another_return_is_not_sold() {
     big(async {
         let t = Desk::new("770-wallet-others", ETHEREUM).await;
         t.w.st().free = d("110");
-        let other = |done: bool| {
-            let part = if done { multicur_money_common::done(t.w.id, "mexc", "30") } else { multicur_money_common::retrying(t.w.id, "mexc", "30", Some(t.w.cur)) };
-            deal("b2", way(Some(t.bot.chain()), "mexc", t.w.id), vec![part])
-        };
-        keep(&t.core, &[other(false)]).await;
+        let other = deal("b2", way(Some(t.bot.chain()), "mexc", t.w.id), vec![multicur_money_common::retrying(t.w.id, "mexc", "30", Some(t.w.cur))]);
+        keep(&t.core, &[other]).await;
         t.go().await;
-        until("своё продано", &t.core, || t.w.sent() == 1).await;
-        a_while().await;
-        let sold: Vec<_> = t.w.st().sent.iter().map(|r| r.qty).collect();
-        assert_eq!(sold, [d("80")], "чужие 30 на месте");
-        keep(&t.core, &[other(true)]).await;
         t.over().await;
         let sold: Vec<_> = t.w.st().sent.iter().map(|r| r.qty).collect();
-        assert_eq!(sold, [d("80"), d("20")]);
+        assert_eq!(sold, [d("80")], "чужие 30 на месте");
+        assert_eq!(t.w.st().free, d("30"));
+        let UsdtReturn::Done { rest, .. } = t.back() else { panic!("{:?}", t.back()) };
+        assert_eq!(rest, Some((t.w.cur.to_string(), d("20"))));
     });
 }
 

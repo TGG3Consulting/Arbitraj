@@ -13,7 +13,6 @@ use arb::core::cash_return_parts::{Spot, put};
 use arb::core::cash_return_state::{self as st, Swap, UsdtReturn};
 use arb::core::cash_swap;
 use arb::core::deal::Deal;
-use arb::core::types::*;
 use arb::core::{Core, deal_return_cost};
 use multicur_money_common::{d, deal, done, keep, lost, way};
 use multicur_net_common::{ETHEREUM, big};
@@ -50,7 +49,7 @@ fn swap_before_withdraw_costs_once() {
         // Часть доехала: 1 USDT — комиссия вывода.
         let mut x = x;
         let there = deal_return_cost::Relayed { sent: got, credited: got - Decimal::ONE, fee_usd: None, fee_note: None };
-        put(&mut x, there.done(got, &mexc(), v("bingx")));
+        put(&mut x, there.done(got, mexc(), v("bingx")));
         deal_return_cost::apply(&mut x);
         assert_eq!((x.return_cost_usd, x.result_usd), (Some(d("1.03")), Some(d("8.97"))));
         assert!(x.cash.as_ref().unwrap().steps.is_empty(), "затраты шага — уже в части");

@@ -499,6 +499,8 @@ fn moved_pools_are_not_a_flat_curve() {
         t.slope("0.0000001");
         let first = planned(&t, &way).await;
         riding(&t, &first).await;
+        // Прежний замер: наклон настоящий, но к новому ответу группы он не относится.
+        costs(&t, &way, d("1000")).await.unwrap();
         let cx = t.cx(&way);
         let live = Live { core: &t.core, src: None };
         t.price("bsc_dex", "USDC", "USDT", "0.9960");
@@ -515,6 +517,7 @@ fn moved_pools_are_not_a_flat_curve() {
         let gap = d("0.9990") - (d("0.9985") - d("0.0000001") * (group + own));
         let need = own * gap * (Decimal::ONE + group / (group + own));
         let swap = cost(&fast, CostKind::SwapDex);
+        println!("@@ пулы сдвинулись: {swap}, от руки {need}");
         assert!((swap - need).abs() < d("0.01"), "{swap}, а не {need}; по средней — {}", own * gap);
     });
 }
@@ -531,5 +534,24 @@ fn flat_pool_has_no_slope() {
         let Verdict::Accept(fast) = replan_sized(&t.core, &way, None, Some(&mut Want::new(plan.qty))).await else { panic!("пересчёт отказал") };
         let own = fast.sell_qty * fast.sell_avg / d("0.9990") * d("0.999");
         assert!((cost(&fast, CostKind::SwapDex) - own * d("0.0002")).abs() < d("0.001"), "{}", cost(&fast, CostKind::SwapDex));
+    });
+}
+
+/// Больший объём чуть дороже меньшего, оба ответа одного вызова: это не наклон, а ноль. Докупка платит среднюю цену: ни выгоды сверх неё, ни запасной надбавки.
+#[test]
+fn rounding_up_is_a_flat_pool() {
+    big(async {
+        let (t, way) = wallet("gp-round").await;
+        t.price("bsc_dex", "USDC", "USDT", "0.9980");
+        t.slope("-0.0000001");
+        let first = planned(&t, &way).await;
+        riding(&t, &first).await;
+        let plan = planned(&t, &way).await;
+        let Verdict::Accept(fast) = replan_sized(&t.core, &way, None, Some(&mut Want::new(plan.qty))).await else { panic!("пересчёт отказал") };
+        let (group, own) = (first.proceeds / d("0.9990") - d("0.30"), fast.sell_qty * fast.sell_avg / d("0.9990") * d("0.999"));
+        let need = own * (d("0.9990") - d("0.9980") - d("0.0000001") * (group + own));
+        let swap = cost(&fast, CostKind::SwapDex);
+        println!("@@ ровный пул с округлением вверх: {swap}, от руки {need}");
+        assert!((swap - need).abs() < d("0.001"), "{swap}, а не {need}");
     });
 }

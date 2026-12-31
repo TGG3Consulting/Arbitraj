@@ -199,10 +199,10 @@ async fn one(core: &Core, g: &str, parts: Vec<Part>, (was, split): (bool, bool))
     .await;
     // Решение 770: максимум вывода — той валюты, которой подписана часть.
     let cargo = super::cash_return::Cargo { own: super::cex_net::Own::Coin(net.as_ref()), cur: jobs.first().and_then(|j| j.cur.as_deref()) };
-    let (max, split) = return_parts(core, &bearer.from, &lead.direction.buy_on, total, cargo);
+    let (max, lots) = return_parts(core, &bearer.from, &lead.direction.buy_on, total, cargo);
     // Ревью 3, Б1: выше максимума вывода — куски по очереди в ОДНОЙ задаче и одной части учёта (cash_return_pieces.rs).
     // Решение 770: сначала обмен — кусками поедет полученное (cash_return_unasked.rs).
-    if split.len() > 1
+    if lots.len() > 1
         && let Some(j) = jobs.first_mut().filter(|j| j.first == super::cash_return_job::First::Nothing)
     {
         lead.note(format!(
@@ -210,14 +210,14 @@ async fn one(core: &Core, g: &str, parts: Vec<Part>, (was, split): (bool, bool))
             cur,
             max.unwrap_or_default(),
             bearer.from.0,
-            split.len(),
-            split
+            lots.len(),
+            lots
                 .iter()
                 .map(|(_, a)| a.to_string())
                 .collect::<Vec<_>>()
                 .join(" + ")
         ));
-        j.pieces = split.into_iter().map(|(_, a)| a).collect();
+        j.pieces = lots.into_iter().map(|(_, a)| a).collect();
     }
     // Решение 489 (ревью 4): носитель и остальные — в учёт памяти одним захватом замка: читатели ожиданий и частей
     // (резерв возвратов cash_return_hold.rs, просадка drawdown_pending.rs, держатель сети net_hold.rs) видят либо всё до

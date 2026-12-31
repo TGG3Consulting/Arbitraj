@@ -153,7 +153,8 @@ fn two_currencies_are_two_parts() {
     });
 }
 
-/// 100 USDC лежат на MEXC от прежней сделки («Вернуть боту»), новая продала на BingX за 50: с BingX уходит 50, с MEXC — 100.
+/// 100 USDC лежат на MEXC от прежней сделки («Вернуть боту»), новая продала на BingX за 50: части — 50 на BingX и 100 на MEXC. Кошелёк Ethereum обменять USDC не может (её нет в
+/// промежуточных монетах) — обе ждут маршрута с деньгами на месте.
 #[test]
 fn carried_money_goes_from_its_own_exchange() {
     big(async {
@@ -163,7 +164,18 @@ fn carried_money_goes_from_its_own_exchange() {
             x.proceeds += d("50");
         };
         close(&core, "a1", "ethereum_dex", &[("bingx", "USDC", "50", "0")], carry).await;
-        stopped(&core, "a1").await;
+        let told = || core.deals().into_iter().find(|x| x.id == "a1").unwrap().timeline.iter().filter(|(_, t)| t.starts_with("Возврат ждёт вас: ") && t.contains("dex.intermediate_tokens")).count();
+        for _ in 0..400 {
+            if told() == 2 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        let x = core.deals().into_iter().find(|x| x.id == "a1").unwrap();
+        assert!(told() == 2 && all(&x).iter().all(|p| p.unasked().is_some()), "{:?}", x.timeline);
+        for (at, sum) in [("bingx", "50"), ("mexc", "100")] {
+            assert_eq!(held(&core, &v(at), None, "USDC").amount, d(sum), "{at}");
+        }
         assert_eq!(rows(&core, "a1"), [row("bingx", None, "USDC", "50"), row("mexc", None, "USDC", "100")]);
     });
 }

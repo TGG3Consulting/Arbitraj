@@ -209,69 +209,86 @@ fn route_is_found_from_where_the_money_is() {
     });
 }
 
-/// Сети закрыты: человеку говорят один раз, сколько бы раз справочник ни пересобрали и после перезапуска тоже; сеть открыли — возврат идёт сам.
+/// Сети закрыты или пары обмена у биржи нет: человеку сообщают один раз, сколько бы раз справочник ни пересобрали и после перезапуска тоже; появилось — возврат идёт сам.
 #[test]
 fn closed_networks_call_the_person_once() {
     big(async {
-        let (core, mexc, bingx, tills) = both("770-rs-nowhere").await;
-        mexc.put("USDC", "40");
-        network(&core, "bingx", "USDC", false, false);
-        network(&core, "mexc", "USDT", true, false);
-        book(&core, "mexc");
-        close(&core, sold(&core, "a1", &[("mexc", "USDC", "40")]).await).await;
-        until("человеку", &core, || !waits(&core, "a1").is_empty()).await;
-        let core = restart(core, [&mexc, &bingx], &tills).await;
-        for _ in 0..3 {
-            core.inner.swaps.pairs();
-            a_while().await;
+        for pairless in [false, true] {
+            let (core, mexc, bingx, tills) = both(&format!("770-rs-nowhere-{pairless}")).await;
+            mexc.put("USDC", "40");
+            network(&core, "bingx", "USDC", false, false);
+            network(&core, "mexc", "USDT", true, pairless);
+            book(&core, "mexc");
+            if pairless {
+                multicur_swap_common::pairs(&core, "mexc", vec![]);
+            }
+            close(&core, sold(&core, "a1", &[("mexc", "USDC", "40")]).await).await;
+            until("человеку", &core, || !waits(&core, "a1").is_empty()).await;
+            let core = restart(core, [&mexc, &bingx], &tills).await;
+            if pairless {
+                multicur_swap_common::pairs(&core, "mexc", vec![]);
+            }
+            for _ in 0..3 {
+                core.inner.swaps.pairs();
+                a_while().await;
+            }
+            let log = core.inner.deps.journal.list(1000, None).await.unwrap();
+            assert_eq!(log.iter().filter(|r| r.message.contains("человеку сообщено, что возврат ждёт")).count(), 1, "{pairless}");
+            let why = if pairless { "пары у биржи нет" } else { "USDT — mexc: вывод USDT" };
+            let told = waits(&core, "a1");
+            assert!(told.iter().any(|t| t.starts_with("Возврат ждёт вас: ") && t.contains(why)), "{told:?}");
+            assert_eq!((held(&core, &v("mexc"), None, "USDC").amount, mexc.sent().len(), tills.sent().len()), (d("40"), 0, 0));
+            if pairless {
+                book(&core, "mexc");
+                multicur_swap_common::pairs(&core, "mexc", vec![multicur_swap_common::rules("0.1", "5")]);
+            } else {
+                network(&core, "bingx", "USDC", false, true);
+            }
+            until("вернулась", &core, || back(&core, "a1", "mexc")).await;
+            let (swapped, cur) = if pairless { (1, "USDT") } else { (0, "USDC") };
+            assert_eq!((mexc.sent().len(), tills.sent()[0].1.as_str(), tills.sent().len()), (swapped, cur, 1));
         }
-        let told = waits(&core, "a1");
-        let person = told.iter().filter(|t| t.starts_with("Возврат ждёт вас: ")).count();
-        assert!(person == 1 && told.iter().any(|t| t.contains("не подтверждён")), "{told:?}");
-        assert_eq!((held(&core, &v("mexc"), None, "USDC").amount, mexc.sent().len(), tills.sent().len()), (d("40"), 0, 0));
-        network(&core, "bingx", "USDC", false, true);
-        until("вернулась", &core, || back(&core, "a1", "mexc")).await;
-        assert_eq!((mexc.sent().len(), tills.sent()[0].1.as_str(), tills.sent().len()), (0, "USDC", 1));
     });
 }
 
 /// Продано за 40 USDT и 150 USDC, USDC обменяны на MEXC, оба вывода биржа отклонила. Повтор и «Перегнать» везут каждую часть целиком: обменянная больше выручки в USDT. То же
-/// у общего возврата группы: выручка остальных сделок — не потолок.
+/// у носителя общего возврата группы: чужая выручка — не потолок.
 #[test]
 fn swapped_part_goes_whole_after_a_refusal() {
     big(async {
-        for (retry, group) in [(true, false), (false, false), (false, true)] {
+        for (retry, group) in [(true, false), (false, false), (false, true), (true, true)] {
             let (core, mexc, _, tills) = both(&format!("770-rs-whole-{retry}-{group}")).await;
-            (mexc.put("USDC", "150"), mexc.put("USDT", "40"));
             if retry {
                 set(&core, "usdt.return_retry_s", Scope::Global, json!(1)).await;
                 set(&core, "usdt.return_retries_max", Scope::Global, json!(3)).await;
             }
-            let mut sums = vec![("mexc", "USDC", "150")];
-            if !group {
-                sums.push(("mexc", "USDT", "40"));
-            }
-            tills.say(&vec![Say::Poor; sums.len()]);
-            let mut x = sold(&core, "a1", &sums).await;
-            planned(&core, &mut x);
+            let want = if group { vec![d("99.99")] } else { vec![d("40"), d("149.985")] };
+            tills.say(&vec![Say::Poor; want.len()]);
             if group {
-                // Носитель общего возврата: чужой выручки в нём 10.
+                mexc.put("USDT", "99.99");
+                unasked(&core).await;
+                let mut x = of(&core, "a1");
                 let sum = GroupSum { deals: vec!["b1".into()], usdt: d("10"), ..GroupSum::default() };
                 x.group = Some(Box::new(DealGroup { sum: Some(sum), ..DealGroup::new("a1") }));
+                ledger::save(&core, &x).await;
+                cash_swap::resume(&core);
+            } else {
+                (mexc.put("USDC", "150"), mexc.put("USDT", "40"));
+                let mut x = sold(&core, "a1", &[("mexc", "USDC", "150"), ("mexc", "USDT", "40")]).await;
+                planned(&core, &mut x);
+                close(&core, x).await;
             }
-            close(&core, x).await;
             let all = || parts::all(&of(&core, "a1")).into_iter().cloned().collect::<Vec<_>>();
             if !retry {
-                until("отказ", &core, || all().len() == sums.len() && all().iter().all(|p| matches!(p, UsdtReturn::NotReturned { .. }))).await;
+                until("отказ", &core, || all().len() == want.len() && all().iter().all(|p| matches!(p, UsdtReturn::NotReturned { .. }))).await;
                 for p in all() {
                     let deal_id = parts::key(&of(&core, "a1"), p.spot());
                     manual_cash::command(&core, &ManualAction::UsdtRetry { deal_id, not_sent: None }, "тест").await.expect("своё действие").unwrap();
                 }
             }
-            until("вернулись", &core, || all().len() == sums.len() && all().iter().all(|p| matches!(p, UsdtReturn::Done { .. }))).await;
+            until("вернулись", &core, || all().len() == want.len() && all().iter().all(|p| matches!(p, UsdtReturn::Done { .. }))).await;
             let mut went: Vec<Decimal> = tills.st().taken.values().map(|r| r.amount).collect();
             went.sort();
-            let want = if group { vec![d("149.985")] } else { vec![d("40"), d("149.985")] };
             assert_eq!(went, want, "повтор {retry}, группа {group}");
             let mut done: Vec<Decimal> = all().iter().map(UsdtReturn::amount).collect();
             done.sort();
@@ -637,7 +654,6 @@ fn unsaved_arrival_is_counted_once() {
         tills.st().fee = d("1");
         let mut x = sold(&core, "a1", &[("mexc", "USDC", "100")]).await;
         swapped_at_home(&core, &mut x);
-        x.result_usd = Some(d("10"));
         refuse(&core, "\"after\":true").await;
         close(&core, x).await;
         until("пришло", &core, || state(&core, "a1", "mexc").swap().is_some()).await;
@@ -650,8 +666,8 @@ fn unsaved_arrival_is_counted_once() {
         until("вернулась", &core, || back(&core, "a1", "mexc")).await;
         assert_eq!((bingx.sent(), tills.sent().len()), (vec![d("99")], 1));
         let UsdtReturn::Done { cost, .. } = state(&core, "a1", "mexc") else { unreachable!() };
-        // K(USDC) стенда — 0,5: перевод стоил 0,5, обмен отдал 49,5 и получил 98,9901.
-        assert_eq!((cost, of(&core, "a1").result_usd), (Some(d("-48.9901")), Some(d("58.9901"))));
+        // K(USDC) стенда — 0,5: перевод стоил 0,5, обмен отдал 49,5 и получил 98,9901. Итог: выручка 50 − вложено 1 − затраты.
+        assert_eq!((cost, of(&core, "a1").result_usd), (Some(d("-48.9901")), Some(d("97.9901"))));
     });
 }
 

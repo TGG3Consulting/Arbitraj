@@ -108,7 +108,7 @@ fn every_currency_goes_as_itself() {
     });
 }
 
-/// USDC убрали из списков после покупки: выручка в ней уже есть — едет. Биржа покупки этой валюты не знала никогда — не едет, причина названа.
+/// USDC убрали из списков после покупки: выручка в ней уже есть — едет. K у биржи покупки при входе не было, а сейчас есть, — едет тоже, и K записан в сделку.
 #[test]
 fn removed_currency_still_goes_home() {
     big(async {
@@ -131,25 +131,10 @@ fn removed_currency_still_goes_home() {
             }
             arb::core::rebuild::rebuild(&core).await;
             assert!(usdc(&core).contract.is_some(), "адрес USDC после пересборки");
-            if !known {
-                // K этой валюты у BingX больше не меряют: узнать его часть не может.
-                until("K снят", &core, || core.inner.cash_rates.all().get(&v("bingx")).is_none_or(|x| !x.contains_key("USDC"))).await;
-            }
             close(&core, x).await;
-            if known {
-                until("вернулись", &core, || back(&state(&core, "a1", None))).await;
-                assert_eq!(tills.sent(), [row("USDC", "40")]);
-            } else {
-                let told = || of(&core, "a1").timeline.into_iter().map(|(_, t)| t).find(|t| t.starts_with("Возврат "));
-                until("ждёт", &core, || told().is_some()).await;
-                a_while().await;
-                assert!(state(&core, "a1", None).unasked().is_some(), "деньги на месте, вывода не просили");
-                assert_eq!(held(&core, &v("mexc"), None, "USDC").amount, d("40"));
-                let why = told().unwrap();
-                // Сама USDC дома не нужна, а обменять её на MEXC не на чем.
-                assert!(why.contains("MEXC → BingX") && why.contains("USDT — обмен USDC → USDT на MEXC: пары у биржи нет"), "{why}");
-                assert_eq!(tills.sent(), []);
-            }
+            until("вернулись", &core, || back(&state(&core, "a1", None))).await;
+            assert_eq!(tills.sent(), [row("USDC", "40")], "{known}");
+            assert!(of(&core, "a1").cash.unwrap().k.iter().any(|k| k.venue == v("bingx") && k.cur == "USDC"), "{known}");
         }
     });
 }
@@ -224,6 +209,8 @@ fn twin_wakes_without_the_lists() {
         *core.inner.cash_addr.write().unwrap() = old.inner.cash_addr.read().unwrap().clone();
         *core.inner.usdt_other.write().unwrap() = old.inner.usdt_other.read().unwrap().clone();
         *core.inner.kinds.write().unwrap() = old.inner.kinds.read().unwrap().clone();
+        arb::core::rebuild::rebuild(&core).await;
+        assert!(usdc(&core).contract.is_some(), "адрес держит часть");
         assert!(arb::core::cash_rate::unit(&core, "USDT", false).is_none(), "списков нет");
         cash_return_retry::resume(&core);
         until("ждёт", &core, || why(&state(&core, "b1", None)).contains("не отличит")).await;

@@ -41,7 +41,14 @@ pub async fn attempt(
     let spot = spot.into();
     let way = (&spot, to);
     super::withdraw_closed_cash::opened(core, &way.0.at, &format!("Возврат USDT сделки {deal}")).await;
-    human_hold::watched(core, deal, way.0, Box::pin(send(core, deal, cap, way, tag))).await
+    // Решение 770: задача оборвалась посреди попытки — часть «не вернулись, мог уйти»: такой же вывод другой части ждёт решения о ней, а не вечно. У сделки без снимка
+    // валют никто не ждёт — прежний путь.
+    let listed = lk(&core.inner.deals).get(deal).is_some_and(|d| d.cash.is_some());
+    let mut guard = super::cash_return_job::Guard::new(core, deal, cap, way.0);
+    guard.done = !listed;
+    let res = human_hold::watched(core, deal, way.0, Box::pin(send(core, deal, cap, way, tag))).await;
+    guard.done = true;
+    res
 }
 
 /// Тело attempt (параметры, итог и ошибки — те же).
@@ -65,7 +72,7 @@ async fn send(
     // Решения 533, 770: деньги сделки биржа ↔ биржа — по сети сделки (cex_net::of_deal).
     let own = super::cex_net::Own::Coin(super::cex_net::of_deal(&core.inner.deps.settings, &d));
     // Решение 770: едет валюта части, а не основная валюта биржи.
-    let cur = part(&d, spot).and_then(UsdtReturn::cur).map(str::to_string);
+    let cur = super::cash_return_drift::own(core, &d, (from, to), part(&d, spot).and_then(UsdtReturn::cur));
     let usdt = super::cash_return::route_in(core, from, to, own, cur.as_deref())?;
     let others = super::cash_return_hold::held_beside(core, from, acc.as_ref(), &usdt.ticker, Some((&d.id, spot)));
     // Решение 577 (P6): повтор с шага книги — деньги этой части уже на счёте вывода (OnWithdrawAcc): только вывод, ровно
@@ -152,9 +159,10 @@ pub(super) fn retrying(
     Some((amount, p.spot(), to.clone(), tries, why.to_string()))
 }
 
-/// Валюта, названная в части. None — не названа (старая запись, биржа без списка валют). Ошибок нет.
-pub(super) fn named(core: &Core, deal: &str, spot: &Spot) -> Option<String> {
-    lk(&core.inner.deals).get(deal).and_then(|d| part(d, spot)?.cur().map(str::to_string))
+/// Валюта, в которой часть ехала сама, — для текстов. None — основной валютой биржи. Ошибок нет.
+pub(super) fn named(core: &Core, deal: &str, spot: &Spot, to: &VenueId) -> Option<String> {
+    let d = lk(&core.inner.deals).get(deal).cloned()?;
+    super::cash_return_drift::own(core, &d, (&spot.at, to), part(&d, spot).and_then(UsdtReturn::cur))
 }
 
 /// Захват попытки части: «ждёт повтора» с тем же счётом → «идёт» (в учёте). Возвращает: true — захвачено. Решение 770: у сделки со снимком валют база запись не

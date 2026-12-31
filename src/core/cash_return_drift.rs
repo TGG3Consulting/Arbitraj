@@ -61,7 +61,7 @@ pub async fn verdict(core: &Core, deal: &str, spot: &Spot) -> Verdict {
     let main = fixed(s, &at.0);
     let to = part.way().map_or(&d.direction.buy_on, |(_, to)| to);
     if let Some(cur) = part.cur() {
-        if holds(core, &d, at, cur) && holds(core, &d, to, cur) {
+        if own(core, &d, (at, to), Some(cur)).is_some() {
             return twin_of(core, &d, spot, to, (cur, part.amount())).map_or(Verdict::Go, Verdict::Wait);
         }
         // Биржа покупки разошлась с отметкой — перегон откажет до вывода: ждём, как у части без подписи, повторы целы (критик П2.3, М1).
@@ -105,6 +105,12 @@ fn holds(core: &Core, d: &Deal, at: &VenueId, cur: &str) -> bool {
     }
     let s = &core.inner.deps.settings;
     is_set(s, &at.0) && drift(s, &at.0).is_none() && super::quotes::known(core, at).iter().any(|c| c == cur)
+}
+
+/// В какой валюте часть едет сама: названная в ней — если её держат обе стороны. None — основной валютой биржи, прежним путём и с прежними отказами: у бота, чей список
+/// валют сняли, подпись бывает, а везти он умеет только валюту сети. Принимает: ядро, сделку, откуда, куда, подпись части. Ошибок нет.
+pub(super) fn own(core: &Core, d: &Deal, (from, to): (&VenueId, &VenueId), cur: Option<&str>) -> Option<String> {
+    cur.filter(|c| holds(core, d, from, c) && holds(core, d, to, c)).map(str::to_string)
 }
 
 /// Такой же вывод другой части, о котором неизвестно, ушёл ли он. Маршрута сейчас нет — причину назовёт сама попытка. Ошибок нет.

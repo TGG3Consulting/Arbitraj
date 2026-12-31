@@ -337,7 +337,7 @@ async fn settlement_cost(
         // Решения 533, 770: деньги сделки биржа ↔ биржа — по сети сделки (cex_net::of_deal).
         let own = super::cex_net::Own::Coin(super::cex_net::of_deal(&core.inner.deps.settings, deal));
         let parts = if active_group {
-            super::coin_group_flush::return_parts(core, &from, &deal.direction.buy_on, budget, own)
+            super::coin_group_flush::return_parts(core, &from, &deal.direction.buy_on, budget, own.into())
                 .1
         } else {
             vec![(from, budget)]

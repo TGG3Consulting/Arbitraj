@@ -224,7 +224,7 @@ pub(super) fn start_manual(
     }
     let net = super::cex_net::of_deal(&core.inner.deps.settings, &d);
     let own = super::cex_net::Own::Coin(net);
-    let cur = super::cash_return_parts::part(&d, spot).and_then(UsdtReturn::cur).map(str::to_string);
+    let cur = super::cash_return_drift::own(core, &d, (from, to), super::cash_return_parts::part(&d, spot).and_then(UsdtReturn::cur));
     let cargo = super::cash_return::Cargo { own, cur: cur.as_deref() };
     let (_, split) = super::coin_group_flush::return_parts(core, from, to, amount, cargo);
     let Ok(acc) = super::dex_account::of(core, &d) else {

@@ -23,6 +23,7 @@ use crate::settings::read::At;
 
 use super::engine::Core;
 use super::cash_return_parts::Spot;
+use super::cash_return_twin as twin;
 use super::manual_own::human_hold;
 use super::op_error::OpError;
 
@@ -81,7 +82,16 @@ async fn attempts_loop(
             Box::pin(wait_balance(core, (&spot, acc), (id, asset), amount, own.as_deref())).await
         };
         let budget = Box::pin(human_hold::seen(core, own.as_deref(), &spot, amount, ready)).await?;
-        match super::transfers::send_as(core, id, from, to, asset, budget, acc, gas).await {
+        // Решение 770: такого же вывода другой части без номера биржи быть не должно. Место — перед самым запросом: пока часть ждёт денег, она никого не держит.
+        let place = twin::place(core, own.as_deref(), &spot, (from, to), acc, asset, budget);
+        if let Some(x) = &place {
+            twin::enter(core, x, asset).await?;
+        }
+        let res = super::transfers::send_as(core, id, from, to, asset, budget, acc, gas).await;
+        if let Some(x) = &place {
+            twin::exit(core, x, res.as_ref().err());
+        }
+        match res {
             Ok(r) => return Ok(r),
             Err(e) if e.code == Some(ErrorCode::SwapReverted) && n < attempts => {
                 core.inner

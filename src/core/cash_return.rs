@@ -16,7 +16,7 @@
 //! донора (cex_link::pair); иначе этот донор не берётся.
 //! Решение 611: «отдельно» — перевод под записью в базе (cash_transfer/record.rs): исход неизвестен — получатель ждёт человека;
 //! сообщение о сбое — cash_return/failed.rs (вывод мог уйти — «проверьте», кнопки перевода нет).
-//! Решение 770: часть едет в своей валюте (Cargo.cur, route_in): USDC — как USDC, а не основной валютой биржи; одинаковые выводы — по одному (cash_return_twin.rs).
+//! Решение 770: часть едет в своей валюте (Cargo.cur, route_in): USDC — как USDC, а не основной валютой биржи.
 //! Решение 731: «отдельно» не берёт деньги с биржи, которая сейчас закрыла вывод (withdraw_closed_cash.rs) — следующая сверка выберет снова.
 //! Настройки: usdt_return.mode, usdt_return.low_balance_usd, usdt_return.amount_usd (по площадке), venue.quote_asset;
 //! venue.cex_cex, venue.cex_cex_deny (через cex_link.rs).
@@ -29,7 +29,6 @@ use crate::core::types::{Asset, DexAccountId, VenueId};
 use crate::settings::read::At;
 use crate::storage::journal::Level;
 
-use super::cash_return_twin as twin;
 use super::cash_transfer::record;
 use super::cex_net::Own;
 use super::deal_return_cost::Relayed;
@@ -95,8 +94,8 @@ fn bound(core: &Core, dex: &VenueId, addr: alloy_primitives::Address) -> Result<
     Ok(())
 }
 
-/// Решение 770: монета перегона в валюте части `cur`. None и основная валюта обеих сторон — route_asset, как раньше. Другая едет сама собой: сеть перевода та же, адрес —
-/// из справочников бирж, отправитель её выводит, получатель принимает. Ошибки: чего нет.
+/// Решение 770: монета перегона в валюте части `cur` — обе стороны её держат (cash_return_drift.rs own). None и основная валюта обеих сторон — route_asset, как раньше.
+/// Другая едет сама собой: сеть перевода та же, адрес — из справочников бирж, отправитель её выводит, получатель принимает. Ошибки: чего нет.
 pub(super) fn route_in(core: &Core, venue: &VenueId, to: &VenueId, own: Own, cur: Option<&str>) -> Result<Asset, String> {
     let Some(cur) = cur else { return route_asset(core, venue, to, own) };
     one_net(core, venue, to)?;
@@ -129,7 +128,7 @@ pub(super) fn purse(core: &Core, from: &VenueId, asset: &Asset) -> String {
     asset.ticker.clone()
 }
 
-/// Чьи деньги едут: чей перевод (решение 533: монета сделки или без монеты — сеть биржа ↔ биржа) и валюта части (решение 770; None — в записи не названа).
+/// Чьи деньги едут: чей перевод (решение 533: монета сделки или без монеты — сеть биржа ↔ биржа) и валюта, в которой они едут (решение 770, cash_return_drift.rs own; None — основная валюта биржи).
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Cargo<'a> {
     pub own: Own<'a>,
@@ -180,16 +179,7 @@ pub(super) async fn relay_try(
     // Решение 108: ожидание баланса у отправителя и повтор при откате (cash_relay_retry.rs).
     let a = route_in(core, from, to, cargo.own, cargo.cur)?;
     let sent_q = super::transfers::floored(core, from, &a, amount);
-    // Решение 770: такого же вывода другой части без номера биржи быть не должно (cash_return_twin.rs). Списка валют нет — проверки нет.
-    let place = snapshot(core, id, from).map(|me| (me, twin::wire(core, (from, to), acc, &a, amount)));
-    if let Some((me, w)) = &place {
-        twin::enter(core, me, w, &a).await?;
-    }
-    let sent = super::cash_relay_retry::send(core, id, from, to, acc, &a, amount).await;
-    if let Some((me, w)) = &place {
-        twin::exit(core, me, w, sent.as_ref().err());
-    }
-    let (sent, t) = sent?;
+    let (sent, t) = super::cash_relay_retry::send(core, id, from, to, acc, &a, amount).await?;
     let net = deps.gw.get(from).await.is_ok_and(|g| g.use_net_withdrawal_budget());
     let sent_q = if net { sent.amount } else { sent_q };
     // Решение 587: часть с вводом человека могла уйти меньше на допуск — «ушло» по принятому площадкой выводу.
@@ -259,14 +249,6 @@ pub(super) async fn relay_try(
         fee_usd,
         fee_note,
     })
-}
-
-/// Чей перегон, если у его сделки есть снимок валют. None — снимка нет или перегон вне сделки. Ошибок нет.
-fn snapshot(core: &Core, id: &str, from: &VenueId) -> Option<twin::Owner> {
-    let deal = super::cash_return_hold::owner_of(core, id)?;
-    let spot = super::relay_owner::spot(&deal, id, from);
-    let has = super::engine::lk(&core.inner.deals).get(&deal).is_some_and(|d| d.cash.is_some());
-    has.then_some((deal, spot))
 }
 
 /// Режим «отдельно»: по свободным USDT площадок (из сверки). Решение 132: у DEX — каждый кошелёк отдельно; перегон

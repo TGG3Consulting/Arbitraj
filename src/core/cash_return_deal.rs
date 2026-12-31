@@ -185,9 +185,10 @@ async fn start_shares(core: &Core, deal: &mut Deal, parts: Vec<Share>, with: &[S
             .deps
             .log(Level::Info, "core.usdt_return", Some(&from.at.0), text, None)
             .await;
-        super::cash_return_parts::put(deal, UsdtReturn::start(amount, &from, to.clone(), cur.clone()));
+        let own = super::cash_return_drift::own(core, deal, (&from.at, &to), cur.as_deref());
+        super::cash_return_parts::put(deal, UsdtReturn::start(amount, &from, to.clone(), cur));
         jobs.push(Job {
-            cur,
+            cur: own,
             deal: deal.id.clone(),
             amount,
             from,

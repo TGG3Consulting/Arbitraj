@@ -7,7 +7,7 @@
 //! - unclear — то же до попытки (cash_return_drift.rs verdict): часть «ждёт повтора» с причиной, повторы целы.
 //!
 //! Только у сделок со снимком валют (Deal.cash): у остальных порядок выводов прежний, проверок нет.
-//! Кто вызывает: cash_return.rs (enter, exit), cash_return_drift.rs (unclear, moved), cash_accepted.rs и cash_swap/wake.rs (moved). От чего зависит: cash_accepted.rs,
+//! Кто вызывает: cash_relay_retry.rs (place, enter, exit), cash_return_drift.rs (unclear, moved), cash_accepted.rs и cash_swap/wake.rs (moved). От чего зависит: cash_accepted.rs,
 //! cash_return_parts.rs, cash_return_state (maybe_sent), unsettled.rs, transfers.rs (округление вывода). Настройки: нет.
 
 use std::collections::HashMap;
@@ -39,6 +39,12 @@ pub(super) struct Wire {
 /// Чья часть.
 pub(super) type Owner = (String, Spot);
 
+/// Место одного вывода: чей он и какой.
+pub(super) struct Place {
+    me: Owner,
+    wire: Wire,
+}
+
 /// Выводы возврата, запрошенные этим процессом (Inner.cash_twins).
 #[derive(Default)]
 pub struct Twins {
@@ -67,8 +73,15 @@ pub(super) fn wire(core: &Core, (from, to): (&VenueId, &VenueId), acc: Option<&D
     Wire { from: from.clone(), to: to.clone(), acc: acc.cloned(), cur: asset.ticker.clone(), sum }
 }
 
-/// Занять место вывода перед запросом. Принимает: ядро, чья часть, вывод, его монету. Ошибки: исход такого же вывода неизвестен — запроса не было.
-pub(super) async fn enter(core: &Core, me: &Owner, w: &Wire, asset: &Asset) -> Result<(), OpError> {
+/// Место вывода части `spot` сделки `deal`. None — перегон вне сделки или у неё нет снимка валют: проверок нет. Принимает: как wire. Ошибок нет.
+pub(super) fn place(core: &Core, deal: Option<&str>, spot: &Spot, way: (&VenueId, &VenueId), acc: Option<&DexAccountId>, asset: &Asset, amount: Decimal) -> Option<Place> {
+    let deal = deal?;
+    let listed = lk(&core.inner.deals).get(deal).is_some_and(|d| d.cash.is_some());
+    listed.then(|| Place { me: (deal.to_string(), spot.clone()), wire: wire(core, way, acc, asset, amount) })
+}
+
+/// Занять место вывода перед запросом. Принимает: ядро, место, монету вывода. Ошибки: исход такого же вывода неизвестен — запроса не было.
+pub(super) async fn enter(core: &Core, Place { me, wire: w }: &Place, asset: &Asset) -> Result<(), OpError> {
     loop {
         let moved = core.inner.cash_twins.moved.notified();
         tokio::pin!(moved);
@@ -83,7 +96,7 @@ pub(super) async fn enter(core: &Core, me: &Owner, w: &Wire, asset: &Asset) -> R
 }
 
 /// Вывод кончился; `failed` — его ошибка. Исход неизвестен — место держится: о нём скажет запись части. Ошибок нет.
-pub(super) fn exit(core: &Core, me: &Owner, w: &Wire, failed: Option<&OpError>) {
+pub(super) fn exit(core: &Core, Place { me, wire: w }: &Place, failed: Option<&OpError>) {
     if failed.is_some_and(doubt::maybe) {
         return;
     }

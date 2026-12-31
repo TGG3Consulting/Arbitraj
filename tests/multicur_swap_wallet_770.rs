@@ -119,6 +119,8 @@ struct State {
     /// Остаток не читается.
     blind: bool,
     asked: usize,
+    /// Что случается, пока считается котировка.
+    meanwhile: Option<Box<dyn FnOnce() + Send>>,
 }
 
 #[derive(Clone)]
@@ -199,6 +201,8 @@ impl Venue for Wallet {
     async fn balances(&self) -> GatewayResult<Vec<Balance>> { unused() }
     async fn quote(&self, on: &Pair, side: Side, qty: Decimal) -> GatewayResult<Quote> {
         assert_eq!((on.asset().contract, on.cash(), side), (Some(self.token), &Cash::Base, Side::Sell));
+        let meanwhile = self.st().meanwhile.take();
+        if let Some(f) = meanwhile { f(); }
         let mut s = self.st();
         s.quoted += 1;
         let mut costs = vec![Cost::new(CostKind::Gas, s.gas, "ETH", false), Cost::new(CostKind::PoolFee, d("0.0001"), self.cur, true)];
@@ -338,7 +342,7 @@ impl Desk {
         core.inner.cash_addr.write().unwrap().insert((Some(bot.chain()), cur.into()), token);
         let state = State {
             free: d("100"), price: d("0.999"), gas: d("0.0001"), approve: None, allows: VecDeque::new(), alone: true, acts: VecDeque::new(), sent: vec![], approved: 0, quoted: 0, row: None, remembers: true,
-            row_at: None, last: None, reverted: None, down: false, blind: false, asked: 0,
+            row_at: None, last: None, reverted: None, down: false, blind: false, asked: 0, meanwhile: None,
         };
         let w = Wallet { id, cur, token, state: Arc::new(Mutex::new(state)), open: Arc::default() };
         core.inner.deps.gw.register(Arc::new(w.clone())).await;
@@ -475,7 +479,10 @@ fn every_transaction_is_paid_once() {
         let gas = d("0.00003") + d("0.0002") + d("0.0001") + d("0.00005") + d("0.00001");
         let cost = d("0.1") + gas * Decimal::from(ETH);
         until("итог", &t.core, || t.deal().result_usd == Some(d("10") - cost)).await;
-        assert_eq!(day() - before, -cost, "итог дня");
+        // Итог дня пишется следом за сделкой.
+        until("итог дня", &t.core, || day() - before == -cost).await;
+        a_while().await;
+        assert_eq!(day() - before, -cost, "итог дня второй раз не вычтен");
         assert!(t.deal().uncounted.is_empty(), "{:?}", t.deal().uncounted);
     });
 }
@@ -941,6 +948,25 @@ fn deal_comes_between_approve_and_swap() {
         keep(&t.core, &[y]).await;
         t.over().await;
         assert_eq!(t.w.st().approved, 1);
+    });
+}
+
+/// Сделка заняла кошелёк, пока считалась котировка: ID не выдан и не записан — в базу и обратно запись не ходит. Кошелёк свободен — обмен с первым ID.
+#[test]
+fn wallet_taken_while_the_price_is_asked() {
+    big(async {
+        let t = Desk::new("770-wallet-price", ETHEREUM).await;
+        let mut y = deal("b2", way(Some(t.bot.chain()), "mexc", t.w.id), vec![]);
+        y.step = Step::Buying;
+        let (core, x) = (t.core.clone(), y.clone());
+        t.w.st().meanwhile = Some(Box::new(move || { core.inner.deals.lock().unwrap().insert(x.id.clone(), x); }));
+        t.go().await;
+        until("ждёт", &t.core, || t.why().contains("занят сделкой")).await;
+        assert_eq!((t.w.sent(), t.back().swap().unwrap().n), (0, 0), "ID не потрачен");
+        y.step = Step::Closed;
+        keep(&t.core, &[y]).await;
+        t.over().await;
+        assert_eq!(t.w.st().sent[0].deal_id, "a1x1");
     });
 }
 

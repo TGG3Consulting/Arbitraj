@@ -1,0 +1,268 @@
+//! Файл: tests/multicur_group_price_770.rs
+//! Что проверяет: решение 770, П7.1, часть 3 — цена возврата докупки по маршруту: обмен стоит разность «вся группа с ней − группа без неё», фиксированная комиссия и газ обмена — ноль,
+//! минимумы бирж — на сумме группы; со своим возвратом (решение 738) и при другом маршруте цена как у отдельной сделки; окончательный расчёт лишней котировки не просит.
+//! Проверка механизма, не запись: цены и суммы составлены.
+//! Кто вызывает: cargo test. От чего зависит: tests/multicur_cases_common.
+
+mod multicur_cases_common;
+#[path = "multicur_cases_common/route.rs"]
+mod route;
+mod t533_common;
+
+use arb::core::coin_key::CoinKey;
+use arb::core::costs::{Calc, Live, Source};
+use arb::core::deal::{Deal, Step};
+use arb::core::deal_cash::{self, Goes};
+use arb::core::deal_group::DealGroup;
+use arb::core::dry::Mode;
+use arb::core::profit::{Verdict, decide};
+use arb::core::size::Fail;
+use arb::core::types::*;
+use arb::core::{coin_group, coin_ride, ledger};
+use arb::settings::scope::Scope;
+use multicur_cases_common::{BSC, Desk, X, big, cost, d};
+use route::{routes, told};
+use rust_decimal::Decimal;
+use serde_json::json;
+use t533_common::{set, v};
+
+async fn planned(t: &Desk, way: &Direction) -> Calc {
+    match decide(&t.core, way, &Mode::Live).await {
+        Verdict::Accept(c) => c,
+        Verdict::Reject { reason, .. } => panic!("{reason}"),
+    }
+}
+
+/// Биржа ↔ биржа, пары к USDT, вывод USDT закрыт: домой едет USDC, обмен на обеих биржах. Цена обмена хуже с объёмом, у вывода есть и доля от суммы.
+async fn exchanges(name: &str) -> (Desk, Direction) {
+    let t = Desk::new(name, BSC, "USDT", &["USDT", "USDC"]).await;
+    t.depth("1000");
+    t.price("mexc", X, "USDT", "1");
+    t.price("bingx", X, "USDT", "1.0110");
+    t.price("bingx", "USDC", "USDT", "1.0000");
+    t.price("mexc", "USDC", "USDT", "0.9970");
+    t.edit("bingx", "USDT", |i| i.withdraw_enabled = false);
+    t.edit("bingx", "USDC", |i| i.withdraw_fee_pct = Some(d("0.0001")));
+    t.bend("0.0000001");
+    let way = t.way(("mexc", "USDT"), ("bingx", "USDT"));
+    set(&t.core, coin_ride::TOP_UP, Scope::Global, json!(true)).await;
+    assert_eq!(routes(&t.cx(&way)), ["USDT→USDC на bingx | USDC | USDC→USDT на mexc"]);
+    (t, way)
+}
+
+/// Покупка на DEX, продажа к USDC: домой едет USDC, обмен на кошельке. Цена обмена хуже с объёмом.
+async fn wallet(name: &str) -> (Desk, Direction) {
+    let t = Desk::new(name, BSC, "USDT", &["USDT", "USDC"]).await;
+    t.wallet(&["USDC"]).await;
+    t.depth("1000");
+    t.slope("0.000001");
+    t.price("bsc_dex", X, "USDT", "1");
+    t.price("bsc_dex", "USDC", "USDT", "0.9988");
+    t.price("bingx", X, "USDC", "1.0150");
+    let way = t.way(("bsc_dex", ""), ("bingx", "USDC"));
+    set(&t.core, coin_ride::TOP_UP, Scope::Global, json!(true)).await;
+    (t, way)
+}
+
+/// Сделка группы `a1` по этому плану купила монеты и везёт их.
+async fn riding(t: &Desk, plan: &Calc) -> Deal {
+    let mut x = Deal::new("a1".into(), plan.direction.clone(), serde_json::to_value(plan).unwrap(), plan.profit_usd);
+    (x.step, x.at, x.qty, x.invested) = (Step::Transfer, x.direction.buy_on.clone(), plan.qty, plan.invested);
+    x.cash = deal_cash::entry(&t.core, &x.direction, plan).unwrap();
+    x.group = Some(Box::new(DealGroup::new("a1")));
+    ledger::save(&t.core, &x).await;
+    coin_ride::board(&t.core, &x.direction, &x.id, Some("a1".into()));
+    x
+}
+
+/// Затраты возврата `sum` в валюте сети: каждая — видом и суммой.
+async fn costs(t: &Desk, way: &Direction, sum: Decimal) -> Result<Vec<Cost>, Fail> {
+    let cx = t.cx(way);
+    Live { core: &t.core, src: None }.ret(&cx, sum).await
+}
+
+fn of(all: &[Cost], kind: CostKind) -> Decimal {
+    all.iter().filter(|c| c.kind == kind).map(|c| c.amount).sum()
+}
+
+fn total(all: &[Cost]) -> Decimal {
+    all.iter().map(|c| c.amount).sum::<Decimal>().round_dp(8)
+}
+
+/// Обмен докупки — разность стоимости «группа с ней − группа без неё» по тому же стакану, а не цена её суммы с начала стакана; фиксированная комиссия вывода у группы одна.
+#[test]
+fn top_up_plan_has_swap_price() {
+    big(async {
+        let (t, way) = exchanges("gp-swap").await;
+        let first = planned(&t, &way).await;
+        let (had, own) = (first.proceeds, d("700"));
+        let (group, both, alone) = (costs(&t, &way, had).await.unwrap(), costs(&t, &way, had + own).await.unwrap(), costs(&t, &way, own).await.unwrap());
+        riding(&t, &first).await;
+        let got = costs(&t, &way, own).await.unwrap();
+        assert_eq!(total(&got), total(&both) - total(&group), "{got:?}");
+        assert!(of(&got, CostKind::SwapCex) > of(&alone, CostKind::SwapCex), "после денег группы стакан хуже");
+        // Доля комиссии — на свою сумму; 0,30 USDC первой сделки — не наши.
+        let k = d("0.9990");
+        assert_eq!(of(&got, CostKind::WithdrawFee).round_dp(6), (of(&alone, CostKind::WithdrawFee) - d("0.30") * k).round_dp(6));
+        // План докупки берёт эту же цену и тот же маршрут.
+        let plan = planned(&t, &way).await;
+        assert_eq!(plan.cash.as_ref().unwrap().route.as_deref().map(told), first.cash.as_ref().unwrap().route.as_deref().map(told));
+        let paid = cost(&first, CostKind::UsdtReturn) - cost(&plan, CostKind::UsdtReturn);
+        assert!((paid - d("0.30") * k).abs() < d("0.01"), "{paid}");
+    });
+}
+
+/// Фиксированная часть — один раз на группу, у той, что едет этим маршрутом. Группа едет иначе или выручка остаётся на месте — у докупки свой вывод с полной ценой.
+#[test]
+fn fixed_part_once() {
+    big(async {
+        let (t, way) = exchanges("gp-route").await;
+        let alone = costs(&t, &way, d("700")).await.unwrap();
+        let mut x = riding(&t, &planned(&t, &way).await).await;
+        let fee = |all: &[Cost]| of(all, CostKind::WithdrawFee);
+        let shared = costs(&t, &way, d("700")).await.unwrap();
+        assert!(fee(&shared) < fee(&alone));
+        let back = x.cash.as_ref().unwrap().back.clone().unwrap();
+        let mut other = back.clone();
+        other.after = None;
+        for (back, goes) in [(Some(other), Goes::Route), (None, Goes::Straight), (None, Goes::Off)] {
+            let cash = x.cash.as_mut().unwrap();
+            (cash.back, cash.goes) = (back, Some(goes));
+            ledger::save(&t.core, &x).await;
+            assert_eq!(costs(&t, &way, d("700")).await.unwrap(), alone, "{goes:?}");
+        }
+        // Сделка без снимка валют вернётся сама; вышедшая из группы — тоже.
+        let mut old = x.clone();
+        old.cash = None;
+        ledger::save(&t.core, &old).await;
+        assert_eq!(costs(&t, &way, d("700")).await.unwrap(), alone);
+        let cash = x.cash.as_mut().unwrap();
+        (cash.back, cash.goes) = (Some(back), Some(Goes::Route));
+        ledger::save(&t.core, &x).await;
+        assert_eq!(costs(&t, &way, d("700")).await.unwrap(), shared);
+        x.group.as_mut().unwrap().left = true;
+        ledger::save(&t.core, &x).await;
+        assert_eq!(costs(&t, &way, d("700")).await.unwrap(), alone);
+    });
+}
+
+/// Минимум ордера обмена, вывода и депозита — на сумме группы: мелкая докупка проходит с крупной группой и не проходит одна и с мелкой.
+#[test]
+fn minimums_are_of_the_whole_group() {
+    big(async {
+        let (t, way) = exchanges("gp-min").await;
+        let small = |r: Result<Vec<Cost>, Fail>| matches!(r, Err(Fail::TooSmall(_)));
+        assert!(small(costs(&t, &way, d("2")).await), "одна");
+        let mut x = riding(&t, &planned(&t, &way).await).await;
+        assert!(costs(&t, &way, d("2")).await.is_ok());
+        // Каждый предел отдельно: группа 1000, докупка 2.
+        for (what, set, ok) in [("вывод", 900, true), ("вывод", 1100, false), ("депозит", 900, true), ("депозит", 1100, false)] {
+            let at = if what == "вывод" { "bingx" } else { "mexc" };
+            t.edit(at, "USDC", |i| if what == "вывод" { i.withdraw_min = Some(set.into()) } else { i.deposit_min = Some(set.into()) });
+            assert_eq!(costs(&t, &way, d("2")).await.is_ok(), ok, "{what} {set}");
+            t.edit(at, "USDC", |i| (i.withdraw_min, i.deposit_min) = (Some(d("5")), Some(d("1"))));
+        }
+        for (id, set, ok) in [("bingx", 900, true), ("bingx", 1100, false), ("mexc", 900, true), ("mexc", 1100, false)] {
+            t.market_with(id, |p| p.min_notional = Some(set.into()));
+            assert_eq!(costs(&t, &way, d("2")).await.is_ok(), ok, "ордер {id} {set}");
+            t.market(id);
+        }
+        x.plan["proceeds"] = json!("1");
+        ledger::save(&t.core, &x).await;
+        assert!(small(costs(&t, &way, d("2")).await), "группа мелкая");
+    });
+}
+
+/// Со своим возвратом (решение 738) цена — как у отдельной сделки, а минимумы — на сумме группы, как сейчас.
+#[test]
+fn own_return_pays_alone() {
+    big(async {
+        let (t, way) = exchanges("gp-own").await;
+        let alone = costs(&t, &way, d("700")).await.unwrap();
+        riding(&t, &planned(&t, &way).await).await;
+        set(&t.core, "exec.top_up_own_return", Scope::Venue("bingx".into()), json!(true)).await;
+        assert_eq!(costs(&t, &way, d("700")).await.unwrap(), alone);
+        assert!(costs(&t, &way, d("2")).await.is_ok());
+    });
+}
+
+/// Первая сделка продана и ждёт общего возврата: в группе — её настоящая выручка, а не план; монеты уже не в пути.
+#[test]
+fn waiting_money_counts_too() {
+    big(async {
+        let (t, way) = exchanges("gp-wait").await;
+        let first = planned(&t, &way).await;
+        let (group, both) = (costs(&t, &way, d("300")).await.unwrap(), costs(&t, &way, d("1000")).await.unwrap());
+        let mut x = riding(&t, &first).await;
+        // Вложенная сделка ещё покупает: общий возврат её ждёт.
+        coin_group::join(&t.core, "a1");
+        (x.step, x.at, x.qty) = (Step::Selling, v("bingx"), Decimal::ZERO);
+        let sale = TradeResult {
+            request: TradeRequest {
+                venue: v("bingx"),
+                asset: x.direction.asset.clone(),
+                side: Side::Sell,
+                qty: d("300"),
+                worst_price: OwnPx::for_test(d("1")),
+                deal_id: x.id.clone(),
+                route: None,
+                exit_position: true,
+                remeasure: None,
+                cash: Cash::Base,
+                client_id: None,
+            },
+            status: TradeStatus::Filled,
+            filled_qty: d("300"),
+            avg_price: d("1"),
+            fees: vec![],
+            venue_ref: "1".into(),
+            chain: None,
+            finished_at: chrono::Utc::now(),
+            executor: None,
+        };
+        arb::core::proceeds_ledger::add(&t.core, &mut x, &v("bingx"), &Cash::Base, d("300")).await;
+        x.sells.push(sale);
+        ledger::save(&t.core, &x).await;
+        ledger::finish(&t.core, &mut x, Step::Closed, "продано").await;
+        assert_eq!(x.group.as_ref().unwrap().wait, Some((v("bingx"), d("300"))), "{:?}", x.timeline);
+        for released in [false, true] {
+            if released {
+                // Задача сделки кончилась; вложенная купила и стала идущей без плана — группа жива.
+                let mut b = x.clone();
+                (b.id, b.step, b.qty, b.plan["proceeds"]) = ("b1".into(), Step::Transfer, d("1"), json!("0"));
+                b.group.as_mut().unwrap().wait = None;
+                ledger::save(&t.core, &b).await;
+                coin_ride::board(&t.core, &way, "b1", Some("a1".into()));
+                coin_ride::release(&t.core, &CoinKey::of(&way.asset), Some("a1"));
+            }
+            assert_eq!(total(&costs(&t, &way, d("700")).await.unwrap()), total(&both) - total(&group), "{released}");
+        }
+    });
+}
+
+/// Обмен на кошельке: наша цена — после денег группы, газ обмена уже оплачен. Котировку денег группы просит один подбор, один раз; окончательный расчёт берёт её же и просит только свою.
+#[test]
+fn wallet_swap_after_the_group() {
+    big(async {
+        let (t, way) = wallet("gp-wallet").await;
+        let first = planned(&t, &way).await;
+        let k = d("0.9990");
+        // Деньги группы — выручка плана в USDC без комиссии вывода.
+        let group = (first.proceeds / k - d("0.30")).round_dp(6);
+        riding(&t, &first).await;
+        t.sized();
+        let plan = planned(&t, &way).await;
+        let asked: Vec<_> = t.sized().iter().map(|q| q.round_dp(6)).collect();
+        assert_eq!(asked.iter().filter(|q| **q == group).count(), 1, "{asked:?}");
+        assert_eq!(asked.len(), 3, "верх подбора, деньги группы, окончательный объём: {asked:?}");
+        assert!(asked[2] > group && asked[2] < asked[..2].iter().copied().max().unwrap(), "{asked:?}");
+        // Цена падает на 0,000001 за единицу: средняя на отрезке от G до G + q — 0,9988 − 0,000001 × (2G + q).
+        let back = plan.sell_qty * plan.sell_avg / k * d("0.999");
+        let price = d("0.9988") - d("0.000001") * (d("2") * group + back);
+        let lost = back * k - back * price;
+        let swap = cost(&plan, CostKind::SwapDex);
+        assert!((swap - lost).abs() < d("0.01"), "{swap} и {lost}");
+        assert!(cost(&first, CostKind::Gas) > cost(&plan, CostKind::Gas), "газ обмена валюты заплатила первая");
+        assert_eq!((cost(&first, CostKind::UsdtReturn), cost(&plan, CostKind::UsdtReturn)), (d("0.2997"), d("0")), "0,30 USDC по K — у первой");
+    });
+}

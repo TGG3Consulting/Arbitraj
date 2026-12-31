@@ -49,8 +49,10 @@ pub(super) struct Wallet {
     compare: bool,
     /// Докупка: что вернётся раньше неё (coin_group.rs coming) — одно на весь расчёт.
     group: OnceLock<Vec<(Option<Back>, Decimal)>>,
-    /// Котировки обмена на кошельке только для денег группы: валюта → ответ.
+    /// Котировки обмена на кошельке только для денег группы: валюта → ответ. Спрашивает их один подбор объёма, рядом с котировкой на весь объём.
     before: tokio::sync::Mutex<HashMap<String, Quote>>,
+    /// Окончательный расчёт и сравнение валют рядом с ним: котировка денег группы — только из подбора, новой они не просят.
+    last: bool,
 }
 
 impl Wallet {
@@ -59,9 +61,18 @@ impl Wallet {
         Wallet { wide: true, ..Default::default() }
     }
 
+    /// Память окончательного расчёта: обмен всей суммы он спросит сам, а деньги группы отдельно — нет. `had` — память подбора. Ошибок нет.
+    pub async fn last(had: Option<&Wallet>) -> Wallet {
+        let before = match had {
+            Some(w) => w.before.lock().await.clone(),
+            None => HashMap::new(),
+        };
+        Wallet { before: tokio::sync::Mutex::new(before), last: true, ..Default::default() }
+    }
+
     /// Память сравнения валют продажи (cash_route_sale.rs). Ошибок нет.
     pub fn compare() -> Wallet {
-        Wallet { compare: true, ..Default::default() }
+        Wallet { compare: true, last: true, ..Default::default() }
     }
 
     /// Сколько выручки группы (в валюте сети) уйдёт этим же маршрутом. None — такой нет: возврат у сделки свой. Ошибок нет.
@@ -395,35 +406,43 @@ impl Purse<'_> {
         let mut seen = self.wallet.seen.lock().await;
         let mut before = self.wallet.before.lock().await;
         let short = seen.get(&asset.ticker).is_none_or(|q| q.qty < all);
-        if short || (off > Decimal::ZERO && !before.contains_key(&asset.ticker)) {
+        let alone = off > Decimal::ZERO && !self.wallet.last && !before.contains_key(&asset.ticker);
+        if short || alone {
             let venue = super::dex_account::venue_dir(&self.core.inner.deps, self.t.dir, &x.at).await?;
             // Снимок узел не ждёт: разрешения кошелька на эту валюту читаются в общую память фоном, нет их — газ approve считается нужным.
             let door = super::ask::Ask::of_coin(venue.as_ref(), asset.clone(), &Cash::Base, None);
             let view = told(x, crate::gateway::quote_stage::memory_only(door.view(Side::Sell)).await)?;
-            if short {
-                let top = self.top(&x.give).map(|top| off + top).filter(|top| self.wallet.wide && *top > all);
+            let top = self.top(&x.give).map(|top| off + top).filter(|top| self.wallet.wide && *top > all);
+            let whole = async {
+                if !short {
+                    return Ok(None);
+                }
                 let wide = match top {
                     Some(top) => view.price_own(top).await.ok(),
                     None => None,
                 };
                 // На верхний объём у пулов пути нет — цена этого.
-                let q = match wide.filter(|q| q.fillable_qty >= all) {
-                    Some(q) => q,
-                    None => told(x, view.price_own(all).await)?,
-                };
-                seen.insert(asset.ticker.clone(), q);
-            }
-            if off > Decimal::ZERO {
-                before.insert(asset.ticker.clone(), told(x, view.price_own(off).await)?);
-            }
+                match wide.filter(|q| q.fillable_qty >= all) {
+                    Some(q) => Ok(Some(q)),
+                    None => told(x, view.price_own(all).await).map(Some),
+                }
+            };
+            // Не ответили — цена останется долей в общей.
+            let group = async { if alone { view.price_own(off).await.ok() } else { None } };
+            let (whole, group) = tokio::join!(whole, group);
+            whole?.into_iter().for_each(|q| drop(seen.insert(asset.ticker.clone(), q)));
+            group.into_iter().for_each(|q| drop(before.insert(asset.ticker.clone(), q)));
         }
         let q = &seen[&asset.ticker];
         deep(x, q, all)?;
-        let Some(first) = before.get(&asset.ticker).filter(|_| off > Decimal::ZERO) else {
-            let (got, more) = (self.sum * q.avg_price, q.costs.iter().filter(|c| !c.in_price).cloned().collect::<Vec<_>>());
+        // Денег группы нет — вся цена наша. Есть, а их котировки нет (окончательный расчёт без подбора) — наша доля в общей цене.
+        let first = before.get(&asset.ticker).filter(|a| off > Decimal::ZERO && a.qty < q.qty);
+        let Some(first) = first else {
+            let more: Vec<Cost> = q.costs.iter().filter(|c| !c.in_price && off.is_zero()).cloned().collect();
+            let got = (self.sum * q.avg_price, off * q.avg_price);
             drop((seen, before));
             more.into_iter().for_each(|c| self.paid(c));
-            return Ok((got, Decimal::ZERO));
+            return Ok(got);
         };
         // Наша цена — та, что останется после денег группы; газ обмена у группы один, его заплатила первая сделка.
         let ours = marginal(q, first, q.qty - first.qty, first.qty).avg_price;

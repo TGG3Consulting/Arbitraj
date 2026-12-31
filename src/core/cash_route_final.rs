@@ -58,7 +58,8 @@ pub(super) async fn evaluate(core: &Core, cx: &DirCtx, routes: &Routes, qty: Dec
 /// Окончательный расчёт по маршрутам одной валюты продажи; `sale` — направление вопроса о ней, если она не основная. Ошибки: как у evaluate.
 async fn one(core: &Core, cx: &DirCtx, routes: &[Route], sale: Option<Direction>, qty: Decimal, capture: Option<&mut Observation>) -> Result<Calc, Fail> {
     let live = Live { core, src: None };
-    let src = Final { live, cx, routes, sale, wallet: Wallet::default(), worst: OnceLock::new(), route: OnceLock::new() };
+    let wallet = Wallet::last(cx.cash.as_ref().map(|c| &c.wallet)).await;
+    let src = Final { live, cx, routes, sale, wallet, worst: OnceLock::new(), route: OnceLock::new() };
     let work = super::costs::evaluate_observed(cx, qty, &src, None, capture);
     let mut plan = super::cash_route_sale::homed(crate::gateway::quote_stage::final_scope(work).await?);
     if let (Some(i), Some((worst, _))) = (src.route.get(), src.worst.get()) {

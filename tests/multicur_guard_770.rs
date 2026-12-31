@@ -412,13 +412,24 @@ fn single_currency_sale_return() {
         s.settled().await;
         let mut t = vec![];
         {
+            // Прежняя продажа на poloniex, а его сеть не задана: стоимость возврата не посчитать.
+            let mut x = tail();
+            x.sells[0].request.venue = v("poloniex");
+            let mut g = arb::core::deal_group::DealGroup::new("770-V8");
+            g.left = true;
+            x.group = Some(Box::new(g));
+            t.push(format!("сеть не задана: {:?}", value(&s.core, &x).await.map(|x| x.0)));
+        }
+        s.set("venue.bsc_network", Some("poloniex"), json!("BEP20")).await;
+        s.settled().await;
+        {
             // Сети вывода USDT в справочнике нет: стоимость возврата не посчитать.
             let mut x = deal("770-V0", LEFT, "250");
             let mut g = arb::core::deal_group::DealGroup::new("770-V9");
             g.left = true;
             x.group = Some(Box::new(g));
             t.push(format!("сети нет: {:?}", value(&s.core, &x).await.map(|x| x.0)));
-            assert!(t[0].contains("стоимость отдельного возврата USDT неизвестна"), "{t:?}");
+            assert!(t.iter().all(|x| x.contains("стоимость отдельного возврата USDT неизвестна")), "{t:?}");
         }
         {
             // Вывод USDT: с bingx — 1, с poloniex — 2.
@@ -448,6 +459,23 @@ fn single_currency_sale_return() {
         }
         assert_eq!(seen, [d("1"), d("1"), d("3")]);
         same("sale_return", &t);
+    });
+}
+
+/// Биржа показывает две строки стакана и глубже не отдаёт: алерт человеку называет, что видно, а не убыток «остальное стоит 0».
+#[test]
+fn single_currency_unseen() {
+    alone(async {
+        let s = stand("770-unseen", levels(&[("0.0080", "10000"), ("0.0070", "5000"), ("0.0060", "100000")])).await;
+        s.bingx.0.deep.set(2, &[]);
+        *s.bingx.0.coin.lock().unwrap() = d(LEFT);
+        let x = deal("770-W1", LEFT, "250");
+        ledger::save(&s.core, &x).await;
+        arb::core::stuck::handle_as_is(&s.core, x, arb::core::stuck_reason::StuckReason::Unprofitable).await;
+        let why: Vec<String> = s.core.inner.alerts.lock().unwrap().values().filter_map(|(a, _)| a.reason.clone()).collect();
+        assert!(why.len() == 1 && why[0].contains("остальное неизвестно — убыток всей сделки не посчитать, он не больше"), "{why:?} {:#?}", s.lines("770-W1"));
+        assert!(s.orders().is_empty());
+        same("unseen", &[why, vec!["ордеров нет".into()]].concat());
     });
 }
 

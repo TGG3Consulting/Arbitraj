@@ -184,6 +184,57 @@ async fn removed_currency_held_by_deal() {
     assert!(!feed_hold::want_disabled(&core, &v("bingx")).1);
 }
 
+/// Сделка продаёт за USDT, а USDC у неё — уже полученная выручка или валюта маршрута возврата: убранную из списка, её держат сама валюта и пара обмена, и ни одной пары монеты
+/// или нового направления от этого нет. Возврат прямой или выключен, снимка нет — не держит ничего. Сделка с возвратом кончилась — отпущена.
+#[tokio::test]
+async fn revenue_and_route_hold_only_the_currency() {
+    use arb::core::proceeds_ledger::CashPart;
+    let core = core("sub-route").await;
+    rebuild::rebuild(&core).await;
+    let money = |p: &&String| ["USDT", "USDC", "ZUSD"].contains(&p.split('/').next().unwrap());
+    let coins = sub(&core, "bingx").0.iter().filter(|p| !money(p)).count();
+    for id in ["bingx", "gate"] {
+        list(&core, id, Some(json!(["USDT", "USDC", "ZUSD"]))).await;
+    }
+    rebuild::rebuild(&core).await;
+    let snapshot = |goes: &str| {
+        let swap = |at: &str, give: &str, take: &str| json!({ "at": at, "give": give, "take": take, "base": "USDC", "buy": false });
+        let back = json!({ "cur": "USDC", "asset": { "chain": null, "ticker": "USDC", "contract": "0x00000000000000000000000000000000000077a1" }, "net": "BSC", "before": swap("bingx", "ZUSD", "USDC"), "after": swap("gate", "USDC", "USDT") });
+        serde_json::from_value(json!({ "unit": "USDT", "buy": "USDT", "k": [], "sell": "USDT", "goes": goes, "back": back })).unwrap()
+    };
+    let revenue = || vec![CashPart { venue: v("bingx"), quote: "USDC".into(), raw: Decimal::from(40), ledger: Decimal::from(40), unpriced: Decimal::ZERO, gone: Decimal::ZERO }];
+    for id in ["bingx", "gate"] {
+        list(&core, id, Some(json!(["USDT"]))).await;
+    }
+    let held = |at: &str| feed_hold::currencies(&core, &v(at));
+    let named_dirs = |c: &CoinEntry| c.directions().iter().filter(|d| !d.sell_cash.is_base() || !d.buy_cash.is_base()).count();
+    for (what, goes, sold, at_sale, at_home) in [
+        ("маршрут", Some("Route"), false, vec!["USDC", "ZUSD"], vec!["USDC"]),
+        ("выручка", Some("Straight"), true, vec!["USDC"], vec!["USDC"]),
+        ("прямой возврат", Some("Straight"), false, vec![], vec![]),
+        ("возврат выключен", Some("Off"), false, vec![], vec![]),
+        ("снимка нет", None, true, vec![], vec![]),
+    ] {
+        let mut x = deal(&core, "s1", COIN, Cash::Base);
+        x.cash = goes.map(|g| Box::new(snapshot(g)));
+        if sold {
+            x.cash_parts = revenue();
+        }
+        keep(&core, &x);
+        rebuild::rebuild(&core).await;
+        assert_eq!((held("bingx"), held("gate")), (at_sale.iter().map(|x| x.to_string()).collect(), at_home.iter().map(|x| x.to_string()).collect()), "{what}");
+        let (all, loaded) = sub(&core, "bingx");
+        assert_eq!(all.iter().filter(|p| p.contains('/') && !money(p)).count(), 0, "{what}: вторых пар монет нет: {all:?}");
+        assert_eq!(all.iter().filter(|p| !money(p)).count(), coins, "{what}: монет столько же");
+        assert_eq!((loaded.is_empty(), named_dirs(&coin(&core, COIN))), (at_sale.is_empty(), 0), "{what}");
+        // Кончилась: выручка дома.
+        (x.step, x.qty) = (Step::Closed, Decimal::ZERO);
+        x.usdt_return = Some(part(Some("USDC"), true));
+        keep(&core, &x);
+        assert_eq!((held("bingx").len(), held("gate").len()), (0, 0), "{what}: отпущена");
+    }
+}
+
 /// Критик П3.2, О3: списка нет, а выручка в USDC ещё лежит на бирже — часть «не вернулись» без подписи валюты и ожидание общего возврата группы.
 /// Валюту даёт пара сделки, а если продано в другой паре — продажи.
 #[tokio::test]

@@ -515,3 +515,28 @@ fn estimate_of_a_manual_sale_knows_the_route() {
         assert_eq!(bingx().await.unwrap(), d("0.01"), "обмен на месте");
     });
 }
+
+/// Продано за USDT, а домой едет USDC: пока сделка шла, USDC убрали из списков обеих бирж, справочник пересобран. Маршрут её держит: оба обмена и вывод прошли, деньги дома.
+#[test]
+fn removed_return_currency_is_kept_by_the_route() {
+    big(async {
+        let (core, mexc, bingx, tills) = both("770-rs-removed").await;
+        mexc.put("USDT", "100");
+        let mut x = sold(&core, "a1", &[("mexc", "USDT", "100")]).await;
+        swapped_at_home(&core, &mut x);
+        x.cash.as_mut().unwrap().back.as_mut().unwrap().before = Some(swap("mexc", "USDT", "USDC"));
+        ledger::save(&core, &x).await;
+        for id in ["bingx", "mexc"] {
+            set(&core, "venue.quote_list", Scope::Venue(id.into()), json!(["USDT"])).await;
+        }
+        arb::core::rebuild::rebuild(&core).await;
+        assert!(usdc(&core).contract.is_some(), "адрес USDC после пересборки");
+        close(&core, x).await;
+        until("вернулась", &core, || back(&core, "a1", "mexc")).await;
+        let UsdtReturn::Done { cur, swaps, .. } = state(&core, "a1", "mexc") else { unreachable!() };
+        assert_eq!((cur.as_deref(), swaps.len()), (Some("USDT"), 2));
+        assert_eq!((mexc.sent().len(), bingx.sent().len(), tills.sent().len(), tills.sent()[0].1.clone()), (1, 1, 1, "USDC".to_string()));
+        arb::core::rebuild::rebuild(&core).await;
+        assert!(usdc(&core).contract.is_none(), "сделка кончилась — валюта отпущена");
+    });
+}

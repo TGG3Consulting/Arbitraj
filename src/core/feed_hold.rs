@@ -8,7 +8,8 @@
 //! Сделка держит поток, пока открыта (Deal::is_open) или остановлена с монетами (Halted, qty > 0 — по ней жмут
 //! «Продать сейчас»), и площадка — её покупка, продажа или место монет сейчас.
 //! Решение 770: валюту держат пара сделки, незаконченный возврат (и без подписи валюты) и выручка, ждущая возврата группы, — и тогда,
-//! когда её убрали из списка биржи (currencies, pairs).
+//! когда её убрали из списка биржи (currencies, pairs). У сделки со снимком валют (Deal.cash) — ещё полученная выручка и валюты маршрута возврата: только сама валюта и её
+//! пара обмена, пар монеты от них не прибавляется.
 //! Кто вызывает: core/subscribe.rs (sync — список выключенной площадки), core/quotes.rs и core/subscribe_pairs.rs (currencies, pairs), core/feed_live.rs (on_disabled), core/ledger.rs
 //! (on_saved); holds — core/net_hold.rs (решение 489: сеть выключенной площадки DEX).
 //! От чего зависит: engine.rs, deal.rs, deal_group.rs, unsettled.rs, sub_state.rs, venue_ticker.rs (тикер площадки, решение 211).
@@ -18,6 +19,7 @@ use crate::core::types::{Asset, Cash, Pair, VenueId};
 use crate::storage::journal::Level;
 
 use super::deal::{Deal, Step};
+use super::deal_cash::{Back, DealCash, Goes};
 use super::engine::{Core, lk};
 use super::subscribe_pairs::Want;
 
@@ -53,10 +55,46 @@ pub fn holders(core: &Core, venue: &VenueId) -> Vec<(String, Asset, Cash)> {
     v
 }
 
-/// Другие валюты, которыми сделка занимает биржу (решение 770): пара идущей сделки; незаконченная часть возврата, где биржа — отправитель
-/// или биржа покупки; выручка, которая ждёт общего возврата группы; суммы, ждущие K. Часть без подписи (валюта неясна) держит все валюты, в которых выручка
-/// могла прийти. Одна валюта — пусто. Повторы возможны. Ошибок нет.
+/// Другие валюты, которыми сделка занимает биржу: валюты её пар и денег (paid) и — у сделки со снимком валют, пока она или её возврат не закончены, — уже полученная выручка и
+/// валюты маршрута возврата (route). Без них валюта, убранная из списка посреди сделки, потеряла бы адрес и пару обмена, и деньги домой не доехали бы. Ошибок нет.
 fn money(d: &Deal, venue: &VenueId) -> Vec<String> {
+    let mut out = paid(d, venue);
+    if let Some(c) = d.cash.as_ref().filter(|_| super::unsettled::keep(d)) {
+        // Выручка идущей сделки: у кончившейся её несут части возврата.
+        if !matches!(d.step, Step::Closed | Step::TakenOver) {
+            let here = |at: &VenueId| at == venue || &d.direction.buy_on == venue;
+            out.extend(d.cash_parts.iter().filter(|p| !p.raw.is_zero() && here(&p.venue)).map(|p| p.quote.clone()));
+        }
+        route(d, c, venue, &mut out);
+    }
+    out
+}
+
+/// Валюты маршрута возврата на этой бирже: R — у отправителя и получателя, обе валюты каждого обмена — там, где он идёт. Возврат прямой или выключен — ничего. Ошибок нет.
+fn route(d: &Deal, c: &DealCash, venue: &VenueId, out: &mut Vec<String>) {
+    let plan = || c.back.as_ref().filter(|_| c.goes == Some(Goes::Route));
+    let mut add = |from: &VenueId, b: &Back| {
+        out.extend((from == venue || &d.direction.buy_on == venue).then(|| b.cur.clone()));
+        let swaps = b.before.iter().chain(&b.after).filter(|x| &x.at == venue);
+        out.extend(swaps.flat_map(|x| [x.give.clone(), x.take.clone()]));
+    };
+    if !matches!(d.step, Step::Closed | Step::TakenOver) {
+        plan().into_iter().for_each(|b| add(&d.direction.sell_on, b));
+        return;
+    }
+    for p in super::cash_return_parts::all(d).into_iter().filter(|p| !p.finished()) {
+        let spot = p.spot();
+        let own = c.ways.iter().find(|x| x.at == spot.at && x.no == spot.no).map(|x| &x.back);
+        if let Some(b) = own.or_else(|| plan().filter(|_| spot.at == d.direction.sell_on)) {
+            add(&spot.at, b);
+        }
+    }
+}
+
+/// Валюты пар и денег сделки на бирже (решение 770): пара идущей сделки; незаконченная часть возврата, где биржа — отправитель
+/// или биржа покупки; выручка, которая ждёт общего возврата группы; суммы, ждущие K. Часть без подписи (валюта неясна) держит все валюты, в которых выручка
+/// могла прийти. Одна валюта — пусто. Повторы возможны. По ним же держится пара монеты (pairs): выручка и маршрут монету не держат. Ошибок нет.
+fn paid(d: &Deal, venue: &VenueId) -> Vec<String> {
     let named = |c: &Cash| if let Cash::Named(t) = c { Some(t.to_string()) } else { None };
     let mut out: Vec<String> = if holds(d, venue) { named(&cash_on(d, venue)).into_iter().collect() } else { vec![] };
     let mut owed = |from: &VenueId, cur: Option<&str>| {
@@ -111,7 +149,7 @@ pub(super) fn pairs(core: &Core, venue: &VenueId) -> Vec<(Asset, Cash)> {
     let mut ids = super::unsettled::ids(core);
     ids.sort();
     let deals = lk(&core.inner.deals);
-    let kept = |d: &&Deal| holds(d, venue) || (coming(d) && matches!(cash_on(d, venue), Cash::Named(t) if money(d, venue).iter().any(|m| **m == *t)));
+    let kept = |d: &&Deal| holds(d, venue) || (coming(d) && matches!(cash_on(d, venue), Cash::Named(t) if paid(d, venue).iter().any(|m| **m == *t)));
     ids.iter().filter_map(|id| deals.get(id)).filter(kept).map(|d| (d.direction.asset.clone(), cash_on(d, venue))).collect()
 }
 
@@ -124,7 +162,8 @@ fn released(core: &Core, d: &Deal) -> bool {
     venues.extend(parts.iter().map(|p| p.venue()).chain(from));
     let sold = d.sells.iter().any(|r| !r.request.cash.is_base());
     let signed = parts.iter().any(|p| p.cur().is_some()) || d.group.as_ref().is_some_and(|g| g.cur.is_some());
-    if !sold && !signed && venues.iter().all(|v| cash_on(d, v).is_base()) {
+    let routed = d.cash.as_ref().is_some_and(|c| c.back.is_some() || !c.ways.is_empty());
+    if !sold && !signed && !routed && venues.iter().all(|v| cash_on(d, v).is_base()) {
         return false;
     }
     venues.into_iter().filter(|v| money(d, v).is_empty()).any(|v| {

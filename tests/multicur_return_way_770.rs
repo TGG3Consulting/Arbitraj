@@ -116,16 +116,15 @@ fn removed_currency_still_goes_home() {
             let (core, tills) = stand(&format!("770-way-removed-{known}")).await;
             rich(&tills);
             let mut x = sold(&core, "a1", &[("USDC", "40")]).await;
-            x.direction.sell_cash = Cash::Named("USDC".into());
             if !known {
                 x.cash.as_mut().unwrap().k.retain(|k| k.venue != v("bingx") || k.cur != "USDC");
             }
-            // Сделка идёт: её валюты держит и список бирж, и адреса — пересборка справочника их не теряет.
+            // Часть продана за USDC, а сейчас сделка продаёт за USDT: выручка в USDC держит и валюту, и её адрес.
             ledger::save(&core, &x).await;
             for id in ["bingx", "mexc"] {
                 set(&core, "venue.quote_list", Scope::Venue(id.into()), json!(["USDT"])).await;
             }
-            tokio::time::sleep(Duration::from_millis(500)).await;
+            arb::core::rebuild::rebuild(&core).await;
             assert!(usdc(&core).contract.is_some(), "адрес USDC после пересборки");
             close(&core, x).await;
             if known {

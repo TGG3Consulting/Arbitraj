@@ -1,0 +1,11 @@
+--- a/src/core/deal_closed_group.rs
++++ b/src/core/deal_closed_group.rs
+@@ -26,7 +26,7 @@
+     let way = part.way.clone();
+     // Решение 770: носитель — среди частей того же пути: другие уйдут своим возвратом.
+     let id = |parts: &[Part]| {
+-        let same: Vec<Part> = parts.iter().filter(|p| p.way == way).cloned().collect();
++        let same: Vec<Part> = parts.iter().filter(|p| p.way == way || !g.is_empty()).cloned().collect();
+         bearer(g, &same).map(|p| p.deal.clone())
+     };
+     let mut free: Vec<String> = id(&parts[..]).into_iter().chain([part.deal.clone()]).collect();

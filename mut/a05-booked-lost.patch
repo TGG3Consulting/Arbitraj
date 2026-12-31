@@ -1,0 +1,11 @@
+--- a/src/core/coin_group_flush.rs
++++ b/src/core/coin_group_flush.rs
+@@ -122,7 +122,7 @@
+                 // Валюта самой выручки: часть с обменом подписана уже получаемой.
+                 cur: others[0].way.cur().or_else(|| part.and_then(|p| p.cur())).map(str::to_string),
+             });
+-            x.booked = booked;
++            let _ = booked;
+         }
+     }
+     if let Some(p) = part {

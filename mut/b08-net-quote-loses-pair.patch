@@ -1,0 +1,11 @@
+--- a/src/core/ride_trail.rs
++++ b/src/core/ride_trail.rs
+@@ -130,7 +130,7 @@
+ /// Ошибки: текст — данные не новее продажи (или не доказуемо новее).
+ pub fn check(core: &Core, coin: &CoinKey, v: &VenueId, q: &Quote) -> Result<(), String> {
+     // Котировка в валюте сети помнит свою пару в `raw`.
+-    let key = (coin.clone(), v.clone(), pair(q.raw.as_ref().map_or(&q.cash, |r| &r.cash)));
++    let key = (coin.clone(), v.clone(), pair(&q.cash));
+     let Some(t) = lk(&core.inner.trail).get(&key).cloned() else {
+         return Ok(());
+     };

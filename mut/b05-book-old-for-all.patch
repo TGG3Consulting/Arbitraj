@@ -1,0 +1,11 @@
+--- a/src/core/ride_quote.rs
++++ b/src/core/ride_quote.rs
+@@ -181,7 +181,7 @@
+     }
+     let kind = super::trade_ops::kind(core, &d.buy_on)?;
+     let deals = lk(&core.inner.deals);
+-    for r in rides.iter().filter(|r| r.buy_on == d.buy_on && super::coin_ride::same_pair(&r.buy_cash, &d.buy_cash)) {
++    for r in rides.iter().filter(|r| r.buy_on == d.buy_on && super::coin_ride::same_pair(&r.buy_cash, &r.buy_cash)) {
+         let Some(b) = deals.get(&r.deal_id).and_then(|x| x.buy.as_ref()) else {
+             continue;
+         };

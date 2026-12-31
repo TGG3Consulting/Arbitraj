@@ -1,0 +1,11 @@
+--- a/src/core/cash_route_final.rs
++++ b/src/core/cash_route_final.rs
+@@ -62,7 +62,7 @@
+     let work = super::costs::evaluate_observed(cx, qty, &src, None, capture);
+     let mut plan = super::cash_route_sale::homed(crate::gateway::quote_stage::final_scope(work).await?);
+     if let (Some((i, shared)), Some((worst, _))) = (src.route.get(), src.worst.get()) {
+-        super::cash_route::attach(cx, &mut plan, Route { shared: *shared, ..routes[*i].clone() }, *worst);
++        super::cash_route::attach(cx, &mut plan, Route { shared: *shared && routes.is_empty(), ..routes[*i].clone() }, *worst);
+     }
+     Ok(plan)
+ }

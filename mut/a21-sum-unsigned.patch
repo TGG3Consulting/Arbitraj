@@ -1,0 +1,11 @@
+--- a/src/core/coin_group_flush.rs
++++ b/src/core/coin_group_flush.rs
+@@ -120,7 +120,7 @@
+                 others: others.iter().filter_map(|p| p.result).sum(),
+                 usdt: others.iter().map(|p| p.amount).sum(),
+                 // Валюта самой выручки: часть с обменом подписана уже получаемой.
+-                cur: others[0].way.cur().or_else(|| part.and_then(|p| p.cur())).map(str::to_string),
++                cur: None,
+             });
+             x.booked = booked;
+         }

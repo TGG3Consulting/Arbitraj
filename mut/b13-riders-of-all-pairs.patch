@@ -1,0 +1,11 @@
+--- a/src/core/ride_settled.rs
++++ b/src/core/ride_settled.rs
+@@ -90,7 +90,7 @@
+ fn riders(core: &Core, d: &Direction) -> String {
+     let ids: Vec<String> = super::coin_ride::of_coin(core, &CoinKey::of(&d.asset))
+         .into_iter()
+-        .filter(|r| r.sell_on == d.sell_on && super::coin_ride::same_pair(&r.sell_cash, &d.sell_cash))
++        .filter(|r| r.sell_on == d.sell_on && super::coin_ride::same_pair(&r.sell_cash, &r.sell_cash))
+         .map(|r| r.deal_id)
+         .collect();
+     if ids.is_empty() {

@@ -1,0 +1,11 @@
+--- a/src/core/ride_settled.rs
++++ b/src/core/ride_settled.rs
+@@ -31,7 +31,7 @@
+ /// Принимает: ядро, направление. Возвращает: счётчик итогов продаж (сравнить после котировки — after). Ошибки: текст
+ /// причины (ордер в полёте или исход неизвестен).
+ pub fn before(core: &Core, d: &Direction) -> Result<u64, String> {
+-    let seq = super::sale_marks::sales_in(core, &d.sell_on, &d.asset, Some(&d.sell_cash));
++    let seq = super::sale_marks::sales_in(core, &d.sell_on, &d.asset, None);
+     in_flight(core, d)?;
+     Ok(seq)
+ }

@@ -1,0 +1,11 @@
+--- a/src/core/deal_text.rs
++++ b/src/core/deal_text.rs
+@@ -158,7 +158,7 @@
+     }
+     let rows = [(cost - swaps - others, "вывод: комиссия, газ и разница курсов бирж"), (swaps, "обмен валют"), (others, "курсы других сделок группы")];
+     let rows: Vec<String> = rows.into_iter().filter(|(x, _)| !x.is_zero()).map(|(x, what)| format!("{what} {}", h::signed_usd(-x))).collect();
+-    format!("{} ({}) — в факте", h::signed_usd(-cost), rows.join(", "))
++    format!("−{} ({}) — в факте", h::usd(cost), rows.join(", "))
+ }
+ 
+ /// Факт закрытой сделки: итог из учёта, иначе выручка − вложено − затраты. Принимает: сделку. Ошибок нет.

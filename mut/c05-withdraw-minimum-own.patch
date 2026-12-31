@@ -1,0 +1,11 @@
+--- a/src/core/cash_route_cost.rs
++++ b/src/core/cash_route_cost.rs
+@@ -260,7 +260,7 @@
+         let k = p.k(from, &r.asset.ticker)?;
+         let fee = if shared { shared_fee(i, p.sum, apart)? } else { super::costs_withdraw::cex_return_fee(i, p.sum)?.amount };
+         // Деньги группы уходят вместе: минимум вывода — на её сумме, а выше наибольшего она уйдёт кусками.
+-        if shared && let Err(e @ Fail::TooSmall(_)) = super::costs_withdraw::cex_return_fee(i, p.ahead + p.low) {
++        if shared && let Err(e @ Fail::TooSmall(_)) = super::costs_withdraw::cex_return_fee(i, p.low) {
+             return Err(e);
+         }
+         p.ahead -= i.fee_for(p.ahead).unwrap_or_default().min(p.ahead);

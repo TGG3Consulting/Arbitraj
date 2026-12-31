@@ -1,0 +1,11 @@
+--- a/src/core/coin_ride.rs
++++ b/src/core/coin_ride.rs
+@@ -140,7 +140,7 @@
+ /// Идущая сделка того же направления (та же площадка покупки и та же площадка продажи). Решение 770: и те же пары — другая пара начинает свою группу: свой
+ /// возврат и своя фиксированная часть. Ошибок нет.
+ fn same_dir(r: &Ride, d: &Direction) -> bool {
+-    r.buy_on == d.buy_on && r.sell_on == d.sell_on && same_pair(&r.buy_cash, &d.buy_cash) && same_pair(&r.sell_cash, &d.sell_cash)
++    r.buy_on == d.buy_on && r.sell_on == d.sell_on && same_pair(&r.buy_cash, &d.buy_cash) && same_pair(&r.sell_cash, &r.sell_cash)
+ }
+ 
+ /// Что делает: решение 770 — одна ли это пара площадки, то есть один стакан. Монета сети (Token) бывает только у продажи на DEX: пулы там общие, и пара у

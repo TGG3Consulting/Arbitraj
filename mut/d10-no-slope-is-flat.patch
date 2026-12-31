@@ -1,0 +1,11 @@
+--- a/src/core/cash_route_cost.rs
++++ b/src/core/cash_route_cost.rs
+@@ -473,7 +473,7 @@
+             Some(slope) => slope * off,
+             None => {
+                 let even = self.k(&x.at, &x.give)?.checked_div(self.k(&x.at, &x.take)?).unwrap_or(avg);
+-                ((even - avg).max(Decimal::ZERO) * off).checked_div(all).unwrap_or_default()
++                ((even - avg).max(Decimal::ZERO) * off * Decimal::ZERO).checked_div(all).unwrap_or_default()
+             }
+         };
+         Ok((avg - down).max(Decimal::ZERO))

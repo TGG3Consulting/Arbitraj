@@ -1,0 +1,11 @@
+--- a/src/core/coin_group_flush.rs
++++ b/src/core/coin_group_flush.rs
+@@ -150,7 +150,7 @@
+         let deals = lk(&core.inner.deals);
+         others.iter().map(|p| value(deals.get(&p.deal)?, p.amount)).sum::<Option<Decimal>>()?
+     };
+-    (value(lead, others.iter().map(|p| p.amount).sum())? != theirs).then_some(theirs)
++    (value(lead, others.iter().map(|p| p.amount).sum())? != theirs || !theirs.is_zero()).then_some(theirs)
+ }
+ 
+ /// Что делает: общий возврат группы. Решение 770: разные валюты и разные маршруты одной суммой не вернуть — на каждый путь (coin_group.rs Way) свой возврат: свой носитель,

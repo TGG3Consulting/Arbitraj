@@ -1,0 +1,11 @@
+--- a/src/core/sale_marks.rs
++++ b/src/core/sale_marks.rs
+@@ -131,7 +131,7 @@
+                 x.sales += 1;
+             }
+         };
+-        edit(m, &self.v, &self.key, &self.cash, dec);
++        edit(m, &self.v, &self.key, &Cash::Base, dec);
+         m.orders_live.fetch_sub(1, Ordering::AcqRel);
+         m.done.notify_waiters();
+     }

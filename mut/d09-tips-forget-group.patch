@@ -1,0 +1,11 @@
+--- a/src/core/tip_reprice_source.rs
++++ b/src/core/tip_reprice_source.rs
+@@ -38,7 +38,7 @@
+ pub(super) fn shared_return(core: &Core, cx: &DirCtx, calc: &super::costs::Calc, plan: &PlanCosts) -> bool {
+     // Решение 770: у плана с маршрутом это записано в нём самом.
+     if let Some(route) = calc.cash.as_ref().and_then(|c| c.route.as_ref()) {
+-        return route.shared;
++        return route.shared && route.net.is_empty();
+     }
+     let Some(info) = &cx.usdt_b else {
+         return false;

@@ -1,0 +1,11 @@
+--- a/src/core/coin_group.rs
++++ b/src/core/coin_group.rs
+@@ -204,7 +204,7 @@
+     let going = |id: &String| !pool.is_some_and(|x| x.closing.contains(id));
+     for r in rides.get(key).into_iter().flatten().filter(|r| r.group.as_deref() == Some(g) && going(&r.deal_id)) {
+         let Some(x) = deals.get(&r.deal_id) else { continue };
+-        let on_path = matches!(x.step, Step::Transfer | Step::Selling | Step::Closed) && !x.group.as_ref().is_some_and(|y| y.left);
++        let on_path = matches!(x.step, Step::Transfer | Step::Selling | Step::Closed) && x.group.is_some();
+         let Some(cash) = x.cash.as_ref().filter(|c| on_path && c.goes != Some(Goes::Off)) else { continue };
+         let sum = x.plan.get("proceeds").and_then(|p| p.as_str()?.parse().ok()).unwrap_or_default();
+         all.push((cash.back.clone(), sum));

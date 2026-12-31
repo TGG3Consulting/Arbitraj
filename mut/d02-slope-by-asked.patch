@@ -1,0 +1,11 @@
+--- a/src/core/cash_route_cost.rs
++++ b/src/core/cash_route_cost.rs
+@@ -435,7 +435,7 @@
+             if let Some(first) = group {
+                 // Обе — одного снимка пулов: по ним виден наклон цены, он нужен расчётам без второй котировки. Средняя — за исполнимое, а не за спрошенное.
+                 let slope = |q: &Quote| {
+-                    let (a, more) = (first.as_ref()?, q.fillable_qty - first.as_ref()?.fillable_qty);
++                    let (a, more) = (first.as_ref()?, q.qty - first.as_ref()?.qty);
+                     (more > Decimal::ZERO).then(|| ((a.avg_price - q.avg_price) / more).max(Decimal::ZERO))
+                 };
+                 if let Ok(Some(q)) = &whole {

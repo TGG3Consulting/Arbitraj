@@ -1,0 +1,11 @@
+--- a/src/core/coin_group_flush.rs
++++ b/src/core/coin_group_flush.rs
+@@ -159,7 +159,7 @@
+     let split = parts.iter().any(|p| p.way != parts[0].way);
+     let mut left = parts;
+     while let Some(way) = left.first().map(|p| p.way.clone()) {
+-        let (mine, rest): (Vec<Part>, Vec<Part>) = left.into_iter().partition(|p| p.way == way);
++        let (mine, rest): (Vec<Part>, Vec<Part>) = left.into_iter().partition(|p| p.way == way || !g.is_empty());
+         left = rest;
+         Box::pin(one(core, g, mine, (was, split))).await;
+     }

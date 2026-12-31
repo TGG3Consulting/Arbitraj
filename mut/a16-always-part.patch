@@ -1,0 +1,11 @@
+--- a/src/core/coin_group_flush.rs
++++ b/src/core/coin_group_flush.rs
+@@ -156,7 +156,7 @@
+ /// Что делает: общий возврат группы. Решение 770: разные валюты и разные маршруты одной суммой не вернуть — на каждый путь (coin_group.rs Way) свой возврат: свой носитель,
+ /// вывод, комиссия и куски. Без списка валют путь один. Принимает: ядро, группу, части, был ли flush раньше. Ошибок нет.
+ pub(super) async fn flush(core: &Core, g: &str, parts: Vec<Part>, was: bool) {
+-    let split = parts.iter().any(|p| p.way != parts[0].way);
++    let split = parts.len() > 1;
+     let mut left = parts;
+     while let Some(way) = left.first().map(|p| p.way.clone()) {
+         let (mine, rest): (Vec<Part>, Vec<Part>) = left.into_iter().partition(|p| p.way == way);

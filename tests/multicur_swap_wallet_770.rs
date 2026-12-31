@@ -944,6 +944,54 @@ fn deal_comes_between_approve_and_swap() {
     });
 }
 
+/// Кошелёк заняли, пока база писала ID обмена: сделка в покупке или чужая транзакция. Транзакции нет, шаг снова свободен и причина названа, ожидаемого резерв не держит;
+/// кошелёк освободился — обмен идёт с новым ID, записанный не повторяется.
+#[test]
+fn wallet_taken_while_the_id_is_written() {
+    big(async {
+        for by_deal in [true, false] {
+            let t = Desk::new(&format!("770-wallet-late-{by_deal}"), ETHEREUM).await;
+            let queue = |state: WalletQueueState| {
+                let q = WalletQueue { venue: v(t.w.id), account: Some(DexAccountId("w".into())), state, nonce_taken: None, note: None, overdue: false, stall: None, resolved: None };
+                t.core.inner.market.write().unwrap().apply(MarketEvent::WalletQueue(q));
+            };
+            keep(&t.core, &[t.sold(ready())]).await;
+            // Писатель базы стоит на чужой записи: запись ID ждёт за ней.
+            let (open, wait) = std::sync::mpsc::channel::<()>();
+            let db = t.core.inner.deps.db.clone();
+            let held_up = tokio::spawn(async move { db.ledger().write(move |_| { let _ = wait.recv(); Ok(()) }).await });
+            cash_swap::start(&t.core, "a1", &t.spot());
+            until("ID пишется", &t.core, || matches!(t.step(), Swap::Sent { .. })).await;
+            let Swap::Sent { req, .. } = t.step() else { panic!("{:?}", t.back()) };
+            let mut y = deal("b2", way(Some(t.bot.chain()), "mexc", t.w.id), vec![]);
+            y.step = Step::Buying;
+            if by_deal {
+                t.core.inner.deals.lock().unwrap().insert(y.id.clone(), y.clone());
+            } else {
+                queue(WalletQueueState::Busy { nonce: 1, hash: Default::default(), since: chrono::Utc::now() });
+            }
+            assert_eq!(t.w.sent(), 0, "база ещё не ответила");
+            open.send(()).unwrap();
+            held_up.await.unwrap().unwrap();
+            let why = if by_deal { "занят сделкой" } else { "другой транзакцией" };
+            until("уступил", &t.core, || matches!(t.step(), Swap::Ready { why: Some(w) } if w.contains(why))).await;
+            a_while().await;
+            assert_eq!(t.w.sent(), 0, "{why}");
+            let holds = |cur: &str| held(&t.core, &v(t.w.id), None, cur).amount;
+            assert_eq!((holds(t.w.cur), holds(t.bot.cash)), (d("100"), d("0")), "{why}: ожидаемого больше нет");
+            y.step = Step::Closed;
+            if by_deal {
+                keep(&t.core, &[y]).await;
+            } else {
+                queue(WalletQueueState::Free);
+            }
+            t.over().await;
+            let ids: Vec<String> = t.w.st().sent.iter().map(|r| r.deal_id.clone()).collect();
+            assert!(ids.len() == 1 && ids[0] != req.deal_id, "{ids:?} после {}", req.deal_id);
+        }
+    });
+}
+
 /// Очередь кошелька занята или стоит — обмен ждёт.
 #[test]
 fn queue_of_the_wallet_is_respected() {

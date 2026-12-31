@@ -432,16 +432,19 @@ impl Purse<'_> {
             };
             let group = async { if alone { Some(view.price_own(off).await.ok()) } else { None } };
             let (whole, group) = tokio::join!(whole, group);
-            let whole = whole?;
-            // Обе — одного снимка пулов: по ним виден наклон цены, он нужен расчётам без второй котировки.
-            if let (Some(q), Some(Some(first))) = (&whole, &group)
-                && let Some(slope) = (first.avg_price - q.avg_price).checked_div(q.qty - first.qty)
-            {
-                self.core.inner.cash_rates.sloped(&x.at, &x.give, slope.max(Decimal::ZERO));
+            if let Some(first) = group {
+                // Обе — одного снимка пулов: по ним виден наклон цены, он нужен расчётам без второй котировки. Средняя — за исполнимое, а не за спрошенное.
+                let slope = |q: &Quote| {
+                    let (a, more) = (first.as_ref()?, q.fillable_qty - first.as_ref()?.fillable_qty);
+                    (more > Decimal::ZERO).then(|| ((a.avg_price - q.avg_price) / more).max(Decimal::ZERO))
+                };
+                if let Ok(Some(q)) = &whole {
+                    self.core.inner.cash_rates.sloped(&x.at, &x.give, slope(q));
+                }
+                // Не ответили — тоже ответ: второй раз не спрашиваем, даже если не вышла котировка всего объёма.
+                before.insert(asset.ticker.clone(), first);
             }
-            whole.into_iter().for_each(|q| drop(seen.insert(asset.ticker.clone(), q)));
-            // Не ответили — тоже ответ: второй раз не спрашиваем.
-            group.into_iter().for_each(|q| drop(before.insert(asset.ticker.clone(), q)));
+            whole?.into_iter().for_each(|q| drop(seen.insert(asset.ticker.clone(), q)));
         }
         let q = &seen[&asset.ticker];
         deep(x, q, all)?;
@@ -463,7 +466,8 @@ impl Purse<'_> {
 
     /// Наша цена обмена на кошельке после денег группы `off`, когда отдельной котировки на них нет: `avg` — средняя на весь объём `all`. Цена падает с объёмом ровно — тогда на
     /// отрезке после `off` она ниже средней на наклон × `off`. Наклон измерил подбор; сдвинулась вся цена или изменились деньги группы — он тот же. Не измерен — вся
-    /// разница средней с курсами валют считается падением от объёма: постоянная её часть (комиссия пула) ложится на нас лишней долей `off / all`. Ошибки: Stop — нет K.
+    /// разница средней с курсами валют считается падением от объёма: постоянная её часть (комиссия пула) ложится на нас лишней долей `off / all`; если же пул даёт больше курса, на ту же
+    /// долю этого излишка цена выше настоящей. Ошибки: Stop — нет K.
     fn after(&self, x: &Swap, avg: Decimal, off: Decimal, all: Decimal) -> Result<Decimal, Fail> {
         let down = match self.core.inner.cash_rates.slope(&x.at, &x.give) {
             Some(slope) => slope * off,

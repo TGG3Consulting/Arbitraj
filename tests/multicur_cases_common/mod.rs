@@ -112,6 +112,10 @@ struct Shelf {
     bend: Mutex<Decimal>,
     /// На этот объём (до копеек) кошелёк обмен не считает.
     mute: Mutex<Option<Decimal>>,
+    /// Больше этого кошелёк не обменяет: ответ — на сколько хватает.
+    thin: Mutex<Option<Decimal>>,
+    /// Сверх этого объёма каждая единица на кошельке дешевле на столько.
+    cliff: Mutex<Option<(Decimal, Decimal)>>,
     /// Объёмы обмена на кошельке, о которых спросили.
     sized: Mutex<Vec<Decimal>>,
     /// После первого ответа окончательному расчёту цена этой пары станет такой.
@@ -202,7 +206,9 @@ impl Shop {
             if self.shelf.mute.lock().unwrap().is_some_and(|x| x == qty.round_dp(2)) {
                 return Err(GatewayError::new(ErrorCode::NoRoute, Some(self.id()), "стенд: ответа нет"));
             }
-            price - *self.shelf.slope.lock().unwrap() * qty
+            let done = self.shelf.thin.lock().unwrap().map_or(qty, |x| x.min(qty));
+            let deep = self.shelf.cliff.lock().unwrap().map_or(Decimal::ZERO, |(from, step)| (done - from).max(Decimal::ZERO) * step / done);
+            price - *self.shelf.slope.lock().unwrap() * done - deep
         } else if !self.dex && !coin {
             let bend = *self.shelf.bend.lock().unwrap() * qty;
             if side == Side::Buy { price + bend } else { price - bend }
@@ -222,7 +228,9 @@ impl Shop {
                 Some(Fee::Coin(t, price)) => Cost::new(CostKind::TradeFee, paid * d("0.0005") / d(price), *t, false),
             }
         };
-        let depth = self.shelf.depth.lock().unwrap().filter(|_| coin && side == Side::Buy).unwrap_or(Decimal::from(DEEP));
+        let thin = *self.shelf.thin.lock().unwrap();
+        let depth = if self.dex && !coin { thin } else { self.shelf.depth.lock().unwrap().filter(|_| coin && side == Side::Buy) };
+        let depth = depth.unwrap_or(Decimal::from(DEEP));
         Ok(Quote {
             venue: self.id(), asset: on.asset().clone(), side, qty, fillable_qty: qty.min(depth), avg_price: price, costs: vec![cost],
             route: None, signal_route: None, pick: None, at: chrono::Utc::now(), cash: on.cash().clone(), raw: None,
@@ -470,6 +478,16 @@ impl Desk {
     /// На объём `qty` (до копеек) кошелёк обмен не считает.
     pub fn mute(&self, qty: Decimal) {
         *self.shelf.mute.lock().unwrap() = Some(qty.round_dp(2));
+    }
+
+    /// Больше `max` кошелёк валюту не обменяет: отвечает, на сколько хватает.
+    pub fn thin(&self, max: &str) {
+        *self.shelf.thin.lock().unwrap() = Some(d(max));
+    }
+
+    /// Сверх `from` каждая единица обмена на кошельке дешевле на `step`.
+    pub fn cliff(&self, from: &str, step: &str) {
+        *self.shelf.cliff.lock().unwrap() = Some((d(from), d(step)));
     }
 
     /// Цена пар обмена бирж хуже на `step` за каждую единицу объёма.

@@ -8,7 +8,9 @@ src/core/cash_return_parts.rs | money | 2 | 0 | сырое: выручка по 
 src/core/cash_return_parts.rs | sold_at | 1 | 0 | сырое: сделка без снимка валют: сколько денег лежит на бирже, валюта одна
 src/core/cash_return_state/rounds.rs | next | 0 | 1 | не сумма: затраты кругов поиска вывода, не сделки
 src/core/cash_route_cost.rs | on_pair | 4 | 0 | сырое: сумма обмена в валюте пары; в D её переводит Purse.k
-src/core/cash_route_cost.rs | on_wallet | 1 | 0 | сырое: получено на кошельке в валюте сети; отданное — через Purse.k
+src/core/cash_route_cost.rs | filled | 2 | 0 | сырое: ордер обмена в валюте пары; в D его переводит Purse.k
+src/core/cash_route_cost.rs | spent | 1 | 0 | сырое: сколько отдаст ордер обмена, в отдаваемой валюте; в D её переводит Purse.k
+src/core/cash_route_cost.rs | on_wallet | 6 | 0 | сырое: получено на кошельке в валюте сети; отданное — через Purse.k
 src/core/cash_route_sale.rs | net | 1 | 0 | котировка: выбор валюты продажи на DEX, цена — через K у двери (quote_in)
 src/core/cash_swap/send.rs | lot | 1 | 0 | котировка: ставка комиссии ордера обмена, сумма в валюте пары
 src/core/cash_swap/wallet.rs | order | 2 | 0 | котировка: обмен на кошельке, цена в валюте сети

@@ -88,7 +88,7 @@ fn of(all: &[Cost], kind: CostKind) -> Decimal {
 }
 
 fn total(all: &[Cost]) -> Decimal {
-    all.iter().map(|c| c.amount).sum::<Decimal>().round_dp(8)
+    all.iter().map(|c| c.amount).sum()
 }
 
 /// Обмен докупки — разность стоимости «группа с ней − группа без неё» по тому же стакану, а не цена её суммы с начала стакана; фиксированная комиссия вывода у группы одна.
@@ -101,11 +101,14 @@ fn top_up_plan_has_swap_price() {
         let (group, both, alone) = (costs(&t, &way, had).await.unwrap(), costs(&t, &way, had + own).await.unwrap(), costs(&t, &way, own).await.unwrap());
         riding(&t, &first).await;
         let got = costs(&t, &way, own).await.unwrap();
-        assert_eq!(total(&got), total(&both) - total(&group), "{got:?}");
+        assert_eq!(total(&got).round_dp(8), (total(&both) - total(&group)).round_dp(8), "{got:?}");
         assert!(of(&got, CostKind::SwapCex) > of(&alone, CostKind::SwapCex), "после денег группы стакан хуже");
-        // Доля комиссии — на свою сумму; 0,30 USDC первой сделки — не наши.
+        // 0,30 USDC вывода первой сделки — не наши. Доля 0,0001 — на свои USDC, а их у докупки меньше: стакан после денег группы хуже. 700 USDT купили бы одни по 1 + 0,0000001 × 700,
+        // после G — по 1 + 0,0000001 × (2G + 700): USDC меньше на 700 × 2G × 0,0000001.
         let k = d("0.9990");
-        assert_eq!(of(&got, CostKind::WithdrawFee).round_dp(6), (of(&alone, CostKind::WithdrawFee) - d("0.30") * k).round_dp(6));
+        let fewer = d("700") * d("2") * had * d("0.0000001");
+        let need = of(&alone, CostKind::WithdrawFee) - d("0.30") * k - fewer * d("0.0001") * k;
+        assert!((of(&got, CostKind::WithdrawFee) - need).abs() < d("0.000002"), "шаг ордера 0,01 USDC × 0,0001: {got:?}, {need}");
         // План докупки берёт эту же цену и тот же маршрут.
         let plan = planned(&t, &way).await;
         assert_eq!(plan.cash.as_ref().unwrap().route.as_deref().map(told), first.cash.as_ref().unwrap().route.as_deref().map(told));
@@ -237,7 +240,7 @@ fn waiting_money_counts_too() {
                 coin_ride::board(&t.core, &way, "b1", Some("a1".into()));
                 coin_ride::release(&t.core, &CoinKey::of(&way.asset), Some("a1"));
             }
-            assert_eq!(total(&costs(&t, &way, d("700")).await.unwrap()), total(&both) - total(&group), "{released}");
+            assert_eq!(total(&costs(&t, &way, d("700")).await.unwrap()).round_dp(8), (total(&both) - total(&group)).round_dp(8), "{released}");
         }
     });
 }
@@ -343,5 +346,110 @@ fn tip_reprice_knows_the_top_up() {
         assert!((got - other - need).abs() < d("0.01"), "{got} − {other}, а не {need}");
         assert_eq!(profit(&alone, "0.003").await, None, "одна — меньше минимума вывода");
         assert!(profit(&plan, "0.003").await.is_some());
+    });
+}
+
+/// Кошелёк отвечает на верхний объём подбора не полностью: наклон — по исполнимому. Быстрый пересчёт платит настоящую цену после денег группы.
+#[test]
+fn thin_pools_do_not_flatten_the_slope() {
+    big(async {
+        let (t, way) = wallet("gp-thin").await;
+        let first = planned(&t, &way).await;
+        riding(&t, &first).await;
+        // Верх подбора — около 6000, глубины — 2200: на группу и докупку хватает.
+        t.thin("2200");
+        let plan = planned(&t, &way).await;
+        let Verdict::Accept(fast) = replan_sized(&t.core, &way, None, Some(&mut Want::new(plan.qty))).await else { panic!("пересчёт отказал") };
+        let k = d("0.9990");
+        let (group, own) = (first.proceeds / k - d("0.30"), fast.sell_qty * fast.sell_avg / k * d("0.999"));
+        for (what, p) in [("план", &plan), ("пересчёт", &fast)] {
+            let (swap, need) = (cost(p, CostKind::SwapDex), lost("0.9988", group, own));
+            assert!((swap - need).abs() < d("0.01"), "{what}: {swap} и {need}");
+        }
+    });
+}
+
+/// Цена падает не ровно, а уступом: сверх 1500 USDC единица дешевле на 0,001. Группа (около 1015) до уступа не доходит, докупка — доходит. Наклон, снятый до верха подбора, уступ сглаживает:
+/// недосчёт — не больше пятой части потери докупки, и это в разы меньше, чем по средней цене.
+#[test]
+fn uneven_curve_error_is_bounded() {
+    big(async {
+        let (t, way) = wallet("gp-cliff").await;
+        t.slope("0");
+        t.cliff("1500", "0.001");
+        let first = planned(&t, &way).await;
+        riding(&t, &first).await;
+        let plan = planned(&t, &way).await;
+        let k = d("0.9990");
+        let (group, own) = (first.proceeds / k - d("0.30"), plan.sell_qty * plan.sell_avg / k * d("0.999"));
+        let over = group + own - d("1500");
+        assert!(group < d("1500") && over > d("0"));
+        // Настоящая: 0,0002 с единицы — разница с курсом, 0,001 — с каждой единицы за уступом. По средней за уступ платила бы лишь доля own / (group + own).
+        let (real, flat) = (own * d("0.0002") + over * d("0.001"), own * d("0.0002") + over * d("0.001") * own / (group + own));
+        let swap = cost(&plan, CostKind::SwapDex);
+        assert!(swap <= real + d("0.01") && swap >= real * d("0.8"), "{swap}: настоящая {real}");
+        assert!(real - swap < (real - flat) / d("2"), "{swap}: по средней {flat}");
+    });
+}
+
+/// Котировка денег группы не вышла, а наклон остался от прежнего замера, когда пулы были мельче: он выбрасывается.
+#[test]
+fn old_slope_is_dropped_when_the_group_is_silent() {
+    big(async {
+        let (t, way) = wallet("gp-old").await;
+        let first = planned(&t, &way).await;
+        riding(&t, &first).await;
+        let k = d("0.9990");
+        let group = first.proceeds / k - d("0.30");
+        t.slope("0.0000015");
+        planned(&t, &way).await;
+        t.slope("0.000001");
+        t.mute(group);
+        let plan = planned(&t, &way).await;
+        let own = plan.sell_qty * plan.sell_avg / k * d("0.999");
+        let (swap, need) = (cost(&plan, CostKind::SwapDex), lost("0.9988", group, own));
+        let extra = d("0.0002") * own * group / (group + own);
+        assert!(swap > need && swap < need + extra + d("0.01"), "{swap}: {need} и лишнее {extra}");
+    });
+}
+
+/// Весь объём кошелёк не меняет, а деньги группы — меняет: её ответ не теряется, и следующие точки подбора его не просят.
+#[test]
+fn answer_of_the_group_survives_a_refusal() {
+    big(async {
+        let (t, way) = wallet("gp-wall").await;
+        let first = planned(&t, &way).await;
+        riding(&t, &first).await;
+        let group = first.proceeds / d("0.9990") - d("0.30");
+        t.wall("1100");
+        t.sized();
+        let _ = decide(&t.core, &way, &Mode::Live).await;
+        assert_eq!(t.sized().iter().filter(|q| q.round_dp(2) == group.round_dp(2)).count(), 1);
+    });
+}
+
+/// Сколько времени добавляет докупке цена после денег группы: тот же возврат без группы и с ней. Числа — в журнал.
+#[test]
+fn time_of_the_new_steps() {
+    big(async {
+        for wallet_ in [false, true] {
+            let (t, way) = if wallet_ { wallet("gp-time-w").await } else { exchanges("gp-time-x").await };
+            let first = planned(&t, &way).await;
+            let live = Live { core: &t.core, src: None };
+            let spent = async || {
+                let mut all = vec![];
+                for _ in 0..200 {
+                    let cx = t.cx(&way);
+                    let at = std::time::Instant::now();
+                    live.ret(&cx, d("700")).await.unwrap();
+                    all.push(at.elapsed());
+                }
+                all.sort();
+                all[100]
+            };
+            let alone = spent().await;
+            riding(&t, &first).await;
+            println!("@@ возврат, обмен на {}: отдельная сделка {alone:?}, докупка {:?}", if wallet_ { "кошельке" } else { "биржах" }, spent().await);
+        }
     });
 }

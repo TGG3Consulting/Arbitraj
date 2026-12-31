@@ -53,6 +53,8 @@ pub struct State {
     pub moved: usize,
     /// До какого времени биржи закрыли вывод сами.
     pub shut: Option<std::time::Instant>,
+    /// Сколько удерживает вывод: зачислено меньше на столько.
+    pub fee: Decimal,
     /// Чьи зачисления уже названы.
     pub came: HashSet<String>,
     /// Зачисления не видно.
@@ -169,7 +171,9 @@ impl Venue for Till {
         let n = format!("w{}", tx.trim_start_matches("0x").trim_start_matches('0'));
         let r = s.taken.get(&n).filter(|_| !s.hidden).cloned().ok_or_else(|| self.no(ErrorCode::BadResponse, "прихода нет"))?;
         assert_eq!(a.contract, r.asset.contract, "ждём ту же валюту, что ушла");
-        Ok(self.moved(&n, &r, TransferStatus::Credited))
+        let mut t = self.moved(&n, &r, TransferStatus::Credited);
+        t.amount -= s.fee;
+        Ok(t)
     }
     async fn deposit_address(&self, _: &Asset, _: &str) -> GatewayResult<String> { Ok("0x1111111111111111111111111111111111111111".into()) }
     async fn balance(&self, id: &str) -> GatewayResult<Option<Balance>> {

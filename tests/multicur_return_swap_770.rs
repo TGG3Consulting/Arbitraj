@@ -348,19 +348,20 @@ fn arrived_money_is_swapped_at_home() {
         let (core, mexc, bingx, tills) = both("770-rs-after").await;
         mexc.put("USDC", "100");
         bingx.act(&[Act::Hang]);
+        tills.st().fee = d("1");
         let mut x = sold(&core, "a1", &[("mexc", "USDC", "100")]).await;
         swapped_at_home(&core, &mut x);
         close(&core, x).await;
         until("ордер", &core, || bingx.sent().len() == 1).await;
         let c = state(&core, "a1", "mexc").swap().unwrap();
-        assert_eq!((c.at.0.as_str(), c.after, c.amount), ("bingx", true, d("100")));
-        assert_eq!((held(&core, &v("bingx"), None, "USDC").amount, held(&core, &v("mexc"), None, "USDC").amount), (d("100"), d("0")));
+        assert_eq!((c.at.0.as_str(), c.after, c.amount), ("bingx", true, d("99")));
+        assert_eq!((held(&core, &v("bingx"), None, "USDC").amount, held(&core, &v("mexc"), None, "USDC").amount), (d("99"), d("0")));
         assert!(of(&core, "a1").usdt_accepted.is_empty(), "вывод закончен");
         bingx.open();
         until("вернулась", &core, || back(&core, "a1", "mexc")).await;
         let UsdtReturn::Done { cur, credited, swaps, cost, .. } = state(&core, "a1", "mexc") else { unreachable!() };
-        // K(USDC) стенда — 0,5: отдано 50, получено 99,99.
-        assert_eq!((cur.as_deref(), credited, swaps.len(), cost), (Some("USDT"), d("99.99"), 1, Some(d("-49.99"))));
+        // K(USDC) стенда — 0,5: перевод стоил 0,5, обмен отдал 49,5 и получил 98,9901.
+        assert_eq!((cur.as_deref(), credited, swaps.len(), cost), (Some("USDT"), d("98.9901"), 1, Some(d("-48.9901"))));
         assert_eq!((mexc.sent().len(), tills.sent().len(), tills.sent()[0].1.as_str()), (0, 1, "USDC"));
         assert!(of(&core, "a1").cash.unwrap().steps.is_empty());
     });

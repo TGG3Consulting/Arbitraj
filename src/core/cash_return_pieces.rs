@@ -243,6 +243,7 @@ pub(super) fn start_manual(
         tag: tag.to_string(),
         coin: net.cloned(),
         cur,
+        swap: false,
     }
     .start(core);
     true

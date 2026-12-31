@@ -1,0 +1,178 @@
+//! Файл: core/cash_return_way.rs
+//! Что делает: решение 770, П6.4 — как едет часть выручки: по снимку сделки (Deal.cash), а не по нынешним настройкам.
+//! - choose — при закрытии: план (Back) — если деньги лежат там и в той валюте, как в нём; деньги не в валюте сети или не на площадке плана (после перегона) — как есть, если
+//!   площадка покупки держит эту валюту и принимает её по сети сделки, иначе самый дешёвый маршрут cash_route.rs find от места, где они лежат. Продано на площадке покупки в
+//!   другой валюте — обмен на месте. Маршрута нет — «не вернулись» с причиной.
+//! - recheck — перед первым ордером обмена: вывод валюты плана закрыт, а денег ещё не меняли — маршрут ищется заново и меняется одной записью. Начатый обмен маршрут не
+//!   меняет. Годного нет — обмен ждёт справочник.
+//!
+//! find выбирает под тем же замком до П7.5 (cash_route.rs LOCKED).
+//! Кто вызывает: cash_return_deal.rs (choose), cash_swap/run.rs (recheck). От чего зависит: cash_route.rs, cash_route_cost.rs, cash_return.rs, cash_return_drift.rs, net_ready.rs.
+//! Настройки: через cash_route.rs.
+
+use rust_decimal::Decimal;
+
+use crate::core::types::{Direction, VenueId};
+use crate::notify::human as h;
+
+use super::cash_return_parts::{self as parts, Spot};
+use super::cash_return_state::{Change, UsdtReturn};
+use super::deal::Deal;
+use super::deal_cash::{Back, Goes, PartWay};
+use super::engine::{Core, lk};
+
+/// Как едет часть.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Way {
+    /// Сначала обмен на месте в эту валюту; None — уходит как есть.
+    pub take: Option<String>,
+    /// Маршрут не из плана: записать его за частью.
+    pub new: Option<Back>,
+    /// Его затраты в валюте сети; None — не посчитаны или маршрут из плана.
+    pub cost: Option<Decimal>,
+}
+
+impl Way {
+    fn straight() -> Way {
+        Way { take: None, new: None, cost: None }
+    }
+
+    /// Словами: «обмен USDC → USDT на MEXC, вывод USDT». Ошибок нет.
+    fn words(&self, at: &VenueId, cur: &str) -> String {
+        let out = self.new.as_ref().map_or(cur, |b| b.cur.as_str());
+        match &self.take {
+            Some(take) => format!("обмен {cur} → {take} на {}, вывод {out}", h::venue(&at.0)),
+            None => format!("вывод {out} без обмена"),
+        }
+    }
+}
+
+/// Маршрут части: свой, если его за ней записали, иначе план сделки — если он про эти деньги. None — часть едет как есть. Ошибок нет.
+pub(super) fn of<'a>(d: &'a Deal, spot: &Spot, cur: &str) -> Option<&'a Back> {
+    let cash = d.cash.as_ref()?;
+    if let Some(own) = cash.ways.iter().find(|x| x.at == spot.at && x.no == spot.no) {
+        return Some(&own.back);
+    }
+    let fits = |b: &&Back| b.before.as_ref().map_or(b.cur == cur, |x| x.give == cur);
+    cash.back.as_ref().filter(|_| cash.goes == Some(Goes::Route) && spot.at == d.direction.sell_on).filter(fits)
+}
+
+/// Дома ли деньги: на площадке покупки и в валюте покупки. Снимок прежней сборки маршрута не знает — дома, как раньше. Ошибок нет.
+pub(super) fn home(d: &Deal, at: &VenueId, cur: &str) -> bool {
+    at == &d.direction.buy_on && d.cash.as_ref().is_none_or(|c| c.goes.is_none() || c.buy == cur)
+}
+
+/// Как едет выручка `amount` валюты `cur` с этого места. Принимает: ядро, сделку, место части, валюту, сумму. Ошибки: маршрута нет — почему.
+pub(super) async fn choose(core: &Core, d: &Deal, spot: &Spot, (cur, amount): (&str, Decimal)) -> Result<Way, String> {
+    let Some(cash) = &d.cash else { return Ok(Way::straight()) };
+    if spot.at == d.direction.buy_on {
+        return Ok(Way { take: Some(cash.buy.clone()), ..Way::straight() });
+    }
+    if let Some(back) = of(d, spot, cur) {
+        return Ok(Way { take: back.before.as_ref().map(|x| x.take.clone()), ..Way::straight() });
+    }
+    if cur == cash.unit {
+        return Ok(Way::straight());
+    }
+    fresh(core, d, &spot.at, (cur, amount)).await
+}
+
+/// Маршрут по нынешним справочникам: как есть, если годится, иначе самый дешёвый. Ошибки: как у choose.
+async fn fresh(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (&str, Decimal)) -> Result<Way, String> {
+    let to = &d.direction.buy_on;
+    let cash = d.cash.as_ref().ok_or("снимка валют у сделки нет")?;
+    let dex = |v: &VenueId| super::daily_venue::is_dex(core, &v.0);
+    let net = super::cex_net::of_deal(&core.inner.deps.settings, d);
+    // Кошельку DEX валюта не сети сама по себе не нужна: её меняют после прихода.
+    let kept = super::cash_return_drift::own(core, d, (at, to), Some(cur)).filter(|_| !dex(to) || cur == cash.unit);
+    if let Some(cur) = kept
+        && let Ok(asset) = super::cash_return::route_in(core, at, to, super::cex_net::Own::Coin(net), Some(&cur))
+        && closed(core, (at, to), &asset).is_none()
+    {
+        return Ok(Way::straight());
+    }
+    let unit = super::cash_rate::unit_of_deal(core, d).ok_or("курсов валют сделки нет")?;
+    let chain = super::cash_chain::of_deal(core, d)?;
+    let money = super::cash_route::Money { buy: &cash.buy, sell: cur, d: &cash.unit, chain: chain.as_ref() };
+    let dir = Direction { sell_on: at.clone(), ..d.direction.clone() };
+    let mut routes = super::cash_route::find(core, &dir, &money, &unit)?;
+    if dex(at) {
+        // Монета уже продана: валюта на кошельке та, что есть.
+        routes.retain(|r| r.asset.ticker == cur);
+    }
+    if routes.is_empty() {
+        return Err(format!("{cur} с {} не вывести, а обмена на кошельке до вывода нет", h::venue(&at.0)));
+    }
+    let k = unit.rates.ratio(at, cur).map_err(|no| no.to_string())?.unwrap_or(Decimal::ONE);
+    // Цены обмена сейчас нет — маршрут первый: у него меньше обменов.
+    let (i, cost) = Box::pin(super::cash_route_cost::cheapest(core, &dir, &unit, &routes, amount * k)).await.unwrap_or((0, None));
+    let back = Back::of(&routes[i]);
+    Ok(Way { take: back.before.as_ref().map(|x| x.take.clone()), new: Some(back), cost })
+}
+
+/// Почему валюта сейчас не проедет: биржа-отправитель её не выводит или получатель не принимает. None — проедет. Только память. Ошибок нет.
+fn closed(core: &Core, (from, to): (&VenueId, &VenueId), asset: &crate::core::types::Asset) -> Option<String> {
+    let cex = |v: &VenueId| !super::daily_venue::is_dex(core, &v.0);
+    [(from, true), (to, false)].into_iter().filter(|(v, _)| cex(v)).find_map(|(v, out)| super::net_ready::cash_row(core, v, asset, out).err())
+}
+
+/// Записать маршрут за частью. Ошибок нет.
+pub(super) fn keep(d: &mut Deal, spot: &Spot, back: Option<Back>) {
+    let Some(cash) = d.cash.as_mut() else { return };
+    cash.ways.retain(|x| x.at != spot.at || x.no != spot.no);
+    if let Some(back) = back {
+        cash.ways.push(PartWay { at: spot.at.clone(), no: spot.no, back });
+    }
+}
+
+/// Что делать обмену.
+pub(super) enum Recheck {
+    /// Маршрут годен или менять его поздно.
+    Go,
+    /// Маршрут сменён: шаг читать заново.
+    Changed,
+    /// Годного маршрута нет: причина, ждём справочник.
+    Wait(String),
+}
+
+/// Перед ордером обмена: проедет ли полученное. Менять маршрут можно, только пока ничего не отдано и ордера нет. Принимает: ядро, ID сделки, обмен. Ошибок нет.
+pub(super) async fn recheck(core: &Core, deal: &str, c: &Change) -> Recheck {
+    if !c.goes_on() || !c.given.is_zero() {
+        return Recheck::Go;
+    }
+    let spot = c.spot();
+    let Some(d) = lk(&core.inner.deals).get(deal).cloned() else { return Recheck::Go };
+    // Маршрута за частью нет — обмен начат не отсюда: везти будем то, что получится.
+    let Some(old) = of(&d, &spot, &c.give).filter(|b| b.cur == c.take) else { return Recheck::Go };
+    let Some(why) = closed(core, (&c.from, &c.to), &old.asset) else { return Recheck::Go };
+    let new = match Box::pin(fresh(core, &d, &c.from, (&c.give, c.amount))).await {
+        Ok(way) => way,
+        Err(no) => return Recheck::Wait(format!("{} сейчас не проедет ({why}), другого маршрута нет: {no}", c.take)),
+    };
+    let plan = super::drawdown_pending::pending_cost(&d);
+    let unit = d.cash.as_ref().map(|x| x.unit.clone()).unwrap_or_default();
+    let cost = new.cost.map_or_else(|| "не посчитаны".to_string(), |x| h::amount(x, &unit));
+    let text = format!(
+        "Маршрут возврата сменён: {why}. Было — обмен {} → {} на {}, вывод {}, затраты по плану {}; стало — {}, затраты {cost}",
+        c.give,
+        c.take,
+        h::venue(&c.at.0),
+        c.take,
+        h::amount(plan, &unit),
+        new.words(&c.from, &c.give)
+    );
+    let done = super::cash_return_state::commit::commit(core, deal, |d| {
+        if parts::part(d, &spot).and_then(UsdtReturn::swap).as_ref() != Some(c) {
+            return false;
+        }
+        d.note(text);
+        keep(d, &spot, new.new.clone());
+        let state = match new.take {
+            Some(take) => UsdtReturn::change(c.amount, (&c.give, &take), &spot, c.to.clone()),
+            None => c.clone().as_is(),
+        };
+        parts::put(d, state);
+        true
+    });
+    if done.await == Some(true) { Recheck::Changed } else { Recheck::Go }
+}

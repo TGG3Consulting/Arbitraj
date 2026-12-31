@@ -51,7 +51,7 @@ fn entry(unit: &str, main: &[(&str, &str)], k: &[(&str, &str)]) -> Option<Box<De
         back: None,
         goes: None,
         unpriced: Decimal::ZERO,
-        closing: None, steps: vec![],
+        closing: None, steps: vec![], ways: vec![],
     }))
 }
 

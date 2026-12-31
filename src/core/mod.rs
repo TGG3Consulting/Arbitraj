@@ -70,6 +70,7 @@ mod cash_return_sold;
 pub mod cash_return_split;
 pub mod cash_return_state;
 pub mod cash_return_twin;
+mod cash_return_way;
 pub mod cash_route;
 mod cash_route_cost;
 mod cash_route_final;

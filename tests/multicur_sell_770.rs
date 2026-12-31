@@ -14,14 +14,17 @@ use arb::core::op_error::OpError;
 use arb::core::remeasure::{self, Guard};
 use arb::core::types::*;
 use arb::core::sell::sell_or_stuck;
-use arb::core::{coin_account, credit_lock, ledger, sale_marks, sell_band, sell_band_cmd, sell_turn, trade_ops};
+use arb::core::{coin_account, credit_lock, ledger, sale_marks, sell_band, sell_band_cmd, sell_fresh, sell_here_ok, sell_turn, trade_ops};
 use arb::gateway::errors::{ErrorCode, GatewayError};
+use arb::gateway::rules::{Rule, RuleAction, RuleScope};
 use arb::gateway::sell_band::SellBand;
+use arb::settings::value::Scope;
 use deod_661_common::shop::Reply;
 use deod_661_common::*;
 use multicur_sell_common::*;
 use rust_decimal::Decimal;
 use serde_json::json;
+use tokio::sync::oneshot;
 
 const QTY: &str = "9000";
 
@@ -42,7 +45,7 @@ fn gain(id: &str, sell: Cash) -> Deal {
 /// Ордер — в пару сделки, цена заявки — уровень её стакана; выручка и комиссия — в валюте сети.
 #[test]
 fn order_goes_to_own_pair() {
-    big(async {
+    alone(async {
         let t = desk("own-pair", QTY).await;
         t.sell(&gain("O1", usdc())).await;
         let lines = t.s.lines("O1");
@@ -64,7 +67,7 @@ fn order_goes_to_own_pair() {
 /// основной паре котировка — в валюте сети.
 #[test]
 fn d06_limit_is_1_0100() {
-    big(async {
+    alone(async {
         let t = two("d06", level("1.0100", "500000"), level("1.0100", "500000"), "0.9990", "1000").await;
         let x = listed(deal("D6", "1000", "900"), BASE, "USDC", "0.9990");
         ledger::save(&t.s.core, &x).await;
@@ -78,13 +81,31 @@ fn d06_limit_is_1_0100() {
     });
 }
 
-/// Часть сделки: нижняя цена заявки — уровень стакана своей пары, хвост — пыль.
+/// Правило шлюза «повторить один раз» для «ордер не исполнился».
+async fn retry_once(t: &Two) {
+    let rule = Rule {
+        id: 0,
+        event: ErrorCode::OrderNotFilled,
+        condition: None,
+        action: RuleAction::Retry { attempts: 1, pause_ms: 1 },
+        scope: RuleScope::All,
+        enabled: true,
+    };
+    arb::storage::rules::create(&t.s.core.inner.deps.db, rule, "тест").await.unwrap();
+}
+
+/// Часть сделки: нижняя цена заявки — уровень стакана своей пары, хвост — пыль. Верх ушёл, повтор видит 0,0180 — и всё равно просит 0,0244: нижняя цена части в
+/// валюте сети (0,0122) отдала бы монету по 0,0180.
 #[test]
 fn split_order_price_is_own_level() {
-    big(async {
+    alone(async {
         let t = two("split", level("0.0122", "500000"), levels(&[("0.0244", "113485.35"), ("0.000252", "500000")]), "0.5", Q).await;
+        retry_once(&t).await;
+        t.at.second.0.replies.lock().unwrap().push_back(Reply::Empty);
+        t.at.second.0.after_order.lock().unwrap().push_back(level("0.0180", "500000"));
         t.sell(&listed(deal("S1", Q, "960"), usdc(), "USDT", "0.5")).await;
-        assert_eq!(t.sent(&usdc()), [(false, d("113485.35"), d("0.0244"), usdc())], "{:#?}", t.s.lines("S1"));
+        let part = (false, d("113485.35"), d("0.0244"), usdc());
+        assert_eq!(t.sent(&usdc())[..2], [part.clone(), part], "{:#?}", t.s.lines("S1"));
         assert!(t.sent(&BASE).is_empty());
     });
 }
@@ -93,7 +114,7 @@ fn split_order_price_is_own_level() {
 /// (0,0122) с отклонённой в USDC сказало бы «дороже нечего».
 #[test]
 fn part_after_refusal_compares_own_prices() {
-    big(async {
+    alone(async {
         let t = two("refused", level("0.0122", "500000"), level("0.0242", "200000"), "0.5", Q).await;
         t.at.second.0.replies.lock().unwrap().push_back(Reply::Refuse("price"));
         t.at.second.0.after_order.lock().unwrap().push_back(levels(&[("0.0244", "82216.39"), ("0.000252", "500000")]));
@@ -107,7 +128,7 @@ fn part_after_refusal_compares_own_prices() {
 /// Отказ по цене, стакан прежний, хвоста нет: рыночный ордер — в той же паре.
 #[test]
 fn market_order_stays_in_own_pair() {
-    big(async {
+    alone(async {
         let t = desk("market", QTY).await;
         t.at.second.0.replies.lock().unwrap().push_back(Reply::Refuse("price"));
         t.sell(&gain("M1", usdc())).await;
@@ -120,9 +141,11 @@ fn market_order_stays_in_own_pair() {
 /// предел 0,010011 в валюте сети — 0,020022 USDC.
 #[test]
 fn deep_floor_is_own_price() {
-    big(async {
+    alone(async {
         let t = desk("deep", QTY).await;
-        for (x, want) in [(deal("F1", "1000", "10"), "0.010011"), (listed(deal("F2", "1000", "10"), usdc(), "USDT", "0.5"), "0.020022")] {
+        // У третьей K в снимке нет — предел по нынешнему, как и её котировка.
+        let new = |id: &str| listed(deal(id, "1000", "10"), usdc(), "USDT", "0.5");
+        for (x, want) in [(deal("F1", "1000", "10"), "0.010011"), (new("F2"), "0.020022"), (forgot(new("F3")), "0.020022")] {
             let mut x = x;
             x.spent = Decimal::ZERO;
             let r = remeasure::of_at(&t.s.core, &x, d("10.989"), d("11"), Guard::Open(Decimal::ZERO)).await.unwrap();
@@ -131,12 +154,105 @@ fn deep_floor_is_own_price() {
     });
 }
 
+// ---------------------------------------------------------------- курс сделки
+
+/// K в снимке сделки нет: при переводе сюда его у биржи не было.
+fn forgot(mut x: Deal) -> Deal {
+    x.cash.as_mut().unwrap().k.clear();
+    x
+}
+
+/// K USDC на bingx, записанный в сделку.
+fn kept(t: &Two, id: &str) -> Vec<Decimal> {
+    let x = t.s.saved(id);
+    x.cash.unwrap().k.iter().filter(|r| r.venue == v("bingx") && r.cur == "USDC").map(|r| r.k).collect()
+}
+
+/// Сделка судит и считает по K входа 0,5: чистыми 90,81 при нужных 88. По нынешнему 0,4 вышло бы 72,65 — ордера не было бы.
+#[test]
+fn entry_rate_decides_not_the_present_one() {
+    alone(async {
+        let t = desk("entry-rate", QTY).await;
+        t.k("0.4").await;
+        t.s.settled().await;
+        t.sell(&gain("I1", usdc())).await;
+        assert_eq!(t.sent(&usdc()).len(), 1, "{:#?}", t.s.lines("I1"));
+        assert_eq!((t.s.saved("I1").proceeds, kept(&t, "I1")), (d("90.9"), vec![d("0.5")]));
+    });
+}
+
+/// K нет ни в снимке, ни сейчас: ни предела, ни ордера — причина человеку.
+#[test]
+fn no_rate_no_order() {
+    alone(async {
+        let t = two("no-rate", level("0.0100", "500000"), level("0.0202", "500000"), "", QTY).await;
+        let mut x = forgot(gain("K2", usdc()));
+        x.spent = Decimal::ZERO;
+        let r = remeasure::of_at(&t.s.core, &x, d("90"), d("90"), Guard::Open(Decimal::ZERO)).await;
+        assert_eq!(r.unwrap().limit, None);
+        t.sell(&x).await;
+        assert!(t.sent(&usdc()).is_empty() && t.sent(&BASE).is_empty());
+        let lines = t.s.lines("K2");
+        assert!(lines.iter().any(|l| l.contains("курсы сделки не записаны (USDC на BingX)")), "{lines:#?}");
+    });
+}
+
+/// K в снимке нет, а сейчас он 0,5: решение, запись и выручка — по нему, хотя за время ордера он стал 0,4 (вышло бы 72,72). Два входа в продажу: обычный и
+/// «продажа здесь при итоге не ниже нуля».
+#[test]
+fn rate_of_the_quote_is_kept_before_the_order() {
+    alone(async {
+        for (n, here) in [("J1", false), ("J2", true)] {
+            let t = desk(&format!("quote-rate-{n}"), QTY).await;
+            let x = forgot(gain(n, usdc()));
+            ledger::save(&t.s.core, &x).await;
+            let ((came, arrived), (go, wait)) = (oneshot::channel(), oneshot::channel());
+            *t.at.gate.lock().unwrap() = Some((came, wait));
+            let core = t.s.core.clone();
+            let sale = tokio::spawn(async move {
+                match here {
+                    true => drop(sell_here_ok::try_sell(&core, x, "тест").await),
+                    false => sell_or_stuck(&core, x).await,
+                }
+            });
+            arrived.await.expect("ордер");
+            t.k("0.4").await;
+            go.send(()).unwrap();
+            sale.await.unwrap();
+            let x = t.s.saved(n);
+            assert_eq!((x.proceeds, kept(&t, n)), (d("90.9"), vec![d("0.5")]), "{:#?}", t.s.lines(n));
+            assert!(x.cash.unwrap().unpriced.is_zero() && x.cash_parts.iter().all(|p| p.unpriced.is_zero()));
+        }
+    });
+}
+
+/// DEX продаёт за валюту возврата: запрос, его цена и наименьший выход — в ней, выручка — в валюте сети. Средняя 0,0202 USDC, допуск 1 % — 0,019998; нужно 88, это
+/// 176 USDC. Повтор ждёт другую цену той же валюты.
+#[test]
+fn dex_sells_for_the_return_currency() {
+    alone(async {
+        let t = desk("dex-out", QTY).await;
+        *t.s.dex.0.coin.lock().unwrap() = d(QTY);
+        let x = on_dex(gain("D1", BASE));
+        ledger::save(&t.s.core, &x).await;
+        let new = async |was: &str| tokio::time::timeout(Duration::from_millis(100), sell_fresh::wait_new_worst(&t.s.core, &x, d(was))).await;
+        assert!(new("0.019998").await.is_err(), "цена та же — повтор ждёт");
+        assert_eq!(new("0.009999").await, Ok(true));
+        t.sell(&x).await;
+        assert!(t.dex.main.0.orders.lock().unwrap().is_empty());
+        let req = t.dex.second.0.orders.lock().unwrap().first().expect("ордер за USDC").0.clone();
+        let out = Cash::Token(Box::new(("USDC".into(), token().contract.unwrap())));
+        assert_eq!((req.cash, req.worst_price.get(), req.remeasure.unwrap().floor), (out, d("0.019998"), d("176")));
+        assert_eq!(t.s.saved("D1").proceeds, d("90.9"), "{:#?}", t.s.lines("D1"));
+    });
+}
+
 // ---------------------------------------------------------------- стакан после своей продажи
 
 /// Продажа за USDT не задерживает продажу за USDC: стаканы у пар разные. Следующая за USDT ждёт кадр USDT; за USDC — кадр USDC, хотя кадр USDT уже новый.
 #[test]
 fn sale_waits_for_its_own_pair() {
-    big(async {
+    alone(async {
         let t = desk("turns", "36000").await;
         let all: Vec<Deal> = [("T1", BASE), ("T2", usdc()), ("T3", BASE), ("T4", usdc())].into_iter().map(|(id, c)| gain(id, c)).collect();
         for x in &all {
@@ -162,7 +278,7 @@ fn sale_waits_for_its_own_pair() {
 /// Свежий кадр своей пары приходит во время ожидания — продажа идёт по нему, без предупреждения, и время снято.
 #[test]
 fn fresh_frame_ends_the_wait() {
-    big(async {
+    alone(async {
         let t = desk("fresh", "18000").await;
         let (a, b) = (gain("W1", usdc()), gain("W2", usdc()));
         ledger::save(&t.s.core, &a).await;
@@ -185,7 +301,7 @@ fn fresh_frame_ends_the_wait() {
 /// Тихая пара: кадра нет, срок вышел — первая продажа идёт по последней котировке, следующая попытка второй раз не ждёт.
 #[test]
 fn quiet_pair_is_waited_once() {
-    big(async {
+    alone(async {
         let t = desk("quiet", "18000").await;
         let (a, b) = (gain("Q1", usdc()), gain("Q2", usdc()));
         ledger::save(&t.s.core, &a).await;
@@ -200,7 +316,7 @@ fn quiet_pair_is_waited_once() {
 /// Одна монета в двух сетях: на бирже остаток и стакан одни, поэтому и ждёт сделка другой сети.
 #[test]
 fn coin_of_another_network_waits_too() {
-    big(async {
+    alone(async {
         let t = desk("nets", "18000").await;
         let on = |id: &str, chain: &str, n: u8| {
             let mut x = gain(id, usdc());
@@ -225,7 +341,7 @@ fn unknown() -> OpError {
 /// Время пишут исполнение, неизвестный исход и обрыв посреди ордера; отказ и ноль исполнения — нет.
 #[test]
 fn only_a_possible_sale_leaves_the_time() {
-    big(async {
+    alone(async {
         let t = desk("ends", "18000").await;
         let (a, b) = (gain("E1", usdc()), gain("E2", usdc()));
         ledger::save(&t.s.core, &b).await;
@@ -256,7 +372,7 @@ fn only_a_possible_sale_leaves_the_time() {
 /// След очереди принадлежит сделкам без снимка: сделка со снимком его не ждёт и не снимает, а свою продажу в него пишет.
 #[test]
 fn queue_mark_of_others_is_left_alone() {
-    big(async {
+    alone(async {
         let t = desk("others", "36000").await;
         let old = [deal("L1", QTY, "70"), deal("L2", QTY, "70")];
         let new = [gain("L3", usdc()), gain("L4", usdc())];
@@ -280,53 +396,52 @@ fn queue_mark_of_others_is_left_alone() {
 /// DEX — по прежнему следу очереди и у сделки со снимком: время пары там не пишется и не читается.
 #[test]
 fn dex_sale_keeps_the_queue_mark() {
-    big(async {
+    alone(async {
         let t = desk("dex", QTY).await;
-        let on_dex = |id: &str| {
-            let mut x = gain(id, BASE);
-            (x.direction.buy_on, x.direction.sell_on, x.at) = (v("bingx"), v("bsc_dex"), v("bsc_dex"));
-            x
-        };
-        let (a, b) = (on_dex("X1"), on_dex("X2"));
+        let (a, b) = (on_dex(gain("X1", BASE)), on_dex(gain("X2", BASE)));
         ledger::save(&t.s.core, &b).await;
         let mut sold = a.buy.clone().unwrap();
         (sold.request.deal_id, sold.request.venue) = (a.id.clone(), v("bsc_dex"));
         let turn = sell_turn::take(&a.at, a.held_asset()).await;
         t.ends(&a, Ok(sold.clone())).await;
         turn.done(&t.s.core, &a, None, &Ok(sold));
-        assert_eq!(sale_marks::ended(&t.s.core, &v("bsc_dex"), &asset(), &BASE), None);
+        for c in [BASE, Cash::Token(Box::new(("USDC".into(), token().contract.unwrap())))] {
+            assert_eq!(sale_marks::ended(&t.s.core, &v("bsc_dex"), &asset(), &c), None);
+        }
         let told = t.quoted(&b).await.expect("новее ли котировка, по ней не видно");
         assert!(told.contains("котировка продажи DEOD на bsc_dex не доказуемо новее продажи сделки X1 ("), "{told}");
         assert!(sell_turn::take(&b.at, b.held_asset()).await.last().is_none(), "след снят");
     });
 }
 
+/// Список валют убрали, а сделки со снимком идут: времени пар больше нет — вторая ждёт по следу очереди.
+#[test]
+fn removed_list_falls_back_to_the_queue_mark() {
+    alone(async {
+        let t = desk("list-off", "18000").await;
+        let (a, b) = (gain("G1", usdc()), gain("G2", usdc()));
+        ledger::save(&t.s.core, &a).await;
+        ledger::save(&t.s.core, &b).await;
+        t.s.core.inner.deps.settings.set("venue.quote_list", Scope::Venue("bingx".into()), None, "тест").await.unwrap();
+        t.s.settled().await;
+        t.stop(&usdc());
+        t.sell(&a).await;
+        assert_eq!(t.sent(&usdc()).len(), 1, "{:#?}", t.s.lines("G1"));
+        assert_eq!(t.ended(&usdc()), None);
+        let told = t.quoted(&b).await.expect("кадра после G1 не было");
+        assert!(told.contains("не доказуемо новее продажи сделки G1 ("), "{told}");
+    });
+}
+
 /// Бот без списка валют времени пар не пишет.
 #[test]
 fn bot_without_a_list_keeps_no_times() {
-    big(async {
+    alone(async {
         let s = stand("770-no-list", level("0.0100", "500000")).await;
         sell_or_stuck(&s.core, deal("Z1", QTY, "70")).await;
         assert_eq!(s.orders().len(), 1);
         assert!(s.core.inner.cash_rates.all().is_empty());
         assert_eq!(sale_marks::ended(&s.core, &v("bingx"), &asset(), &BASE), None);
-    });
-}
-
-/// K входа нет: предела цены повтора не посчитать, но и ордера не будет — продажу останавливает котировка.
-#[test]
-fn no_rate_no_order() {
-    big(async {
-        let t = desk("no-rate", QTY).await;
-        let mut x = gain("K2", usdc());
-        x.cash.as_mut().unwrap().k.clear();
-        x.spent = Decimal::ZERO;
-        let r = remeasure::of_at(&t.s.core, &x, d("90"), d("90"), Guard::Open(Decimal::ZERO)).await;
-        assert_eq!(r.unwrap().limit, None);
-        t.sell(&x).await;
-        assert!(t.sent(&usdc()).is_empty() && t.sent(&BASE).is_empty());
-        let lines = t.s.lines("K2");
-        assert!(lines.iter().any(|l| l.contains("курсы сделки не записаны (USDC на BingX)")), "{lines:#?}");
     });
 }
 
@@ -344,7 +459,7 @@ async fn press(t: &Two, x: &Deal) -> Result<(), String> {
 /// Коридор и нужная цена — пары, за которую продаст сделка.
 #[test]
 fn button_checks_the_band_of_own_pair() {
-    big(async {
+    alone(async {
         let t = desk("band", QTY).await;
         let (old, new) = (deal("B1", QTY, "70"), gain("B2", usdc()));
         t.at.floor.lock().unwrap().insert("USDT".into(), band("0.0105"));
@@ -368,7 +483,7 @@ fn shown(id: &str) -> Option<Decimal> {
 /// «Продать по рынку»: сумма и цена — в валюте пары, убыток — в валюте сети. Пара сменилась между показом и «Да» — новый показ, ордера нет.
 #[test]
 fn market_button_counts_loss_in_net_currency() {
-    big(async {
+    alone(async {
         let t = desk("cmd", QTY).await;
         t.s.set("notify.dialog_ttl_s", None, json!(600)).await;
         t.s.set("manual.market_loss_slack_pp", None, json!("1")).await;
@@ -395,22 +510,31 @@ fn market_button_counts_loss_in_net_currency() {
     });
 }
 
-/// Курсов у сделки нет: процента не посчитать — причина и ни одного показа; «Лучшая цена» — цена пары, ей курс не нужен.
+/// K нет ни в сделке, ни сейчас: процента не посчитать — причина и ни одного показа; «Лучшая цена» — цена пары, ей курс не нужен. K есть только сейчас — показ по
+/// нему, как и котировка продажи: (88 − 90,9) / 70 = −4,14 %.
 #[test]
-fn market_button_without_rate_says_why() {
-    big(async {
-        let t = desk("cmd-rate", QTY).await;
-        t.s.set("notify.dialog_ttl_s", None, json!(600)).await;
-        *t.at.floor.lock().unwrap() = [("USDC".to_string(), band("0.0205"))].into();
-        let mut x = gain("K1", usdc());
-        x.cash.as_mut().unwrap().k.clear();
-        ledger::save(&t.s.core, &x).await;
-        press(&t, &x).await.unwrap_err();
-        let no = told(&t, ManualAction::SellBandMarket { key: "K1".into() }).await.unwrap_err();
-        assert_eq!(no, "курсы сделки не записаны (USDC на BingX) — продайте вручную или заберите сделку");
-        assert_eq!(trade_ops::deal_quote(&t.s.core, &x).await.err().unwrap().message, no, "те же слова, что у котировки продажи");
-        assert_eq!(shown("K1"), None);
-        let best = told(&t, ManualAction::SellBandBest { key: "K1".into() }).await.unwrap();
-        assert!(best.contains("лучший покупатель 0.0202; граница лимитной продажи 0.0205"), "{best}");
+fn market_button_takes_the_rates_of_the_quote() {
+    alone(async {
+        for (id, k) in [("K1", ""), ("K3", "0.5")] {
+            let t = two(&format!("cmd-{id}"), level("0.0100", "500000"), level("0.0202", "500000"), k, QTY).await;
+            t.s.set("notify.dialog_ttl_s", None, json!(600)).await;
+            *t.at.floor.lock().unwrap() = [("USDC".to_string(), band("0.0205"))].into();
+            let x = forgot(gain(id, usdc()));
+            ledger::save(&t.s.core, &x).await;
+            press(&t, &x).await.unwrap_err();
+            let best = told(&t, ManualAction::SellBandBest { key: id.into() }).await.unwrap();
+            assert!(best.contains("лучший покупатель 0.0202; граница лимитной продажи 0.0205"), "{best}");
+            let ask = told(&t, ManualAction::SellBandMarket { key: id.into() }).await;
+            let quote = trade_ops::deal_quote(&t.s.core, &x).await;
+            if k.is_empty() {
+                let no = ask.unwrap_err();
+                assert_eq!(no, "курсы сделки не записаны (USDC на BingX) — продайте вручную или заберите сделку");
+                assert_eq!(quote.err().unwrap().message, no, "те же слова, что у котировки продажи");
+                assert_eq!(shown(id), None);
+            } else {
+                assert!(ask.is_ok() && quote.is_ok());
+                assert_eq!(shown(id), Some(d("-4.14")));
+            }
+        }
     });
 }

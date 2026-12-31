@@ -157,9 +157,10 @@ where
     }
 }
 
-/// Пара, чьего стакана ждёт продажа (решение 770). None — снимка валют у сделки нет или это DEX: след очереди, как раньше. Ошибок нет.
+/// Пара, чьего стакана ждёт продажа (решение 770). None — снимка валют у сделки нет, списка валют нет ни у одной биржи (время пар тогда не пишется) или
+/// это DEX: след очереди, как раньше. Ошибок нет.
 fn own_pair(core: &Core, deal: &Deal) -> Option<Cash> {
-    deal.cash.as_ref()?;
+    deal.cash.as_ref().filter(|_| core.inner.cash_rates.any())?;
     (super::trade_ops::kind(core, &deal.at) == Ok(VenueKind::Cex)).then(|| super::deal_cash::sold_at(deal))
 }
 

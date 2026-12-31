@@ -801,6 +801,34 @@ fn single_currency_subscribe() {
     });
 }
 
+/// Кнопки после остановки по коридору цены: «Лучшая цена», «Продать по рынку», «Да» при худшем стакане; то же у «Балансов». Файл не под
+/// сторожем 521, но его ответы читает человек.
+#[test]
+fn single_currency_sell_band_cmd() {
+    alone(async {
+        use arb::core::{sell_band, sell_band_cmd};
+        let (d1, x) = relay("band-cmd").await;
+        let core = &d1.r.s.core;
+        d1.r.s.set("notify.dialog_ttl_s", None, json!(600)).await;
+        d1.r.s.set("manual.market_loss_slack_pp", None, json!("1")).await;
+        *d1.till.band.lock().unwrap() = Some(PriceBand { sell_min: Some(d("0.0075")), note: "составлено".into(), ..PriceBand::default() });
+        let mut t = vec![];
+        let bal = sell_band::balance_key(&x.at, "", COIN);
+        for (key, deal) in [("770-P1", Some(&x)), (bal.as_str(), None)] {
+            *d1.r.s.bingx.0.bids.lock().unwrap() = levels(&[("0.0080", "10000"), ("0.0070", "5000")]);
+            let origin = ManualAction::SellHalted { deal_id: key.into() };
+            t.push(format!("{:?}", sell_band::check(core, key, (&x.at, x.held_asset(), d("14000")), &origin, deal).await));
+            t.push(format!("{:?}", sell_band_cmd::command(core, &ManualAction::SellBandBest { key: key.into() }, "тест").await));
+            t.push(format!("{:?}", sell_band_cmd::command(core, &ManualAction::SellBandMarket { key: key.into() }, "тест").await));
+            *d1.r.s.bingx.0.bids.lock().unwrap() = levels(&[("0.0080", "1000"), ("0.0070", "20000")]);
+            t.push(format!("{:?}", sell_band_cmd::command(core, &ManualAction::SellBandConfirm { key: key.into() }, "тест").await));
+        }
+        assert!(t[2].contains("убыток сделки") && t[3].contains("Убыток ухудшился") && t[6].contains("ниже лучшей цены"), "{t:#?}");
+        assert!(d1.r.s.orders().is_empty(), "ордера нет");
+        same("sell_band_cmd", &t);
+    });
+}
+
 // ---------------------------------------------------------------- адаптер bsc_dex
 
 /// venues/bsc_dex/venue.rs trade_logs: у заявки по показной цене — подписанная котировка на ту же пару и сторону.

@@ -18,4 +18,4 @@ jobs:
         with:
           shared-key: multicur-770
       - run: sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
-      - run: MULTICUR_770_WRITE=1 cargo test --locked --test multicur_guard_770 -- --nocapture --test-threads=1 single_currency_relay_run single_currency_relay_currency single_currency_sell_turn_fresh
+      - run: MULTICUR_770_WRITE=1 cargo test --locked --test multicur_guard_770 -- --nocapture --test-threads=1 single_currency_sell_band_cmd

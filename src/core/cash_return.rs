@@ -120,6 +120,15 @@ pub(super) fn route_in(core: &Core, venue: &VenueId, to: &VenueId, own: Own, cur
     Ok(asset)
 }
 
+/// Минимум вывода биржи, если сумма до него не дотягивает. Кошелёк DEX и сеть, которой нет в справочнике, — None. Ошибок нет.
+fn below_min(core: &Core, from: &VenueId, asset: &Asset, amount: Decimal) -> Option<Decimal> {
+    if super::daily_venue::is_dex(core, &from.0) {
+        return None;
+    }
+    let row = super::net_ready::cash_row(core, from, asset, true).ok()?;
+    row.withdraw_min.filter(|min| amount < *min)
+}
+
 /// Имя валюты для запроса остатка отправителя: на бирже — тикер; кошелёк DEX по тикеру знает только валюту сети, другую — по адресу. Ошибок нет.
 pub(super) fn purse(core: &Core, from: &VenueId, asset: &Asset) -> String {
     if super::daily_venue::is_dex(core, &from.0) && super::quote_unit::of(core, from) != asset.ticker {
@@ -178,6 +187,12 @@ pub(super) async fn relay_try(
     let deps = &core.inner.deps;
     // Решение 108: ожидание баланса у отправителя и повтор при откате (cash_relay_retry.rs).
     let a = route_in(core, from, to, cargo.own, cargo.cur)?;
+    // Решение 770: меньше минимума вывода — биржа откажет: не просим, причина называет обе суммы. Дальше — повторы и человек, как после отказа.
+    if cargo.cur.is_some()
+        && let Some(min) = below_min(core, from, &a, amount)
+    {
+        return Err(OpError::from(format!("{}: {} {} меньше минимума вывода {} {}", from.0, amount.normalize(), a.ticker, min.normalize(), a.ticker)));
+    }
     let sent_q = super::transfers::floored(core, from, &a, amount);
     let (sent, t) = super::cash_relay_retry::send(core, id, from, to, acc, &a, amount).await?;
     let net = deps.gw.get(from).await.is_ok_and(|g| g.use_net_withdrawal_budget());

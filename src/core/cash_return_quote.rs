@@ -102,6 +102,34 @@ pub(super) async fn cost(
     Ok(cost)
 }
 
+/// Решение 770, судья 31.12 (критик П7.2, В4): сколько монет дойдёт на биржу и её минимум депозита, если дойдёт меньше: вывод такая сумма прошла бы, а получатель мог бы её не
+/// зачислить. None — дойдёт достаточно, получатель — кошелёк DEX или правил нет (комиссия, минимум не известны, справочник устарел): тогда, как раньше, решает биржа.
+/// Принимает: отправителя, получателя, монету перевода, сумму. Только память. Ошибок нет.
+pub(super) fn below_deposit(core: &Core, from: &VenueId, to: &VenueId, asset: &crate::core::types::Asset, budget: Decimal) -> Option<(Decimal, Decimal)> {
+    let arrives = if super::trade_ops::kind(core, from).ok()? == VenueKind::Cex {
+        let net = super::transfers::network(core, asset, from).ok()?;
+        let info = quote_network(core, from, &asset.ticker, &net)?;
+        super::dirctx_venue::fresh(core, &info).ok()?;
+        projected_cex_receipt(&info, budget).ok()?
+    } else {
+        // Перевод с кошелька монет не удерживает: газ — отдельно.
+        budget
+    };
+    let min = deposit_min(core, to, asset)?;
+    (arrives < min).then_some((arrives, min))
+}
+
+/// Минимум депозита монеты на бирже. None — получатель не биржа, строки нет, она устарела или минимума в ней нет. Ошибок нет.
+fn deposit_min(core: &Core, to: &VenueId, asset: &crate::core::types::Asset) -> Option<Decimal> {
+    if super::trade_ops::kind(core, to) != Ok(VenueKind::Cex) {
+        return None;
+    }
+    let target = super::precheck_deposit::target_on(core, asset, to).ok()?;
+    let dest = quote_network(core, to, &target.on.ticker, &target.net)?;
+    super::dirctx_venue::fresh(core, &dest).ok()?;
+    dest.deposit_min
+}
+
 /// Решение 770: сумма, которую биржа не выведет, потому что она мала: меньше минимума вывода, не покрывает комиссию или придёт меньше минимума депозита. Нет —
 /// проходит, вывод не с биржи или правил сети в справочнике нет: тогда отказ cost — не из-за суммы. Только память. Ошибок нет.
 pub(super) fn too_small(core: &Core, from: &VenueId, to: &VenueId, budget: Decimal, cargo: super::cash_return::Cargo<'_>) -> bool {
@@ -131,12 +159,7 @@ fn small(core: &Core, from: &VenueId, to: &VenueId, budget: Decimal, cargo: supe
     if arrives <= Decimal::ZERO {
         return Some(true);
     }
-    if super::trade_ops::kind(core, to) != Ok(VenueKind::Cex) {
-        return None;
-    }
-    let target = super::precheck_deposit::target_on(core, &asset, to).ok()?;
-    let min = quote_network(core, to, &target.on.ticker, &target.net)?.deposit_min?;
-    Some(arrives < min)
+    Some(arrives < deposit_min(core, to, &asset)?)
 }
 
 fn projected_cex_receipt(info: &CoinNetworkInfo, budget: Decimal) -> Result<Decimal, String> {

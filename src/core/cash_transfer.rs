@@ -140,7 +140,7 @@ async fn run(
     core.inner.deps.log(Level::Info, "core.usdt_transfer", Some(&f.venue.0), line, None).await;
     // Решение 533: ручной перевод без сделки — сеть по валюте бирж (как сводка plan::quote).
     let own = super::cex_net::Own::Free;
-    let job = Box::pin(super::cash_return::relay(core, &id, &f.venue, &t.venue, acc.as_ref(), q.amount, own));
+    let job = Box::pin(super::cash_return::relay(core, &id, &f.venue, &t.venue, acc.as_ref(), q.amount, own, super::cash_return::Who::Human));
     let x = record::Open::new(&id, (f.key(), t.key()), q.amount, q.ticker.clone());
     let got = Box::pin(record::guarded(core, x, acc.as_ref(), job))
         .await

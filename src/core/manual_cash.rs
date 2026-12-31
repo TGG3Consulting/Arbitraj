@@ -234,7 +234,7 @@ async fn take(
         // Решение 394 (ревью 4 t179, Н8): остаток общего возврата группы выше максимума вывода — кусками по очереди
         // (cash_return_pieces.rs); иначе (и без группы — как раньше) — одна попытка.
         let tag = super::cash_return_pieces::tag();
-        if !super::cash_return_pieces::start_manual(core, deal, amount, (&spot, &to), &tag) {
+        if !super::cash_return_pieces::start_manual(core, deal, amount, (&spot, &to), &tag, super::cash_return::Who::Human) {
             start(core, deal, amount, spot.clone(), to.clone(), who);
         }
         format!(
@@ -274,7 +274,7 @@ fn start(core: &Core, deal: &str, cap: Decimal, spot: Spot, to: VenueId, who: &s
             // Решение 201: ждать конец паузы площадки после 429 (patience_scope.rs).
             let res = super::patience_scope::with(
                 &c,
-                super::cash_return_attempt::attempt(&c, &d, cap, (&spot, &to), &tag),
+                super::cash_return_attempt::attempt(&c, &d, cap, (&spot, &to), &tag, super::cash_return::Who::Human),
             )
             .await;
             match res {

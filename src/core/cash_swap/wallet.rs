@@ -20,12 +20,12 @@ use rust_decimal::Decimal;
 
 use crate::core::ask::Ask;
 use crate::core::cash_return_state::converting::WaitFor;
-use crate::core::cash_return_state::{Change, Swap};
+use crate::core::cash_return_state::{Change, Swap, commit};
 use crate::core::deal::{Deal, Step};
 use crate::core::deal_gas::{self, Wasted};
 use crate::core::engine::{Core, lk};
 use crate::core::types::{Asset, Cash, ChainTx, CostKind, DexAccountId, Quote, Side, TradeRequest, TradeResult, TxOutcome, VenueId, WalletQueueState};
-use crate::core::{cash_rate, cash_route, dex_account, fills, outcome_resolve, registry_chains, relay_owner, worst};
+use crate::core::{cash_rate, cash_route, deal_cash, dex_account, fills, outcome_resolve, proceeds_pot, registry_chains, relay_owner, worst};
 use crate::gateway::contract::Venue;
 use crate::gateway::errors::{ErrorCode, GatewayError};
 use crate::gateway::pending::PendingRef;
@@ -128,6 +128,12 @@ async fn desk(core: &Core, key: &Key, c: &Change) -> Result<Desk, Stop> {
     Ok(Desk { x, acc, deal, asset })
 }
 
+/// Выручка кругов DEX ↔ DEX в этой валюте на том же кошельке — вся копилка: и ждущая своего обмена, и в уже идущем. Ошибок нет.
+fn pot(core: &Core, c: &Change, desk: &Desk) -> Decimal {
+    let pot = desk.acc.as_ref().and_then(|w| proceeds_pot::get(core, &proceeds_pot::key(&c.at, &w.0, &desk.asset)));
+    pot.map_or(Decimal::ZERO, |p| p.total().0)
+}
+
 /// Монеты R открытых сделок этого кошелька: их купили, а не выручили. Ошибок нет.
 fn coins(core: &Core, c: &Change, desk: &Desk) -> Decimal {
     let deals = lk(&core.inner.deals);
@@ -166,13 +172,15 @@ async fn order(core: &Core, key: &Key, c: &Change, desk: &Desk) -> Result<Order,
     let fail = |why: String| later(core, c, why);
     let row = desk.x.balance(&desk.token()).await.map_err(|e| fail(format!("балансы: {}", e.message)))?;
     let free = row.ok_or_else(|| fail(format!("кошелёк не знает токен {}", c.give)))?.free;
-    let seen = (visible::of(core, &key.deal, c, desk.acc.as_ref(), free) - coins(core, c, desk)).max(Decimal::ZERO);
+    let pot = pot(core, c, desk);
+    let seen = (visible::of(core, &key.deal, c, desk.acc.as_ref(), free) - coins(core, c, desk) - pot).max(Decimal::ZERO);
     let sum = c.left().min(seen);
     if sum.is_zero() {
         if !c.given.is_zero() {
             return Err(Stop::Finish);
         }
-        let why = format!("на кошельке свободно {} {} из {}", seen.normalize(), c.give, c.left().normalize());
+        let circles = if pot.is_zero() { String::new() } else { format!("; ещё {} на нём — выручка кругов", pot.normalize()) };
+        let why = format!("на кошельке свободно {} {} из {}{circles}", seen.normalize(), c.give, c.left().normalize());
         return Err(send::poor(core, c, Swap::Ready { why: Some(why) }));
     }
     let q = Ask::of_coin(desk.x.as_ref(), desk.asset.clone(), &Cash::Base, None).price_own(Side::Sell, sum).await;
@@ -241,11 +249,20 @@ async fn approve(core: &Core, key: &Key, c: &Change, desk: &Desk, req: &TradeReq
     };
     // Хеша вошедшего разрешения площадка не называет: падение до этой записи потеряет его газ, второй раз он не спишется.
     charge(core, key, (&req.deal_id, &c.at), gas, None).await;
+    if fail.as_ref().is_some_and(unnamed) {
+        let what = format!("газ разрешения на {} на {}: площадка его не назвала", c.give, h::venue(&c.at.0));
+        commit::commit(core, &key.deal, |d| deal_cash::uncounted(d, what)).await;
+    }
     let Some(e) = fail else {
         local.approved = true;
         return None;
     };
     Some(again(core, key, c, &format!("разрешение на {} не прошло: {}", c.give, e.message), burnt(e.tx.as_deref())).await)
+}
+
+/// Разрешение вошло или могло войти, а сколько газа оно стоило, не известно: итог сделки неточный, молчать об этом нельзя. Ошибок нет.
+fn unnamed(e: &GatewayError) -> bool {
+    e.code == ErrorCode::OutcomeUnknown || e.tx.as_ref().is_some_and(|t| t.outcome != TxOutcome::NotIncluded && t.gas_bnb.is_none())
 }
 
 /// Отправка и разбор ответа. Возвращает: чего ждать; None — итог записан или исход надо искать. Ошибок нет.
@@ -285,8 +302,8 @@ fn unknown(e: &GatewayError) -> bool {
     e.code == ErrorCode::OutcomeUnknown || ((e.tx.is_some() || e.pending.is_some()) && !outcome_resolve::definitive(e))
 }
 
-/// Выброшена сетью без отмены, и очередь кошелька уже свободна (dex.gas_mode = eip1559_l1): газа не стоила. Как у обычной продажи (op_error.rs not_included_free) — верим
-/// только вместе со сверкой остатка. Ошибок нет.
+/// Не вошла, отмены не было, и очередь кошелька уже свободна: закрытый бандл Ethereum мимо своих блоков (closed/track.rs), выброшенная транзакция Arbitrum
+/// (send/track_l1.rs). Газа не стоила. Как у обычной продажи (op_error.rs not_included_free) — верим только вместе со сверкой остатка. Ошибок нет.
 fn dropped(e: &GatewayError) -> bool {
     e.code == ErrorCode::TxNotIncluded && e.tx.as_ref().is_some_and(|t| t.outcome == TxOutcome::NotIncluded && t.cancel_hash.is_none())
 }

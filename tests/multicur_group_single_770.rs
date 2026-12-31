@@ -12,7 +12,7 @@ mod multicur_net_common;
 mod multicur_way_common;
 mod t533_common;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use arb::core::coin_key::CoinKey;
 use arb::core::deal::{Deal, Step};
@@ -74,7 +74,12 @@ fn selling(chain: Option<ChainId>, id: &str, at: &str) -> Deal {
     x
 }
 
+/// Имена площадок DEX для текстов — одни на процесс (notify/venue_names.rs), а сети у тестов разные: идут по одному, каждый — с чистого листа.
+static ALONE: Mutex<()> = Mutex::new(());
+
 fn run(name: &'static str, bot: Bot, new_base: bool, own: bool) {
+    let _one = ALONE.lock().unwrap_or_else(|p| p.into_inner());
+    arb::notify::venue_names::set_dex([]);
     big(async move {
         let chain = own.then(|| bot.chain());
         let mut out = vec![];

@@ -158,3 +158,7 @@ src/core/cash_return_parts.rs | money | 2 | постоянно: основная
 src/core/cash_swap/wallet.rs | order | 3 | постоянно: обмен на кошельке — за валюту сети, на DEX она основная
 src/core/cash_return_way.rs | estimate | 1 | постоянно: основная валюта площадки — по снимку сделки: ручная продажа идёт за неё
 src/core/coin_group.rs | of | 1 | постоянно: отложенная выручка без подписи — в основной валюте площадки
+src/core/coin_group_left.rs | waits_in | 1 | постоянно: отложенная выручка без подписи — в основной валюте площадки
+src/core/credit_lock.rs | selling | 1 | постоянно: без снимка валют у сделки пара одна
+src/core/ride_trail.rs | pair | 1 | постоянно: на DEX пулы общие — пара одна
+src/core/sale_marks.rs | order | 1 | постоянно: пара не названа — основная

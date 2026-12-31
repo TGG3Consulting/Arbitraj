@@ -31,6 +31,7 @@ use deod_661_common::shop::Reply;
 use deod_661_common::*;
 use exec_range_common::alone;
 use multicur_guard_common::{Desk, desk, dex, levels, same, shim, timeless, way};
+use serde_json::json;
 use size_common::Rec;
 
 /// Ордера стенда строками: рыночный ли, запрос.
@@ -262,6 +263,79 @@ fn single_currency_relay() {
         set(|p| (p.can_receive, p.excluded) = (true, vec![arb::core::registry::Exclusion::NoSpotBook]));
         t.push(format!("монеты нет: {:?}", relay::targets_why(core, &x)));
         same("relay", &t);
+    });
+}
+
+/// Сделка застряла на bingx: режим застрявшей монеты до конца.
+async fn stuck(s: &Stand, x: arb::core::deal::Deal) -> Vec<String> {
+    let id = x.id.clone();
+    ledger::save(&s.core, &x).await;
+    let left = arb::core::stuck_reason::StuckReason::Partial(x.qty);
+    arb::core::stuck::handle_as_is(&s.core, x, left).await;
+    told(s, &id)
+}
+
+/// Перегон от решения до продажи на цели: цель лучше; цель хуже; цели нет. Снимок снят на 3f590460e — до П7.2.
+#[test]
+fn single_currency_relay_run() {
+    alone(async {
+        let mut t = vec![];
+        for (i, (here, there)) in [("0.0070", "0.0100"), ("0.0100", "0.0070"), ("0.0070", "0.0001")].into_iter().enumerate() {
+            let s = both(&format!("770-relay-run-{i}"), here, there).await;
+            let mut x = deal(&format!("770-RR{i}"), LEFT, "250");
+            x.step = arb::core::deal::Step::Stuck;
+            t.push(format!("== здесь {here}, там {there}"));
+            t.extend(stuck(&s, x).await);
+        }
+        same("relay_run", &t);
+    });
+}
+
+/// Цель в другой валюте: возврат нужен — не годится, причина в хронологии; возврат выключен — годится. Снимок снят на 3f590460e — до П7.2.
+#[test]
+fn single_currency_relay_currency() {
+    alone(async {
+        let mut t = vec![];
+        for mode in ["per_trade", "separate"] {
+            let s = both(&format!("770-relay-cur-{mode}"), "0.0070", "0.0100").await;
+            s.set("usdt_return.mode", None, json!(mode)).await;
+            s.set("venue.quote_asset", Some("bsc_dex"), json!("USDC")).await;
+            s.settled().await;
+            let mut x = deal(&format!("770-RC-{mode}"), LEFT, "250");
+            x.step = arb::core::deal::Step::Stuck;
+            t.push(format!("== возврат {mode}"));
+            t.extend(stuck(&s, x).await);
+        }
+        same("relay_currency", &t);
+    });
+}
+
+/// Выручка чистыми у обычной сделки и у вышедшей из группы (минус её возврат); продажа сразу после чужой по тому же стакану. Снимок снят на 3f590460e — до П7.2.
+#[test]
+fn single_currency_sell_turn_fresh() {
+    alone(async {
+        let s = both("770-turn-fresh", "0.0100", "0.0070").await;
+        s.set("usdt_return.mode", None, json!("per_trade")).await;
+        s.settled().await;
+        let mut x = deal("770-T1", LEFT, "250");
+        ledger::save(&s.core, &x).await;
+        let mut t = vec![];
+        let value = async |x: &arb::core::deal::Deal| match arb::core::sell_turn_fresh::value(&s.core, x).await {
+            Ok((v, q)) => format!("{v} по {} затраты {}", q.avg_price, timeless(&q.costs)),
+            Err(e) => e,
+        };
+        t.push(format!("обычная: {}", value(&x).await));
+        let mut g = arb::core::deal_group::DealGroup::new("770-T0");
+        g.left = true;
+        x.group = Some(Box::new(g));
+        t.push(format!("вышла из группы: {}", value(&x).await));
+        for id in ["770-T2", "770-T3"] {
+            let y = deal(id, "9000", "70");
+            ledger::save(&s.core, &y).await;
+            sell_or_stuck(&s.core, y).await;
+            t.extend(told(&s, id));
+        }
+        same("sell_turn_fresh", &t);
     });
 }
 

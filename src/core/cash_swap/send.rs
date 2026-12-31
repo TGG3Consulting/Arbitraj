@@ -4,7 +4,7 @@
 //! База записи не приняла — ордера нет. Обмены одной валюты на одной бирже проходят это по одному: иначе двое взяли бы одни деньги.
 //! Чего не хватает — причина в записи (на экране) и событие, которое разбудит (wake.rs); отметка событий берётся до проверки.
 //! Отказ биржи названным кодом — новый ордер после события; ответа нет или он неясен — ордер ищет resolve.rs, нового этот процесс не поставит.
-//! Кто вызывает: run.rs. От чего зависит: cash_route.rs (пара), exec_book.rs (стакан), limits.rs (остаток), gateway/{contract, order_mark}.rs, settle.rs.
+//! Кто вызывает: run.rs. От чего зависит: cash_route.rs (пара), exec_book.rs (стакан), free_cash.rs (память остатка), gateway/{contract, order_mark}.rs, settle.rs.
 //! Настройки: venue.rate_limit_pause_ms, venue.balance_events; через них — venue.book_stale_ms, venue.quote_asset.
 
 use std::sync::{Arc, OnceLock};
@@ -22,7 +22,7 @@ use crate::core::engine::{Core, lk};
 use crate::core::ask::Ask;
 use crate::core::exec_book::{self, Book};
 use crate::core::exec_book_flight;
-use crate::core::limits;
+use crate::core::free_cash;
 use crate::core::types::{Asset, Cash, OwnPx, Side, TradeRequest, TradeResult};
 use crate::gateway::contract::Venue;
 use crate::gateway::errors::{ErrorCode, GatewayError};
@@ -69,8 +69,6 @@ struct Order {
     found: PendingRef,
     /// Сколько получаемой валюты ждём.
     expect: Decimal,
-    /// Лучшая цена стакана, по которому он посчитан.
-    best: OwnPx,
 }
 
 /// Одна попытка: ордер с разбором ответа или ожидание. Ошибок нет: следующий шаг записан в сделке.
@@ -86,6 +84,10 @@ pub(super) async fn attempt(core: &Core, key: &Key, c: &Change, local: &mut Loca
             Err(stop) => Err(Some(stop)),
         }
     };
+    if let Some(e) = local.heard.take() {
+        denied(core, key, c, &e, local).await;
+        priced(core, key, c, &e, local).await;
+    }
     let stop = match ready {
         Ok((o, sent)) => place(core, key, o, &sent, local).await,
         Err(stop) => stop,
@@ -191,12 +193,11 @@ async fn book(core: &Core, c: &Change, p: &Pair, local: &mut Local) -> Result<(B
     if !old(&b, local) {
         return Ok((b, best));
     }
-    // Нового кадра у тихой пары может не быть долго: ждём его паузу опроса, потом спрашиваем стакан у биржи — и не чаще этой паузы.
-    let since = *local.old_since.get_or_insert_with(Instant::now);
-    if poll(core, &c.at).is_none_or(|pause| since.elapsed() < pause) {
+    // Нового кадра у тихой пары может не быть долго: спрашиваем стакан у биржи сразу, а потом — не чаще паузы опроса.
+    if local.asked_at.is_some_and(|t| poll(core, &c.at).is_none_or(|pause| t.elapsed() < pause)) {
         return Err(frame(core, c, Swap::Ready { why: None }));
     }
-    local.old_since = Some(Instant::now());
+    local.asked_at = Some(Instant::now());
     let b = asked(core, c, p).await?;
     if old(&b, local) {
         return Err(frame(core, c, Swap::Ready { why: None }));
@@ -260,7 +261,15 @@ async fn order(core: &Core, key: &Key, c: &Change, local: &mut Local) -> Result<
             return Err(wait(Swap::Refused { why, wait: WaitFor::Rules }, Event::Pairs, None));
         }
     }
-    let free = limits::free_now(core, &c.at, None, &c.give).await.map_err(|why| later(core, c, why))?;
+    let free = match x.balance(&c.give).await {
+        Ok(row) => row.map_or(Decimal::ZERO, |b| b.free),
+        Err(e) => {
+            let stop = later(core, c, format!("балансы: {}", e.message));
+            local.heard = Some(e);
+            return Err(stop);
+        }
+    };
+    free_cash::note(core, &c.at, &c.give, free);
     let seen = visible::of(core, &key.deal, c, free);
     // Остаток читали у биржи — кадр потока берём заново: ордер идёт по самому свежему. Стакан, взятый запросом, — тот же.
     let (b, best) = if b.rest { (b, best) } else { book(core, c, &p, local).await? };
@@ -286,12 +295,20 @@ async fn order(core: &Core, key: &Key, c: &Change, local: &mut Local) -> Result<
         cash: p.cash.clone(),
         client_id: local.same_id.clone(),
     };
-    let (req, found) = x.prepare_order(req).await.map_err(|e| refusal(core, c, &e).unwrap_or_else(|| later(core, c, e.message)))?;
+    local.best = Some(best);
+    let (req, found) = match x.prepare_order(req).await {
+        Ok(ready) => ready,
+        Err(e) => {
+            let stop = refusal(core, c, &e).unwrap_or_else(|| later(core, c, e.message.clone()));
+            local.heard = Some(e);
+            return Err(stop);
+        }
+    };
     if req.client_id.is_none() {
         return Err(later(core, c, "биржа не дала ID ордера обмена"));
     }
     let expect = if p.buy { req.qty } else { req.qty * req.worst_price.get() };
-    Ok(Order { x, pair: p, req, found, expect, best })
+    Ok(Order { x, pair: p, req, found, expect })
 }
 
 /// Записывает ордер в сделку и базу до отправки. Возвращает: обмен с этим ордером. Ошибки: Err(None) — шаг уже другой или такой ID занят: читать заново;
@@ -352,10 +369,9 @@ async fn place(core: &Core, key: &Key, o: Order, sent: &Change, local: &mut Loca
     // Ордер мог съесть уровни снимка — следующему нужен новый.
     exec_book::forget(core, &sent.at, &o.pair.base, &o.pair.cash, o.pair.side());
     local.answered();
-    local.best = Some(o.best);
     let e = match answer {
         Ok(r) => {
-            local.denied = 0;
+            (local.denied, local.off) = (0, 0);
             return settled(core, key, sent, &r, local).await;
         }
         Err(e) => e,
@@ -379,24 +395,37 @@ async fn place(core: &Core, key: &Key, o: Order, sent: &Change, local: &mut Loca
     Some(Stop::Wait(step, on, pause))
 }
 
-/// HTTP 403 без кода биржи (own_id.rs ведёт его как лимит): может пройти сам, а может быть и запрет ключу или IP. Второй подряд — человеку, один раз. Ответ «не
-/// отправлялся» счёта не меняет. Ошибок нет.
+/// HTTP 403 (на ордер — без кода биржи: own_id.rs ведёт его как лимит): может пройти сам, а может быть и запрет ключу или IP. Второй подряд, на ордер или на чтение
+/// остатка, — человеку, один раз. Биржа не отвечала (своя пауза адаптера, связь) — счёт тот же. Ошибок нет.
 async fn denied(core: &Core, key: &Key, sent: &Change, e: &GatewayError, local: &mut Local) {
-    if e.unsent {
+    if e.unsent || e.raw.is_none() {
         return;
     }
-    local.denied = if e.code == ErrorCode::RateLimited && e.message.contains("HTTP 403") { local.denied + 1 } else { 0 };
+    local.denied = if matches!(e.code, ErrorCode::RateLimited | ErrorCode::InsufficientPermissions) && e.message.contains("HTTP 403") { local.denied + 1 } else { 0 };
     if local.denied == 2 {
         call(core, key, sent, &e.message, "проверьте ключ и доступ с IP сервера; бот повторяет после паузы биржи").await;
+    }
+}
+
+/// Отказ по цене — биржи или её правил до отправки: лучшая цена закрыта на паузу биржи, дольше нельзя — коридор двигается и при стоящей цене. Второй подряд —
+/// человеку, один раз; другой отказ — счёт с начала. Ошибок нет.
+async fn priced(core: &Core, key: &Key, c: &Change, e: &GatewayError, local: &mut Local) {
+    if e.code != ErrorCode::PriceOutOfRange {
+        local.off = 0;
+        return;
+    }
+    let until = limit(core, c).map(|p| Instant::now() + p);
+    local.best.into_iter().for_each(|px| local.close(px, until));
+    local.off += 1;
+    if local.off == 2 {
+        call(core, key, c, &e.message, "бот пробует снова: при другой цене или после паузы биржи").await;
     }
 }
 
 /// Ордера больше нет, денег он не тронул: шаг — с причиной, стоящие за ним обмены смотрят остаток снова. Кроме отказа «мало денег»: им их тоже не хватит, и двое будили
 /// бы друг друга без паузы. Ошибок нет.
 async fn freed(core: &Core, key: &Key, sent: &Change, e: &GatewayError, step: Swap, local: &mut Local) {
-    if e.code == ErrorCode::PriceOutOfRange {
-        local.best.into_iter().for_each(|px| local.close(px, None));
-    }
+    priced(core, key, sent, e, local).await;
     set(core, key, sent, step).await;
     if e.code != ErrorCode::InsufficientBalance {
         idle(core, sent);

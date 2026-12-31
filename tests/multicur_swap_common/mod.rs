@@ -41,6 +41,12 @@ pub enum Act {
     No { code: ErrorCode, unsent: bool },
     /// Назовёт номер ордера, а с итогом подождёт open.
     Hang,
+    /// Ответа ждём до open, и он — отказ этим кодом.
+    HangNo(ErrorCode),
+    /// Назовёт номер ордера и откажет этим кодом.
+    Told(ErrorCode),
+    /// Ордер исполнится, а программа упадёт на его ответе.
+    Panic,
 }
 
 /// Что биржа отвечает на вопрос «есть ли такой ордер».
@@ -67,6 +73,8 @@ pub struct State {
     pub finds: bool,
     /// Запись с нашим ID — не наш ордер (gateway/own_op.rs): искать нечем.
     pub foreign: bool,
+    /// На поиск ордера биржа отвечает: отклонён этим кодом.
+    pub verdict: Option<ErrorCode>,
     pub ask: Ask,
     pub proof: Option<OrderProof>,
     pub account: Option<&'static str>,
@@ -95,6 +103,7 @@ impl Bank {
             known: HashMap::new(),
             finds: true,
             foreign: false,
+            verdict: None,
             ask: Ask::Truth,
             proof: None,
             account: Some("счёт-1"),
@@ -232,6 +241,18 @@ impl Venue for Bank {
                 self.open.notified().await;
                 Ok(r)
             }
+            Some(Act::HangNo(code)) => {
+                self.open.notified().await;
+                Err(self.fail(code, "отказ").with_raw("{}"))
+            }
+            Some(Act::Told(code)) => {
+                arb::gateway::order_mark::placed("n-отказ");
+                Err(self.fail(code, "отказ").with_raw("{}"))
+            }
+            Some(Act::Panic) => {
+                self.fill(&req, None);
+                panic!("составлено: ошибка программы на ответе биржи");
+            }
             Some(Act::Part(most)) => Ok(self.fill(&req, Some(d(most)))),
             Some(Act::No { .. }) | None => {
                 let r = self.fill(&req, None);
@@ -256,6 +277,7 @@ impl Venue for Bank {
         let mut s = self.st();
         s.asked[1] += 1;
         s.refs.push(p.venue_ref.clone());
+        if let Some(code) = s.verdict { return Err(self.fail(code, "ордер отклонён").with_raw("{}")); }
         if s.foreign { return Err(self.fail(ErrorCode::NotApplicable, "запись не подтверждена как наша")); }
         let by_id = s.known.get(p.client_id.as_deref().unwrap()).filter(|x| s.finds || p.venue_ref.as_ref() == Some(&x.0));
         Ok(by_id.map(|x| x.1.clone()))
@@ -300,7 +322,7 @@ pub async fn stand(name: &str) -> (Core, Bank) {
     for id in ["mexc", "bingx"] {
         let bank = Bank::new(id);
         core.inner.deps.gw.register(Arc::new(bank.clone())).await;
-        for (key, x) in [("venue.book_stale_ms", json!(60_000)), ("venue.order_poll_ms", json!(20)), ("venue.rate_limit_pause_ms", json!(20))] {
+        for (key, x) in [("venue.book_stale_ms", json!(60_000)), ("venue.order_poll_ms", json!(20)), ("venue.rate_limit_pause_ms", json!(20)), ("venue.balance_events", json!(true))] {
             set(&core, key, Scope::Venue(id.into()), x).await;
         }
         pairs(&core, id, vec![rules("0.1", "5")]);

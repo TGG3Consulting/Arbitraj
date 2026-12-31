@@ -36,7 +36,7 @@ pub(super) fn tracked(core: &Core, rec: &Deal) {
 
 /// Интерфейс и последствия сохранения — после базы. Принимает: ядро, запись. Ошибок нет.
 pub(super) fn told(core: &Core, rec: &Deal) {
-    if let Ok(v) = serde_json::to_value(rec) {
+    if let Ok(v) = serde_json::to_value(crate::core::cash_return_state::shown(rec)) {
         core.inner.live.send(CoreEvent::Deal(v));
     }
     core.inner.duty.saved(core, rec);

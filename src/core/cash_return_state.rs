@@ -35,7 +35,7 @@ pub mod restart;
 mod rounds;
 mod search;
 pub mod trace;
-pub use change::{Account, Change};
+pub use change::{Account, Change, shown};
 pub use converting::{Button, Label, Swap};
 pub use doubt::{CHECK, Why, settle};
 

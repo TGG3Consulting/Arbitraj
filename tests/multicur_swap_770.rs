@@ -13,6 +13,7 @@ use arb::core::cash_return_parts::{Spot, put};
 use arb::core::cash_return_state::{self as st, Swap, UsdtReturn};
 use arb::core::cash_swap;
 use arb::core::deal::Deal;
+use arb::core::view::CoreEvent;
 use arb::core::{Core, deal_return_cost};
 use multicur_money_common::{d, deal, done, keep, lost, way};
 use multicur_net_common::{ETHEREUM, big};
@@ -98,6 +99,22 @@ fn never_more_than_deal() {
     });
 }
 
+/// Комиссия продажи — в отдаваемой валюте: вместе с ней уходит не больше денег сделки.
+#[test]
+fn fee_in_the_given_currency_fits_the_deal() {
+    big(async {
+        let (core, bank) = stand("770-swap-fee-give").await;
+        bank.put("USDC", "5000");
+        bank.st().fee = (d("0.001"), Some("USDC"));
+        run(&core, "a1", change("USDC", "USDT", "100", "mexc", ready())).await;
+        until("обмен", &core, || !going(&core, "a1")).await;
+        let left = bank.st().free["USDC"];
+        assert!(left >= d("4900") && left < d("4900.2"), "ушло {}", d("5000") - left);
+        let UsdtReturn::Done { swaps, rest, .. } = back(&core, "a1") else { panic!() };
+        assert_eq!((swaps[0].given, rest), (d("5000") - left, Some(("USDC".to_string(), left - d("4900")))));
+    });
+}
+
 /// Ордер исполнился частично, следующий — на остаток; прошлая комиссия третьей монетой, которой нет цены, обмен не держит, а итог помечен.
 #[test]
 fn part_fill_goes_on_and_unknown_fee_is_marked() {
@@ -176,6 +193,7 @@ fn order_id_saved_at_once() {
         let (core, bank) = stand("770-swap-number").await;
         bank.put("USDC", "100");
         bank.act(&[Act::Hang]);
+        let mut seen = core.subscribe();
         run(&core, "a1", change("USDC", "USDT", "100", "bingx", ready())).await;
         until("номер", &core, || matches!(step(&core, "a1"), Swap::Sent { order_id: Some(_), .. })).await;
         let mut stored = None;
@@ -190,6 +208,17 @@ fn order_id_saved_at_once() {
         let x = &stored.unwrap();
         let Some(UsdtReturn::Converting { step: Swap::Sent { order_id, account, .. }, n, .. }) = &x.usdt_return else { panic!("{:?}", x.usdt_return) };
         assert_eq!((order_id.as_deref(), *n), (Some("n1"), 1));
+        // На экран, в живой поток и выгрузки отпечаток не уходит.
+        assert!(serde_json::to_string(x).unwrap().contains("\"account\":"));
+        assert!(!serde_json::to_string(&*st::shown(x)).unwrap().contains("\"account\":"));
+        let mut told = 0;
+        while let Ok(e) = seen.try_recv() {
+            if let CoreEvent::Deal(x) = e {
+                told += 1;
+                assert!(!x.to_string().contains("\"account\":"), "{x}");
+            }
+        }
+        assert!(told > 1);
         // Отпечаток счёта не печатается и сам в запись не попадает.
         assert_eq!(format!("{:?}", account.as_ref().unwrap()), "Account(…)");
         assert!(!serde_json::to_string(x).unwrap().contains("счёт-1"));

@@ -181,8 +181,13 @@ fn sums(core: &Core, d: &Deal) -> Sums {
     if d.cash.as_ref().is_some_and(|c| c.closing.is_some()) {
         places.extend(d.cash_parts.iter().map(|p| (p.venue.clone(), p.quote.clone())));
     }
+    // Ожидаемое от ордера обмена — ещё не деньги: не пришло — никому ничего не освободилось.
+    let coming = |v: &VenueId, cur: &str| -> Decimal {
+        let all = parts::all(d).into_iter().flat_map(|p| p.holding());
+        all.filter(|m| m.at == v && m.cur == Some(cur)).map(|m| m.coming).sum()
+    };
     let sum = |(v, cur): Place| {
-        let x = saved_returns(d, &v, Of { cur: &cur, main: &main(&v) }).ok()?;
+        let x = saved_returns(d, &v, Of { cur: &cur, main: &main(&v) }).ok()? - coming(&v, &cur);
         (x > Decimal::ZERO).then_some(((v, cur), x))
     };
     places.into_iter().filter_map(sum).collect()

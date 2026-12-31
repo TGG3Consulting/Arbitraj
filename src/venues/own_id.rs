@@ -60,6 +60,7 @@ pub fn not_market(venue: &str, req: &TradeRequest) -> GatewayResult<()> {
 ///   резервный адрес только после этого) — метка «не отправлялся»;
 /// - биржа ответила отказом по существу — он и есть. OrderRejected errors.rs ставит и незнакомому коду, поэтому ему верим, только если код назван отказом ордера:
 ///   `firm` — errors.rs этой биржи;
+/// - HTTP 403 без кода биржи — отказ, но не ключа: RateLimited (bare_403);
 /// - остальное — сбой на стороне биржи, незнакомый или неясный код, что угодно ещё — OutcomeUnknown: ордер ищут.
 ///
 /// Ошибок нет.
@@ -73,6 +74,9 @@ pub fn refused(e: GatewayError, req: &TradeRequest, firm: fn(&GatewayError) -> b
     if e.raw.is_none() && LOCAL.contains(&e.code) {
         return e.before_send();
     }
+    if bare_403(&e) {
+        return GatewayError { code: ErrorCode::RateLimited, ..e };
+    }
     let known = SURE.contains(&e.code) || (e.code == ErrorCode::OrderRejected && firm(&e));
     if e.raw.is_some() && !e.server_error && known {
         return e;
@@ -85,6 +89,13 @@ pub fn refused(e: GatewayError, req: &TradeRequest, firm: fn(&GatewayError) -> b
 /// refused делает из него «исход неизвестен». Своя пауза до отправки (сырого ответа нет) и обычный ордер — та же ошибка. Ошибок нет.
 pub fn vague(e: GatewayError, req: &TradeRequest, is: bool) -> GatewayError {
     if is && fixed(req) && e.raw.is_some() { GatewayError { code: ErrorCode::Timeout, ..e } } else { e }
+}
+
+/// HTTP 403 без кода биржи в теле: ответил не движок, а защита сайта (WAF) или общий запрет, — ключ и права ни при чём, проходит сам, как лимит. Код в ответе назван —
+/// текст errors.rs всех бирж тогда «Биржа, код …», без него — «Биржа: …». Ошибок нет.
+fn bare_403(e: &GatewayError) -> bool {
+    let named = e.message.find([',', ':']).is_none_or(|i| e.message[i..].starts_with(','));
+    e.code == ErrorCode::InsufficientPermissions && e.raw.is_some() && !named && e.message.contains("HTTP 403")
 }
 
 /// Коды своих отказов до отправки (rest.rs, reply.rs gate, ctx.rs бирж): без сырого ответа другого источника у них нет — потерянный ответ у ордера несёт OutcomeUnknown.

@@ -53,6 +53,8 @@ async fn limit_on_the_order() {
                 paused.push(v);
             } else {
                 assert!(!e.unsent, "{v} {status}: {e:?}");
+                // 403 без кода биржи — не ключ (WAF): у ордера обмена это лимит, проходит сам.
+                assert!(status != 403 || e.code != ErrorCode::InsufficientPermissions, "{v}: {e:?}");
             }
         }
     }

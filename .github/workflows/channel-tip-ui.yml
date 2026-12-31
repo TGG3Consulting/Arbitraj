@@ -1,0 +1,22 @@
+name: Channel tip editor
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/channel-tip-matrix]
+    paths:
+      - 'ui/**'
+      - 'tests/browser/channel_tip_editor.py'
+      - '.github/workflows/channel-tip-ui.yml'
+permissions:
+  contents: read
+jobs:
+  editor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --prefix ui && npm run build --prefix ui
+      - run: python -m pip install playwright==1.55.0
+      - run: python tests/browser/channel_tip_editor.py

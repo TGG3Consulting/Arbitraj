@@ -1,0 +1,73 @@
+# Замер горячего пути cycle_replay (15.12.2026, docs/notes/cycle-replay.md «Горячий путь окна»):
+#   base   — 651bc060c (до правок: разбор кадра через serde_json::Value, books_before на точку у бирж с обратным временем);
+#   new    — этот код (musl, mimalloc — как поставка);
+#   newdbg — этот код с debug="line-tables-only" (только профиль perf — доли символов и граф вызовов).
+# Данные — синтетическое тяжёлое окно tests/replay_scale_common (записанные кадры BingX); реальных окон сервера (EVAA,
+# BNB …) в CI нет. Обратный ход времени — отдельный замер tests/replay_win_unsorted.rs (новый путь против старого
+# алгоритма). Таблица, cmp, resume с контрольной точкой внутри окна, профиль — журнал шага «Замер».
+name: Replay hot path bench
+on:
+  push:
+    branches: ["test/replay-hot"]
+  workflow_dispatch:
+    inputs:
+      points:
+        description: Точек тяжёлого окна
+        default: "30000"
+      threads:
+        description: Числа потоков через пробел
+        default: "1 4 16 90"
+permissions:
+  contents: read
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      T: x86_64-unknown-linux-musl
+      BASE: 651bc060c
+      POINTS: ${{ inputs.points || '30000' }}
+      THREADS: ${{ inputs.threads || '1 4 16 90' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+      - name: Инструменты (musl, perf)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools linux-tools-common "linux-tools-$(uname -r)" || \
+            sudo apt-get install -y musl-tools
+          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0 || true
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: replay-hot
+      - name: Сборки
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/bins"; o="$RUNNER_TEMP/bins"
+          cargo build --release --locked --target "$T" --bin cycle_replay
+          cp "target/$T/release/cycle_replay" "$o/new"
+          CARGO_PROFILE_RELEASE_DEBUG=line-tables-only CARGO_TARGET_DIR="$RUNNER_TEMP/tdbg" \
+            cargo build --release --locked --target "$T" --bin cycle_replay
+          cp "$RUNNER_TEMP/tdbg/$T/release/cycle_replay" "$o/newdbg"
+          git worktree add "$RUNNER_TEMP/base" "$BASE"
+          (cd "$RUNNER_TEMP/base" && CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target" \
+            cargo build --release --locked --target "$T" --bin cycle_replay)
+          cp "target/$T/release/cycle_replay" "$o/base"
+          ls -la "$o"
+      - name: Данные замера
+        run: |
+          BENCH_DATA="$RUNNER_TEMP/data" BENCH_POINTS="$POINTS" \
+            cargo test --release --locked --test replay_alloc_bench -- --ignored --nocapture
+          du -sh "$RUNNER_TEMP/data"/*
+      - name: Замер
+        run: bash .github/replay-hot-bench.sh "$RUNNER_TEMP/data" "$RUNNER_TEMP/bins" "$THREADS"
+      - name: Обратный ход времени — новый путь против старого алгоритма
+        run: |
+          for f in 3000 10000 30000; do
+            BENCH_FRAMES=$f cargo test --release --locked --test replay_win_unsorted bench_unsorted_vs_old \
+              -- --ignored --nocapture 2>&1 | grep -E "ЗАМЕР|test result|panicked"
+          done

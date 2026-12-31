@@ -1,0 +1,58 @@
+# Файл: .github/workflows/flash-cycle.yml
+# Что делает: сборка контракта-заёмщика FlashCycle (contracts/build-flash.mjs: EIP-170, EIP-3860 с исполнителем v5 и v6,
+#   пустые immutableReferences, раскладка owner/executor) и его EVM-тест с официальным кодом кредиторов
+#   (contracts/evmtest/flash.mjs); артефакты contracts/out/flash и запись tests/data/flash_v1_evm_2026-12-17 должны
+#   совпасть с репозиторием (сборка в CI — решение 445: агентам solc локально запрещён). Проект DEX↔DEX, 4.5 и 14.2.
+# Кто вызывает: пуш в ветки dexdex/** с изменением файлов ниже; задача flash-evm в tests.yml («Tests (parallel)»).
+# От чего зависит: contracts/package-lock.json (solc 0.8.37), contracts/evmtest/package-lock.json.
+name: Flash cycle borrower
+on:
+  workflow_call:
+  push:
+    branches: ['dexdex/**']
+    paths:
+      - 'contracts/FlashCycle.sol'
+      - 'contracts/IFlashLenders.sol'
+      - 'contracts/build-flash.mjs'
+      - 'contracts/out/flash/**'
+      - 'contracts/evmtest/flash*.mjs'
+      - 'contracts/evmtest/fixtures/Flash*.sol'
+      - 'tests/data/flash_v1_evm_*/**'
+      - '.github/workflows/flash-cycle.yml'
+permissions:
+  contents: read
+jobs:
+  flash-evm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --prefix contracts --no-audit --no-fund
+      - name: Сборка FlashCycle (EIP-170, EIP-3860, immutable, раскладка)
+        run: node contracts/build-flash.mjs
+      - run: npm ci --prefix contracts/evmtest --no-audit --no-fund
+      - name: EVM-тест заёмщика (flash.mjs)
+        working-directory: contracts/evmtest
+        shell: bash
+        run: node flash.mjs 2>&1 | tail -n 120
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: flash-cycle
+          path: |
+            contracts/out/flash
+            tests/data/flash_v1_evm_2026-12-17
+      # Закоммиченные артефакты обязаны совпасть со сборкой. Пока их нет в репозитории (первая сборка: агенту solc локально
+      # запрещён, выгрузка артефакта прогона ему недоступна) — предупреждение: взять из артефакта flash-cycle этого прогона.
+      - name: Артефакты и запись совпадают с репозиторием
+        run: |
+          for p in contracts/out/flash tests/data/flash_v1_evm_2026-12-17; do
+            if [ -z "$(git ls-files -- "$p")" ]; then
+              echo "::warning::$p нет в репозитории — закоммитить из артефакта flash-cycle этого прогона"
+            else
+              git status --porcelain -- "$p"
+              test -z "$(git status --porcelain -- "$p")"
+            fi
+          done

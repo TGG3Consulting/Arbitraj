@@ -12,7 +12,7 @@ mod t533_common;
 
 use arb::core::cash_return_deal::{amount_of, own_cap};
 use arb::core::cash_return_hold::held;
-use arb::core::cash_return_parts::{Spot, all, money};
+use arb::core::cash_return_parts::{Spot, all, amount_at, money};
 use arb::core::cash_return_state::UsdtReturn;
 use arb::core::coin_key::CoinKey;
 use arb::core::coin_ride::Ride;
@@ -144,6 +144,9 @@ fn two_currencies_are_two_parts() {
         for text in ["39.96 USDC", "59.94 USDT"] {
             assert!(x.timeline.iter().any(|(_, t)| t.contains("не вернулись") && t.contains(text)), "{text}: {:?}", x.timeline);
         }
+        // Сумма площадки — в одной валюте: названной, а без имени — в основной; обе вместе не складываются.
+        let at = |cur: &str| amount_at(&x, &v("mexc"), Some(cur));
+        assert_eq!((at("USDC"), at("USDT"), amount_of(&core, &x, &v("mexc"))), (d("39.96"), d("59.94"), d("59.94")));
         // Потолок повтора и «Перегнать» — деньги своей валюты, а не обеих.
         let two = Spot { at: v("mexc"), no: Some(2) };
         assert_eq!((own_cap(&core, &x, &two, d("500")), own_cap(&core, &x, &v("mexc"), d("500"))), (d("39.96"), d("59.94")));

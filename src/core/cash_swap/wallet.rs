@@ -87,7 +87,7 @@ pub(super) async fn attempt(core: &Core, key: &Key, c: &Change, local: &mut Loca
     };
     let stop = match ready {
         Ok((o, Some(sent))) => place(core, key, &desk, o, &sent, local).await,
-        Ok((o, None)) => approve(core, key, c, &desk, &o.req, local).await,
+        Ok((o, None)) => approve(core, c, &desk, &o.req, local).await,
         Err(stop) => stop,
     };
     match stop {
@@ -221,7 +221,7 @@ async fn gas(core: &Core, c: &Change, desk: &Desk, q: &Quote) -> Result<Decimal,
 }
 
 /// Разрешение на R — своей транзакцией. Кошелёк занят — ждём. Дальше — новая попытка со свежей котировкой. Ошибок нет: чего ждать.
-async fn approve(core: &Core, key: &Key, c: &Change, desk: &Desk, req: &TradeRequest, local: &mut Local) -> Option<Stop> {
+async fn approve(core: &Core, c: &Change, desk: &Desk, req: &TradeRequest, local: &mut Local) -> Option<Stop> {
     if let Some(why) = busy(core, c, desk.acc.as_ref()) {
         return Some(waits(core, c, desk.acc.as_ref(), why));
     }

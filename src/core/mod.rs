@@ -69,6 +69,7 @@ pub mod cash_return_retry;
 mod cash_return_sold;
 pub mod cash_return_split;
 pub mod cash_return_state;
+pub mod cash_return_twin;
 pub mod cash_route;
 mod cash_route_cost;
 mod cash_route_final;

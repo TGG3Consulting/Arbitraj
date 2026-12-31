@@ -246,6 +246,7 @@ pub(in crate::core) fn tracked(core: &Core, d: &Deal) {
     if let Some(acc) = &d.dex_account {
         swaps.wallet(acc);
     }
+    core.inner.cash_twins.moved();
     let freed = swaps.swap_held(&d.id, sums(core, d));
     for (venue, cur) in &freed.reserve {
         crate::core::free_cash::released(core, venue, cur);

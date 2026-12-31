@@ -38,13 +38,20 @@ pub use super::cash_return_job::Job;
 
 /// Нужен ли возврат этой закрытой сделке: per_trade или «Продать и перегнать». Ошибок нет: режим не задан — нет.
 pub fn wanted(core: &Core, deal: &Deal) -> bool {
+    if deal.return_usdt {
+        return true;
+    }
+    // Решение 770: сделка вошла с выключенным возвратом — выручка остаётся на месте, как бы настройку ни сменили потом.
+    if deal.cash.as_ref().is_some_and(|c| c.goes == Some(super::deal_cash::Goes::Off)) {
+        return false;
+    }
     let mode = core
         .inner
         .deps
         .settings
         .text("usdt_return.mode", At::default());
     // Варианты настройки — per_trade / separate (settings/catalog/trade.rs).
-    deal.return_usdt || mode.ok().as_deref() == Some("per_trade")
+    mode.ok().as_deref() == Some("per_trade")
 }
 
 /// Решает возврат закрытой сделки и ставит состояние в сделку (сохранит ledger::finish). Решение 227: продажи на
@@ -178,8 +185,9 @@ async fn start_shares(core: &Core, deal: &mut Deal, parts: Vec<Share>, with: &[S
             .deps
             .log(Level::Info, "core.usdt_return", Some(&from.at.0), text, None)
             .await;
-        super::cash_return_parts::put(deal, UsdtReturn::start(amount, &from, to.clone(), cur));
+        super::cash_return_parts::put(deal, UsdtReturn::start(amount, &from, to.clone(), cur.clone()));
         jobs.push(Job {
+            cur,
             deal: deal.id.clone(),
             amount,
             from,

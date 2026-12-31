@@ -9,6 +9,7 @@
 //! Решение 249, дополнение 10.11 (п. 4): каждая попытка перепроверяет правило биржа ↔ биржа (return_block).
 //! Решение 587: часть с вводом человека — сначала запись сделки в базе, деньги должны быть видны (manual_own/human_hold.rs).
 //! Решение 731: вывод закрыт биржей до известного срока — попытка ждёт его конца («Перегнать» человека; повтор ждёт ещё до захвата).
+//! Решение 770: уходит валюта части; деньги другой части той же сделки — чужие (cash_return_hold.rs held_beside).
 //! Кто вызывает: core/cash_return_retry.rs (повторы), core/manual_cash.rs («Перегнать»).
 //! От чего зависит: cash_return.rs (relay_try), limits.rs, cash_return_hold.rs (резерв других), dex_account.rs, ledger.rs,
 //! fund_book_core.rs (решение 577: повтор с шага книги). Настройки: venue.quote_asset (через cash_return.rs),
@@ -63,14 +64,16 @@ async fn send(
     let acc = super::dex_account::of(core, &d)?;
     // Решения 533, 770: деньги сделки биржа ↔ биржа — по сети сделки (cex_net::of_deal).
     let own = super::cex_net::Own::Coin(super::cex_net::of_deal(&core.inner.deps.settings, &d));
-    let usdt = super::cash_return::route_asset(core, from, to, own)?;
-    let others = super::cash_return_hold::held_except(core, from, acc.as_ref(), &usdt.ticker, Some(&d.id));
+    // Решение 770: едет валюта части, а не основная валюта биржи.
+    let cur = part(&d, spot).and_then(UsdtReturn::cur).map(str::to_string);
+    let usdt = super::cash_return::route_in(core, from, to, own, cur.as_deref())?;
+    let others = super::cash_return_hold::held_beside(core, from, acc.as_ref(), &usdt.ticker, Some((&d.id, spot)));
     // Решение 577 (P6): повтор с шага книги — деньги этой части уже на счёте вывода (OnWithdrawAcc): только вывод, ровно
     // своя сумма, свободный баланс не читается (чужие на счёте не засчитываются); шаг в работе или неизвестен — стоп.
-    let amount = match super::fund_book_core::part_ready(&d.id, from, &usdt.ticker, cap)? {
+    let amount = match super::fund_book_core::part_ready(&d.id, spot, &usdt.ticker, cap)? {
         Some(own) => own,
         None => {
-            let free = super::limits::free_now(core, from, acc.as_ref(), &usdt.ticker)
+            let free = super::limits::free_now(core, from, acc.as_ref(), &super::cash_return::purse(core, from, &usdt))
                 .await
                 .map_err(|e| OpError::from(format!("{}: свободные {}: {e}", from.0, usdt.ticker)))?;
             let free = super::cash_return_hold::spendable(free, &others);
@@ -90,7 +93,8 @@ async fn send(
         return Err(OpError::from(why));
     }
     let id = super::relay_owner::relay_id(deal, spot.no, tag);
-    let r = super::cash_return::relay_try(core, &id, from, to, acc.as_ref(), amount, own).await?;
+    let cargo = super::cash_return::Cargo { own, cur: cur.as_deref() };
+    let r = super::cash_return::relay_try(core, &id, from, to, acc.as_ref(), amount, cargo).await?;
     if amount < cap {
         let t = format!(
             "отправлено {amount} вместо {cap}: на площадке меньше на {} {} — в пределах допуска usdt.return_tolerance_usd",
@@ -148,9 +152,15 @@ pub(super) fn retrying(
     Some((amount, p.spot(), to.clone(), tries, why.to_string()))
 }
 
-/// Захват попытки части: «ждёт повтора» с тем же счётом → «идёт» (в учёте). Возвращает: true — захвачено. Ошибок нет.
+/// Валюта, названная в части. None — не названа (старая запись, биржа без списка валют). Ошибок нет.
+pub(super) fn named(core: &Core, deal: &str, spot: &Spot) -> Option<String> {
+    lk(&core.inner.deals).get(deal).and_then(|d| part(d, spot)?.cur().map(str::to_string))
+}
+
+/// Захват попытки части: «ждёт повтора» с тем же счётом → «идёт» (в учёте). Возвращает: true — захвачено. Решение 770: у сделки со снимком валют база запись не
+/// приняла — часть снова «ждёт повтора», вывода не будет: в базе он значился бы непрошеным, и после перезапуска ушёл бы второй. Ошибок нет.
 pub(super) async fn claim(core: &Core, deal: &str, spot: &Spot, tries: u64) -> bool {
-    {
+    let back = {
         let mut deals = lk(&core.inner.deals);
         let Some(d) = deals.get_mut(deal) else {
             return false;
@@ -163,10 +173,20 @@ pub(super) async fn claim(core: &Core, deal: &str, spot: &Spot, tries: u64) -> b
         }
         let state = UsdtReturn::start(amount, spot, to.clone(), None);
         // Решение 405 (ревью 6, Н1): новая попытка — записи «вывод принят» прошлых попыток этой площадки снять.
+        let had = part(d, spot).cloned().filter(|_| d.cash.is_some());
         super::cash_accepted::new_attempt(d, spot);
         super::cash_return_parts::put(d, state);
+        had
+    };
+    let refused = super::ledger::save_now(core, deal).await;
+    if let (Some(_), Some(had)) = (refused, back) {
+        if let Some(d) = lk(&core.inner.deals).get_mut(deal)
+            && part(d, spot).is_some_and(|p| p.moving().is_some())
+        {
+            super::cash_return_parts::put(d, had);
+        }
+        return false;
     }
-    super::ledger::save_now(core, deal).await;
     true
 }
 

@@ -4,7 +4,9 @@
 //! - новая часть при заданном списке валют (отметка venue.quote_base_fixed у биржи выручки или биржи покупки) сразу подписывается валютой
 //!   продажи (sign; валюта — cash_return_sold.rs); однозначного ответа нет — «не вернулись», решает человек;
 //! - часть с подписью: валюта — нынешняя основная → идёт, а при расхождении у биржи покупки ждёт; валюта — из отметки, а основную
-//!   сменили → ждёт исправления настройки; другая → «не вернулись» (перегон не основной валюты — П6.4);
+//!   сменили → ждёт исправления настройки; другая → идёт в своей валюте, если обе площадки знают её по снимку сделки (Deal.cash) или по нынешнему списку: валюту могли
+//!   убрать из списка после покупки, а выручка в ней уже есть; иначе «не вернулись»;
+//! - такой же вывод другой части мог уйти, а номера у него нет — ждёт решения о нём (cash_return_twin.rs);
 //! - часть без подписи (старая запись, прежняя сборка): выручка в валюте отметки → идёт, при расхождении ждёт; в другой или неясно →
 //!   «не вернулись», сама не уходит и после исправления: «300 USDT» ушли бы как 300 USDC.
 //!
@@ -20,10 +22,11 @@ use tokio::sync::broadcast::error::RecvError;
 
 use crate::core::types::VenueId;
 use crate::settings::read::At;
-use crate::settings::venue_quotes::{KEY, base, drift, fixed};
+use crate::settings::venue_quotes::{KEY, base, drift, fixed, is_set};
 
 use super::cash_return_parts::{self as parts, Spot};
 use super::cash_return_state as st;
+use super::cash_return_twin as twin;
 use super::deal::Deal;
 use super::engine::{Core, lk};
 
@@ -58,6 +61,9 @@ pub async fn verdict(core: &Core, deal: &str, spot: &Spot) -> Verdict {
     let main = fixed(s, &at.0);
     let to = part.way().map_or(&d.direction.buy_on, |(_, to)| to);
     if let Some(cur) = part.cur() {
+        if holds(core, &d, at, cur) && holds(core, &d, to, cur) {
+            return twin_of(core, &d, spot, to, (cur, part.amount())).map_or(Verdict::Go, Verdict::Wait);
+        }
         // Биржа покупки разошлась с отметкой — перегон откажет до вывода: ждём, как у части без подписи, повторы целы (критик П2.3, М1).
         let wait = |why: String| Verdict::Wait(format!("{why}; деньги не отправлены"));
         if current(core, at).as_deref() == Some(cur) {
@@ -65,6 +71,14 @@ pub async fn verdict(core: &Core, deal: &str, spot: &Spot) -> Verdict {
         }
         return match drift(s, &at.0).filter(|_| main.as_deref() == Some(cur)) {
             Some(why) => wait(why),
+            None if holds(core, &d, at, cur) => {
+                let why = format!(
+                    "{}: {cur} нет ни в списке валют биржи, ни в записи сделки — везти туда {cur} нельзя. Бот эти деньги сам не отправит: переведите сами и отметьте \
+                     «Перегнано вручную»",
+                    to.0
+                );
+                Verdict::Never(Some(cur.into()), why)
+            }
             None => Verdict::Never(Some(cur.into()), foreign(core, at, cur)),
         };
     }
@@ -82,6 +96,25 @@ pub async fn verdict(core: &Core, deal: &str, spot: &Spot) -> Verdict {
         Some(why) => Verdict::Wait(format!("{why}; валюта возврата в записи не названа — деньги не отправлены")),
         None => Verdict::Go,
     }
+}
+
+/// Знает ли площадка эту валюту: по снимку сделки, а без него — по нынешнему списку валют, если он не разошёлся с отметкой. Только память. Ошибок нет.
+fn holds(core: &Core, d: &Deal, at: &VenueId, cur: &str) -> bool {
+    if let Some(cash) = &d.cash {
+        return cash.main.iter().any(|(v, m)| v == at && m == cur) || cash.k.iter().any(|x| &x.venue == at && x.cur == cur);
+    }
+    let s = &core.inner.deps.settings;
+    is_set(s, &at.0) && drift(s, &at.0).is_none() && super::quotes::known(core, at).iter().any(|c| c == cur)
+}
+
+/// Такой же вывод другой части, о котором неизвестно, ушёл ли он. Маршрута сейчас нет — причину назовёт сама попытка. Ошибок нет.
+fn twin_of(core: &Core, d: &Deal, spot: &Spot, to: &VenueId, (cur, amount): (&str, Decimal)) -> Option<String> {
+    d.cash.as_ref()?;
+    let own = super::cex_net::Own::Coin(super::cex_net::of_deal(&core.inner.deps.settings, d));
+    let asset = super::cash_return::route_in(core, &spot.at, to, own, Some(cur)).ok()?;
+    let acc = super::dex_account::of(core, d).ok()?;
+    let wire = twin::wire(core, (&spot.at, to), acc.as_ref(), &asset, amount);
+    twin::unclear(core, &(d.id.clone(), spot.clone()), &wire, &asset)
 }
 
 /// Основная валюта биржи сейчас — её отправит перегон. None — не задана. Ошибок нет.
@@ -147,13 +180,18 @@ pub(super) fn marked(core: &Core, from: &VenueId, to: &VenueId) -> bool {
     fixed(s, &from.0).is_some() || fixed(s, &to.0).is_some()
 }
 
-/// Ждёт, пока часть «ждёт повтора» можно отправлять: просыпается от изменения настроек. Причина — в состояние части (экран) и хронологию,
+/// Ждёт, пока часть «ждёт повтора» можно отправлять: просыпается от изменения настроек, а у сделки со снимком валют — и от записи сделок. Причина — в состояние части (экран) и хронологию,
 /// один раз на смену текста. Возвращает: false — отправлять нельзя: часть стала «не вернулись» или программа закрывается. Ошибок нет.
 pub(super) async fn settled(core: &Core, deal: &str, spot: &Spot) -> bool {
     // Подписка — до чтения: изменение между чтением и ожиданием не теряется.
     let mut rx = core.inner.deps.settings.subscribe();
     let mut told: Option<String> = None;
+    // Решение 770: у сделки со снимком валют часть ждёт и решения о другой части — его несёт запись любой сделки.
+    let listed = lk(&core.inner.deals).get(deal).is_some_and(|d| d.cash.is_some());
     loop {
+        let moved = core.inner.cash_twins.moved.notified();
+        tokio::pin!(moved);
+        moved.as_mut().enable();
         match verdict(core, deal, spot).await {
             Verdict::Go => return true,
             Verdict::Never(cur, why) => {
@@ -169,7 +207,11 @@ pub(super) async fn settled(core: &Core, deal: &str, spot: &Spot) -> bool {
             }
             Verdict::Wait(_) => {}
         }
-        if let Err(RecvError::Closed) = rx.recv().await {
+        let closed = tokio::select! {
+            x = rx.recv() => matches!(x, Err(RecvError::Closed)),
+            () = moved, if listed => false,
+        };
+        if closed {
             return false;
         }
     }

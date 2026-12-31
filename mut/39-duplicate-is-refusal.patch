@@ -1,0 +1,11 @@
+--- a/src/venues/own_id.rs
++++ b/src/venues/own_id.rs
+@@ -108,7 +108,7 @@
+ const SURE: [ErrorCode; 7] = [
+     ErrorCode::InsufficientBalance,
+     ErrorCode::PriceOutOfRange,
+-    ErrorCode::DuplicateOrderId,
++    ErrorCode::Timeout,
+     ErrorCode::RateLimited,
+     ErrorCode::InvalidCredentials,
+     ErrorCode::InsufficientPermissions,

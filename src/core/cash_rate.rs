@@ -48,8 +48,8 @@ pub type Table = HashMap<VenueId, HashMap<String, Rate>>;
 #[derive(Default)]
 pub struct CashRates {
     now: ArcSwap<Table>,
-    /// Почему K валюты не получен или не обновлён.
-    whys: Mutex<BTreeMap<(String, String), String>>,
+    /// Почему K валюты не получен или не обновлён; решится ли это только человеком (cash_rate_job.rs refused).
+    whys: Mutex<BTreeMap<(String, String), (String, bool)>>,
     /// Толчки задачам K бирж.
     wake: RwLock<HashMap<VenueId, Arc<Wake>>>,
     /// Сколько задач сейчас ждёт кадра. Ноль — кадр замка не берёт.
@@ -107,11 +107,16 @@ impl CashRates {
 
     /// Причины, по которым K нет или он прежний: (биржа, валюта) → текст. Ошибок нет.
     pub fn whys(&self) -> BTreeMap<(String, String), String> {
-        lk(&self.whys).clone()
+        lk(&self.whys).iter().map(|(at, (text, _))| (at.clone(), text.clone())).collect()
     }
 
-    /// Ставит или снимает причину. Ошибок нет.
-    pub(super) fn why(&self, venue: &VenueId, cur: &str, text: Option<String>) {
+    /// Без человека K этой валюты на бирже не появится: пары у биржи нет или включён ручной ввод, а числа нет. Ошибок нет.
+    pub(super) fn needs_person(&self, no: &super::cash_unit::NoRate) -> bool {
+        no.net.is_some() || lk(&self.whys).get(&(no.venue.0.clone(), no.cur.clone())).is_some_and(|(_, person)| *person)
+    }
+
+    /// Ставит или снимает причину; с ней — нужен ли человек. Ошибок нет.
+    pub(super) fn why(&self, venue: &VenueId, cur: &str, text: Option<(String, bool)>) {
         let key = (venue.0.clone(), cur.to_string());
         match text {
             Some(t) => lk(&self.whys).insert(key, t),

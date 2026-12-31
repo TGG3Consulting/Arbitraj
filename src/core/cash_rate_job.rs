@@ -174,7 +174,7 @@ impl Job {
         let any = !new.is_empty();
         self.core.inner.cash_rates.put(&self.venue, new);
         // Возврат, которому для маршрута не хватало K (cash_return_unasked.rs).
-        self.core.inner.swaps.frame(&self.venue);
+        self.core.inner.swaps.rates(&self.venue);
         // Сделки, которым для итога не хватало этого K, закрываются сами.
         if any {
             super::proceeds_wait::wake(&self.core);
@@ -321,7 +321,7 @@ impl Job {
     async fn refused(&mut self, cur: &str, why: String, person: bool) {
         let have = self.core.inner.cash_rates.all().get(&self.venue).and_then(|m| m.get(cur)).map(|r| r.k);
         let deps = self.core.inner.deps.clone();
-        self.core.inner.cash_rates.why(&self.venue, cur, Some(why.clone()));
+        self.core.inner.cash_rates.why(&self.venue, cur, Some((why.clone(), person)));
         if self.told.get(cur) != Some(&why) {
             let text = match have {
                 Some(k) => format!("K {cur} на {} не обновлён: {why}. Действует прежний {}", self.name(), show(k)),
@@ -331,6 +331,7 @@ impl Job {
             deps.log(if person { Level::Warn } else { Level::Info }, LOG, Some(&self.venue.0), text, None).await;
         }
         if person && self.missing.insert(cur.to_string()) {
+            self.core.inner.swaps.rates(&self.venue);
             let then = match have {
                 Some(k) => format!("Действует прежний коэффициент {}", show(k)),
                 None => "Пары, которым он нужен, не торгуются; остальные работают".to_string(),

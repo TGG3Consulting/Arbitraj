@@ -251,6 +251,71 @@ fn closed_networks_call_the_person_once() {
     });
 }
 
+/// Две причины сменяют друг друга: каждая названа один раз.
+#[test]
+fn changing_reasons_do_not_pile_up() {
+    big(async {
+        let (core, mexc, _, _) = both("770-rs-reasons").await;
+        mexc.put("USDC", "40");
+        network(&core, "bingx", "USDC", false, false);
+        close(&core, sold(&core, "a1", &[("mexc", "USDC", "40")]).await).await;
+        for _ in 0..5 {
+            for open in [false, true] {
+                network(&core, "mexc", "USDT", true, open);
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        }
+        let told = waits(&core, "a1");
+        let of = |what: &str| told.iter().filter(|t| t.contains(what)).count();
+        assert_eq!((told.len(), of("не подтверждён; "), of("стакана")), (2, 2, 1), "{told:?}");
+    });
+}
+
+/// Пары для K у биржи покупки нет: сам он не появится — человека зовут один раз. K задали — часть его узнаёт и едет.
+#[test]
+fn rate_without_a_pair_calls_the_person() {
+    big(async {
+        let (core, mexc, _, tills) = both("770-rs-no-rate").await;
+        mexc.put("USDC", "40");
+        multicur_swap_common::pairs(&core, "mexc", vec![]);
+        multicur_swap_common::pairs(&core, "bingx", vec![]);
+        set(&core, "venue.quote_k_manual", Scope::Venue("bingx".into()), json!(false)).await;
+        until("K нет", &core, || core.inner.cash_rates.whys().get(&("bingx".to_string(), "USDC".to_string())).is_some_and(|x| x.contains("задайте K вручную"))).await;
+        let mut x = sold(&core, "a1", &[("mexc", "USDC", "40")]).await;
+        x.cash.as_mut().unwrap().k.retain(|k| k.venue != v("bingx") || k.cur != "USDC");
+        close(&core, x).await;
+        until("человеку", &core, || !waits(&core, "a1").is_empty()).await;
+        for _ in 0..3 {
+            core.inner.swaps.pairs();
+            a_while().await;
+        }
+        let told = waits(&core, "a1");
+        assert!(told.len() == 1 && told[0].starts_with("Возврат ждёт вас: ") && told[0].contains("нет K для USDC на BingX"), "{told:?}");
+        assert_eq!(tills.sent(), []);
+        set(&core, "venue.quote_k_manual", Scope::Venue("bingx".into()), json!(true)).await;
+        until("вернулась", &core, || back(&core, "a1", "mexc")).await;
+        assert_eq!((mexc.sent().len(), tills.sent()[0].1.as_str(), tills.sent().len()), (0, "USDC", 1));
+    });
+}
+
+/// Пока часть ждала, она уже меняется, а обмена никто не ведёт (так бывает после паники сразу за записью обмена): ожидание кончается и начинает его.
+#[test]
+fn recorded_swap_is_started_by_the_waiting_task() {
+    big(async {
+        let (core, mexc, _, tills) = both("770-rs-panic").await;
+        mexc.put("USDC", "40");
+        network(&core, "bingx", "USDC", false, false);
+        close(&core, sold(&core, "a1", &[("mexc", "USDC", "40")]).await).await;
+        until("ждёт", &core, || !waits(&core, "a1").is_empty()).await;
+        let mut x = of(&core, "a1");
+        x.usdt_return = Some(UsdtReturn::change(d("40"), ("USDC", "USDT"), &Spot::from(&v("mexc")), v("bingx")));
+        ledger::save(&core, &x).await;
+        core.inner.swaps.pairs();
+        until("вернулась", &core, || back(&core, "a1", "mexc")).await;
+        assert_eq!((mexc.sent(), tills.sent().len()), (vec![d("40")], 1));
+    });
+}
+
 /// Продано за 40 USDT и 150 USDC, USDC обменяны на MEXC, оба вывода биржа отклонила. Повтор и «Перегнать» везут каждую часть целиком: обменянная больше выручки в USDT. То же
 /// у носителя общего возврата группы: чужая выручка — не потолок.
 #[test]
@@ -606,7 +671,7 @@ fn unasked_withdrawal_waits_for_the_addresses() {
     });
 }
 
-/// Пометка снята, а запроса не было — бот перезапущен: вывод мог уйти, второго нет, решает человек.
+/// Страховка, а не проверка правки (прошёл бы и до неё): пометка снята, а запроса не было, бот перезапущен — для базы вывод мог уйти, второго нет, решает человек.
 #[test]
 fn restart_between_the_mark_and_the_request_sends_nothing() {
     big(async {

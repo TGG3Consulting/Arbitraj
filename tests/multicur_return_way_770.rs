@@ -223,6 +223,48 @@ fn twin_wakes_without_the_lists() {
     });
 }
 
+/// Часть ждёт повтора, бот перезапущен, а адресов валют ещё нет: ждёт с причиной, повторы целы — сколько бы их пауз ни прошло. Справочник пришёл — едет.
+#[test]
+fn retry_without_the_address_is_not_spent() {
+    big(async {
+        let (old, tills) = stand("770-way-late").await;
+        rich(&tills);
+        waiting(&old, "a1", &[(None, "USDC", "50")]).await;
+        old.inner.deals.lock().unwrap().clear();
+        let core = Core::start(old.inner.deps.clone()).await;
+        *core.inner.kinds.write().unwrap() = old.inner.kinds.read().unwrap().clone();
+        cash_return_retry::resume(&core);
+        until("ждёт", &core, || why(&state(&core, "a1", None)).contains("адрес USDC")).await;
+        for _ in 0..3 {
+            a_while().await;
+        }
+        assert!(matches!(state(&core, "a1", None), UsdtReturn::Retrying { tries: 0, .. }), "{:?}", state(&core, "a1", None));
+        assert_eq!(tills.sent(), []);
+        *core.inner.networks.write().unwrap() = old.inner.networks.read().unwrap().clone();
+        core.request_rebuild();
+        until("поехала", &core, || back(&state(&core, "a1", None))).await;
+        assert_eq!(tills.sent(), [row("USDC", "50")]);
+    });
+}
+
+/// Биржа покупки этой валюты не знает: её нет ни в списке биржи, ни в записи сделки. Повтор её не везёт — решает человек, причина названа.
+#[test]
+fn unknown_currency_is_not_sent_by_a_retry() {
+    big(async {
+        let (core, tills) = stand("770-way-foreign").await;
+        rich(&tills);
+        waiting(&core, "a1", &[(None, "USDC", "50")]).await;
+        let mut x = of(&core, "a1");
+        x.cash.as_mut().unwrap().k.retain(|k| k.venue != v("bingx") || k.cur != "USDC");
+        ledger::save(&core, &x).await;
+        cash_return_retry::resume(&core);
+        until("отказ", &core, || matches!(state(&core, "a1", None), UsdtReturn::NotReturned { maybe_sent: Some(false), .. })).await;
+        let why = why(&state(&core, "a1", None));
+        assert!(why.contains("bingx: USDC нет ни в списке валют биржи, ни в записи сделки"), "{why}");
+        assert_eq!(tills.sent(), []);
+    });
+}
+
 /// Задача первого вывода оборвалась посреди запроса: первый — «не вернулись, мог уйти», второй не висит, а ждёт решения о нём с причиной.
 #[test]
 fn broken_task_does_not_hold_the_twin_forever() {

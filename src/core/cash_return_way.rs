@@ -127,7 +127,7 @@ async fn search(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (&str, Decim
     if routes.is_empty() {
         return Err(format!("{cur} с {} не вывести, а обмена на кошельке до вывода нет", h::venue(&at.0)).into());
     }
-    let k = unit.rates.ratio(at, cur).map_err(|no| No::soon(no.to_string()))?.unwrap_or(Decimal::ONE);
+    let k = unit.rates.ratio(at, cur).map_err(|no| No::rate(core, &no))?.unwrap_or(Decimal::ONE);
     // Цены обмена сейчас нет — маршрут первый: у него меньше обменов.
     let (i, cost) = Box::pin(super::cash_route_cost::cheapest(core, &dir, &unit, &routes, amount * k)).await.unwrap_or((0, None));
     Ok((Back::of(&routes[i]), cost))

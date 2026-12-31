@@ -7,7 +7,7 @@
 //! - пары нет, сеть закрыта, адреса так и нет — то же, и человеку одно уведомление (usdt.return_waits): бот продолжит сам, когда появится.
 //!
 //! Маршрут ищется заново при каждом событии (cash_return_way.rs fresh); нашёлся с обменом — часть меняется, без обмена — уходит. Деньги всё это время в резерве.
-//! Кто вызывает: cash_return_job.rs (start: маршрута при закрытии нет), cash_swap/settle.rs (received), cash_swap/run.rs resume (go_on). От чего зависит: cash_return_way.rs,
+//! Кто вызывает: cash_return_job.rs (start: маршрута при закрытии нет), cash_swap/settle.rs (received), cash_swap/run.rs resume (go_on), cash_return_drift.rs (address). От чего зависит: cash_return_way.rs,
 //! cash_return_twin.rs, cash_return_job.rs (Job), cash_swap (события, start), registry_sync.rs (enabled), reject_shape.rs. Настройки: venue.enabled; пауза — risk.outcome_poll_s,
 //! venue.order_poll_ms.
 
@@ -81,8 +81,11 @@ pub(super) fn received(core: &Core, deal: &str, spot: &Spot) {
         drop(lead);
         match next {
             Some(_) => super::cash_swap::start(&core, &deal, &spot),
-            // Пока место было занято, часть могла снова оказаться без вывода.
-            None => received(&core, &deal, &spot),
+            // Часть уже другая. Она меняется — паника могла прийти после записи обмена: начинаем его, второй задачи обмен не даст (Swaps::take). Снова без вывода — ведём.
+            None => {
+                super::cash_swap::start(&core, &deal, &spot);
+                received(&core, &deal, &spot);
+            }
         }
     }));
 }
@@ -100,7 +103,8 @@ async fn drive(core: &Core, deal: &str, spot: &Spot) -> Option<Next> {
     let mut rebuilt = false;
     loop {
         let d = lk(&core.inner.deals).get(deal).cloned()?;
-        let on = [Event::Pairs, Event::Secrets, Event::Frame(spot.at.clone()), Event::Frame(d.direction.buy_on.clone())];
+        let (from, to) = (&spot.at, &d.direction.buy_on);
+        let on = [Event::Pairs, Event::Secrets, Event::Rates(from.clone()), Event::Rates(to.clone()), Event::Frame(from.clone()), Event::Frame(to.clone())];
         // Отметка — до проверки: событие между ними не теряется. Сделка читается после неё ещё раз.
         let ticket = swaps.ticket(&on);
         let d = lk(&core.inner.deals).get(deal).cloned()?;
@@ -121,8 +125,8 @@ async fn drive(core: &Core, deal: &str, spot: &Spot) -> Option<Next> {
             swaps.until(&ticket, &on[..1], None).await;
             continue;
         }
-        // Кадр стакана вернёт только цену: пары, сети и адреса он не даст.
-        let on = if human { &on[..2] } else { &on[..] };
+        // Кадр стакана вернёт только цену: пары, сети, адреса и K он не даст.
+        let on = if human { &on[..4] } else { &on[..] };
         swaps.until(&ticket, on, super::cash_swap::poll(core, &spot.at)).await;
     }
 }
@@ -172,8 +176,8 @@ async fn step(core: &Core, d: &Deal, spot: &Spot, (amount, to): (Decimal, &Venue
     Ok(Next::Send(Box::new(job(core, d, spot, (amount, to))?)))
 }
 
-/// Известен ли адрес валюты, которая едет. Сеть не определить — причину назовёт сама попытка. Ошибки: адреса нет.
-fn address(core: &Core, d: &Deal, (from, to): (&VenueId, &VenueId), cur: Option<&str>) -> Result<(), String> {
+/// Известен ли адрес валюты, которая едет: его спрашивает и повтор (cash_return_drift.rs settled). Сеть не определить — причину назовёт сама попытка. Ошибки: адреса нет.
+pub(super) fn address(core: &Core, d: &Deal, (from, to): (&VenueId, &VenueId), cur: Option<&str>) -> Result<(), String> {
     let own = super::cex_net::Own::Coin(super::cex_net::of_deal(&core.inner.deps.settings, d));
     let Ok((_, net)) = super::cash_chain::route(core, from, to, own) else { return Ok(()) };
     let Some(cur) = cur.map(str::to_string).or_else(|| super::net_cash::of_tag(core, net.as_ref()).ok()) else { return Ok(()) };
@@ -193,19 +197,20 @@ fn job(core: &Core, d: &Deal, spot: &Spot, (amount, to): (Decimal, &VenueId)) ->
     Ok(Job { deal: d.id.clone(), amount, from: spot.clone(), to, acc, pieces, tag: String::new(), coin, cur, first: First::Nothing, lead: None })
 }
 
-/// Причина — в хронологию, когда она новая; `human` — ещё и уведомление, одно на причину, и после перезапуска тоже. Числа в тексте не в счёт (reject_shape.rs). Ошибок нет.
+/// Причина — в хронологию, один раз у этой части: строки части — и есть память о сказанном, она переживает и панику, и перезапуск; у соседней части свои строки. `human` — ещё и
+/// уведомление. Числа в причине не в счёт (reject_shape.rs). Ошибок нет.
 async fn tell(core: &Core, d: &Deal, (spot, to): (&Spot, &VenueId), amount: Decimal, why: &str, human: bool) {
-    const HEAD: [&str; 2] = ["Возврат стоит: ", "Возврат ждёт вас: "];
     let cur = parts::part(d, spot).and_then(UsdtReturn::cur).unwrap_or("USDT");
     let what = format!("{} {}", h::amount(amount, cur), h::route(&spot.at.0, &to.0));
     let next = if human { "бот продолжит сам, когда это появится" } else { "бот продолжит сам" };
-    let line = format!("{}{what} — {why}; {next}", HEAD[usize::from(human)]);
-    let kind = super::reject_shape::shape(&line);
-    let had: Vec<String> = d.timeline.iter().filter(|(_, t)| HEAD.iter().any(|x| t.starts_with(x))).map(|(_, t)| super::reject_shape::shape(t)).collect();
-    if had.last() != Some(&kind) {
-        super::cash_return_attempt::note(core, &d.id, &line).await;
+    let mine = format!("{}{what} — ", if human { "Возврат ждёт вас: " } else { "Возврат стоит: " });
+    let kind = super::reject_shape::shape(why);
+    let told = |t: &str| t.strip_prefix(&mine).and_then(|t| t.rsplit_once("; ")).is_some_and(|(had, _)| super::reject_shape::shape(had) == kind);
+    if d.timeline.iter().any(|(_, t)| told(t)) {
+        return;
     }
-    if human && !had.contains(&kind) {
+    super::cash_return_attempt::note(core, &d.id, &format!("{mine}{why}; {next}")).await;
+    if human {
         let tg = h::Msg::event("usdt.return_waits").line(what).reason(why).line(next).id(&d.id).render();
         core.inner.deps.log(Level::Warn, "core.usdt_return", Some(&spot.at.0), format!("Сделка {}: человеку сообщено, что возврат ждёт", d.id), None).await;
         core.inner.deps.notify("usdt.return_waits", Some(&spot.at.0), &tg).await;

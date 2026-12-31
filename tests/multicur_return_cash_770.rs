@@ -176,6 +176,14 @@ fn carried_money_goes_from_its_own_exchange() {
         for (at, sum) in [("bingx", "50"), ("mexc", "100")] {
             assert_eq!(held(&core, &v(at), None, "USDC").amount, d(sum), "{at}");
         }
+        // Сколько бы раз части ни просыпались, строк больше не становится: причина у каждой своя и уже названа.
+        let lines = || core.deals().into_iter().find(|x| x.id == "a1").unwrap().timeline.len();
+        let was = lines();
+        for _ in 0..20 {
+            core.inner.swaps.pairs();
+            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        }
+        assert_eq!(lines(), was);
         assert_eq!(rows(&core, "a1"), [row("bingx", None, "USDC", "50"), row("mexc", None, "USDC", "100")]);
     });
 }

@@ -60,8 +60,16 @@ pub fn token() -> Asset {
     Asset { chain: None, ticker: "USDC".into(), contract: Some(Address::repeat_byte(0xcc)) }
 }
 
-/// Ордер пришёл (первый конец) и ждёт разрешения (второй).
+/// Ордер (или вопрос о стакане) пришёл (первый конец) и ждёт разрешения (второй).
 type Gate = Option<(oneshot::Sender<()>, oneshot::Receiver<()>)>;
+
+async fn held(gate: &Mutex<Gate>) {
+    let gate = gate.lock().unwrap().take();
+    if let Some((came, go)) = gate {
+        let _ = came.send(());
+        let _ = go.await;
+    }
+}
 
 /// Площадка с двумя парами монеты.
 #[derive(Clone)]
@@ -73,6 +81,8 @@ pub struct Pairs {
     /// Коридор продажи пары.
     pub floor: Arc<Mutex<HashMap<String, SellBand>>>,
     pub gate: Arc<Mutex<Gate>>,
+    /// То же на снимке стакана.
+    pub look: Arc<Mutex<Gate>>,
 }
 
 impl Pairs {
@@ -92,7 +102,7 @@ impl Pairs {
             withdrawals: Default::default(),
             deep: Default::default(),
         }));
-        Pairs { main: main.clone(), second, frame: Default::default(), floor: Default::default(), gate: Default::default() }
+        Pairs { main: main.clone(), second, frame: Default::default(), floor: Default::default(), gate: Default::default(), look: Default::default() }
     }
 
     pub fn of(&self, c: &Cash) -> &Shop {
@@ -134,6 +144,7 @@ impl Venue for Pairs {
         Ok(self.frozen(a, side).price(qty))
     }
     async fn quote_snapshot(&self, a: &Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
+        held(&self.look).await;
         *self.of(a.cash()).0.quotes.lock().unwrap() += 1;
         Ok(Arc::new(self.frozen(a, side)))
     }
@@ -144,11 +155,7 @@ impl Venue for Pairs {
         Ok(self.floor.lock().unwrap().get(&cur(a.cash())).cloned())
     }
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
-        let gate = self.gate.lock().unwrap().take();
-        if let Some((came, go)) = gate {
-            let _ = came.send(());
-            let _ = go.await;
-        }
+        held(&self.gate).await;
         self.order(req, false)
     }
     async fn trade_market_sell(&self, req: TradeRequest) -> GatewayResult<TradeResult> {

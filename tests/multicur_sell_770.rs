@@ -138,14 +138,14 @@ fn market_order_stays_in_own_pair() {
 }
 
 /// Нижняя цена повтора по самому полному стакану — в валюте пары. Продаётся 1000 по 0,011 чистыми 10,989 при вложенных 10: запас 0,989, на монету 0,000989;
-/// предел 0,010011 в валюте сети — 0,020022 USDC.
+/// предел 0,010011 в валюте сети — 0,020022 USDC по K входа 0,5. Нынешний K — 0,4: у сделки без K в снимке предел по нему, 0,0250275, как и её котировка.
 #[test]
 fn deep_floor_is_own_price() {
     alone(async {
         let t = desk("deep", QTY).await;
-        // У третьей K в снимке нет — предел по нынешнему, как и её котировка.
+        t.k("0.4").await;
         let new = |id: &str| listed(deal(id, "1000", "10"), usdc(), "USDT", "0.5");
-        for (x, want) in [(deal("F1", "1000", "10"), "0.010011"), (new("F2"), "0.020022"), (forgot(new("F3")), "0.020022")] {
+        for (x, want) in [(deal("F1", "1000", "10"), "0.010011"), (new("F2"), "0.020022"), (forgot(new("F3")), "0.0250275")] {
             let mut x = x;
             x.spent = Decimal::ZERO;
             let r = remeasure::of_at(&t.s.core, &x, d("10.989"), d("11"), Guard::Open(Decimal::ZERO)).await.unwrap();
@@ -197,17 +197,17 @@ fn no_rate_no_order() {
     });
 }
 
-/// K в снимке нет, а сейчас он 0,5: решение, запись и выручка — по нему, хотя за время ордера он стал 0,4 (вышло бы 72,72). Два входа в продажу: обычный и
-/// «продажа здесь при итоге не ниже нуля».
+/// K в снимке нет, а сейчас он 0,5: решение, запись и выручка — по нему, хотя потом он стал 0,4 (вышло бы 72,72): за время ордера (два входа в продажу — обычный и
+/// «продажа здесь при итоге не ниже нуля») или ещё пока ждали стакан — тогда в памяти к ордеру уже не тот K, что в котировке.
 #[test]
 fn rate_of_the_quote_is_kept_before_the_order() {
     alone(async {
-        for (n, here) in [("J1", false), ("J2", true)] {
+        for (n, here, early) in [("J1", false, false), ("J2", true, false), ("J3", false, true)] {
             let t = desk(&format!("quote-rate-{n}"), QTY).await;
             let x = forgot(gain(n, usdc()));
             ledger::save(&t.s.core, &x).await;
             let ((came, arrived), (go, wait)) = (oneshot::channel(), oneshot::channel());
-            *t.at.gate.lock().unwrap() = Some((came, wait));
+            *if early { &t.at.look } else { &t.at.gate }.lock().unwrap() = Some((came, wait));
             let core = t.s.core.clone();
             let sale = tokio::spawn(async move {
                 match here {
@@ -215,7 +215,7 @@ fn rate_of_the_quote_is_kept_before_the_order() {
                     false => sell_or_stuck(&core, x).await,
                 }
             });
-            arrived.await.expect("ордер");
+            arrived.await.expect("ордер или стакан");
             t.k("0.4").await;
             go.send(()).unwrap();
             sale.await.unwrap();
@@ -223,6 +223,26 @@ fn rate_of_the_quote_is_kept_before_the_order() {
             assert_eq!((x.proceeds, kept(&t, n)), (d("90.9"), vec![d("0.5")]), "{:#?}", t.s.lines(n));
             assert!(x.cash.unwrap().unpriced.is_zero() && x.cash_parts.iter().all(|p| p.unpriced.is_zero()));
         }
+    });
+}
+
+/// Часть сделки: K 0,5 из котировки доезжает до записи и здесь. 113485,35 × 0,0244 × 0,5 = 1384,52; по нынешнему после ордера 0,4 вышло бы 1107,62.
+#[test]
+fn part_keeps_the_rate_of_the_quote() {
+    alone(async {
+        let t = two("part-rate", level("0.0122", "500000"), levels(&[("0.0244", "113485.35"), ("0.000252", "500000")]), "0.5", Q).await;
+        let x = forgot(listed(deal("S2", Q, "960"), usdc(), "USDT", "0.5"));
+        ledger::save(&t.s.core, &x).await;
+        let ((came, arrived), (go, wait)) = (oneshot::channel(), oneshot::channel());
+        *t.at.gate.lock().unwrap() = Some((came, wait));
+        let core = t.s.core.clone();
+        let sale = tokio::spawn(async move { sell_or_stuck(&core, x).await });
+        arrived.await.expect("ордер");
+        t.k("0.4").await;
+        go.send(()).unwrap();
+        sale.await.unwrap();
+        assert_eq!(t.sent(&usdc()), [(false, d("113485.35"), d("0.0244"), usdc())], "{:#?}", t.s.lines("S2"));
+        assert_eq!((t.s.saved("S2").proceeds.round_dp(2), kept(&t, "S2")), (d("1384.52"), vec![d("0.5")]));
     });
 }
 
@@ -488,6 +508,8 @@ fn market_button_counts_loss_in_net_currency() {
         t.s.set("notify.dialog_ttl_s", None, json!(600)).await;
         t.s.set("manual.market_loss_slack_pp", None, json!("1")).await;
         *t.at.floor.lock().unwrap() = [("USDC".to_string(), band("0.0205")), ("USDT".to_string(), band("0.0105"))].into();
+        // Нынешний K — 0,4: по нему вышло бы 45,28 %.
+        t.k("0.4").await;
         let x = listed(deal("C1", QTY, "100"), usdc(), "USDT", "0.5");
         ledger::save(&t.s.core, &x).await;
         press(&t, &x).await.unwrap_err();

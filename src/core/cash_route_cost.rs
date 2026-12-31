@@ -12,7 +12,7 @@
 //! - Маршрут без обменов в валюте сети — те же функции и формулы costs_withdraw.rs: число то же, что без списка валют.
 //! - Докупка (`shared`) платит обмен на свою сумму; разность стоимости «вся группа − уже в группе» и минимумы на сумме группы — пакет П7.1.
 //!
-//! Кто вызывает: costs_source.rs, tip_reprice_source.rs (ret), cash_route_final.rs (priced, warm), cash_return_way.rs (cheapest). От чего зависит: cash_route.rs, costs_withdraw.rs, ask.rs,
+//! Кто вызывает: costs_source.rs, tip_reprice_source.rs (ret), cash_route_final.rs (priced, warm). От чего зависит: cash_route.rs, costs_withdraw.rs, ask.rs,
 //! dex_account.rs, dirctx.rs, convert.rs.
 //! Настройки: exec.top_up_own_return [биржа продажи].
 
@@ -20,8 +20,7 @@ use std::collections::HashMap;
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Asset, Cash, CoinNetworkInfo, Cost, CostKind, Direction, Quote, Side, Unit, VenueId};
-use crate::gateway::contract::VenueKind;
+use crate::core::types::{Asset, Cash, CoinNetworkInfo, Cost, CostKind, Quote, Side, VenueId};
 use crate::gateway::errors::{ErrorCode, GatewayError};
 use crate::gateway::events::SpotPairState;
 use crate::notify::human::venue as name;
@@ -62,23 +61,6 @@ pub(super) struct Amount {
     pub worst: Decimal,
 }
 
-/// Условия расчёта: направление, курсы, валюта сети и биржи, у которых спрашивают цену газа.
-#[derive(Clone, Copy)]
-struct Terms<'a> {
-    dir: &'a Direction,
-    unit: Option<&'a Unit>,
-    quote: &'a [String],
-    cex: &'a [VenueId],
-    /// Контекст расчёта до сделки; None — выручка уже получена (cheapest).
-    cx: Option<&'a DirCtx>,
-}
-
-impl<'a> From<&'a DirCtx> for Terms<'a> {
-    fn from(cx: &'a DirCtx) -> Self {
-        Self { dir: &cx.dir, unit: cx.unit.as_ref(), quote: &cx.quote, cex: &cx.cex, cx: Some(cx) }
-    }
-}
-
 /// Строка затрат: `turn` — обмен или разница K, она бывает и выгодой (меньше нуля).
 struct Line {
     cost: Cost,
@@ -88,7 +70,7 @@ struct Line {
 /// Деньги на шаге маршрута: сколько осталось в текущей валюте, сколько останется по худшей цене продажи и что уже потрачено.
 struct Purse<'a> {
     core: &'a Core,
-    t: Terms<'a>,
+    cx: &'a DirCtx,
     wallet: &'a Wallet,
     sum: Decimal,
     low: Decimal,
@@ -105,20 +87,6 @@ pub(super) async fn ret(core: &Core, cx: &DirCtx, routes: &Routes, amount: Decim
 /// То же вместе с маршрутом, чья это цена (номер в списке), и со своей котировкой кошелька. Ошибки: как у ret; ни один не прошёл — причина, при которой подбор
 /// ещё может найти объём (не Stop), если такая есть.
 pub(super) async fn priced(core: &Core, cx: &DirCtx, routes: &[Route], wallet: &Wallet, amount: Amount, shared: bool) -> Result<(usize, Vec<Cost>), Fail> {
-    best(core, cx.into(), routes, wallet, amount, shared).await
-}
-
-/// Самый дешёвый маршрут для выручки, которая уже получена: `sum` — в валюте сети, `d` — направление от места, где она лежит. Газ перевода с кошелька DEX у всех маршрутов
-/// один и тот же — не считается. Возвращает: номер маршрута и его затраты в валюте сети (None — газ или третью монету не перевести). Ошибки: как у ret.
-pub(super) async fn cheapest(core: &Core, d: &Direction, unit: &Unit, routes: &[Route], sum: Decimal) -> Result<(usize, Option<Decimal>), Fail> {
-    let quote = [unit.d().to_string()];
-    let cex: Vec<VenueId> = super::engine::rd(&core.inner.kinds).iter().filter(|(v, k)| *k == VenueKind::Cex && super::registry_sync::enabled(core, v)).map(|(v, _)| v.clone()).collect();
-    let t = Terms { dir: d, unit: Some(unit), quote: &quote, cex: &cex, cx: None };
-    let (i, costs) = best(core, t, routes, &Wallet::compare(), Amount { sum, worst: Decimal::ONE }, false).await?;
-    Ok((i, total(core, t, &costs).await))
-}
-
-async fn best(core: &Core, cx: Terms<'_>, routes: &[Route], wallet: &Wallet, amount: Amount, shared: bool) -> Result<(usize, Vec<Cost>), Fail> {
     let (mut good, mut no) = (vec![], None);
     for (i, r) in routes.iter().enumerate() {
         match one(core, cx, r, wallet, amount, shared).await {
@@ -135,7 +103,7 @@ async fn best(core: &Core, cx: Terms<'_>, routes: &[Route], wallet: &Wallet, amo
         let mut had = None;
         for (n, (_, costs)) in good.iter().enumerate() {
             // Цены третьей монеты нет — маршрут не сравнить: он идёт, только если других нет.
-            let Some(sum) = total(core, cx, costs).await else { continue };
+            let Some(sum) = full(core, cx, costs).await else { continue };
             if had.is_none_or(|x| sum < x) {
                 (had, best) = (Some(sum), n);
             }
@@ -149,11 +117,7 @@ async fn best(core: &Core, cx: Terms<'_>, routes: &[Route], wallet: &Wallet, amo
 
 /// Полная цена маршрута в валюте сети: газ и третья монета — теми же курсами, что расчёт. None — курса нет. Ошибок нет.
 pub(super) async fn full(core: &Core, cx: &DirCtx, costs: &[Cost]) -> Option<Decimal> {
-    total(core, cx.into(), costs).await
-}
-
-async fn total(core: &Core, cx: Terms<'_>, costs: &[Cost]) -> Option<Decimal> {
-    let rates = super::convert::rates(&core.inner.deps, cx.cex, cx.quote.to_vec(), "", Decimal::ZERO, costs, cx.unit).await.ok()?;
+    let rates = super::convert::rates(&core.inner.deps, &cx.cex, cx.quote.clone(), "", Decimal::ZERO, costs, cx.unit.as_ref()).await.ok()?;
     costs.iter().map(|c| super::convert::to_usdt(c, &rates).ok()).sum()
 }
 
@@ -168,21 +132,21 @@ pub(super) async fn warm(core: &Core, cx: &DirCtx, routes: &[Route], wallet: &Wa
     let (Some(best), Ok(qty)) = (best, cx.units_b_per_a.to_sell(qty)) else { return };
     let amount = Amount { sum: qty * best.get(), worst: Decimal::ONE };
     for r in routes.iter().filter(|r| r.on_wallet()) {
-        let _ = one(core, cx.into(), r, wallet, amount, false).await;
+        let _ = one(core, cx, r, wallet, amount, false).await;
     }
 }
 
 /// Затраты одного маршрута. Ошибки: как у ret.
-async fn one(core: &Core, cx: Terms<'_>, r: &Route, wallet: &Wallet, amount: Amount, shared: bool) -> Result<Vec<Cost>, Fail> {
+async fn one(core: &Core, cx: &DirCtx, r: &Route, wallet: &Wallet, amount: Amount, shared: bool) -> Result<Vec<Cost>, Fail> {
     let deps = &core.inner.deps;
     let from = &cx.dir.sell_on;
-    let mut p = Purse { core, t: cx, wallet, sum: amount.sum, low: amount.sum * amount.worst, lines: vec![] };
+    let mut p = Purse { core, cx, wallet, sum: amount.sum, low: amount.sum * amount.worst, lines: vec![] };
     if r.out.is_none() {
         // С кошелька DEX — газ перевода, прежняя цена; у докупки его заплатила первая сделка группы.
-        let costs = match (shared, cx.cx.filter(|_| !wallet.compare)) {
-            (_, None) => vec![],
-            (true, Some(cx)) => super::costs_withdraw::top_up_return(deps, cx, p.sum)?,
-            (false, Some(cx)) => super::costs_withdraw::return_b(deps, cx, p.sum).await?,
+        let costs = match (shared, wallet.compare) {
+            (_, true) => vec![],
+            (true, _) => super::costs_withdraw::top_up_return(deps, cx, p.sum)?,
+            _ => super::costs_withdraw::return_b(deps, cx, p.sum).await?,
         };
         costs.into_iter().for_each(|c| p.paid(c));
         if !r.sold.is_base() {
@@ -267,7 +231,7 @@ impl Purse<'_> {
     /// Потеря (или выгода — меньше нуля) обмена или разницы K, в валюте сети. Ошибок нет.
     fn turned(&mut self, kind: CostKind, lost: Decimal) {
         if kind != CostKind::UsdtReturn || !lost.is_zero() {
-            self.lines.push(Line { cost: Cost::new(kind, lost, self.t.quote[0].clone(), false), turn: true });
+            self.lines.push(Line { cost: Cost::new(kind, lost, self.cx.quote[0].clone(), false), turn: true });
         }
     }
 
@@ -288,8 +252,8 @@ impl Purse<'_> {
 
     /// Сколько D стоит единица валюты на этой площадке; у кошелька DEX — по K биржи направления. Ошибки: Stop — нет K.
     fn k(&self, at: &VenueId, cur: &str) -> Result<Decimal, Fail> {
-        let unit = self.t.unit.ok_or_else(|| Fail::Stop("курсов валют у расчёта нет".into()))?;
-        let d = self.t.dir;
+        let unit = self.cx.unit.as_ref().ok_or_else(|| Fail::Stop("курсов валют у расчёта нет".into()))?;
+        let d = &self.cx.dir;
         let other = if at == &d.buy_on { &d.sell_on } else { &d.buy_on };
         let k = unit.rates.ratio(at, cur).or_else(|no| {
             let dex = super::daily_venue::is_dex(self.core, &at.0);
@@ -316,7 +280,7 @@ impl Purse<'_> {
 
     /// Сколько валюты `give` вернёт сделка на весь её лимит — по ценам «Живого экрана». None — цен или лимита нет. Ошибок нет.
     fn top(&self, give: &str) -> Option<Decimal> {
-        let d = self.t.dir;
+        let d = &self.cx.dir;
         let cap = super::limits_parts::parts(self.core, d, &super::dry::Mode::Live).ok()?.cap();
         let (buy, sell) = super::engine::rd(&self.core.inner.spreads).get(d)?.prices.as_ref().map(|p| (p.buy, p.sell))?;
         (cap * sell).checked_div(buy)?.checked_div(self.k(&d.sell_on, give).ok()?)
@@ -326,7 +290,7 @@ impl Purse<'_> {
     async fn on_wallet(&mut self, x: &Swap, asset: &Asset) -> Result<Decimal, Fail> {
         let mut seen = self.wallet.seen.lock().await;
         if seen.get(&asset.ticker).is_none_or(|q| q.qty < self.sum) {
-            let venue = super::dex_account::venue_dir(&self.core.inner.deps, self.t.dir, &x.at).await?;
+            let venue = super::dex_account::venue_dir(&self.core.inner.deps, &self.cx.dir, &x.at).await?;
             // Снимок узел не ждёт: разрешения кошелька на эту валюту читаются в общую память фоном, нет их — газ approve считается нужным.
             let door = super::ask::Ask::of_coin(venue.as_ref(), asset.clone(), &Cash::Base, None);
             let view = told(x, crate::gateway::quote_stage::memory_only(door.view(Side::Sell)).await)?;
@@ -395,7 +359,7 @@ impl Purse<'_> {
             let mut c = Cost { kind: CostKind::SwapCex, paid_in: None, ..c.clone() };
             if c.asset == x.give || c.asset == x.take {
                 c.amount *= self.k(&x.at, &c.asset)?;
-                c.asset.clone_from(&self.t.quote[0]);
+                c.asset.clone_from(&self.cx.quote[0]);
             }
             self.paid(c);
         }

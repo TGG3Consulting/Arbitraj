@@ -36,7 +36,7 @@ use crate::gateway::urgency::{self, Urgency};
 use crate::settings::read::At;
 use crate::storage::journal::Level;
 
-use super::cash_return_attempt::{attempt, claim, log, named, note, retrying, rule_block};
+use super::cash_return_attempt::{attempt, claim, log, note, retrying, rule_block};
 use super::cash_return_parts::Spot;
 use super::cash_return_state::{self as st, Button, UsdtReturn};
 use super::engine::{Core, lk};
@@ -216,10 +216,6 @@ async fn run(core: &Core, deal: &str, spot: &Spot) {
         let n = tries + 1;
         // Захват попытки: «ждёт повтора» с тем же счётом → «идёт». Вторая задача по той же сделке не пройдёт.
         if !claim(core, deal, spot, tries).await {
-            // Решение 770: база не приняла запись — часть ждёт повтора, как ждала; повтор не потрачен.
-            if retrying(core, deal, spot).is_some_and(|now| now.3 == tries) {
-                continue;
-            }
             return;
         }
         // Решение 770: первая попытка ждала из-за валюты биржи — куски общего возврата группы ещё не начаты или не закончены.
@@ -231,15 +227,13 @@ async fn run(core: &Core, deal: &str, spot: &Spot) {
         }
         match attempt(core, deal, amount, (spot, &to), &format!("u{n}")).await {
             Ok((sent, r)) => {
-                let cur = named(core, deal, spot, &to);
                 let t = format!(
-                    "{} вернулись на попытке {n} из {}: {sent} {} → {}, зачислено {}{}",
-                    cur.as_deref().unwrap_or("USDT"),
+                    "USDT вернулись на попытке {n} из {}: {sent} {} → {}, зачислено {}{}",
                     p.max,
                     from.0,
                     to.0,
                     r.credited,
-                    r.tail(&cur.clone().unwrap_or_else(|| super::quote_unit::of(core, from)))
+                    r.tail(&super::quote_unit::of(core, from))
                 );
                 log(core, Level::Info, from, format!("Сделка {deal}: {t}")).await;
                 // Решение 236: затраты возврата — в итог сделки (cash_return_state::set).

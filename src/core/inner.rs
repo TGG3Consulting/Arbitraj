@@ -67,8 +67,6 @@ pub struct Inner {
     pub cash_rates: super::cash_rate::CashRates,
     /// Решение 770: обмены валют возврата — события, очереди и занятые части (cash_swap/wake.rs). Обменов нет — пусто.
     pub swaps: super::cash_swap::wake::Swaps,
-    /// Решение 770: запрошенные выводы возврата, которых биржа не отличит друг от друга (cash_return_twin.rs). Списка валют нет — пусто.
-    pub cash_twins: super::cash_return_twin::Twins,
     pub blacklist: RwLock<Blacklist>,
     /// Пулы, исключённые по крючку (чтобы уведомлять только о новых).
     pub excluded_pools: Mutex<HashSet<(VenueId, String)>>,
@@ -314,7 +312,6 @@ impl Inner {
             cash_addr: RwLock::new(HashMap::new()),
             cash_rates: Default::default(),
             swaps: Default::default(),
-            cash_twins: Default::default(),
             blacklist: RwLock::default(),
             excluded_pools: Mutex::default(),
             told_blocks: Mutex::default(),

@@ -125,7 +125,7 @@ pub struct Bank {
 }
 
 impl Bank {
-    pub fn new(id: &'static str) -> Bank {
+    fn new(id: &'static str) -> Bank {
         let state = State {
             free: HashMap::new(),
             bids: vec![("0.9999", "1000000")],
@@ -455,7 +455,7 @@ pub fn sold(id: &str, back: UsdtReturn) -> Deal {
         goes: Some(Goes::Route),
         unpriced: Decimal::ZERO,
         closing: None,
-        steps: vec![], ways: vec![],
+        steps: vec![],
     }));
     x
 }

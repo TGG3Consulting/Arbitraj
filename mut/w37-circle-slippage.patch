@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/wallet.rs
++++ b/src/core/cash_swap/wallet.rs
+@@ -198,7 +198,7 @@
+         let why = format!("обмен даст {}, а газ и чаевые — {}", h::amount(got, &c.take), h::amount(gas, &c.take));
+         return Err(Stop::Wait(Box::new(Swap::Human { why, maybe_sent: false }), vec![money(c), Event::Pairs, Event::Secrets], None));
+     }
+-    let worst = worst::worst_order(core, &c.at, &desk.asset, &Cash::Base, Side::Sell, qty, q.avg_price).await;
++    let worst = worst::worst_order(core, &c.at, &desk.asset, &Cash::Base, Side::Sell, qty, q.avg_price * Decimal::new(9, 1)).await;
+     let worst = worst.map_err(|e| fail(e.message))?.price;
+     let id = relay_owner::relay_id(&key.deal, key.spot.no, &format!("x{}", c.n + 1));
+     let req = TradeRequest {

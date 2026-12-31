@@ -122,11 +122,6 @@ pub(super) fn sign(d: &mut Deal, spot: impl Into<Spot>, cur: Option<String>) {
     }
 }
 
-/// Правит часть на этом месте. Принимает: сделку, место, правку. Возвращает: что вернула правка; None — части нет. Ошибок нет.
-pub(super) fn edit<T>(d: &mut Deal, spot: &Spot, f: impl FnOnce(&mut UsdtReturn) -> T) -> Option<T> {
-    d.usdt_return.iter_mut().chain(d.usdt_return_parts.iter_mut()).find(|p| p.spot() == *spot).map(f)
-}
-
 /// Ключ части для команд (решение 227): первая часть сделки — id сделки, остальные — «<id>@<площадка>»; решение 770: вторая и дальше
 /// на той же площадке — «<id>@<площадка>#<номер>». Ошибок нет.
 pub fn key(d: &Deal, spot: impl Into<Spot>) -> String {

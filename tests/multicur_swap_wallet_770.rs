@@ -953,6 +953,60 @@ fn deal_comes_between_approve_and_swap() {
     });
 }
 
+/// На кошельке 110, из них 30 — возврат другой сделки в той же валюте: обмен отдаёт только своё, 80. Та сделка своё забрала — доменял остаток.
+#[test]
+fn money_of_another_return_is_not_sold() {
+    big(async {
+        let t = Desk::new("770-wallet-others", ETHEREUM).await;
+        t.w.st().free = d("110");
+        let other = |done: bool| {
+            let part = if done { multicur_money_common::done(t.w.id, "mexc", "30") } else { multicur_money_common::retrying(t.w.id, "mexc", "30", Some(t.w.cur)) };
+            deal("b2", way(Some(t.bot.chain()), "mexc", t.w.id), vec![part])
+        };
+        keep(&t.core, &[other(false)]).await;
+        t.go().await;
+        until("своё продано", &t.core, || t.w.sent() == 1).await;
+        a_while().await;
+        let sold: Vec<_> = t.w.st().sent.iter().map(|r| r.qty).collect();
+        assert_eq!(sold, [d("80")], "чужие 30 на месте");
+        keep(&t.core, &[other(true)]).await;
+        t.over().await;
+        let sold: Vec<_> = t.w.st().sent.iter().map(|r| r.qty).collect();
+        assert_eq!(sold, [d("80"), d("20")]);
+    });
+}
+
+/// Три попытки подряд — три разных ID: по прежнему нашли бы прежнюю транзакцию.
+#[test]
+fn every_attempt_has_its_own_id() {
+    big(async {
+        let t = Desk::new("770-wallet-ids", ETHEREUM).await;
+        t.w.act(&[Act::Miss, Act::Miss]);
+        t.go().await;
+        t.over().await;
+        let ids: Vec<_> = t.w.st().sent.iter().map(|r| (r.deal_id.clone(), r.client_id.clone().unwrap_or_default())).collect();
+        assert_eq!(ids, ["a1x1", "a1x2", "a1x3"].map(|x| (x.to_string(), x.to_string())));
+    });
+}
+
+/// Кошелёк освободился: обмен будит запись сделки, а не пауза опроса — здесь она минута.
+#[test]
+fn free_wallet_wakes_the_swap() {
+    big(async {
+        let t = Desk::new("770-wallet-wakes", ETHEREUM).await;
+        set(&t.core, "venue.order_poll_ms", Scope::Venue(t.w.id.into()), json!(60_000)).await;
+        let mut y = t.neighbour(Step::Selling).await;
+        t.go().await;
+        until("ждёт", &t.core, || t.why().contains("занят сделкой")).await;
+        a_while().await;
+        assert_eq!(t.w.sent(), 0);
+        y.step = Step::Closed;
+        keep(&t.core, &[y]).await;
+        t.over().await;
+        assert_eq!(t.w.sent(), 1);
+    });
+}
+
 /// Обмен частями: откат за газ — вошло 40 — откат — вошло 40 — счёт откатов каждый раз с начала, бот продолжает. Два отката подряд — стоит и зовёт человека.
 #[test]
 fn landed_part_resets_the_count_of_burnt_gas() {

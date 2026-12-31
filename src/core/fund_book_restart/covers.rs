@@ -13,7 +13,7 @@
 //! account_role), cash_return_hold.rs, fund_book_alert.rs, transfer_credit.rs.
 //! Настройки: venue.deposit_to_spot (площадка получателя), ledger.reconcile_interval_s (не задана — второй проверки нет).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
@@ -59,14 +59,8 @@ fn booked(key: &Key, held: &Held, theirs: Decimal) -> Decimal {
     }
     let on_book = |(id, sum): (&str, Decimal)| {
         // Доля сделки — разница «своё всех» и «своё всех, кроме неё».
-        // Решение 770: у части с номером своя запись книги — складываются все записи сделки.
-        let all = fund_book::all().unwrap_or_default().into_iter().map(|(k, _)| k.relay);
-        let mine: BTreeSet<String> = all.filter(|r| r != id && crate::core::fund_book_core::owner(r).0 == id).chain([id.to_string()]).collect();
-        let share = |relay: String| {
-            let rest = fund_book::others(&Key { relay, ..key.clone() }, Dest::WithdrawAcc);
-            rest.map_or(Decimal::ZERO, |rest| (theirs - rest).max(Decimal::ZERO))
-        };
-        mine.into_iter().map(share).sum::<Decimal>().min(sum)
+        let rest = fund_book::others(&Key { relay: id.into(), ..key.clone() }, Dest::WithdrawAcc);
+        rest.map_or(Decimal::ZERO, |rest| (theirs - rest).max(Decimal::ZERO).min(sum))
     };
     deals.into_iter().map(on_book).sum()
 }

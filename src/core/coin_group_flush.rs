@@ -43,9 +43,9 @@ pub(super) fn return_parts(
     v: &VenueId,
     to: &VenueId,
     total: Decimal,
-    cargo: super::cash_return::Cargo,
+    own: super::cex_net::Own,
 ) -> (Option<Decimal>, Vec<(VenueId, Decimal)>) {
-    let info = super::cash_return::route_in(core, v, to, cargo.own, cargo.cur)
+    let info = super::cash_return::route_asset(core, v, to, own)
         .ok()
         .and_then(|usdt| {
             let net = super::transfers::network(core, &usdt, v).ok()?;
@@ -154,6 +154,8 @@ pub(super) async fn flush(core: &Core, g: &str, parts: Vec<Part>, was: bool) {
     };
     lead.note(format!("{why} (решение 394)"));
     let net = super::cex_net::of_deal(&core.inner.deps.settings, &lead).cloned();
+    let own = super::cex_net::Own::Coin(net.as_ref());
+    let (max, split) = return_parts(core, &bearer.from, &lead.direction.buy_on, total, own);
     let mut jobs = Box::pin(super::cash_return_deal::start_parts(
         core,
         &mut lead,
@@ -161,13 +163,9 @@ pub(super) async fn flush(core: &Core, g: &str, parts: Vec<Part>, was: bool) {
         &others.iter().map(|p| p.deal.clone()).collect::<Vec<_>>(),
     ))
     .await;
-    // Решение 770: максимум вывода — той валюты, которой подписана часть.
-    let cargo = super::cash_return::Cargo { own: super::cex_net::Own::Coin(net.as_ref()), cur: jobs.first().and_then(|j| j.cur.as_deref()) };
-    let (max, split) = return_parts(core, &bearer.from, &lead.direction.buy_on, total, cargo);
     // Ревью 3, Б1: выше максимума вывода — куски по очереди в ОДНОЙ задаче и одной части учёта (cash_return_pieces.rs).
-    // Решение 770: сначала обмен — кусками поедет полученное (cash_return_job.rs received).
     if split.len() > 1
-        && let Some(j) = jobs.first_mut().filter(|j| !j.swap)
+        && let Some(j) = jobs.first_mut()
     {
         lead.note(format!(
             "Возврат {} {total} выше максимума вывода {} ({}) — {} выводами по очереди: {} (решение 394)",

@@ -188,14 +188,6 @@ impl UsdtReturn {
         }
     }
 
-    /// Пометка «вывода ещё не просили» (впереди был обмен): ставит или снимает. Возвращает: true — изменилась; у части, чей перевод не начат, пометки нет. Ошибок нет.
-    pub fn mark_unasked(&mut self, on: bool) -> bool {
-        match self {
-            Self::Pending { unasked, .. } => std::mem::replace(unasked, on) != on,
-            Self::Retrying { .. } | Self::Converting { .. } | Self::Done { .. } | Self::NotReturned { .. } | Self::Manual { .. } => false,
-        }
-    }
-
     /// Подпись валюты части. Ошибок нет.
     pub fn sign(&mut self, name: String) {
         match self {

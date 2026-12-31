@@ -37,13 +37,13 @@ pub fn deal_button(core: &Core, relay: &str, from: &VenueId) -> Option<Act> {
     Some(act("Перегнать", format!("usdt_retry:{key}")))
 }
 
-/// Извещает о сбое перегона. Принимает: ядро, ID, (откуда, куда), счёт DEX, (сумму, перегон ли сделки, валюту части), ошибку. Ошибок нет.
+/// Извещает о сбое перегона. Принимает: ядро, ID, (откуда, куда), счёт DEX, (сумму, перегон ли сделки), ошибку. Ошибок нет.
 pub async fn tell(
     core: &Core,
     id: &str,
     (from, to): (&VenueId, &VenueId),
     acc: Option<&DexAccountId>,
-    (amount, deal, cur): (Decimal, bool, Option<&str>),
+    (amount, deal): (Decimal, bool),
     e: &OpError,
 ) {
     let deps = &core.inner.deps;
@@ -54,13 +54,12 @@ pub async fn tell(
     } else {
         todo(from, to, e)
     };
-    let name = cur.unwrap_or("USDT");
-    let text = format!("Перегон {name} {amount}: {} → {} не состоялся: {e}. {todo}", from.0, to.0);
+    let text = format!("Перегон USDT {amount}: {} → {} не состоялся: {e}. {todo}", from.0, to.0);
     deps.log(Level::Error, "core.usdt_return", Some(&from.0), &text, None).await;
     // Решение 108: раньше — только журнал; деньги молча оставались не на той площадке. Решение 164: текст Telegram.
-    let head = if maybe { format!("Перегон {name}: исход неизвестен") } else { format!("Перегон {name} не состоялся") };
+    let head = if maybe { "Перегон USDT: исход неизвестен" } else { "Перегон USDT не состоялся" };
     let tg = hu::Msg::new(hu::STOP, head)
-        .line(format!("{} {}", hu::amount(amount, name), hu::route(&from.0, &to.0)))
+        .line(format!("{} {}", hu::usd(amount), hu::route(&from.0, &to.0)))
         .reason(&e.to_string())
         .todo(todo)
         .id(id)

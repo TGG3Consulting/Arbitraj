@@ -9,7 +9,7 @@
 //! - qty.rs — объём и цена по стакану; visible.rs — сколько денег сделки видно на счёте; wake.rs — события, которые будят ждущий обмен.
 //!
 //! Живой процесс нового ордера вместо потерянного не ставит никогда — только ищет. Повтор после отказа запускает событие, а не таймер; предела попыток нет.
-//! Кто вызывает: core/ledger_load.rs (resume), cash_return_job.rs (start — закрытие, pause); события — tick.rs, rebuild.rs, engine.rs,
+//! Кто вызывает: core/ledger_load.rs (resume), start — закрытие и возврат по валютам (пакеты П6.2, часть 3, и П6.4); события — tick.rs, rebuild.rs, engine.rs,
 //! credit_event.rs, free_cash.rs, ledger_now.rs. От чего зависит: gateway/contract.rs (prepare_order, trade, find_order, resolve_trade, order_proof, swap_account).
 //! Настройки: risk.outcome_poll_s, risk.outcome_max_s, venue.order_poll_ms, venue.rate_limit_pause_ms, venue.book_stale_ms (по бирже).
 
@@ -22,5 +22,4 @@ mod visible;
 pub mod wake;
 mod wallet;
 
-pub(super) use run::rest as pause;
 pub use run::{resume, start};

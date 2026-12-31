@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/wallet.rs
++++ b/src/core/cash_swap/wallet.rs
+@@ -80,7 +80,7 @@
+         let _turn = turn.lock().await;
+         match order(core, key, c, &desk).await {
+             Ok(o) if o.approve && !local.approved => Ok((o, None)),
+-            Ok(o) => match busy(core, c, desk.acc.as_ref()) {
++            Ok(o) => match busy(core, c, desk.acc.as_ref()).filter(|_| false) {
+                 Some(why) => Err(Some(waits(core, c, desk.acc.as_ref(), why))),
+                 // Запись ID — под той же очередью: следующий обмен уже видит этот ордер и его деньги не возьмёт.
+                 None => send::record(core, key, c, &desk.x, (&o.req, &PendingRef::default()), o.expect).await.map(|sent| (o, Some(sent))),

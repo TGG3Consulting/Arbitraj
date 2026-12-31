@@ -36,8 +36,6 @@ pub struct Lost {
     pub part: Decimal,
     /// Решение 770: номер части на площадке; None — первая.
     pub no: Option<u32>,
-    /// Решение 770: валюта вывода (cash_return_drift.rs own); None — основная валюта площадки.
-    pub cur: Option<String>,
     pub clue: Clue,
     /// Начало сделки: раньше вывода быть не могло.
     pub since: DateTime<Utc>,

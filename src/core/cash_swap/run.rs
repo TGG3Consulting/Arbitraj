@@ -3,7 +3,7 @@
 //! обмен закончен или часть забрал человек — задача кончается. На одну часть — одна задача. Упала — поднимается снова после паузы опроса: шаг записан, а ордер этого
 //! процесса она только ищет.
 //! После перезапуска (resume) продолжаются все обмены из базы; ордер, записанный прежним процессом, помечен — только у него «ордера не было» можно доказать.
-//! Кто вызывает: ledger_load.rs (resume); start — cash_return_job.rs (закрытие). От чего зависит: cash_return_state (Change), ledger.rs (save_now), wake.rs.
+//! Кто вызывает: ledger_load.rs (resume); start — закрытие и возврат (П6.2, часть 3, П6.4). От чего зависит: cash_return_state (Change), ledger.rs (save_now), wake.rs.
 //! Настройки: risk.outcome_poll_s, venue.order_poll_ms — пауза опроса биржи.
 
 use std::time::{Duration, Instant};
@@ -169,23 +169,6 @@ async fn drive(core: &Core, key: &Key, mut old: Option<String>) {
         if matches!(c.step, Swap::Refused { wait: WaitFor::Person, .. } | Swap::Human { maybe_sent: true, .. }) {
             return;
         }
-        // Проедет ли то, что получим: вывод закрылся, а денег ещё не меняли — маршрут другой (cash_return_way.rs).
-        if client(&c.step).is_none() {
-            use crate::core::cash_return_way::{Recheck, recheck};
-            let ticket = super::send::ticket(core, &c);
-            match Box::pin(recheck(core, &key.deal, &c)).await {
-                Recheck::Go => {}
-                Recheck::Changed => {
-                    super::settle::onward(core, key).await;
-                    continue;
-                }
-                Recheck::Wait(why, pause) => {
-                    let stop = super::send::Stop::Wait(Box::new(Swap::Ready { why: Some(why) }), vec![Event::Pairs, Event::Secrets], pause);
-                    super::send::rest(core, key, &ticket, stop).await;
-                    continue;
-                }
-            }
-        }
         let wallet = match crate::core::trade_ops::kind(core, &c.at) {
             Ok(kind) => kind == VenueKind::Dex,
             // Площадка не подключена: чем меняют, неизвестно. Причина — в записи; у отправленного — человек, как у любого поиска.
@@ -253,7 +236,7 @@ pub(super) fn poll(core: &Core, v: &VenueId) -> Option<Duration> {
 }
 
 /// Пауза опроса; не задана — до смены справочника или ключей. Ошибок нет.
-pub(in crate::core) async fn rest(core: &Core, v: &VenueId) {
+pub(super) async fn rest(core: &Core, v: &VenueId) {
     let (s, on) = (&core.inner.swaps, [Event::Pairs, Event::Secrets]);
     s.until(&s.ticket(&on), &on, poll(core, v)).await;
 }

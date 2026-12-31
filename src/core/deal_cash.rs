@@ -64,19 +64,6 @@ pub struct DealCash {
     /// часть едет. Часть вернулась — её шаги уходят в неё (deal_return_cost.rs fold): второй раз не считаются.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub steps: Vec<ReturnStep>,
-    /// Маршруты частей, которые едут не по плану `back`: деньги оказались не там или не в той валюте, либо вывод по плану закрылся (cash_return_way.rs).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub ways: Vec<PartWay>,
-}
-
-/// Свой маршрут части возврата.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct PartWay {
-    /// Место части: площадка-отправитель и номер.
-    pub at: VenueId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub no: Option<u32>,
-    pub back: Back,
 }
 
 /// Завершённый шаг части возврата.
@@ -147,7 +134,7 @@ pub struct SwapPlan {
 
 impl Back {
     /// Маршрут плана — в запись сделки. Ошибок нет.
-    pub(super) fn of(r: &super::cash_route::Route) -> Back {
+    fn of(r: &super::cash_route::Route) -> Back {
         let swap = |x: &super::cash_route::Swap| {
             let (base, buy) = match &x.how {
                 How::Pair { base, buy, .. } => (base.clone(), *buy),
@@ -242,7 +229,6 @@ pub fn entry(core: &Core, d: &crate::core::types::Direction, plan: &Calc) -> Res
         unpriced: Decimal::ZERO,
         closing: None,
         steps: vec![],
-            ways: vec![],
     };
     let cex = exchange(core, d);
     for v in [&d.buy_on, &d.sell_on] {
@@ -336,7 +322,6 @@ pub fn learn(core: &Core, deal: &mut Deal, venue: &VenueId) {
             unpriced: Decimal::ZERO,
             closing: None,
             steps: vec![],
-            ways: vec![],
         };
         for v in sides {
             if let Some((main, from)) = source(core, v, &net, cex, &unit.base) {

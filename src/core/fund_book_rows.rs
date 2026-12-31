@@ -84,7 +84,7 @@ fn record(key: &Key, step: &Step) -> ManualRecord {
         key: record_key(key),
         kind: RecordKind::FundStep,
         object_id: id,
-        deal_id: super::fund_book_core::owner(key.relay.trim_end_matches(":in")).0.to_string(),
+        deal_id: key.relay.trim_end_matches(":in").to_string(),
         venue: key.venue.clone(),
         text,
         reason: words(key, step),

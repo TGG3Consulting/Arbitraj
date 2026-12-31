@@ -95,7 +95,7 @@ pub(super) async fn attempt(core: &Core, key: &Key, c: &Change, local: &mut Loca
     };
     match stop {
         None => {}
-        Some(Stop::Finish(why)) => settle::finish(core, key, c, why).await,
+        Some(Stop::Finish) => settle::finish(core, key, c, "остаток не окупает газ и лежит на кошельке").await,
         Some(stop) => send::rest(core, key, &ticket, stop).await,
     }
 }
@@ -177,7 +177,7 @@ async fn order(core: &Core, key: &Key, c: &Change, desk: &Desk) -> Result<Order,
     let sum = c.left().min(seen);
     if sum.is_zero() {
         if !c.given.is_zero() {
-            return Err(Stop::Finish("своих денег в этой валюте на кошельке больше нет"));
+            return Err(Stop::Finish);
         }
         let circles = if pot.is_zero() { String::new() } else { format!("; ещё {} на нём — выручка кругов", pot.normalize()) };
         let why = format!("на кошельке свободно {} {} из {}{circles}", seen.normalize(), c.give, c.left().normalize());
@@ -193,7 +193,7 @@ async fn order(core: &Core, key: &Key, c: &Change, desk: &Desk) -> Result<Order,
     let got = qty * q.avg_price;
     if got <= gas {
         if !c.given.is_zero() {
-            return Err(Stop::Finish("остаток не окупает газ и лежит на кошельке"));
+            return Err(Stop::Finish);
         }
         let why = format!("обмен даст {}, а газ и чаевые — {}", h::amount(got, &c.take), h::amount(gas, &c.take));
         return Err(Stop::Wait(Box::new(Swap::Human { why, maybe_sent: false }), vec![money(c), Event::Pairs, Event::Secrets], None));

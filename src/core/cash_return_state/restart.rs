@@ -58,7 +58,6 @@ fn lost(core: &Core, d: &Deal, a: &Accepted, to: &VenueId) -> Lost {
         qty: a.qty,
         part: a.part,
         no: a.no,
-        cur: crate::core::cash_return_drift::own(core, d, (&a.from, to), a.cur.as_deref()),
         clue: a.clue.clone(),
         since: d.started_at,
         last,

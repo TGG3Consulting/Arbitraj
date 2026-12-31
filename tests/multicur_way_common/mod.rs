@@ -32,6 +32,8 @@ pub enum Say {
     Hold,
     /// Ответ потерян, номера нет: ушёл ли, неизвестно.
     Lost,
+    /// Приняла: место в очереди перед другим ответом.
+    Take,
     /// Отказ: денег не хватило, вывода нет.
     Poor,
     /// Задача бота оборвалась посреди запроса.
@@ -57,6 +59,8 @@ pub struct State {
     pub process: u32,
     /// Сколько удерживает вывод: зачислено меньше на столько.
     pub fee: Decimal,
+    /// Минимум вывода биржи по валютам: меньше — отказ, и сам минимум она не называет.
+    pub least: HashMap<String, Decimal>,
     /// Чьи зачисления уже названы.
     pub came: HashSet<String>,
     /// Зачисления не видно.
@@ -151,13 +155,16 @@ impl Venue for Till {
         Ok(arb::gateway::fund_lookup::Found::Done { op_id: "op1".into() })
     }
     async fn withdraw(&self, r: WithdrawRequest) -> GatewayResult<Transfer> {
+        if self.all.st().least.get(&r.asset.ticker).is_some_and(|min| r.amount < *min) {
+            return Err(self.no(ErrorCode::WithdrawRejected, "сумма мала"));
+        }
         let (say, n) = { let mut s = self.all.st(); s.sent.push((self.id.into(), r.clone())); (s.says.pop_front(), format!("w{}", s.sent.len())) };
         match say {
             Some(Say::Lost) => return Err(self.no(ErrorCode::OutcomeUnknown, "ответа нет")),
             Some(Say::Poor) => return Err(self.no(ErrorCode::InsufficientBalance, "не хватает")),
             Some(Say::Panic) => panic!("составлено: задача оборвалась"),
             Some(Say::Hold) => self.all.open.notified().await,
-            None => {}
+            Some(Say::Take) | None => {}
         }
         let mut s = self.all.st();
         if let Some(free) = s.free.get_mut(&(self.id.to_string(), r.asset.ticker.clone())) { *free -= r.amount; }

@@ -188,11 +188,11 @@ async fn one(core: &Core, g: &str, parts: Vec<Part>, was: bool) {
     };
     lead.note(format!("{why} (решение 394)"));
     let net = super::cex_net::of_deal(&core.inner.deps.settings, &lead).cloned();
-    let share = Share { from: Spot::from(&bearer.from), amount: total, cur: bearer.way.cur().map(str::to_string) };
+    let lot = Share { from: Spot::from(&bearer.from), amount: total, cur: bearer.way.cur().map(str::to_string) };
     let mut jobs = Box::pin(super::cash_return_deal::start_shares(
         core,
         &mut lead,
-        vec![share],
+        vec![lot],
         &others.iter().map(|p| p.deal.clone()).collect::<Vec<_>>(),
     ))
     .await;

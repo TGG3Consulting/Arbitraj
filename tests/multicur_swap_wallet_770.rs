@@ -60,12 +60,21 @@ enum Act {
     Bare,
     /// Вошла, а ответа ждём до open.
     Hang,
-    /// Выброшена сетью: в блок не вошла, отмены не было, очередь свободна. Ушли ли при этом монеты.
-    Dropped(bool),
+    /// Выброшена сетью: в блок не вошла, отмены не было, очередь свободна. Сколько монет при этом ушло.
+    Dropped(Gone),
     /// Не вошла, nonce заняла наша отмена с таким газом.
     Cancelled(&'static str),
     /// Перед обменом вошло разрешение с таким газом, а исход обмена неизвестен; он вошёл.
     Approved(&'static str),
+}
+
+/// Что с монетами после выброшенной транзакции.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Gone {
+    Nothing,
+    All,
+    /// На месте, но остаток кошелёк не читает.
+    Unread,
 }
 
 /// Отказ отдельного разрешения.
@@ -74,6 +83,10 @@ enum Allow {
     Revert(&'static str),
     /// Вошло, но узел его блока не дождался.
     Unseen(&'static str),
+    /// Вошло, а газ не назван.
+    Free,
+    /// Исход неизвестен.
+    Lost,
 }
 
 struct State {
@@ -103,6 +116,8 @@ struct State {
     reverted: Option<&'static str>,
     /// Кошелёк недоступен.
     down: bool,
+    /// Остаток не читается.
+    blind: bool,
     asked: usize,
 }
 
@@ -178,6 +193,7 @@ impl Venue for Wallet {
     }
     async fn balance(&self, id: &str) -> GatewayResult<Option<Balance>> {
         assert_eq!(id.parse::<Address>().unwrap(), self.token, "остаток — по адресу");
+        if self.st().blind { return Err(self.fail(ErrorCode::Unreachable, "остаток не прочитан")); }
         Ok(Some(Balance { venue: self.id(), asset: self.cur.into(), free: self.st().free, locked: Decimal::ZERO }))
     }
     async fn balances(&self) -> GatewayResult<Vec<Balance>> { unused() }
@@ -199,6 +215,18 @@ impl Venue for Wallet {
         match s.allows.pop_front() {
             None => Ok(s.approve.take()),
             Some(Allow::Revert(gas)) => Err(self.reverted(n, gas)),
+            Some(Allow::Free) => {
+                s.approve = None;
+                let mut chain = tx(n, TxOutcome::Included, d("0"));
+                chain.gas_bnb = None;
+                let mut e = self.fail(ErrorCode::BadResponse, "газ не назван");
+                e.tx = Some(Box::new(chain));
+                Err(e)
+            }
+            Some(Allow::Lost) => {
+                s.approve = None;
+                Err(self.fail(ErrorCode::OutcomeUnknown, "квитанции разрешения нет"))
+            }
             Some(Allow::Unseen(gas)) => {
                 s.approve = None;
                 Err(self.fail(ErrorCode::Timeout, "блок разрешения не виден").with_approve_gas(Some(d(gas))))
@@ -214,7 +242,11 @@ impl Venue for Wallet {
             Some(Act::Tip(tip, gas)) => Ok(self.filled(&req, Some((tip, gas)))),
             Some(Act::Revert(gas)) => Err(self.reverted(n, gas)),
             Some(Act::Dropped(gone)) => {
-                if gone { self.st().free -= req.qty; }
+                match gone {
+                    Gone::Nothing => {}
+                    Gone::All => self.st().free -= req.qty,
+                    Gone::Unread => self.st().blind = true,
+                }
                 self.st().row = Some((req, find.clone(), None));
                 let mut chain = tx(n, TxOutcome::NotIncluded, d("0"));
                 (chain.block, chain.gas_used, chain.gas_bnb) = (None, None, None);
@@ -224,7 +256,7 @@ impl Venue for Wallet {
             }
             Some(Act::Cancelled(gas)) => {
                 let mut chain = tx(n, TxOutcome::NotIncluded, d("0"));
-                (chain.block, chain.gas_bnb, chain.cancel_hash, chain.cancel_gas_bnb) = (None, None, Some(alloy_primitives::B256::repeat_byte(0x66)), Some(d(gas)));
+                (chain.block, chain.gas_bnb, chain.cancel_hash, chain.cancel_gas_bnb) = (None, None, Some(alloy_primitives::B256::repeat_byte(0x60 + n as u8)), Some(d(gas)));
                 let mut e = self.fail(ErrorCode::TxNotIncluded, "отменена");
                 e.tx = Some(Box::new(chain));
                 Err(e)
@@ -306,7 +338,7 @@ impl Desk {
         core.inner.cash_addr.write().unwrap().insert((Some(bot.chain()), cur.into()), token);
         let state = State {
             free: d("100"), price: d("0.999"), gas: d("0.0001"), approve: None, allows: VecDeque::new(), alone: true, acts: VecDeque::new(), sent: vec![], approved: 0, quoted: 0, row: None, remembers: true,
-            row_at: None, last: None, reverted: None, down: false, asked: 0,
+            row_at: None, last: None, reverted: None, down: false, blind: false, asked: 0,
         };
         let w = Wallet { id, cur, token, state: Arc::new(Mutex::new(state)), open: Arc::default() };
         core.inner.deps.gw.register(Arc::new(w.clone())).await;
@@ -607,6 +639,23 @@ fn reverted_approve_is_paid_and_counted() {
     });
 }
 
+/// Разрешение вошло, а газа площадка не назвала, или исход его неизвестен: сделка помечена «итог неточный», обмен идёт дальше.
+#[test]
+fn unnamed_gas_of_approve_is_marked() {
+    big(async {
+        for allow in [Allow::Free, Allow::Lost] {
+            let t = Desk::new(&format!("770-wallet-unnamed-{allow:?}"), ETHEREUM).await;
+            t.w.st().approve = Some(d("0.00003"));
+            t.w.st().allows = [allow].into();
+            t.go().await;
+            t.over().await;
+            let marks = t.deal().uncounted;
+            assert!(marks.len() == 1 && marks[0].contains("газ разрешения"), "{allow:?}: {marks:?}");
+            assert_eq!((t.w.sent(), calls(&t.core).await.0), (1, 0));
+        }
+    });
+}
+
 /// Разрешение вошло внутри обмена, а исход обмена неизвестен: газ разрешения списан сразу и один раз; потом найден и сам обмен.
 #[test]
 fn approve_inside_a_lost_swap_is_paid_once() {
@@ -622,21 +671,23 @@ fn approve_inside_a_lost_swap_is_paid_once() {
     });
 }
 
-/// Выброшена сетью, остаток на месте — бесплатный срыв, новая попытка. Остатка меньше — исход неизвестен: поиск и человек, второй транзакции нет.
+/// Выброшена сетью, остаток на месте — бесплатный срыв, новая попытка. Остатка меньше или он не прочитан — исход неизвестен: поиск и человек, второй транзакции нет.
 #[test]
 fn dropped_transaction_is_believed_only_with_the_balance() {
     big(async {
         let t = Desk::new("770-wallet-dropped", ETHEREUM).await;
-        t.w.act(&[Act::Dropped(false), Act::Dropped(false), Act::Dropped(false)]);
+        t.w.act(&[Act::Dropped(Gone::Nothing), Act::Dropped(Gone::Nothing), Act::Dropped(Gone::Nothing)]);
         t.go().await;
         t.over().await;
         assert_eq!((t.w.sent(), calls(&t.core).await.0), (4, 0));
-        let t = Desk::new("770-wallet-dropped-gone", ETHEREUM).await;
-        t.w.act(&[Act::Dropped(true)]);
-        t.go().await;
-        until("человек", &t.core, || matches!(t.step(), Swap::Sent { ask: Some(_), .. })).await;
-        a_while().await;
-        assert_eq!(t.w.sent(), 1);
+        for gone in [Gone::All, Gone::Unread] {
+            let t = Desk::new(&format!("770-wallet-dropped-{gone:?}"), ETHEREUM).await;
+            t.w.act(&[Act::Dropped(gone)]);
+            t.go().await;
+            until("человек", &t.core, || matches!(t.step(), Swap::Sent { ask: Some(_), .. })).await;
+            a_while().await;
+            assert_eq!(t.w.sent(), 1, "{gone:?}");
+        }
     });
 }
 
@@ -645,10 +696,10 @@ fn dropped_transaction_is_believed_only_with_the_balance() {
 fn paid_cancel_counts_as_burnt() {
     big(async {
         let t = Desk::new("770-wallet-cancel", ETHEREUM).await;
-        t.w.act(&[Act::Cancelled("0.0003"), Act::Cancelled("0.0003")]);
+        t.w.act(&[Act::Cancelled("0.0003"), Act::Cancelled("0.0004")]);
         t.go().await;
         until("стоп", &t.core, || t.stopped()).await;
-        assert_eq!((t.w.sent(), t.deal().result_usd), (2, Some(d("10") - d("0.0003") * Decimal::from(ETH))), "хеш отмены один — и газ один");
+        assert_eq!((t.w.sent(), t.deal().result_usd), (2, Some(d("10") - d("0.0007") * Decimal::from(ETH))));
     });
 }
 
@@ -724,11 +775,22 @@ fn uses_market_settings_not_circles() {
 fn pot_and_circle_wallets_untouched() {
     big(async {
         let t = Desk::new("770-wallet-pot", ETHEREUM).await;
-        let circles = || (arb::core::proceeds_pot::of_venue(&t.core, &v(t.w.id)).len(), arb::core::cycle_wallets::list(&t.core, &v(t.w.id)));
+        // В копилке кошелька — выручка круга в той же валюте.
+        let base = Asset { chain: Some(ETHEREUM.chain()), ticker: t.w.cur.into(), contract: Some(t.w.token) };
+        let mut circle = deal("круг", Direction { asset: base, buy_on: v(t.w.id), sell_on: v(t.w.id), buy_cash: Cash::Base, sell_cash: Cash::Base }, vec![]);
+        circle.at = v(t.w.id);
+        arb::core::proceeds_pot::credit(&t.core, &circle, d("25"), d("25"), d("0.001"));
+        let circles = || {
+            let pots = arb::core::proceeds_pot::of_venue(&t.core, &v(t.w.id));
+            (serde_json::to_string(&pots).unwrap(), arb::core::cycle_wallets::list(&t.core, &v(t.w.id)))
+        };
         let before = circles();
+        assert!(before.0.contains("25"), "{}", before.0);
+        t.w.st().free = d("125");
         t.go().await;
         t.over().await;
         assert_eq!(circles(), before);
+        assert_eq!((t.w.sent(), t.w.st().free), (1, d("25")), "деньги кругов на месте");
         assert_eq!(t.core.deals().len(), 1, "своей сделки у обмена нет");
     });
 }

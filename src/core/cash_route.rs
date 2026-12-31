@@ -76,6 +76,9 @@ pub struct Route {
     /// За что продаём монету на DEX, если не за валюту сети: сама R с адресом. Base — за валюту сети или продаёт биржа.
     #[serde(skip_serializing_if = "Cash::is_base")]
     pub sold: Cash,
+    /// План — докупка: деньги поедут вместе с группой, фиксированную часть заплатила она (cash_route_cost.rs). Ставит окончательный расчёт.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub shared: bool,
 }
 
 impl Route {
@@ -355,7 +358,7 @@ fn one(core: &Core, dir: &Direction, m: &Money, unit: &Unit, cur: &str, (from_de
         _ => None,
     };
     let net = out.as_ref().or(into.as_ref()).map(|i| i.network.clone()).unwrap_or_default();
-    Ok(Route { asset, net, out, into, before, after, sold })
+    Ok(Route { asset, net, out, into, before, after, sold, shared: false })
 }
 
 /// Пара, которой биржа меняет одну валюту на другую.

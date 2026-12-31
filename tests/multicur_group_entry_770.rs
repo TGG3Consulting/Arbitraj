@@ -24,6 +24,7 @@ use arb::core::op_error::OpError;
 use arb::core::ride_quote::{buy_fresh, sell_ahead};
 use arb::core::types::*;
 use arb::core::{Core, credit_lock, ledger, ride_settled, ride_trail};
+use arb::gateway::errors::ErrorCode;
 use arb::settings::scope::Scope;
 use both::both;
 use chrono::{DateTime, Duration, Utc};
@@ -242,6 +243,50 @@ fn order_in_flight_holds_only_its_pair() {
         going[0].sale_unsure = true;
         ledger::save(&core, &going[0]).await;
         assert!(seq(&main).is_err() && seq(&other).is_err(), "исход неизвестен");
+    });
+}
+
+/// Отметка ордера снимается той же парой, чем бы он ни кончился: отказ — без следа, неизвестный исход — монета целиком, отмена — как итог. На третьей площадке пара основная.
+#[test]
+fn order_mark_ends_in_its_pair() {
+    big(async {
+        let core = stand("770-e-mark").await;
+        let (main, other) = (dir("bingx", "mexc", Cash::Base, Cash::Base), dir("bingx", "mexc", Cash::Base, usdc()));
+        let mut x = riding(&core, "a1", &other, "10").await;
+        (x.at, x.step) = (v("mexc"), Step::Selling);
+        ledger::save(&core, &x).await;
+        let seq = |on: &Direction| ride_settled::before(&core, on);
+        let (first, second) = (seq(&main).unwrap(), seq(&other).unwrap());
+        // Отказ до отправки.
+        let no = OpError::not_configured("тест: отказ до отправки".into());
+        credit_lock::selling(&core, &x, async { Err::<TradeResult, _>(no) }).await.unwrap_err();
+        assert_eq!((seq(&main), seq(&other)), (Ok(first), Ok(second)));
+        // Задача оборвалась посреди ордера: итог неизвестен ядру — счётчик своей пары.
+        {
+            let mut order = Box::pin(credit_lock::selling(&core, &x, std::future::pending::<Result<TradeResult, OpError>>()));
+            tokio::select! {
+                biased;
+                _ = &mut order => unreachable!(),
+                () = tokio::task::yield_now() => {}
+            }
+            assert!(seq(&other).is_err() && seq(&main) == Ok(first));
+        }
+        assert_eq!((seq(&main), seq(&other)), (Ok(first), Ok(second + 1)));
+        // Монеты перегнаны на MEXC, а план был продать на DEX: ордер — в основной паре.
+        let mut moved = riding(&core, "c1", &dir("bingx", DEX, Cash::Base, Cash::Base), "10").await;
+        (moved.at, moved.step, moved.relays) = (v("mexc"), Step::Selling, 1);
+        let mut order = Box::pin(credit_lock::selling(&core, &moved, std::future::pending::<Result<TradeResult, OpError>>()));
+        tokio::select! {
+            biased;
+            _ = &mut order => unreachable!(),
+            () = tokio::task::yield_now() => {}
+        }
+        assert!(seq(&main).is_err() && seq(&other).is_ok());
+        drop(order);
+        // Неизвестный исход держит монету целиком.
+        let lost = OpError { code: Some(ErrorCode::OutcomeUnknown), sent: true, ..OpError::not_configured("тест: ответ потерян".into()) };
+        credit_lock::selling(&core, &x, async { Err::<TradeResult, _>(lost) }).await.unwrap_err();
+        assert!(seq(&main).is_err() && seq(&other).is_err());
     });
 }
 

@@ -617,7 +617,7 @@ pub mod ticker_unit_view;
 mod ticker_units;
 pub mod ticker_units_typo;
 pub mod tip_budget;
-pub(crate) mod tip_reprice;
+pub mod tip_reprice;
 mod tip_reprice_source;
 pub mod to_trading;
 pub mod to_trading_fact;

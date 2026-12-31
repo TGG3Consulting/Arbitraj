@@ -36,8 +36,7 @@ pub fn take(deal: &mut Deal) -> Option<String> {
         g.total_due = false;
     }
     let grp = deal.group.as_deref()?;
-    let what = if grp.split { "Итог части группы докупки" } else { "Итог группы докупки" };
-    let mut m = h::Msg::new(h::INFO, format!("{what} {}", grp.id));
+    let mut m = h::Msg::new(h::INFO, format!("Итог группы докупки {}", grp.id));
     for (k, v) in grp.lines(&deal.id, deal.result_usd) {
         m = m.kv(k, v);
     }

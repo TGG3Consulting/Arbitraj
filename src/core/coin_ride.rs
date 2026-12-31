@@ -34,7 +34,7 @@
 
 use std::sync::atomic::Ordering;
 
-use crate::core::types::{Cash, Direction, VenueId};
+use crate::core::types::{Direction, VenueId};
 use crate::settings::read::At;
 
 use super::coin_key::CoinKey;
@@ -53,9 +53,6 @@ pub struct Ride {
     pub buy_on: VenueId,
     /// Площадка продажи.
     pub sell_on: VenueId,
-    /// Решение 770: валюта пары покупки и пары продажи; без списка валют — основная.
-    pub buy_cash: Cash,
-    pub sell_cash: Cash,
     /// Группа докупки (ID первой сделки группы); None — сделка начата без докупки (exec.top_up выключена).
     pub group: Option<String>,
 }
@@ -137,16 +134,9 @@ pub fn free_active(core: &Core, key: &CoinKey) {
     core.inner.coin_wake.notify_waiters();
 }
 
-/// Идущая сделка того же направления (та же площадка покупки и та же площадка продажи). Решение 770: и те же пары — другая пара начинает свою группу: свой
-/// возврат и своя фиксированная часть. Ошибок нет.
+/// Идущая сделка того же направления (та же площадка покупки и та же площадка продажи). Ошибок нет.
 fn same_dir(r: &Ride, d: &Direction) -> bool {
-    r.buy_on == d.buy_on && r.sell_on == d.sell_on && same_pair(&r.buy_cash, &d.buy_cash) && same_pair(&r.sell_cash, &d.sell_cash)
-}
-
-/// Что делает: решение 770 — одна ли это пара площадки, то есть один стакан. Монета сети (Token) бывает только у продажи на DEX: пулы там общие, и пара у
-/// площадки одна. Сравнение в памяти. Ошибок нет.
-pub(super) fn same_pair(a: &Cash, b: &Cash) -> bool {
-    a == b || matches!((a, b), (Cash::Token(_), _) | (_, Cash::Token(_)))
+    r.buy_on == d.buy_on && r.sell_on == d.sell_on
 }
 
 /// Что делает: место новой сделки направления `d` при идущих `rides` (замок целиком свободен, докупка включена): все
@@ -262,8 +252,6 @@ pub fn board(core: &Core, d: &Direction, deal_id: &str, group: Option<String>) {
         deal_id: deal_id.to_string(),
         buy_on: d.buy_on.clone(),
         sell_on: d.sell_on.clone(),
-        buy_cash: d.buy_cash.clone(),
-        sell_cash: d.sell_cash.clone(),
         group,
     });
 }

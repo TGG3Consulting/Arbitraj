@@ -111,9 +111,7 @@ where
     let g = sale(&deal.at, deal.held_asset()).await;
     // Решение 464 (t238, ревью): ордер продажи в полёте — до его итога (sale_marks.rs; котировки-решения без ордера
     // отметки не ставят).
-    // Решение 770: пара отметки — только у сделки со снимком валют; без него она основная.
-    let cash = deal.cash.as_ref().map_or(crate::core::types::Cash::Base, |_| super::deal_cash::pair_at(deal, &deal.at));
-    let mark = super::sale_marks::order_in(core, &deal.at, deal.held_asset(), cash);
+    let mark = super::sale_marks::order(core, &deal.at, deal.held_asset());
     let r = f.await;
     if let Some(d) = lk(&core.inner.deals).get_mut(&deal.id) {
         match &r {

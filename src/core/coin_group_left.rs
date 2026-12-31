@@ -112,39 +112,30 @@ pub(super) fn recorded(core: &Core, deal: &Deal) -> bool {
         .is_some_and(|d| d.group.as_ref().is_some_and(|g| g.left))
 }
 
-/// Валюта, в которой ждёт выручка сделки группы: подписанная, а без подписи — основная валюта площадки из снимка сделки. Снимка нет — «USDT», как раньше. Ошибок нет.
-pub(super) fn waits_in(d: &Deal) -> String {
-    let signed = d.group.as_ref().and_then(|g| g.cur.as_deref());
-    let main = || d.cash.as_ref()?.name(&d.direction.sell_on, &crate::core::types::Cash::Base).ok();
-    signed.or_else(main).unwrap_or("USDT").to_string()
-}
-
 /// Выручка закрытой сделки группы докупки, которой после перезапуска нет ни в чьём возврате, — «не вернулись» со страховкой,
 /// решает человек; сам бот ничего не переводит:
 /// - ждала общего возврата (wait, только в памяти) — перезапуск его потерял (решение 394);
 /// - записана «в общем возврате сделки B», а в записанной B её нет: B не записалась в базу, и процесс упал (решение 587).
 ///
 /// Сумма группы у B включает сделку — деньги числит B, не трогаем; самой B в базе нет — судить не по чему, строка в лог.
-/// Общий возврат группы начинался, но не записан (`started`) — перевод мог уйти: у каждой её сделки просьба проверить; решение 770 — у сделок с той же валютой
-/// выручки: в другой валюте возврат был бы другим переводом.
-/// Принимает: ядро, сделку, «ID → носитель» по суммам групп, все загруженные ID, группы (и валюта выручки) с незаписанным возвратом.
+/// Общий возврат группы начинался, но не записан (`started`) — перевод мог уйти: у каждой её сделки просьба проверить.
+/// Принимает: ядро, сделку, «ID → носитель» по суммам групп, все загруженные ID, группы с незаписанным возвратом.
 /// Возвращает: площадку, сумму, причину, мог ли перевод уйти.
 pub(super) fn unsent(
     core: &Core,
     d: &Deal,
     shared: &HashMap<String, String>,
     known: &HashSet<String>,
-    started: &HashSet<(String, String)>,
+    started: &HashSet<String>,
 ) -> Option<(VenueId, Decimal, String, bool)> {
     let g = d.group.as_ref()?;
     if let Some((from, amount)) = g.wait.clone() {
-        let began = started.contains(&(g.id.clone(), waits_in(d)));
-        let why = if began {
+        let why = if started.contains(&g.id) {
             format!("перезапуск: общий возврат группы начинался, но в базу не записался — {CHECK} (решение 587)")
         } else {
-            format!("перезапуск: общий возврат {} группы докупки не состоялся (решение 394)", waits_in(d))
+            "перезапуск: общий возврат USDT группы докупки не состоялся (решение 394)".into()
         };
-        return Some((from, amount, why, began));
+        return Some((from, amount, why, started.contains(&g.id)));
     }
     let b = g.shared_in.as_ref().filter(|_| d.step == Step::Closed && !shared.contains_key(&d.id))?;
     if !known.contains(b) {

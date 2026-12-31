@@ -164,8 +164,7 @@ pub struct Inner {
     /// Решение 594: проданное другими монетами, чего пулы в памяти ещё не показали, и счётчики (ride_cross_tail.rs).
     pub cross: super::ride_cross_tail::Book,
     /// Решение 394: продажи групп докупки — новый расчёт продажи той же монеты ждёт данных новее (ride_trail.rs).
-    /// Решение 770: ключ — и валюта пары: у биржи свежий стакан одной валюты про другую ничего не говорит.
-    pub trail: Mutex<HashMap<(super::coin_key::CoinKey, VenueId, crate::core::types::Cash), super::ride_trail::Trail>>,
+    pub trail: Mutex<HashMap<(super::coin_key::CoinKey, VenueId), super::ride_trail::Trail>>,
     /// Решение 394: сколько идущих сделок групп докупки и следов продаж — 0: ride_quote без замков `rides` / `trail`.
     pub group_live: std::sync::atomic::AtomicUsize,
     /// Решение 403: сколько записей в `rides` — 0: очередь расчёта и ride_cross.rs замок не берут. Меняется под `rides`.

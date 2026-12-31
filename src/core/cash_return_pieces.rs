@@ -37,7 +37,6 @@ use super::cash_return_parts::Spot;
 use super::cash_return_state::commit::commit;
 use super::cash_return_state::{self as st, UsdtReturn};
 use super::deal::Deal;
-use super::deal_group::{PartPieces, PiecesDone};
 use super::deal_return_cost::Relayed;
 use super::engine::{Core, lk};
 
@@ -52,32 +51,6 @@ pub(super) fn tag() -> String {
     format!("m{}", chrono::Utc::now().timestamp_millis().rem_euclid(1_000_000))
 }
 
-/// Дошедшие куски части. У первой части сделки — DealGroup.pieces, у остальных свой счёт: иначе куски двух частей смешались бы. None — кусков не было. Ошибок нет.
-pub(super) fn of<'a>(d: &'a Deal, spot: &Spot) -> Option<&'a PiecesDone> {
-    let g = d.group.as_ref()?;
-    if first(d, spot) {
-        return g.pieces.as_ref();
-    }
-    g.other_pieces.iter().find(|x| x.at == spot.at && x.no == spot.no).map(|x| &x.done)
-}
-
-/// Первая ли это часть сделки (или пока единственная). Ошибок нет.
-fn first(d: &Deal, spot: &Spot) -> bool {
-    d.usdt_return.as_ref().is_none_or(|p| p.spot() == *spot)
-}
-
-/// Записать счёт кусков части; None — снять. Ошибок нет.
-fn keep(d: &mut Deal, spot: &Spot, done: Option<PiecesDone>) {
-    let first = first(d, spot);
-    let Some(g) = d.group.as_mut() else { return };
-    if first {
-        g.pieces = done;
-        return;
-    }
-    g.other_pieces.retain(|x| x.at != spot.at || x.no != spot.no);
-    g.other_pieces.extend(done.map(|done| PartPieces { at: spot.at.clone(), no: spot.no, done }));
-}
-
 /// Что делает: кусок дошёл — его итог в DealGroup.pieces; дошли все (остаток 0) — часть «вернулись» на всю сумму с
 /// суммами по кускам, DealGroup.pieces снимается; иначе часть «идёт» на остаток. Принимает: сделку (с группой),
 /// (откуда, куда), сумму общего возврата, сумму куска, итог перегона куска. Возвращает: остаток. Ошибок нет.
@@ -89,7 +62,11 @@ pub fn ok(
     r: &Relayed,
 ) -> Decimal {
     let spot = spot.into();
-    let mut acc = of(d, &spot).cloned().unwrap_or_default();
+    let mut acc = d
+        .group
+        .as_ref()
+        .and_then(|g| g.pieces.clone())
+        .unwrap_or_default();
     acc.n += 1;
     acc.amount += piece;
     // Решение 770: дома нужна другая валюта — кусок меняется своей частью, и затраты перевода у неё; здесь остаётся счёт кусков.
@@ -98,7 +75,9 @@ pub fn ok(
         if !left.is_zero() {
             super::cash_return_parts::put(d, UsdtReturn::start(left, &spot, to.clone(), None));
         }
-        keep(d, &spot, (!left.is_zero()).then_some(acc));
+        if let Some(g) = d.group.as_mut() {
+            g.pieces = (!left.is_zero()).then_some(acc);
+        }
         return left;
     }
     acc.sent += r.sent;
@@ -108,7 +87,7 @@ pub fn ok(
         (a, b) => Some(a.unwrap_or_default() + b.unwrap_or_default()),
     };
     let rest = (total - acc.amount).max(Decimal::ZERO);
-    let (state, kept) = if rest.is_zero() {
+    let (state, keep) = if rest.is_zero() {
         let done = UsdtReturn::Done {
             amount: acc.amount,
             credited: acc.credited,
@@ -127,7 +106,9 @@ pub fn ok(
         let wait = UsdtReturn::start(rest, &spot, to.clone(), None);
         (wait, Some(acc))
     };
-    keep(d, &spot, kept);
+    if let Some(g) = d.group.as_mut() {
+        g.pieces = keep;
+    }
     super::cash_return_parts::put(d, state);
     rest
 }
@@ -137,7 +118,11 @@ pub fn ok(
 /// Возвращает: остаток. Ошибок нет.
 pub fn failed(d: &mut Deal, spot: impl Into<Spot>, total: Decimal, why: st::Why, u: &str) -> Decimal {
     let spot = spot.into();
-    let done = of(d, &spot).map_or(Decimal::ZERO, |p| p.amount);
+    let done = d
+        .group
+        .as_ref()
+        .and_then(|g| g.pieces.as_ref())
+        .map_or(Decimal::ZERO, |p| p.amount);
     let rest = total - done;
     d.note(st::not_returned_text(&d.id, rest, &spot.at, why, u));
     super::cash_return_parts::put(d, why.state(rest, spot));
@@ -151,7 +136,8 @@ pub fn failed(d: &mut Deal, spot: impl Into<Spot>, total: Decimal, why: st::Why,
 pub(super) async fn run(core: &Core, job: &Job, guard: &mut Guard) {
     let (base, done_n) = lk(&core.inner.deals)
         .get(&job.deal)
-        .and_then(|d| of(d, &job.from))
+        .and_then(|d| d.group.as_ref())
+        .and_then(|g| g.pieces.as_ref())
         .map_or((Decimal::ZERO, 0), |p| (p.amount, p.n as usize));
     let rem: Decimal = job.pieces.iter().copied().sum();
     let total = base + rem;

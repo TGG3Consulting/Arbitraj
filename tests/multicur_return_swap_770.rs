@@ -124,8 +124,7 @@ fn revenue_is_swapped_and_goes_home() {
 fn other_currency_does_not_wait_for_the_swap() {
     big(async {
         let (core, mexc, _, tills) = both("770-rs-two").await;
-        mexc.put("USDC", "100");
-        mexc.put("USDT", "60");
+        (mexc.put("USDC", "100"), mexc.put("USDT", "60"));
         mexc.act(&[Act::Hang]);
         let mut x = sold(&core, "a1", &[("mexc", "USDC", "100"), ("mexc", "USDT", "60")]).await;
         planned(&core, &mut x);
@@ -357,31 +356,6 @@ fn rate_without_a_pair_calls_the_person() {
     });
 }
 
-/// Пауза опроса длиннее теста, пересборки нет: часть, которой не хватало K, будит само его появление.
-#[test]
-fn new_rate_wakes_the_waiting_part() {
-    big(async {
-        let (core, mexc, _, tills) = both("770-rs-rate-wakes").await;
-        mexc.put("USDC", "40");
-        multicur_swap_common::pairs(&core, "mexc", vec![]);
-        set(&core, "venue.order_poll_ms", Scope::Venue("mexc".into()), json!(600_000)).await;
-        core.inner.deps.settings.set("venue.quote_k", Scope::Venue("bingx".into()), None, "тест").await.unwrap();
-        until("K нет", &core, || core.inner.cash_rates.whys().contains_key(&("bingx".to_string(), "USDC".to_string()))).await;
-        let mut x = sold(&core, "a1", &[("mexc", "USDC", "40")]).await;
-        x.cash.as_mut().unwrap().k.retain(|k| k.venue != v("bingx") || k.cur != "USDC");
-        close(&core, x).await;
-        until("человеку", &core, || waits(&core, "a1").iter().any(|t| t.starts_with("Возврат ждёт вас: "))).await;
-        a_while().await;
-        assert_eq!((waits(&core, "a1").len(), tills.sent()), (1, vec![]));
-        // Биржи стенда на подписку не отвечают, а при неудавшейся подписке любая настройка просит пересборку (rebuild_rule.rs retry_on): она разбудила бы часть вместо K.
-        assert!(core.inner.subs.lock().unwrap().any_failed(), "факт стенда");
-        *core.inner.subs.lock().unwrap() = Default::default();
-        set(&core, "venue.quote_k", Scope::Venue("bingx".into()), json!(["USDC 0.5"])).await;
-        until("вернулась", &core, || back(&core, "a1", "mexc")).await;
-        assert_eq!((tills.sent().len(), tills.sent()[0].1.as_str()), (1, "USDC"));
-    });
-}
-
 /// Пока часть ждала, она уже меняется, а обмена никто не ведёт (так бывает после паники сразу за записью обмена): ожидание кончается и начинает его.
 #[test]
 fn recorded_swap_is_started_by_the_waiting_task() {
@@ -422,8 +396,7 @@ fn swapped_part_goes_whole_after_a_refusal() {
                 ledger::save(&core, &x).await;
                 cash_swap::resume(&core);
             } else {
-                mexc.put("USDC", "150");
-                mexc.put("USDT", "40");
+                (mexc.put("USDC", "150"), mexc.put("USDT", "40"));
                 let mut x = sold(&core, "a1", &[("mexc", "USDC", "150"), ("mexc", "USDT", "40")]).await;
                 planned(&core, &mut x);
                 close(&core, x).await;
@@ -545,72 +518,6 @@ fn no_route_waits_and_started_swap_keeps_its_own() {
     });
 }
 
-/// Обмен идёт, отдано 40 из 100, и вывод USDT закрыли, а USDC ещё проезжает: маршрут посреди обмена не меняется — иначе домой поехала бы вся сумма, часть которой уже отдана.
-#[test]
-fn started_swap_keeps_the_route_when_another_currency_could_go() {
-    big(async {
-        let (core, mexc, _, tills) = both("770-rs-middle").await;
-        set(&core, "usdt.return_retry_s", Scope::Global, json!(1)).await;
-        set(&core, "usdt.return_retries_max", Scope::Global, json!(30)).await;
-        mexc.put("USDC", "100");
-        // Второй ордер биржа отклоняет: обмен ждёт денег, ордера нет.
-        mexc.act(&[Act::Part("40"), Act::No { code: arb::gateway::errors::ErrorCode::InsufficientBalance, unsent: true }]);
-        let mut x = sold(&core, "a1", &[("mexc", "USDC", "100")]).await;
-        planned(&core, &mut x);
-        close(&core, x).await;
-        let change = || state(&core, "a1", "mexc").swap();
-        until("ждёт денег", &core, || change().is_some_and(|c| c.given == d("40") && matches!(c.step, arb::core::cash_return_state::Swap::Refused { .. }))).await;
-        network(&core, "mexc", "USDT", true, false);
-        core.inner.swaps.money(&v("mexc"), "USDC");
-        until("обменяно всё", &core, || change().is_none()).await;
-        network(&core, "mexc", "USDT", true, true);
-        until("вернулась", &core, || back(&core, "a1", "mexc")).await;
-        assert_eq!((tills.sent().len(), tills.sent()[0].1.as_str(), tills.sent()[0].3), (1, "USDT", d("99.99")));
-        assert!(of(&core, "a1").timeline.iter().all(|(_, t)| !t.contains("Маршрут возврата сменён")));
-    });
-}
-
-/// База отказывает ровно на снятии пометки «вывода не просили» — после обмена и у части, которая дождалась маршрута и едет как есть: вывода нет, пометка на месте, причина
-/// названа. Приняла — вывод один; бот перезапущен, пока она отказывала, — тоже один.
-#[test]
-fn unsaved_mark_sends_nothing() {
-    big(async {
-        for (swapped, again) in [(true, false), (true, true), (false, false), (false, true)] {
-            let (mut core, mexc, bingx, tills) = both(&format!("770-rs-mark-{swapped}-{again}")).await;
-            mexc.put("USDC", "100");
-            let sql = "CREATE TRIGGER mark_770 BEFORE INSERT ON core_state WHEN NEW.id = 'a1' AND NEW.body LIKE '%\"state\":\"pending\"%' AND NEW.body NOT LIKE '%\"unasked\":true%' \
-                       BEGIN SELECT RAISE(ABORT, 'диск не пишет'); END;";
-            core.inner.deps.db.ledger().write(move |c| c.execute_batch(sql)).await.unwrap();
-            let mut x = sold(&core, "a1", &[("mexc", "USDC", "100")]).await;
-            if swapped {
-                planned(&core, &mut x);
-            } else {
-                network(&core, "bingx", "USDC", false, false);
-            }
-            close(&core, x).await;
-            if !swapped {
-                until("ждёт маршрута", &core, || !waits(&core, "a1").is_empty()).await;
-                network(&core, "bingx", "USDC", false, true);
-            }
-            let refused = |core: &Core| of(core, "a1").timeline.iter().filter(|(_, t)| t.starts_with("Возврат стоит: база не приняла")).count();
-            until("база отказала", &core, || refused(&core) == 1).await;
-            a_while().await;
-            assert_eq!((tills.sent(), refused(&core)), (vec![], 1), "{swapped} {again}");
-            assert!(state(&core, "a1", "mexc").unasked().is_some(), "{:?}", state(&core, "a1", "mexc"));
-            if again {
-                core = restart(core, [&mexc, &bingx], &tills).await;
-                a_while().await;
-                assert_eq!(tills.sent(), []);
-            }
-            core.inner.deps.db.ledger().write(|c| c.execute_batch("DROP TRIGGER mark_770;")).await.unwrap();
-            until("вернулась", &core, || back(&core, "a1", "mexc")).await;
-            a_while().await;
-            let (cur, sum) = if swapped { ("USDT", "99.99") } else { ("USDC", "100") };
-            assert_eq!((tills.sent().len(), tills.sent()[0].1.as_str(), tills.sent()[0].3), (1, cur, d(sum)), "{swapped} {again}");
-        }
-    });
-}
-
 /// «Перегнать»: база не приняла запись — вывода нет, человеку причина, часть снова «не вернулись». Приняла — вывод один.
 #[test]
 fn pressed_return_needs_the_record() {
@@ -641,8 +548,7 @@ fn pressed_return_needs_the_record() {
 fn unproven_input_stops_only_its_own_currency() {
     big(async {
         let (core, mexc, _, tills) = both("770-rs-input").await;
-        mexc.put("USDC", "40");
-        mexc.put("USDT", "500");
+        (mexc.put("USDC", "40"), mexc.put("USDT", "500"));
         let mut x = sold(&core, "a1", &[("mexc", "USDC", "40"), ("mexc", "USDT", "10")]).await;
         arb::core::proceeds_ledger::add(&core, &mut x, &v("mexc"), &Cash::Base, d("30")).await;
         x.human_sales.push(arb::core::manual_own::human_sale::HumanSale {

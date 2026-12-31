@@ -15,7 +15,7 @@
 //! Решение 770: как едет часть — cash_return_way.rs: сразу или после обмена на месте (cash_swap).
 //! Решение 770: у сделки со снимком валют часть — площадка и валюта (cash_return_split.rs by_currency); одной суммой разные валюты не едут.
 //! Решение 394 (t179): у сделки группы докупки части — через coin_group::hold_parts (общий возврат группы).
-//! Кто вызывает: core/ledger.rs (finish); start_shares — ещё coin_group_flush.rs.
+//! Кто вызывает: core/ledger.rs (finish); start_parts — ещё coin_group.rs.
 //! От чего зависит: cash_return_job.rs (запуск перегона), cash_return_state.rs, cash_return_parts.rs,
 //! cash_return_split.rs, dex_account.rs, deal.rs, settings.
 //! Решение 249: часть биржа → биржа, запрещённая venue.cex_cex (cex_link.rs), не перегоняется — страховка «USDT не вернулись».
@@ -121,9 +121,19 @@ fn hold(deal: &mut Deal, parts: Vec<Share>) -> Vec<Share> {
 
 /// Что делает: перегоны частей сделки (тело prepare после решения о частях; решение 394 — и общий возврат группы,
 /// coin_group.rs flush). Решение 770: у биржи со списком валют часть сразу подписывается валютой выручки (cash_return_drift.rs sign);
-/// валюта неясна — «не вернулись». Принимает: ядро, сделку, части (место, сумма, валюта: названная — из снимка сделки, её не переспрашивают), ID остальных сделок общего возврата группы.
+/// валюта неясна — «не вернулись». Принимает: ядро, сделку, части (откуда, сумма), ID остальных сделок общего возврата группы.
 /// Возвращает: перегоны — запустить после сохранения сделки. Ошибок нет: сбой — страховка.
-pub(super) async fn start_shares(core: &Core, deal: &mut Deal, parts: Vec<Share>, with: &[String]) -> Vec<Job> {
+pub(super) async fn start_parts(
+    core: &Core,
+    deal: &mut Deal,
+    parts: Vec<(VenueId, Decimal)>,
+    with: &[String],
+) -> Vec<Job> {
+    start_shares(core, deal, parts.into_iter().map(Share::from).collect(), with).await
+}
+
+/// То же для частей с местом и валютой (решение 770): названная валюта — из снимка сделки, её не переспрашивают. Ошибок нет.
+async fn start_shares(core: &Core, deal: &mut Deal, parts: Vec<Share>, with: &[String]) -> Vec<Job> {
     let to = deal.direction.buy_on.clone();
     let mut signed = Vec::with_capacity(parts.len());
     for Share { from, amount, cur } in parts {

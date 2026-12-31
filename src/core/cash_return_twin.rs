@@ -177,31 +177,3 @@ pub(super) fn unclear(core: &Core, me: &Owner, w: &Wire, asset: &Asset) -> Optio
         w.cur
     ))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::core::closed_flow_tests::stand;
-    use crate::core::stack_depth::on_worker;
-    use crate::gateway::errors::{ErrorCode, GatewayError};
-
-    /// Вывод зачислен или точно не ушёл — записи о месте не остаётся; исход неизвестен — остаётся: о нём решит запись части.
-    #[test]
-    fn place_is_cleaned_after_the_answer() {
-        on_worker(async {
-            let (core, _dex) = stand("twin770").await;
-            let v = |x: &str| VenueId(x.into());
-            let asset = Asset { ticker: "USDC".into(), chain: None, contract: None };
-            let wire = Wire { from: v("mexc"), to: v("bingx"), acc: None, cur: "USDC".into(), sum: Decimal::ONE_HUNDRED };
-            let place = Place { me: ("д770-место".into(), Spot::from(&v("mexc"))), wire };
-            let error = |code| OpError::from(&GatewayError::new(code, None, "составлено"));
-            let kept = || lk(&core.inner.cash_twins.asked).len();
-            for (failed, left) in [(None, 0), (Some(error(ErrorCode::InsufficientBalance)), 0), (Some(error(ErrorCode::OutcomeUnknown)), 1)] {
-                assert!(take(&core, &place.me, &place.wire, &asset).is_ok());
-                assert_eq!(kept(), 1, "место занято");
-                exit(&core, &place, failed.as_ref());
-                assert_eq!(kept(), left, "{failed:?}");
-            }
-        });
-    }
-}

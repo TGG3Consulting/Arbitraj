@@ -286,7 +286,8 @@ fn list_of_one_currency_changes_nothing() {
                 stopped(&core, "a1").await;
                 let x = core.deals().into_iter().find(|x| x.id == "a1").unwrap();
                 let parts: Vec<_> = rows(&core, "a1").into_iter().map(|(at, no, _, sum)| (at, no, sum)).collect();
-                let told: Vec<_> = x.timeline.iter().map(|(_, t)| t.clone()).filter(|t| t.contains('→') || t.contains("озврат")).collect();
+                // Без списка строка ожидания группы валюту не называет — так было и до решения 770 (proceeds_ledger.rs unit_of).
+                let told: Vec<_> = x.timeline.iter().map(|(_, t)| t.replace("(валюта сети не задана)", "USDT")).filter(|t| t.contains('→') || t.contains("озврат")).collect();
                 let hold: Vec<_> = ["bingx", "mexc"].map(|at| held(&core, &v(at), None, "USDT").amount).into();
                 let wait = x.group.as_ref().and_then(|g| g.wait.clone());
                 assert!(!told.is_empty() && (wait.is_some() || !parts.is_empty()), "{case}: {parts:?}");

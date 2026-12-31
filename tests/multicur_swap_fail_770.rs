@@ -313,7 +313,7 @@ fn site_wall_on_balance_is_told_too() {
             set(&core, "venue.order_poll_ms", Scope::Venue("mexc".into()), json!(if first { 60_000 } else { 20 })).await;
             bank.put("USDC", "100");
             bank.act(acts);
-            bank.st().balance_wall = Some(code).filter(|_| !first);
+            bank.st().balance_wall = (!first).then_some(code);
             keep(&core, &[sold("a1", change("USDC", "USDT", "100", "bingx", ready()))]).await;
             cash_swap::start(&core, "a1", &mexc());
             if first {

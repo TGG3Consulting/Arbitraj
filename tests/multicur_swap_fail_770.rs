@@ -48,7 +48,10 @@ fn refusal_waits_for_its_event() {
         let money: Kick = |core, _| core.inner.swaps.money(&v("mexc"), "USDC");
         let all: [(ErrorCode, WaitFor, Kick); 4] = [
             (ErrorCode::InsufficientBalance, WaitFor::Money, money),
-            (ErrorCode::PriceOutOfRange, WaitFor::Frame, |_, bank| bank.st().bids = vec![("0.9998", "1000")]),
+            (ErrorCode::PriceOutOfRange, WaitFor::Frame, |core, bank| {
+                bank.st().bids = vec![("0.9998", "1000")];
+                core.inner.swaps.frame(&v("mexc"));
+            }),
             (ErrorCode::OrderRejected, WaitFor::Rules, |core, _| core.inner.swaps.pairs()),
             (ErrorCode::InvalidCredentials, WaitFor::Secrets, |core, _| core.secrets_changed()),
         ];
@@ -159,6 +162,14 @@ async fn paused(name: &str, pause_ms: u64, acts: &[Act], next: &[&'static str]) 
     (core, bank)
 }
 
+/// Кадры пары столько времени: ждущий обмен смотрит стакан на каждом.
+async fn frames(core: &Core, ms: u64) {
+    for _ in 0..ms / 20 {
+        core.inner.swaps.frame(&v("mexc"));
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
 /// Ноль исполнения — не отказ: следующий ордер — по следующему кадру, без настроек повтора возврата. Со второго нуля подряд — не чаще ордера на цену за паузу биржи, и
 /// человеку сказано один раз.
 #[test]
@@ -166,13 +177,16 @@ fn zero_fill_tries_again_without_settings() {
     big(async {
         let (core, bank) = paused("770-fail-zero", 1_500, &vec![Act::Part("0"); 4], &[]).await;
         until("второй ноль", &core, || bank.sent().len() == 2).await;
-        tokio::time::sleep(Duration::from_millis(700)).await;
+        frames(&core, 700).await;
         assert_eq!((bank.sent().len(), calls(&core).await.0), (2, 1), "цена та же — кадры новых ордеров не ставят");
         assert!(matches!(step(&core, "a1"), Swap::Ready { why: Some(w) } if w.contains("без исполнения")));
         // Другая лучшая цена — сразу, но один раз: нули идут подряд.
         bank.st().bids = vec![("0.9998", "1000")];
+        core.inner.swaps.frame(&v("mexc"));
         until("другая цена", &core, || bank.sent().len() == 3).await;
-        tokio::time::sleep(Duration::from_millis(700)).await;
+        let at: Vec<_> = bank.st().orders.iter().map(|x| x.0).collect();
+        assert!(at[2] - at[1] < chrono::TimeDelta::milliseconds(1_500), "{at:?}");
+        frames(&core, 700).await;
         assert_eq!((bank.sent().len(), calls(&core).await.0), (3, 1), "человеку — один раз");
         // Цена стоит, а пауза кончилась: ещё ордер, потом следующая пауза.
         until("конец паузы", &core, || bank.sent().len() == 4).await;
@@ -188,10 +202,10 @@ fn jumping_price_does_not_pass_the_limit() {
         let jumps = ["0.9998", "0.9999", "0.9998", "0.9999", "0.9998", "0.9999"];
         let (core, bank) = paused("770-fail-jump", 1_500, &vec![Act::Part("0"); 3], &jumps).await;
         until("второй ноль", &core, || bank.sent().len() == 2).await;
-        tokio::time::sleep(Duration::from_millis(700)).await;
+        frames(&core, 700).await;
         assert_eq!((bank.sent().len(), calls(&core).await.0), (2, 1), "обе цены закрыты");
         until("конец паузы", &core, || bank.sent().len() == 3).await;
-        tokio::time::sleep(Duration::from_millis(700)).await;
+        frames(&core, 700).await;
         assert_eq!((bank.sent().len(), calls(&core).await.0), (3, 1), "и дальше — один ордер за паузу");
         over(&core).await;
     });
@@ -219,9 +233,13 @@ fn refused_price_is_tried_after_the_pause() {
         let no = Act::No { code: ErrorCode::PriceOutOfRange, unsent: false };
         let (core, bank) = paused("770-fail-back", 700, &[no.clone(), no.clone(), no], &[]).await;
         until("первый отказ", &core, || waits(&core, WaitFor::Frame)).await;
-        a_while().await;
+        frames(&core, 400).await;
         assert_eq!((bank.sent().len(), calls(&core).await.0), (1, 0), "цена та же");
-        over(&core).await;
+        until("обмен", &core, || {
+            core.inner.swaps.frame(&v("mexc"));
+            back(&core, "a1").swap().is_none()
+        })
+        .await;
         assert_eq!((bank.sent().len(), calls(&core).await.0), (4, 1));
         let at: Vec<_> = bank.st().orders.iter().map(|x| x.0).collect();
         assert!(at.windows(2).all(|w| w[1] - w[0] >= chrono::TimeDelta::milliseconds(700)), "{at:?}");
@@ -238,7 +256,7 @@ fn price_rule_before_sending_is_not_asked_each_frame() {
         bank.st().prepare_no = Some(ErrorCode::PriceOutOfRange);
         keep(&core, &[sold("a1", change("USDC", "USDT", "100", "bingx", ready()))]).await;
         cash_swap::start(&core, "a1", &mexc());
-        tokio::time::sleep(Duration::from_millis(1_300)).await;
+        frames(&core, 1_300).await;
         let reads = bank.st().asked[2];
         assert!((2..=3).contains(&reads), "остаток прочитан {reads} раз");
         assert_eq!((bank.sent().len(), calls(&core).await.0), (0, 1));
@@ -261,7 +279,7 @@ fn restart_among_zeros_keeps_the_limit() {
         *next.inner.kinds.write().unwrap() = core.inner.kinds.read().unwrap().clone();
         pairs(&next, "mexc", vec![rules("0.1", "5")]);
         until("ещё два", &next, || bank.sent().len() == 4).await;
-        tokio::time::sleep(Duration::from_millis(700)).await;
+        frames(&next, 700).await;
         assert_eq!(bank.sent().len(), 4);
         over(&next).await;
         assert_eq!((bank.sent(), back(&next, "a1").amount()), (vec![d("100"); 5], d("99.99")));
@@ -438,6 +456,7 @@ fn refusal_found_by_search_waits_for_its_event() {
                 core.inner.swaps.pairs();
             } else {
                 bank.st().bids = vec![("0.9998", "1000")];
+                core.inner.swaps.frame(&v("mexc"));
             }
             over(&core).await;
             assert_eq!(bank.sent().len(), 2, "{code:?}");

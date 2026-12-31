@@ -157,3 +157,5 @@ src/core/coin_group.rs | of | 1 | постоянно: отложенная вы�
 src/core/coin_group_left.rs | waits_in | 1 | постоянно: отложенная выручка без подписи — в основной валюте площадки
 src/core/ride_trail.rs | pair | 1 | постоянно: на DEX пулы общие — пара одна
 src/core/sale_marks.rs | order | 1 | постоянно: пара не названа — основная
+src/core/cash_return_way.rs | price | 1 | постоянно: валюта денег не названа — основная валюта площадки
+src/core/manual_price.rs | own_return | 1 | постоянно: продажи до снимка валют — в основной валюте площадки

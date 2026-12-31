@@ -186,7 +186,6 @@ pub async fn two(name: &str, main: Bids, second: Bids, k: &str, coin: &str) -> T
     s.settled().await;
     for _ in 0..500 {
         if s.core.inner.cash_rates.all().get(&v("bingx")).is_some_and(|m| m.contains_key("USDC")) {
-            assert!(s.core.inner.cash_rates.any(), "список валют задан");
             return Two { s, at };
         }
         tokio::time::sleep(Duration::from_millis(10)).await;

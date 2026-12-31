@@ -117,6 +117,7 @@ pub static OWN_RECORD: &[&str] = &[
     "usdt.relay_failed",         // core.usdt_return (cash_return.rs)
     "usdt.not_returned",         // core.usdt_not_returned (cash_return_state.rs)
     "usdt.swap_waits",           // core.usdt_swap (cash_swap/run.rs)
+    "usdt.return_waits",         // core.usdt_return (cash_return_unasked.rs)
     "wallet.added",              // wallets.changed (settings/accounts — добавление и перенос)
     "wallet.mapping_changed",    // wallets.changed (settings/accounts/edit_map.rs)
     "wallet.executor_deployed",  // wallets.changed (settings/accounts/edit.rs set_executor)

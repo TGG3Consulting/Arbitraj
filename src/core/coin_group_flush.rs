@@ -165,7 +165,7 @@ pub(super) async fn flush(core: &Core, g: &str, parts: Vec<Part>, was: bool) {
     let cargo = super::cash_return::Cargo { own: super::cex_net::Own::Coin(net.as_ref()), cur: jobs.first().and_then(|j| j.cur.as_deref()) };
     let (max, split) = return_parts(core, &bearer.from, &lead.direction.buy_on, total, cargo);
     // Ревью 3, Б1: выше максимума вывода — куски по очереди в ОДНОЙ задаче и одной части учёта (cash_return_pieces.rs).
-    // Решение 770: сначала обмен — кусками поедет полученное (cash_return_job.rs received).
+    // Решение 770: сначала обмен — кусками поедет полученное (cash_return_unasked.rs).
     if split.len() > 1
         && let Some(j) = jobs.first_mut().filter(|j| !j.swap)
     {

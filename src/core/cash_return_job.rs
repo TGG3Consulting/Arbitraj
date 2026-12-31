@@ -12,6 +12,7 @@
 //! перезапуск), не заданы — ждём здесь.
 //! Решение 770: основная валюта биржи — не та, в которой получена выручка (cash_return_drift.rs): первая попытка не отправляется, «ждёт
 //! повтора» (и куски) или «не вернулись».
+//! Решение 770, П6.4: впереди обмен или маршрута ещё нет (First) — вывод начнёт cash_swap или cash_return_unasked.rs; пометка «вывода не просили» снимается здесь, отдельной записью.
 //! Возврата путём денежного круга нет (решение 03.12.2026, шаг 4, часть 1): каждая часть — прямой перегон.
 //! Кто вызывает: core/cash_return_deal.rs (prepare создаёт Job), core/ledger.rs (finish запускает после сохранения),
 //! coin_group_flush.rs (start_recorded — общий возврат группы).
@@ -45,8 +46,19 @@ pub struct Job {
     pub(super) coin: Option<ChainId>,
     /// Решение 770: валюта, в которой часть едет сама (cash_return_drift.rs own). None — основной валютой биржи, как раньше.
     pub(super) cur: Option<String>,
-    /// Решение 770: сначала обмен (cash_swap): вывод полученного начнёт он (received).
-    pub(super) swap: bool,
+    pub(super) first: First,
+    /// Решение 770: место задачи, которая ведёт часть до вывода (cash_return_unasked.rs): с ним пометка «вывода не просили» обязана стоять.
+    pub(super) lead: Option<super::cash_return_twin::Lead>,
+}
+
+/// Решение 770: что у части впереди вывода.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum First {
+    Nothing,
+    /// Обмен (cash_swap): вывод полученного начнёт он.
+    Swap,
+    /// Маршрут: сейчас его не нашлось (cash_return_unasked.rs).
+    Route,
 }
 
 impl Job {
@@ -64,7 +76,7 @@ impl Job {
     /// — «не вернулись» со страховкой. Кусками не повторяем (повтор шлёт сумму одним выводом). Ошибок нет.
     pub(super) async fn refused(self, core: &Core, why: &str) {
         // Решение 770: обмен базу спросит сам — перед каждым ордером.
-        if self.swap {
+        if self.first != First::Nothing {
             return self.start(core);
         }
         if self.pieces.len() > 1 {
@@ -86,26 +98,30 @@ impl Job {
     }
 
     /// Решение 770: сейчас попросим вывод — пометка «вывода не просили» (впереди был обмен) снимается отдельной записью. База её не приняла — вывода нет: после перезапуска
-    /// он ушёл бы второй раз. Пометки нет — ничего, записи нет. Ошибки: ответ базы.
-    async fn asking(&self, core: &Core) -> Result<(), String> {
+    /// он ушёл бы второй раз. Пометки нет — ничего, записи нет. Возвращает: false — пометка обязана быть, а её нет: вывод уже просит другой. Ошибки: ответ базы.
+    async fn asking(&self, core: &Core) -> Result<bool, String> {
         let mark = |on: bool| {
             let mut deals = lk(&core.inner.deals);
             let part = deals.get_mut(&self.deal).and_then(|d| super::cash_return_parts::edit(d, &self.from, |p| p.mark_unasked(on)));
             part.unwrap_or(false)
         };
         if !mark(false) {
-            return Ok(());
+            return Ok(self.lead.is_none());
         }
-        let Some(e) = super::ledger::save_now(core, &self.deal).await else { return Ok(()) };
+        let Some(e) = super::ledger::save_now(core, &self.deal).await else { return Ok(true) };
         mark(true);
         Err(human_sale::no_record(&e))
     }
 
-    /// То же до ответа базы «записано»: деньги на месте, вывода не просили — ждать можно сколько угодно, повторы usdt.return_retry_* тут ни при чём. Возвращает: false — пока
-    /// ждали, отправлять стало нельзя (held). Ошибок нет.
+    /// То же до ответа базы «записано»: деньги на месте, вывода не просили — ждать можно сколько угодно, повторы usdt.return_retry_* тут ни при чём. Возвращает: false — отправлять
+    /// нельзя: стало нельзя, пока ждали (held), или вывод уже просит другой. Ошибок нет.
     async fn asked(&self, core: &Core) -> bool {
         let mut told = false;
-        while let Err(why) = self.asking(core).await {
+        loop {
+            let why = match self.asking(core).await {
+                Ok(ours) => return ours,
+                Err(why) => why,
+            };
             if !std::mem::replace(&mut told, true) {
                 // Уведомления о сбое записи базы у бота нет: причина — в хронологию сделки, экран её видит и без базы.
                 super::cash_return_attempt::note(core, &self.deal, &format!("Возврат стоит: {why}; бот повторит сам")).await;
@@ -115,7 +131,6 @@ impl Job {
                 return false;
             }
         }
-        true
     }
 
     /// Решение 731: вывод закрыт, а повторы заданы и части с вводом человека нет — причина для «ждёт повтора». None — попытка идёт. Ошибок нет.
@@ -132,8 +147,10 @@ impl Job {
     /// Запускает перегон отдельной задачей класса Trade. Итог — в состояние сделки; задача оборвалась (паника) —
     /// страховка. Принимает: ядро. Ошибок нет.
     pub fn start(self, core: &Core) {
-        if self.swap {
-            return super::cash_swap::start(core, &self.deal, &self.from);
+        match self.first {
+            First::Nothing => {}
+            First::Swap => return super::cash_swap::start(core, &self.deal, &self.from),
+            First::Route => return super::cash_return_unasked::received(core, &self.deal, &self.from),
         }
         let c = core.clone();
         tokio::spawn(urgency::scope(Urgency::Trade, async move {
@@ -202,46 +219,6 @@ impl Job {
             }
         }));
     }
-}
-
-/// После перезапуска: части, чьего вывода ещё не просили, — каждая своей задачей. Справочник сетей их бирж ещё не прочитан — ждём его: без него вывод отказал бы. Ошибок нет.
-pub(super) fn go_on(core: &Core) {
-    let all: Vec<(String, Spot, VenueId)> = {
-        let deals = lk(&core.inner.deals);
-        let mine = |d: &super::deal::Deal| super::cash_return_parts::all(d).into_iter().filter_map(|p| Some((d.id.clone(), p.spot(), p.unasked()?.1.clone()))).collect::<Vec<_>>();
-        deals.values().flat_map(mine).collect()
-    };
-    for (deal, spot, to) in all {
-        let c = core.clone();
-        tokio::spawn(urgency::scope(Urgency::Trade, async move {
-            let read = |v: &VenueId| super::daily_venue::is_dex(&c, &v.0) || super::engine::rd(&c.inner.networks).get(v).is_some_and(|rows| !rows.is_empty());
-            while ![&spot.at, &to].into_iter().all(read) {
-                super::cash_swap::pause(&c, &spot.at).await;
-            }
-            received(&c, &deal, &spot).await;
-        }));
-    }
-}
-
-/// Решение 770: обмен до вывода закончен — выводим полученное. Часть уже другая — ничего. Принимает: ядро, ID сделки, место части. Ошибок нет.
-pub(super) async fn received(core: &Core, deal: &str, spot: &Spot) {
-    let Some(d) = lk(&core.inner.deals).get(deal).cloned() else { return };
-    let Some((part, (amount, to))) = super::cash_return_parts::part(&d, spot).and_then(|p| Some((p, p.unasked()?))) else { return };
-    let acc = match super::dex_account::of(core, &d) {
-        Ok(acc) => acc,
-        Err(e) => {
-            let why = format!("перегон не начат: {e}");
-            return st::mark_not_returned(core, deal, amount, spot, st::Why::unsent(&why)).await;
-        }
-    };
-    let net = super::cex_net::of_deal(&core.inner.deps.settings, &d);
-    let cur = super::cash_return_drift::own(core, &d, (&spot.at, to), part.cur());
-    // Общий возврат группы выше максимума вывода — кусками, как и без обмена.
-    let cargo = super::cash_return::Cargo { own: super::cex_net::Own::Coin(net), cur: cur.as_deref() };
-    let split = d.group.as_ref().map(|_| super::coin_group_flush::return_parts(core, &spot.at, to, amount, cargo).1).unwrap_or_default();
-    let pieces: Vec<Decimal> = if split.len() > 1 { split.into_iter().map(|(_, a)| a).collect() } else { vec![] };
-    let (to, coin) = (to.clone(), net.cloned());
-    Job { deal: deal.to_string(), amount, from: spot.clone(), to, acc, pieces, tag: String::new(), coin, cur, swap: false }.start(core);
 }
 
 /// Перевод не начат: часть «ждёт повтора» с причиной, повторы usdt.return_retry_*; не заданы — «не вернулись» со страховкой.

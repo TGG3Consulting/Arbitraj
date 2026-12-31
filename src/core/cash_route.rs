@@ -236,6 +236,53 @@ pub(super) fn noted(cx: &DirCtx, plan: &mut Calc) {
 /// Что делает: годные маршруты возврата, которые стоит считать (keep), меньше обменов — раньше. Принимает: ядро, направление, его деньги, курсы расчёта. Ошибки: текст — почему не годится
 /// ни одна валюта, по каждой.
 pub fn find(core: &Core, dir: &Direction, m: &Money, unit: &Unit) -> Result<Vec<Route>, String> {
+    seek(core, dir, m, unit).map_err(|no| no.why)
+}
+
+/// Чего не хватает маршруту.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Lack {
+    /// Появится само: свежий стакан, K, свежий справочник.
+    Soon,
+    /// Адреса валюты: его ставит пересборка справочника.
+    Address,
+    /// Пары нет, сеть закрыта, настройка не та.
+    Closed,
+}
+
+/// Почему маршрута нет и чего ждать.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct No {
+    pub why: String,
+    pub lack: Lack,
+}
+
+impl No {
+    pub(super) fn soon(why: impl Into<String>) -> No {
+        No { why: why.into(), lack: Lack::Soon }
+    }
+}
+
+impl From<String> for No {
+    fn from(why: String) -> Self {
+        No { why, lack: Lack::Closed }
+    }
+}
+
+impl From<&str> for No {
+    fn from(why: &str) -> Self {
+        why.to_string().into()
+    }
+}
+
+impl std::fmt::Display for No {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.why)
+    }
+}
+
+/// То же, с ответом, чего ждать: валют несколько — то, что появится скорее. Ошибки: как у find.
+pub(super) fn seek(core: &Core, dir: &Direction, m: &Money, unit: &Unit) -> Result<Vec<Route>, No> {
     let dex = |v: &VenueId| super::daily_venue::is_dex(core, &v.0);
     let (from_dex, to_dex) = (dex(&dir.sell_on), dex(&dir.buy_on));
     let mut all = match (from_dex, to_dex) {
@@ -248,25 +295,28 @@ pub fn find(core: &Core, dir: &Direction, m: &Money, unit: &Unit) -> Result<Vec<
     };
     // Валюта сети и валюты пары — первыми: их причина отказа человеку ближе.
     all.sort_by_key(|c| (c != m.d, c != m.sell && c != m.buy));
-    let (mut good, mut bad) = (vec![], vec![]);
+    let (mut good, mut bad, mut lack) = (vec![], vec![], Lack::Closed);
     for cur in all {
         match one(core, dir, m, unit, &cur, (from_dex, to_dex)) {
             Ok(r) => good.push(r),
-            Err(why) => bad.push(format!("{cur} — {why}")),
+            Err(no) => {
+                lack = lack.min(no.lack);
+                bad.push(format!("{cur} — {no}"));
+            }
         }
     }
     if good.is_empty() {
         let net = m.chain.map_or("по умолчанию".to_string(), |c| c.0.clone());
         let why = if bad.is_empty() { "общих валют у бирж нет".into() } else { bad.join("; ") };
-        return Err(format!("выручку не вернуть {} → {} (сеть {net}): {why}", name(&dir.sell_on.0), name(&dir.buy_on.0)));
+        return Err(No { why: format!("выручку не вернуть {} → {} (сеть {net}): {why}", name(&dir.sell_on.0), name(&dir.buy_on.0)), lack });
     }
     good.sort_by_key(|r| r.swaps().count());
     Ok(keep(good, LOCKED))
 }
 
 /// Маршрут через одну валюту. Ошибки: чем она не годится.
-fn one(core: &Core, dir: &Direction, m: &Money, unit: &Unit, cur: &str, (from_dex, to_dex): (bool, bool)) -> Result<Route, String> {
-    let contract = super::registry_chains::cash_of(core, m.chain, cur)?;
+fn one(core: &Core, dir: &Direction, m: &Money, unit: &Unit, cur: &str, (from_dex, to_dex): (bool, bool)) -> Result<Route, No> {
+    let contract = super::registry_chains::cash_of(core, m.chain, cur).map_err(|why| No { why, lack: Lack::Address })?;
     let asset = Asset { chain: m.chain.cloned(), ticker: cur.to_string(), contract: Some(contract) };
     let (sell, buy) = (&dir.sell_on, &dir.buy_on);
     let sold = if from_dex && cur != m.d {
@@ -275,19 +325,20 @@ fn one(core: &Core, dir: &Direction, m: &Money, unit: &Unit, cur: &str, (from_de
     } else {
         Cash::Base
     };
-    let row = |v: &VenueId, out: bool| {
-        unit.rates.ratio(v, cur).map_err(|no| no.to_string())?;
+    let row = |v: &VenueId, out: bool| -> Result<CoinNetworkInfo, No> {
+        unit.rates.ratio(v, cur).map_err(|no| No::soon(no.to_string()))?;
         // Причина называет биржу: у биржа ↔ биржа иначе не понять, какая из двух отказала.
         let named = |e: String| if e.contains(&v.0) { e } else { format!("{}: {e}", v.0) };
         let i = super::net_ready::cash_row(core, v, &asset, out).map_err(named)?;
-        super::dirctx_venue::fresh(core, &i).map(|()| i)
+        super::dirctx_venue::fresh(core, &i).map_err(No::soon)?;
+        Ok(i)
     };
     let out = (!from_dex).then(|| row(sell, true)).transpose()?;
     let into = (!to_dex).then(|| row(buy, false)).transpose()?;
-    let before = (!from_dex && m.sell != cur).then(|| on_pair(core, sell, m.sell, cur)).transpose()?;
+    let before = (!from_dex && m.sell != cur).then(|| pair_now(core, sell, m.sell, cur)).transpose()?;
     let after = match to_dex {
         true if cur != m.d => Some(on_wallet(core, buy, &asset, m.d)?),
-        false if cur != m.buy => Some(on_pair(core, buy, cur, m.buy)?),
+        false if cur != m.buy => Some(pair_now(core, buy, cur, m.buy)?),
         _ => None,
     };
     let net = out.as_ref().or(into.as_ref()).map(|i| i.network.clone()).unwrap_or_default();
@@ -346,23 +397,31 @@ pub(super) fn traded<'m>(m: &'m super::market_state::MarketState, v: &VenueId, m
 
 /// Пара обмена биржи — какая из двух сторон есть: торгуется, доступна через API, стакан в памяти свежий. Ошибки: чего нет.
 pub(super) fn on_pair(core: &Core, v: &VenueId, give: &str, take: &str) -> Result<Swap, String> {
+    pair_now(core, v, give, take).map_err(|no| no.why)
+}
+
+/// То же, с ответом, чего ждать: стакан и непрочитанный справочник пар появятся сами. Ошибки: как у on_pair.
+fn pair_now(core: &Core, v: &VenueId, give: &str, take: &str) -> Result<Swap, No> {
     let s = &core.inner.deps.settings;
     let at = At { venue: Some(&v.0), coin: None };
     let main = venue_quotes::base(s, at).map_err(|e| e.message)?;
     let stale = s.integer("venue.book_stale_ms", at).map_err(|e| e.message)?;
     let what = format!("обмен {give} → {take} на {}", name(&v.0));
     let m = crate::market_rd!(core.inner.market);
-    let Traded { base, cash, buy, rules } = traded(&m, v, &main, (give, take)).map_err(|no| format!("{what}: {no}"))?;
+    let Traded { base, cash, buy, rules } = traded(&m, v, &main, (give, take)).map_err(|no| {
+        let lack = if matches!(no, NoPair::Unread) { Lack::Soon } else { Lack::Closed };
+        No { why: format!("{what}: {no}"), lack }
+    })?;
     let quote = if buy { give } else { take };
     let rules = Box::new(rules.clone());
-    let book = super::ask::own_book(&m, v, base, &cash).ok_or_else(|| format!("{what}: стакана {base}/{quote} нет"))?;
+    let book = super::ask::own_book(&m, v, base, &cash).ok_or_else(|| No::soon(format!("{what}: стакана {base}/{quote} нет")))?;
     let now = chrono::Utc::now().timestamp_millis();
     let quiet = m.quiet_until(v, base, &cash).is_some_and(|until| until > now);
     if !quiet && now - book.at().timestamp_millis() > stale as i64 {
-        return Err(format!("{what}: стакан {base}/{quote} старше {stale} мс"));
+        return Err(No::soon(format!("{what}: стакан {base}/{quote} старше {stale} мс")));
     }
     if book.best(if buy { Side::Buy } else { Side::Sell }).is_none() {
-        return Err(format!("{what}: стакан {base}/{quote} пуст"));
+        return Err(No::soon(format!("{what}: стакан {base}/{quote} пуст")));
     }
     Ok(Swap { at: v.clone(), give: give.into(), take: take.into(), how: How::Pair { base: base.into(), cash, buy, rules } })
 }

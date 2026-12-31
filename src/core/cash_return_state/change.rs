@@ -101,7 +101,12 @@ impl UsdtReturn {
         state
     }
 
-    /// Обмен до вывода закончен, а вывода ещё не просили: сумма и куда. None — не так. Ошибок нет.
+    /// Маршрута пока нет: деньги на месте, вывода не просили. Принимает: сумму, валюту, место части, куда. Ошибок нет.
+    pub fn later(amount: Decimal, cur: &str, spot: &Spot, to: VenueId) -> UsdtReturn {
+        UsdtReturn::Pending { amount, from: spot.at.clone(), to, cur: Some(cur.to_string()), no: spot.no, unasked: true }
+    }
+
+    /// Вывода этой части ещё не просили (обмен до него закончен или маршрута пока нет): сумма и куда. None — не так. Ошибок нет.
     pub fn unasked(&self) -> Option<(Decimal, &VenueId)> {
         match self {
             Self::Pending { amount, to, unasked: true, .. } => Some((*amount, to)),

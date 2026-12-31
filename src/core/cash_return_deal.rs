@@ -35,7 +35,7 @@ use super::cash_return_state::{self as st, UsdtReturn};
 use super::deal::Deal;
 use super::engine::Core;
 
-pub use super::cash_return_job::Job;
+pub use super::cash_return_job::{First, Job};
 
 /// Нужен ли возврат этой закрытой сделке: per_trade или «Продать и перегнать». Ошибок нет: режим не задан — нет.
 pub fn wanted(core: &Core, deal: &Deal) -> bool {
@@ -179,15 +179,11 @@ async fn start_shares(core: &Core, deal: &mut Deal, parts: Vec<Share>, with: &[S
         // Решение 770: едет ли часть сразу или сначала меняется — по снимку сделки (cash_return_way.rs).
         let way = match &cur {
             Some(cur) => Box::pin(super::cash_return_way::choose(core, deal, &from, (cur, amount))).await,
-            None => Ok(super::cash_return_way::Way { take: None, new: None, cost: None }),
+            None => Ok(super::cash_return_way::Way::straight()),
         };
-        let way = match way {
-            Ok(way) => way,
-            Err(why) => {
-                not_returned_in(core, deal, (amount, cur), &from, st::Why::unsent(&why)).await;
-                continue;
-            }
-        };
+        // Маршрута сейчас нет: часть ждёт его с деньгами на месте, причину назовёт её задача (cash_return_unasked.rs).
+        let lost = way.is_err();
+        let way = way.unwrap_or_else(|_| super::cash_return_way::Way::straight());
         let of = if n > 1 {
             format!(" (часть {} из {n}, решение 227)", i + 1)
         } else {
@@ -195,6 +191,7 @@ async fn start_shares(core: &Core, deal: &mut Deal, parts: Vec<Share>, with: &[S
         };
         let text = match &way.take {
             Some(take) => format!("Сделка {}: обмен выручки {amount} {unit} → {take} на {} начат{of}", deal.id, from.at.0),
+            None if lost => format!("Сделка {}: возврат {unit} {amount}: {} → {} ждёт маршрута{of}", deal.id, from.at.0, to.0),
             None => format!("Сделка {}: возврат {unit} {amount}: {} → {} начат{of}", deal.id, from.at.0, to.0),
         };
         deal.note(text.clone());
@@ -205,6 +202,7 @@ async fn start_shares(core: &Core, deal: &mut Deal, parts: Vec<Share>, with: &[S
         let own = super::cash_return_drift::own(core, deal, (&from.at, &to), cur.as_deref());
         let state = match (&way.take, &cur) {
             (Some(take), Some(give)) => UsdtReturn::change(amount, (give, take), &from, to.clone()),
+            (None, Some(cur)) if lost => UsdtReturn::later(amount, cur, &from, to.clone()),
             _ => UsdtReturn::start(amount, &from, to.clone(), cur),
         };
         super::cash_return_parts::put(deal, state);
@@ -213,7 +211,12 @@ async fn start_shares(core: &Core, deal: &mut Deal, parts: Vec<Share>, with: &[S
         }
         jobs.push(Job {
             cur: own,
-            swap: way.take.is_some(),
+            first: match way.take {
+                Some(_) => First::Swap,
+                None if lost => First::Route,
+                None => First::Nothing,
+            },
+            lead: None,
             deal: deal.id.clone(),
             amount,
             from,
@@ -377,8 +380,12 @@ pub fn amount_of(core: &Core, deal: &Deal, v: &VenueId) -> Decimal {
 /// Ревью 08.11: сумма отправки части не больше своей выручки (бота и человека) на площадке части, если она там есть. Старые
 /// сделки (до решения 227) хранят всю выручку одной суммой на площадке закрытия — без потолка «Перегнать» и повтор
 /// отправили бы и выручку другой части, и чужие USDT. Продаж бота на площадке нет — сумма как есть. Принимает: ядро,
-/// сделку, место части, сумму. Возвращает: сумму с потолком. Решение 770: потолок — выручка в валюте этой части. Ошибок нет.
+/// сделку, место части, сумму. Возвращает: сумму с потолком. Решение 770: у сделки со снимком валют потолка нет — сумма части точная, а после обмена её
+/// валюта — не та, в которой продано: потолком стала бы чужая часть. Ошибок нет.
 pub fn own_cap(core: &Core, deal: &Deal, spot: impl Into<Spot>, amount: Decimal) -> Decimal {
+    if deal.cash.is_some() {
+        return amount;
+    }
     let spot = spot.into();
     // Решение 394: у сделки с общим возвратом группы — и выручка отложенных сделок группы.
     let shared = deal
@@ -386,11 +393,7 @@ pub fn own_cap(core: &Core, deal: &Deal, spot: impl Into<Spot>, amount: Decimal)
         .as_ref()
         .and_then(|g| g.sum.as_ref())
         .map_or(Decimal::ZERO, |s| s.usdt);
-    let cur = super::cash_return_parts::part(deal, &spot).and_then(|p| p.cur());
-    let own = match (super::cash_return_parts::money(deal), cur) {
-        (Some(all), Some(cur)) => all.into_iter().filter(|m| m.at == spot.at && m.cur == cur).map(|m| m.amount).sum::<Decimal>(),
-        _ => amount_of(core, deal, &spot.at),
-    } + shared;
+    let own = amount_of(core, deal, &spot.at) + shared;
     if own > Decimal::ZERO {
         amount.min(own)
     } else {

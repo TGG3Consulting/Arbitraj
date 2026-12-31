@@ -58,7 +58,6 @@ const OWN: [(&str, &str, usize, &str); 11] = [
     ("src/core/cash_route_cost.rs", "price_own", 5, "обмен валют: снимок взят у двери (Ask::view); сумма в валюте пары, переводит сам — по K"),
     ("src/core/cash_route_sale.rs", "price_own", 1, "выбор валюты продажи на DEX: снимок взят у двери, переводит quote_in в той же строке"),
     ("src/core/cash_route_warm.rs", "price_own", 1, "прогрев разрешений: цена не нужна"),
-    ("src/core/cash_swap/wallet.rs", "price_own", 1, "обмен на кошельке DEX: пара к валюте сети"),
     ("src/core/cash_swap/send.rs", "price_own", 1, "ставка комиссии ордера обмена: сумма в валюте пары"),
     ("src/core/costs_quote.rs", "price_own", 2, "источник расчёта: переводят costs.rs и costs_exit.rs"),
     ("src/core/profit.rs", "price_own", 2, "только исполнимый объём"),

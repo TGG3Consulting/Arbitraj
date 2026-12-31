@@ -250,6 +250,8 @@ fn pause_table() {
 /// Стенд, где оба направления — кандидаты, а сделок нет: сухой режим.
 async fn candidates(name: &str) -> Two {
     let t = Two::new(name).await;
+    // Паузы «ждёт пополнения» — одни на процесс: прежний тест мог оставить свою.
+    rf::clear();
     for (k, x) in [("dry.enabled", json!(true)), ("signal.min_hold_ms", json!(0)), ("signal.min_hold_updates", json!(1)), ("signal.anomaly_spread_pct", json!("1000")), ("signal.route_cooldown_s", json!(600))] {
         t.d1.r.s.set(k, None, x).await;
     }

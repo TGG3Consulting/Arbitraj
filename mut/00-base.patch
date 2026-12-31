@@ -1,11 +1,11 @@
---- a/src/core/cash_swap/run.rs
-+++ b/src/core/cash_swap/run.rs
-@@ -27,7 +27,7 @@
- /// Код журнала обмена.
- pub(super) const LOG: &str = "core.usdt_swap";
+--- a/src/core/cash_return_split.rs
++++ b/src/core/cash_return_split.rs
+@@ -20,7 +20,7 @@
  
--/// Чья часть меняется.
-+/// Чья  часть меняется.
- #[derive(Debug, Clone, PartialEq, Eq, Hash)]
- pub(super) struct Key {
-     pub deal: String,
+ /// Часть возврата к отправке: место, сумма, валюта выручки (None — в записи не названа: её узнаёт cash_return_drift.rs sign).
+ #[derive(Debug, Clone, PartialEq)]
+-pub struct Share {
++pub  struct Share {
+     pub from: Spot,
+     pub amount: Decimal,
+     pub cur: Option<String>,

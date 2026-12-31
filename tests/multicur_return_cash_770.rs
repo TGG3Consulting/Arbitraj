@@ -10,7 +10,7 @@ mod multicur_money_common;
 mod multicur_net_common;
 mod t533_common;
 
-use arb::core::cash_return_deal::own_cap;
+use arb::core::cash_return_deal::{amount_of, own_cap};
 use arb::core::cash_return_hold::held;
 use arb::core::cash_return_parts::{Spot, all, money};
 use arb::core::cash_return_state::UsdtReturn;
@@ -116,7 +116,11 @@ fn row(at: &str, no: Option<u32>, cur: &str, sum: &str) -> (String, Option<u32>,
 fn fee_is_taken_from_the_currency_of_the_sale() {
     big(async {
         let core = stand("770-cash-fee").await;
-        close(&core, "a1", "bingx", &[("mexc", "USDC", "100", "0.1")], |_| {}).await;
+        let mut x = bought("a1", "bingx", "mexc");
+        sale(&core, &mut x, ("mexc", "USDC", "100", &[("USDC", "0.1")])).await;
+        // Основная валюта биржи — USDT, а выручка одна, в USDC: сумма «Перегнать» и потолок — она, хотя часть ещё не подписана.
+        assert_eq!((amount_of(&core, &x, &v("mexc")), own_cap(&core, &x, &v("mexc"), d("500"))), (d("99.9"), d("99.9")));
+        over(&core, x).await;
         stopped(&core, "a1").await;
         assert_eq!(rows(&core, "a1"), [row("mexc", None, "USDC", "99.9")]);
         for (cur, sum) in [("USDC", "99.9"), ("USDT", "0")] {

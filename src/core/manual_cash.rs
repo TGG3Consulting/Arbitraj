@@ -217,8 +217,14 @@ async fn take(
         }
         (d.clone(), amount, to)
     };
-    super::ledger::save_now(core, deal).await;
+    let refused = super::ledger::save_now(core, deal).await;
     super::deal_return_cost::after(core, &d, delta).await;
+    // Решение 770: база не приняла запись — вывода нет: в базе часть всё ещё «не вернулись», и после перезапуска её отправили бы второй раз.
+    if let Some(e) = refused.filter(|_| retry && d.cash.is_some()) {
+        let why = human_sale::no_record(&e);
+        st::mark_not_returned(core, deal, amount, &spot, st::Why::unsent(&why)).await;
+        return Err(why);
+    }
     let text = if retry {
         // Решение 394 (ревью 4 t179, Н8): остаток общего возврата группы выше максимума вывода — кусками по очереди
         // (cash_return_pieces.rs); иначе (и без группы — как раньше) — одна попытка.

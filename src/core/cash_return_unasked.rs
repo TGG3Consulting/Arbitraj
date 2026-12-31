@@ -207,6 +207,7 @@ async fn tell(core: &Core, d: &Deal, (spot, to): (&Spot, &VenueId), amount: Deci
     }
     if human && !had.contains(&kind) {
         let tg = h::Msg::event("usdt.return_waits").line(what).reason(why).line(next).id(&d.id).render();
+        core.inner.deps.log(Level::Warn, "core.usdt_return", Some(&spot.at.0), format!("Сделка {}: человеку сообщено, что возврат ждёт", d.id), None).await;
         core.inner.deps.notify("usdt.return_waits", Some(&spot.at.0), &tg).await;
     }
 }

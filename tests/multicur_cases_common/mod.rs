@@ -108,6 +108,8 @@ struct Shelf {
     wall: Mutex<Option<Decimal>>,
     /// Насколько цена обмена на кошельке ниже за каждую единицу объёма.
     slope: Mutex<Decimal>,
+    /// То же у пар обмена бирж: продаём дешевле, покупаем дороже.
+    bend: Mutex<Decimal>,
     /// Объёмы обмена на кошельке, о которых спросили.
     sized: Mutex<Vec<Decimal>>,
     /// После первого ответа окончательному расчёту цена этой пары станет такой.
@@ -196,6 +198,9 @@ impl Shop {
         let price = if self.dex && !coin {
             self.shelf.sized.lock().unwrap().push(qty);
             price - *self.shelf.slope.lock().unwrap() * qty
+        } else if !self.dex && !coin {
+            let bend = *self.shelf.bend.lock().unwrap() * qty;
+            if side == Side::Buy { price + bend } else { price - bend }
         } else {
             price
         };
@@ -455,6 +460,11 @@ impl Desk {
     /// Цена обмена на кошельке падает на `step` за каждую единицу объёма.
     pub fn slope(&self, step: &str) {
         *self.shelf.slope.lock().unwrap() = d(step);
+    }
+
+    /// Цена пар обмена бирж хуже на `step` за каждую единицу объёма.
+    pub fn bend(&self, step: &str) {
+        *self.shelf.bend.lock().unwrap() = d(step);
     }
 
     /// Выход предпроверки продажи на DEX за монету — в валюте, за которую продаём.

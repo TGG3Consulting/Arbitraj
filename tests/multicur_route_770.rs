@@ -8,13 +8,11 @@ mod multicur_cases_common;
 mod route;
 mod t533_common;
 
-use std::sync::atomic::Ordering;
 
-use arb::core::coin_key::CoinKey;
-use arb::core::coin_ride::Ride;
 use arb::core::costs::{self, Calc, Live, Source};
-use arb::core::deal::Deal;
+use arb::core::deal::{Deal, Step};
 use arb::core::deal_cash::{self, Goes, SwapPlan};
+use arb::core::deal_group::DealGroup;
 use arb::core::dirctx::DirCtx;
 use arb::core::dry::Mode;
 use arb::core::precheck::replan_sized;
@@ -23,7 +21,7 @@ use arb::core::profit::{Verdict, decide};
 use arb::core::sieve::{self, Sieve};
 use arb::core::size::Fail;
 use arb::core::types::*;
-use arb::core::{buy_replan, candidates, cash_route, drawdown_pending, ledger, refit};
+use arb::core::{buy_replan, candidates, cash_route, coin_ride, drawdown_pending, ledger, refit};
 use arb::settings::scope::Scope;
 use multicur_cases_common::{Asked, BASE, BSC, Desk, Fee, X, big, cost, d};
 use route::routes;
@@ -599,7 +597,7 @@ fn running_deal_keeps_plain_return() {
     });
 }
 
-/// Докупка: фиксированная часть вывода — у первой сделки группы; со своим возвратом (решение 738) — полная. Цена обмена — на свою сумму.
+/// Докупка: фиксированная часть вывода — у первой сделки группы; со своим возвратом (решение 738) — полная. Маршруты с обменом — multicur_group_price_770.
 #[test]
 fn top_up_shares_fixed_fee() {
     big(async {
@@ -607,18 +605,22 @@ fn top_up_shares_fixed_fee() {
         t.edit("bingx", "USDC", |i| i.withdraw_enabled = false);
         t.edit("bingx", "USDT", |i| i.withdraw_fee_pct = Some(d("0.001")));
         set(&t.core, "exec.top_up", Scope::Global, json!(true)).await;
-        let ride = Ride { deal_id: "a".into(), buy_on: way.buy_on.clone(), sell_on: way.sell_on.clone(), buy_cash: way.buy_cash.clone(), sell_cash: way.sell_cash.clone(), group: Some("a".into()) };
-        let cx = t.cx(&way);
         let live = Live { core: &t.core, src: None };
-        let fee = async || live.ret(&cx, d("1000")).await.unwrap().iter().map(|c| c.amount).sum::<Decimal>();
-        assert_eq!(fee().await, d("1.3"));
-        t.core.inner.rides.lock().unwrap().insert(CoinKey::of(&way.asset), vec![ride]);
-        t.core.inner.group_live.store(1, Ordering::SeqCst);
-        assert_eq!(fee().await, d("1"));
-        // Минимум вывода у докупки проверяется на общем возврате группы, а не здесь.
-        assert_eq!(live.ret(&cx, d("2")).await.unwrap()[0].amount, d("0.002"));
+        let fee = async |sum: &str| live.ret(&t.cx(&way), d(sum)).await.map(|all| all.iter().map(|c| c.amount).sum::<Decimal>());
+        assert_eq!(fee("1000").await.unwrap(), d("1.3"));
+        assert!(matches!(fee("2").await, Err(Fail::TooSmall(_))));
+        let plan = planned(&t, &way).await;
+        let mut first = Deal::new("a".into(), way.clone(), serde_json::to_value(&plan).unwrap(), Decimal::ZERO);
+        (first.step, first.group) = (Step::Transfer, Some(Box::new(DealGroup::new("a"))));
+        first.cash = deal_cash::entry(&t.core, &way, &plan).unwrap();
+        assert_eq!(first.cash.as_ref().unwrap().goes, Some(Goes::Straight));
+        ledger::save(&t.core, &first).await;
+        coin_ride::board(&t.core, &way, "a", Some("a".into()));
+        assert_eq!(fee("1000").await.unwrap(), d("1"));
+        // Минимум вывода — на сумме группы.
+        assert_eq!(fee("2").await.unwrap(), d("0.002"));
         set(&t.core, "exec.top_up_own_return", Scope::Venue("bingx".into()), json!(true)).await;
-        assert_eq!(fee().await, d("1.3"));
+        assert_eq!(fee("1000").await.unwrap(), d("1.3"));
     });
 }
 

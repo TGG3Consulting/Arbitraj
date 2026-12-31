@@ -338,7 +338,12 @@ fn one(core: &Core, dir: &Direction, m: &Money, unit: &Unit, cur: &str, (from_de
         // Причина называет биржу: у биржа ↔ биржа иначе не понять, какая из двух отказала.
         let named = |e: String| if e.contains(&v.0) { e } else { format!("{}: {e}", v.0) };
         let i = super::net_ready::cash_row(core, v, &asset, out).map_err(named)?;
-        super::dirctx_venue::fresh(core, &i).map_err(No::soon)?;
+        super::dirctx_venue::fresh(core, &i).map_err(|why| {
+            // Срок не задан — справочник сам свежим не станет: нужен человек.
+            let at = At { venue: Some(&v.0), coin: None };
+            let set = core.inner.deps.settings.integer("venue.networks_stale_s", at).is_ok();
+            if set { No::soon(why) } else { No::from(why) }
+        })?;
         Ok(i)
     };
     let out = (!from_dex).then(|| row(sell, true)).transpose()?;

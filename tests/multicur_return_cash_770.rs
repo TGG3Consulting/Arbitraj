@@ -159,6 +159,9 @@ fn two_currencies_are_two_parts() {
 fn carried_money_goes_from_its_own_exchange() {
     big(async {
         let core = stand("770-cash-carry").await;
+        for id in ["bingx", "mexc"] {
+            set(&core, "venue.networks_stale_s", Scope::Venue(id.into()), json!(60_000)).await;
+        }
         let carry = |x: &mut Deal| {
             x.cash_parts.push(CashPart { venue: v("mexc"), quote: "USDC".into(), raw: d("100"), ledger: d("50"), unpriced: Decimal::ZERO, gone: Decimal::ZERO });
             x.proceeds += d("50");

@@ -1210,11 +1210,13 @@ fn revenue_comes_to_the_wallet_and_is_swapped_there() {
                 x.group = Some(Box::new(arb::core::deal_group::DealGroup::new("a1")));
             }
             x.cash_parts.clear();
-            x.sells.clear();
+            // Обычная продажа на площадке плана: иначе сделка вышла бы из группы и вернулась сама.
+            x.sells = vec![multicur_ledger_common::fill("mexc", &x.direction.asset, Cash::Named("USDC".into()), Side::Sell, "1", "100", &[])];
             arb::core::proceeds_ledger::add(&t.core, &mut x, &v("mexc"), &Cash::Named("USDC".into()), d("100")).await;
             arb::core::ledger::save(&t.core, &x).await;
             arb::core::ledger::finish(&t.core, &mut x, Step::Closed, "продано").await;
             let state = || part(&t.deal(), &Spot::from(&v("mexc"))).cloned();
+            assert_eq!(t.deal().timeline.iter().any(|(_, t)| t.contains("общий возврат группы a1 после последней")), group, "{:?}", t.deal().timeline);
             multicur_way_common::until("вернулась", &t.core, || state().is_some_and(|p| p.finished())).await;
             assert_eq!(tills.sent().iter().map(|x| (x.0.as_str(), x.1.as_str(), x.3)).collect::<Vec<_>>(), [("mexc", "USDC", d("100"))]);
             assert_eq!((t.w.sent(), t.w.st().sent[0].qty), (1, d("99")));

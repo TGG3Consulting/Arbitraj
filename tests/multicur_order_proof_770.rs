@@ -69,6 +69,31 @@ fn other_code(v: &str) -> Reply {
     })
 }
 
+/// Ответы, похожие на «ордера нет», но не названные таким ответом на этот вопрос: соседний код с тем же текстом. У HTX — not-found и base-not-found, у Bybit — коды
+/// «Order does not exist» прочих запросов (документы бирж, шапки errors.rs); коды OKX, Bitget и Poloniex выдуманы: проверяется, что решает код, а не текст и не его начало.
+fn neighbours(v: &str) -> Vec<Reply> {
+    let reply = |code: &str| {
+        let n = code.parse::<i64>().unwrap_or_default();
+        Some(match v {
+            "binance" => (400, json!({"code": n, "msg": "Order does not exist."})),
+            "bybit" => (200, json!({"retCode": n, "retMsg": "Order does not exist", "result": {}, "time": 1})),
+            "htx" => (200, json!({"status": "error", "err-code": code, "err-msg": "record invalid", "data": null})),
+            "okx" => (200, json!({"code": code, "msg": "Order does not exist", "data": []})),
+            "bitget" => (400, json!({"code": code, "msg": "Order does not exist", "data": null})),
+            _ => (400, json!({"code": n, "message": "Order not found"})),
+        })
+    };
+    let codes: &[&str] = match v {
+        "binance" => &["-2011", "-20130"],
+        "bybit" => &["110001", "170213"],
+        "htx" => &["not-found", "base-not-found", "base-record-invalid-x"],
+        "okx" => &["51600", "516030"],
+        "bitget" => &["31000", "310070"],
+        _ => &["21300", "213010"],
+    };
+    codes.iter().map(|c| reply(c)).collect()
+}
+
 /// Запись об ордере с таким своим ID, как её отдаёт этот запрос.
 fn record(v: &str, client: &str) -> Reply {
     let row = match v {
@@ -149,6 +174,14 @@ async fn absent_only_when_exchange_says_so() {
                 set(&s, Some((at, reply.clone())));
                 let got = ask(&s, now).await;
                 assert!(got.is_err(), "{v}, {what}, чтение {at}: {got:?}");
+            }
+        }
+        // Похожий ответ с другим кодом — тоже не «нет».
+        for reply in neighbours(v) {
+            for at in 0..all {
+                set(&s, Some((at, reply.clone())));
+                let got = ask(&s, now).await;
+                assert!(got.is_err(), "{v}, чтение {at}, {reply:?}: {got:?}");
             }
         }
         // «Ордера нет» в теле ответа о сбое биржи — не ответ на вопрос.

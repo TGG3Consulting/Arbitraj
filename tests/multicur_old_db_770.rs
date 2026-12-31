@@ -62,7 +62,9 @@ fn masked(text: &str) -> String {
         }
         let date = word.len() > 18 && word.as_bytes()[4] == b'-' && word.contains('T');
         let ms = word.trim_start_matches(':').len() == 13 && word.trim_start_matches(':').bytes().all(|b| b.is_ascii_digit());
-        out.push_str(if date { "ВРЕМЯ" } else if ms { ":МС" } else { &word });
+        // День записи итога — нынешний: снимок сделан в другой день.
+        let day = word.len() == 10 && word.starts_with("20") && word.as_bytes()[4] == b'-' && word.as_bytes()[7] == b'-';
+        out.push_str(if date { "ВРЕМЯ" } else if day { "ДЕНЬ" } else if ms { ":МС" } else { &word });
         word.clear();
         out.push(c);
     }
@@ -258,7 +260,7 @@ fn single_currency_returns_are_the_same() {
     let path = format!("{}/tests/data/multicur_770/single/old_db.txt", env!("CARGO_MANIFEST_DIR"));
     let was = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
     for (i, (a, b)) in got.lines().zip(was.lines()).enumerate() {
-        assert_eq!(a, b, "строка {i}");
+        assert_eq!(masked(a), masked(b), "строка {i}");
     }
     assert_eq!(got.lines().count(), was.lines().count());
 }

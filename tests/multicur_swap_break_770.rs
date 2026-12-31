@@ -202,6 +202,23 @@ fn unproven_break_is_human() {
     });
 }
 
+/// Под нашим ID — чужая запись: это не «ордера нет». Человек, второго ордера нет, биржу больше не спрашивают.
+#[test]
+fn foreign_order_is_refused() {
+    big(async {
+        for past in [false, true] {
+            let step = if past { sent(Utc::now(), Some("счёт-1"), Some("n1")) } else { ready() };
+            let (core, bank) = stopped(&format!("770-break-foreign-{past}"), step).await;
+            bank.st().foreign = true;
+            bank.act(&[Act::Lost { placed: false }]);
+            restart(&core).await;
+            until("человек", &core, || asked_person(&core)).await;
+            tokio::time::sleep(Duration::from_millis(600)).await;
+            assert_eq!((bank.sent().len(), bank.st().asked[1]), (usize::from(!past), 1), "{past}");
+        }
+    });
+}
+
 /// Ключ сменили: на другом счёте ничего не спрашивают; вернули — обмен доведён.
 #[test]
 fn other_account_is_not_asked() {

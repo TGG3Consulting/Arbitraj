@@ -68,6 +68,9 @@ fn own_return_of_second_currency_is_silent() {
         let ticket = expected(&core).await.expect("credit_of_r_is_expected");
         credit_event::on_change(&core, change("USDC", came, BalanceKind::Deposit, false)).await;
         credit_event::on_change(&core, change("USDC", d("70"), BalanceKind::Other, true)).await;
+        // Обмен валют (П6.2, К26): обе его стороны биржа присылает как свой ордер — тревоги нет.
+        credit_event::on_change(&core, change("USDC", d("-100"), BalanceKind::Other, true)).await;
+        credit_event::on_change(&core, change("USDT", d("99.9"), BalanceKind::Other, true)).await;
         assert_eq!((told(&core, "core.balance_external").await, told(&core, "core.credit_event").await), (0, 1));
         drop(ticket);
         credit_event::on_change(&core, change("USDC", d("55"), BalanceKind::Deposit, false)).await;

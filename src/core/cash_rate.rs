@@ -89,9 +89,13 @@ impl CashRates {
         lk(&self.slopes).get(&(at.clone(), give.to_string())).copied()
     }
 
-    /// Запоминает наклон. Ошибок нет.
-    pub(super) fn sloped(&self, at: &VenueId, give: &str, slope: Decimal) {
-        lk(&self.slopes).insert((at.clone(), give.to_string()), slope);
+    /// Запоминает наклон; None — последний замер не вышел, прежнему числу неизвестно сколько лет: его больше нет. Ошибок нет.
+    pub(super) fn sloped(&self, at: &VenueId, give: &str, slope: Option<Decimal>) {
+        let key = (at.clone(), give.to_string());
+        match slope {
+            Some(x) => drop(lk(&self.slopes).insert(key, x)),
+            None => drop(lk(&self.slopes).remove(&key)),
+        }
     }
 
     /// Снимок курсов. Ошибок нет.

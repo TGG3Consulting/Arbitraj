@@ -1,0 +1,11 @@
+--- a/src/core/cash_return_deal.rs
++++ b/src/core/cash_return_deal.rs
+@@ -102,7 +102,7 @@
+         x.cur.filter(|c| *c != main)
+     });
+     if let (Some(cur), Some(g)) = (other, deal.group.as_mut()) {
+-        g.cur = Some(cur);
++        let _ = (g, cur);
+     }
+     vec![]
+ }

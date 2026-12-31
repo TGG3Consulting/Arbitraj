@@ -1,0 +1,11 @@
+--- a/src/core/cash_return_parts.rs
++++ b/src/core/cash_return_parts.rs
+@@ -175,7 +175,7 @@
+         add(&r.request.venue, cash.name(&r.request.venue, &r.request.cash).ok()?, r.filled_qty * r.avg_price);
+     }
+     // Ввод «Продано вручную» — в основной валюте площадки.
+-    for h in d.human_sales.iter().filter(|h| h.amount > Decimal::ZERO) {
++    for h in d.human_sales.iter().filter(|h| h.amount < Decimal::ZERO) {
+         add(&h.venue, cash.name(&h.venue, &Cash::Base).ok()?, h.amount);
+     }
+     for p in &d.cash_parts {

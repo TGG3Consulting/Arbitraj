@@ -333,7 +333,7 @@ impl Venue for Bybit {
     /// https://bybit-exchange.github.io/docs/v5/guide , https://bybit-exchange.github.io/docs/v5/order/open-order . Окно не задано — None.
     fn order_proof(&self) -> Option<crate::gateway::order_proof::OrderProof> {
         let window_ms = self.ctx.int("venue.recv_window_ms").ok()?;
-        Some(crate::gateway::order_proof::OrderProof { window_ms, ..crate::gateway::order_proof::OrderProof::new(0, 1, 24) })
+        Some(crate::gateway::order_proof::OrderProof { window_ms, ..crate::gateway::order_proof::OrderProof::new(0, 1, 24).with_same_id() })
     }
 
     /// Решение 770: есть ли ордер с этим своим ID — order_state.rs find.

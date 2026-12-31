@@ -65,6 +65,8 @@ pub struct State {
     pub known: HashMap<String, (String, TradeResult)>,
     /// Находит ли биржа ордер по своему ID.
     pub finds: bool,
+    /// Запись с нашим ID — не наш ордер (gateway/own_op.rs): искать нечем.
+    pub foreign: bool,
     pub ask: Ask,
     pub proof: Option<OrderProof>,
     pub account: Option<&'static str>,
@@ -92,6 +94,7 @@ impl Bank {
             orders: vec![],
             known: HashMap::new(),
             finds: true,
+            foreign: false,
             ask: Ask::Truth,
             proof: None,
             account: Some("счёт-1"),
@@ -253,6 +256,7 @@ impl Venue for Bank {
         let mut s = self.st();
         s.asked[1] += 1;
         s.refs.push(p.venue_ref.clone());
+        if s.foreign { return Err(self.fail(ErrorCode::NotApplicable, "запись не подтверждена как наша")); }
         let by_id = s.known.get(p.client_id.as_deref().unwrap()).filter(|x| s.finds || p.venue_ref.as_ref() == Some(&x.0));
         Ok(by_id.map(|x| x.1.clone()))
     }

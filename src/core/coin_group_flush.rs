@@ -167,7 +167,7 @@ pub(super) async fn flush(core: &Core, g: &str, parts: Vec<Part>, was: bool) {
     // Ревью 3, Б1: выше максимума вывода — куски по очереди в ОДНОЙ задаче и одной части учёта (cash_return_pieces.rs).
     // Решение 770: сначала обмен — кусками поедет полученное (cash_return_unasked.rs).
     if split.len() > 1
-        && let Some(j) = jobs.first_mut().filter(|j| !j.swap)
+        && let Some(j) = jobs.first_mut().filter(|j| j.first == super::cash_return_job::First::Nothing)
     {
         lead.note(format!(
             "Возврат {} {total} выше максимума вывода {} ({}) — {} выводами по очереди: {} (решение 394)",

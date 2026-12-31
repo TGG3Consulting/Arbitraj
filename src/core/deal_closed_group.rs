@@ -23,12 +23,7 @@ pub(super) fn bearer<'a>(g: &str, parts: &'a [Part]) -> Option<&'a Part> {
 
 /// Часть закрывшейся сделки — в пул (под замком групп). Возвращает: чьё сообщение больше не ждёт. Ошибок нет.
 pub(super) fn push(g: &str, parts: &mut Vec<Part>, part: Part) -> Vec<String> {
-    let way = part.way.clone();
-    // Решение 770: носитель — среди частей того же пути: другие уйдут своим возвратом.
-    let id = |parts: &[Part]| {
-        let same: Vec<Part> = parts.iter().filter(|p| p.way == way).cloned().collect();
-        bearer(g, &same).map(|p| p.deal.clone())
-    };
+    let id = |parts: &[Part]| bearer(g, parts).map(|p| p.deal.clone());
     let mut free: Vec<String> = id(&parts[..]).into_iter().chain([part.deal.clone()]).collect();
     parts.push(part);
     let now = id(&parts[..]);

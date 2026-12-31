@@ -564,11 +564,8 @@ fn costs_survive_a_break_once() {
         // Процесс упал раньше, чем база снова пишет: живой дописал бы итог сам (commit_sure).
         t.core.inner.deals.lock().unwrap().clear();
         t.refuse("").await;
-        // Кошелёк пока не отвечает: новый процесс не успеет найти обмен раньше проверки.
-        t.w.st().down = true;
         let t = t.restart().await;
         assert!(t.back().swap().is_some(), "в базе — отправленный обмен без итога");
-        t.w.st().down = false;
         t.over().await;
         until("итог", &t.core, || t.deal().result_usd == Some(d("10") - cost("0.00006"))).await;
 

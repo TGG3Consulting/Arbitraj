@@ -28,7 +28,6 @@ use super::cash_return_parts::Spot;
 use super::cash_return_state::{SwapDone, UsdtReturn};
 use super::deal::Deal;
 use super::deal_cash::ReturnStep;
-use super::deal_group::PiecesDone;
 use super::engine::Core;
 
 pub mod past;
@@ -165,41 +164,10 @@ pub fn known(d: &Deal) -> Decimal {
         .sum();
     let steps: Decimal = d.cash.iter().flat_map(|c| &c.steps).map(|x| x.cost).sum();
     let parts = parts + steps;
-    parts + pieces(d) + shift(d)
-}
-
-/// Затраты дошедших кусков незаконченных частей. Со снимком валют (решение 770) — в валюте сети: ушло по K отправителя, пришло по K получателя. Ошибок нет.
-fn pieces(d: &Deal) -> Decimal {
-    let Some(g) = d.group.as_ref() else { return Decimal::ZERO };
-    let one = |p: &PiecesDone, spot: Option<Spot>| {
-        let Some(spot) = spot.filter(|_| d.cash.is_some()) else { return p.cost() };
-        let done = UsdtReturn::Done {
-            amount: p.amount,
-            credited: p.credited,
-            to: d.direction.buy_on.clone(),
-            sent: Some(p.sent),
-            fee_usd: p.fee_usd,
-            cur: super::cash_return_parts::part(d, &spot).and_then(UsdtReturn::cur).map(str::to_string),
-            from: spot.at,
-            no: spot.no,
-            cost: None,
-            swaps: vec![],
-            rest: None,
-        };
-        value(d, &done).unwrap_or_default()
-    };
-    let first = g.pieces.iter().map(|p| one(p, d.usdt_return.as_ref().map(UsdtReturn::spot)));
-    let others = g.other_pieces.iter().map(|x| one(&x.done, Some(Spot { at: x.at.clone(), no: x.no })));
-    first.chain(others).sum()
-}
-
-/// Решение 770: выручка остальных сделок общего возврата записана по их K, а затраты возврата посчитаны по K этой сделки: разница — в затраты, один раз, когда возврат
-/// закончен и его затраты известны. Считается заново при каждом вызове: повтор, куски и перезапуск её не удваивают. Ошибок нет.
-fn shift(d: &Deal) -> Decimal {
-    let Some((sum, booked)) = d.group.as_ref().and_then(|g| g.sum.as_ref().zip(g.booked)) else { return Decimal::ZERO };
-    let all = super::cash_return_parts::all(d);
-    let Some(from) = all.first().map(|p| p.venue()).filter(|_| all.iter().all(|p| p.finished() && value(d, p).is_some())) else { return Decimal::ZERO };
-    super::deal_cash::value_in(d, from, sum.cur.as_deref(), sum.usdt).map_or(Decimal::ZERO, |mine| booked - mine)
+    match d.group.as_ref().and_then(|g| g.pieces.as_ref()) {
+        Some(p) => parts + p.cost(),
+        None => parts,
+    }
 }
 
 /// Что делает: возврат ещё идёт — есть часть «идёт» или «ждёт повтора»; решение 770: и пока выручка меняется на другую валюту. Принимает: сделку. Ошибок нет.

@@ -139,6 +139,9 @@ impl Venue for Till {
     fn for_account(&self, _: &DexAccountId) -> GatewayResult<Arc<dyn Venue>> {
         Ok(Arc::new(Till { id: self.id, kind: self.kind, all: self.all.clone() }))
     }
+    async fn transfer_lookup(&self, _: &arb::gateway::fund_lookup::TransferQuery) -> GatewayResult<arb::gateway::fund_lookup::Found> {
+        Ok(arb::gateway::fund_lookup::Found::Done { op_id: "op1".into() })
+    }
     async fn withdraw(&self, r: WithdrawRequest) -> GatewayResult<Transfer> {
         let (say, n) = { let mut s = self.all.st(); s.sent.push((self.id.into(), r.clone())); (s.says.pop_front(), format!("w{}", s.sent.len())) };
         match say {

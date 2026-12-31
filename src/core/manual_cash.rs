@@ -169,6 +169,11 @@ async fn take(
     let mut credited = None;
     let mut delta = Decimal::ZERO;
     let at = &spot.at;
+    // Решение 770: чем часть едет — тем и названа; основной валютой биржи — «USDT», как раньше.
+    let name = {
+        let d = lk(&core.inner.deals).get(deal).cloned();
+        d.and_then(|d| super::cash_return_attempt::named(core, deal, &spot, &d.direction.buy_on)).unwrap_or_else(|| "USDT".into())
+    };
     let (d, amount, to) = {
         let mut deals = lk(&core.inner.deals);
         let Some(d) = deals.get_mut(deal) else {
@@ -201,7 +206,7 @@ async fn take(
             super::cash_accepted::new_attempt(d, &spot);
             super::cash_return_parts::put(d, UsdtReturn::start(amount, &spot, to.clone(), None));
             d.note(format!(
-                "«Перегнать» ({who}): ещё одна попытка возврата USDT {} → {}",
+                "«Перегнать» ({who}): ещё одна попытка возврата {name} {} → {}",
                 at.0, to.0
             ));
         } else {
@@ -210,7 +215,7 @@ async fn take(
             // Решение 236, дополнение п. 2: затраты возврата = сумма части − зачислено — в итог (как «вернулись»).
             let cost = super::manual_cash_credit::cost_words(amount, credited);
             d.note(format!(
-                "Перегнано вручную ({who}): {amount} USDT {} → {} — человек перевёл сам, запись «USDT не вернулись» закрыта; {cost}",
+                "Перегнано вручную ({who}): {amount} {name} {} → {} — человек перевёл сам, запись «USDT не вернулись» закрыта; {cost}",
                 at.0, to.0
             ));
             delta = super::deal_return_cost::apply(d);
@@ -233,7 +238,7 @@ async fn take(
             start(core, deal, amount, spot.clone(), to.clone(), who);
         }
         format!(
-            "Сделка {deal}: перегон USDT {} → {} запущен (сумма части {})",
+            "Сделка {deal}: перегон {name} {} → {} запущен (сумма части {})",
             at.0,
             to.0,
             amount.round_dp(4)
@@ -244,7 +249,7 @@ async fn take(
             |c| format!(", зачислено {c}, затраты возврата {}", amount - c),
         );
         format!(
-            "Сделка {deal}: возврат USDT отмечен «перегнано вручную» ({who}), {} USDT {} → {}{c}",
+            "Сделка {deal}: возврат {name} отмечен «перегнано вручную» ({who}), {} {name} {} → {}{c}",
             amount.round_dp(4),
             at.0,
             to.0
@@ -274,12 +279,14 @@ fn start(core: &Core, deal: &str, cap: Decimal, spot: Spot, to: VenueId, who: &s
             .await;
             match res {
                 Ok((sent, r)) => {
+                    let cur = super::cash_return_attempt::named(&c, &d, &spot, &to);
                     let t = format!(
-                        "USDT вернулись («Перегнать», {who}): {sent} {} → {}, зачислено {}{}",
+                        "{} вернулись («Перегнать», {who}): {sent} {} → {}, зачислено {}{}",
+                        cur.as_deref().unwrap_or("USDT"),
                         spot.at.0,
                         to.0,
                         r.credited,
-                        r.tail(&super::quote_unit::of(&c, &spot.at))
+                        r.tail(&cur.clone().unwrap_or_else(|| super::quote_unit::of(&c, &spot.at)))
                     );
                     // Решение 236: затраты возврата — в итог сделки (cash_return_state::set).
                     let state = r.done(sent, &spot, to);

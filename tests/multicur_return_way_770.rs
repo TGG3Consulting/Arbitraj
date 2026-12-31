@@ -119,11 +119,13 @@ fn removed_currency_still_goes_home() {
             if !known {
                 x.cash.as_mut().unwrap().k.retain(|k| k.venue != v("bingx") || k.cur != "USDC");
             }
-            let token = usdc(&core).contract.unwrap();
+            // Сделка идёт: её валюты держит и список бирж, и адреса — пересборка справочника их не теряет.
+            ledger::save(&core, &x).await;
             for id in ["bingx", "mexc"] {
                 set(&core, "venue.quote_list", Scope::Venue(id.into()), json!(["USDT"])).await;
             }
-            core.inner.cash_addr.write().unwrap().insert((Some(ETHEREUM.chain()), "USDC".into()), token);
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            assert!(usdc(&core).contract.is_some(), "адрес USDC после пересборки");
             close(&core, x).await;
             if known {
                 until("вернулись", &core, || back(&state(&core, "a1", None))).await;
@@ -346,6 +348,31 @@ fn switched_off_return_sends_nothing() {
     });
 }
 
+/// Перевод на счёт вывода нашёлся в истории биржи: «Проверить снова» продолжает ту часть, чья это запись, — уходит 100 USDC, а 70 USDT другой части не тронуты.
+#[test]
+fn money_on_the_withdraw_account_leaves_as_itself() {
+    use arb::gateway::fund_book::{self, Dest, Key, Sent, Step as Book};
+    big(async {
+        let (core, tills) = stand("770-way-book").await;
+        rich(&tills);
+        let id = "770-way-book";
+        let mut x = sold(&core, id, &[("USDT", "70"), ("USDC", "100")]).await;
+        x.step = Step::Closed;
+        let lost = |sum: &str, cur: &str, no| UsdtReturn::NotReturned { result_at_failure: None, amount: d(sum), at: v("mexc"), why: "составлено".into(), maybe_sent: Some(false), cur: Some(cur.into()), no };
+        (x.usdt_return, x.usdt_return_parts) = (Some(lost("70", "USDT", None)), vec![lost("100", "USDC", Some(2))]);
+        ledger::save(&core, &x).await;
+        let key = Key { relay: format!("{id}#2"), venue: "mexc".into(), ticker: "USDC".into() };
+        let sent = Sent { asked: d("100"), client_id: "c1".into(), at: 0, from: "SPOT".into(), to: "FUND".into(), dest: Dest::WithdrawAcc };
+        fund_book::set(&key, |_| Some(Book::Unknown { last: Box::new(Book::Moving { sent, prev: None }), why: "нет ответа".into() })).unwrap();
+        let got = arb::core::fund_book_cmd::command(&core, &ManualAction::FundCheck { key: key.id() }, "тест").await.unwrap().unwrap();
+        assert!(got.contains("перегон USDC mexc → bingx запущен (сумма части 100)"), "{got}");
+        until("вернулась", &core, || back(&state(&core, id, Some(2)))).await;
+        assert_eq!(tills.sent(), [row("USDC", "100")]);
+        assert!(matches!(state(&core, id, None), UsdtReturn::NotReturned { .. }));
+        assert!(matches!(fund_book::step(&key), Ok(Some(Book::Done))), "запись книги закрыта вместе с частью");
+    });
+}
+
 /// Продано на DEX за USDC: остаток кошелька спрашивают по адресу токена — по тикеру кошелёк знает только валюту сети — и уходит USDC.
 #[test]
 fn wallet_is_asked_by_the_token() {
@@ -355,6 +382,8 @@ fn wallet_is_asked_by_the_token() {
         tills.put("ethereum_dex", &format!("{token:#x}"), "50");
         let mut x = sold(&core, "a1", &[]).await;
         (x.direction, x.at, x.step) = (way(Some(ETHEREUM.chain()), "bingx", "ethereum_dex"), v("ethereum_dex"), Step::Closed);
+        // Снимок валют сделка получает при покупке: K у площадки DEX — биржи направления.
+        arb::core::deal_cash::learn(&core, &mut x, &v("bingx"));
         arb::core::proceeds_ledger::add(&core, &mut x, &v("ethereum_dex"), &Cash::Token(Box::new(("USDC".into(), token))), d("40")).await;
         x.usdt_return = Some(UsdtReturn::Retrying { amount: d("40"), from: v("ethereum_dex"), to: v("bingx"), tries: 0, why: "составлено".into(), cur: Some("USDC".into()), no: None });
         ledger::save(&core, &x).await;

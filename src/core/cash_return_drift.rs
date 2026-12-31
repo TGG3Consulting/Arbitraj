@@ -227,18 +227,18 @@ pub(super) async fn settled(core: &Core, deal: &str, spot: &Spot) -> bool {
         moved.as_mut().enable();
         let mut now = verdict(core, deal, spot).await;
         // Решение 770: адресов валют после перезапуска ещё нет — попытка сгорела бы зря. Их ставит пересборка справочника: просим её один раз и ждём; нет и после неё — человеку одно уведомление.
+        // Прошла ли она — до вопроса об адресе: пересборка между ними позвала бы человека зря.
+        let rebuilt = asked.as_ref().is_some_and(|before| swaps.passed(before, &REBUILT));
         if listed
             && now == Verdict::Go
             && let Some(why) = unaddressed(core, deal, spot)
         {
             now = Verdict::Wait(format!("{why}; деньги не отправлены"));
-            match &asked {
-                None => {
-                    asked = Some(swaps.ticket(&REBUILT));
-                    core.request_rebuild();
-                }
-                Some(before) if swaps.passed(before, &REBUILT) => call(core, deal, spot, &why).await,
-                Some(_) => {}
+            if asked.is_none() {
+                asked = Some(swaps.ticket(&REBUILT));
+                core.request_rebuild();
+            } else if rebuilt {
+                call(core, deal, spot, &why).await;
             }
         }
         match now {

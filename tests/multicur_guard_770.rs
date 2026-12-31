@@ -275,50 +275,60 @@ async fn stuck(s: &Stand, x: arb::core::deal::Deal) -> Vec<String> {
     told(s, &id)
 }
 
-/// Перегон от решения до продажи на цели: цель лучше; цель хуже; цели нет. Снимок снят на 3f590460e — до П7.2.
+/// Стенд перегона с целью poloniex по `there`: здесь — по `here`, на DEX почти ничего не дают; деньги сети названы.
+async fn towards(name: &str, here: &str, there: &str) -> (Desk, arb::core::deal::Deal) {
+    let (d1, mut x) = relay(name).await;
+    let s = &d1.r.s;
+    s.set("dex.net_currency", Some("bsc_dex"), json!("USDT")).await;
+    s.settled().await;
+    *s.bingx.0.bids.lock().unwrap() = levels(&[(here, "500000")]);
+    *s.polo.0.bids.lock().unwrap() = levels(&[(there, "500000")]);
+    *s.dex.0.bids.lock().unwrap() = levels(&[("0.0001", "1000000")]);
+    x.step = arb::core::deal::Step::Stuck;
+    (d1, x)
+}
+
+/// Перегон от выбора цели до его конца: цель лучше; здесь лучше; цели невыгодны. Снимок снят на 3f590460e — до П7.2.
 #[test]
 fn single_currency_relay_run() {
     alone(async {
         let mut t = vec![];
         for (i, (here, there)) in [("0.0070", "0.0100"), ("0.0100", "0.0070"), ("0.0070", "0.0001")].into_iter().enumerate() {
-            let s = both(&format!("770-relay-run-{i}"), here, there).await;
-            let mut x = deal(&format!("770-RR{i}"), LEFT, "250");
-            x.step = arb::core::deal::Step::Stuck;
+            let (d1, x) = towards(&format!("relay-run-{i}"), here, there).await;
             t.push(format!("== здесь {here}, там {there}"));
-            t.extend(stuck(&s, x).await);
+            t.extend(stuck(&d1.r.s, x).await);
         }
         same("relay_run", &t);
     });
 }
 
-/// Цель в другой валюте: возврат нужен — не годится, причина в хронологии; возврат выключен — годится. Снимок снят на 3f590460e — до П7.2.
+/// Цель в другой валюте: возврат нужен — не годится, причина в хронологии; возврат не в каждой сделке — годится. Снимок снят на 3f590460e — до П7.2.
 #[test]
 fn single_currency_relay_currency() {
     alone(async {
         let mut t = vec![];
         for mode in ["per_trade", "separate"] {
-            let s = both(&format!("770-relay-cur-{mode}"), "0.0070", "0.0100").await;
+            let (d1, x) = towards(&format!("relay-cur-{mode}"), "0.0070", "0.0100").await;
+            let s = &d1.r.s;
             s.set("usdt_return.mode", None, json!(mode)).await;
-            s.set("venue.quote_asset", Some("bsc_dex"), json!("USDC")).await;
+            s.set("venue.quote_asset", Some("poloniex"), json!("USDC")).await;
             s.settled().await;
-            let mut x = deal(&format!("770-RC-{mode}"), LEFT, "250");
-            x.step = arb::core::deal::Step::Stuck;
             t.push(format!("== возврат {mode}"));
-            t.extend(stuck(&s, x).await);
+            t.extend(stuck(s, x).await);
         }
         same("relay_currency", &t);
     });
 }
 
-/// Выручка чистыми у обычной сделки и у вышедшей из группы (минус её возврат); продажа сразу после чужой по тому же стакану. Снимок снят на 3f590460e — до П7.2.
+/// Выручка чистыми у обычной сделки и у вышедшей из группы (минус её возврат); продажа сразу после чужой по тому же стакану ждёт кадр. Снимок снят на 3f590460e — до П7.2.
 #[test]
 fn single_currency_sell_turn_fresh() {
     alone(async {
         let s = both("770-turn-fresh", "0.0100", "0.0070").await;
         s.set("usdt_return.mode", None, json!("per_trade")).await;
+        s.set("dex.net_currency", Some("bsc_dex"), json!("USDT")).await;
         s.settled().await;
         let mut x = deal("770-T1", LEFT, "250");
-        ledger::save(&s.core, &x).await;
         let mut t = vec![];
         let value = async |x: &arb::core::deal::Deal| match arb::core::sell_turn_fresh::value(&s.core, x).await {
             Ok((v, q)) => format!("{v} по {} затраты {}", q.avg_price, timeless(&q.costs)),
@@ -329,10 +339,12 @@ fn single_currency_sell_turn_fresh() {
         g.left = true;
         x.group = Some(Box::new(g));
         t.push(format!("вышла из группы: {}", value(&x).await));
+        *s.bingx.0.coin.lock().unwrap() = d("18000");
         for id in ["770-T2", "770-T3"] {
-            let y = deal(id, "9000", "70");
-            ledger::save(&s.core, &y).await;
-            sell_or_stuck(&s.core, y).await;
+            ledger::save(&s.core, &deal(id, "9000", "70")).await;
+        }
+        for id in ["770-T2", "770-T3"] {
+            sell_or_stuck(&s.core, s.saved(id)).await;
             t.extend(told(&s, id));
         }
         same("sell_turn_fresh", &t);

@@ -3,7 +3,7 @@
 //! получаемой — вычтено, в третьей — затрата в валюте сети), и конец обмена: дальше вывод полученного или часть вернулась. Итог и следующий шаг — одна запись.
 //! Затраты обмена = отдано − получено в валюте сети по K входа + комиссия третьей монетой. K или цены нет — сделка помечена «итог неточный», обмен считается
 //! исполненным.
-//! Кто вызывает: send.rs, resolve.rs. От чего зависит: cash_return_state (Change, commit), deal_return_cost.rs (step), deal_cash.rs, fills.rs (usdt_in). Настройки: нет.
+//! Кто вызывает: send.rs, resolve.rs, wallet.rs. От чего зависит: cash_return_state (Change, commit), deal_return_cost.rs (step), deal_cash.rs, fills.rs (usdt_in). Настройки: нет.
 
 use rust_decimal::Decimal;
 
@@ -68,11 +68,11 @@ pub(super) async fn apply(core: &Core, key: &Key, sent: &Change, r: &TradeResult
     }
 }
 
-/// Остаток меньше ордера: обмен закончен, остаток записан и лежит на бирже. Шаг уже другой — ничего. Ошибок нет.
-pub(super) async fn finish(core: &Core, key: &Key, was: &Change) {
+/// Остаток менять незачем: обмен закончен, остаток записан. Принимает: ядро, часть, обмен, почему. Шаг уже другой — ничего. Ошибок нет.
+pub(super) async fn finish(core: &Core, key: &Key, was: &Change, why: &str) {
     commit::commit(core, &key.deal, |d| {
         if let Some(c) = parts::part(d, &key.spot).and_then(|p| p.swap()).filter(|c| same(c, was)) {
-            d.note(format!("Обмен на {} закончен: {} меньше ордера биржи, остаток лежит на ней", h::venue(&c.at.0), h::amount(c.left(), &c.give)));
+            d.note(format!("Обмен на {} закончен, осталось {}: {why}", h::venue(&c.at.0), h::amount(c.left(), &c.give)));
             close(d, c);
         }
     })

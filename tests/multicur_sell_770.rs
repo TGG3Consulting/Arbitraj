@@ -413,6 +413,30 @@ fn queue_mark_of_others_is_left_alone() {
     });
 }
 
+/// Сделка со снимком дождалась СВОЕЙ пары — по сроку и по свежему кадру: время пары снято, а чужой след очереди на месте.
+#[test]
+fn own_wait_leaves_the_mark_of_others() {
+    alone(async {
+        let t = desk("others-own", "27000").await;
+        let (old, new) = (deal("L5", QTY, "70"), gain("L6", usdc()));
+        ledger::save(&t.s.core, &old).await;
+        ledger::save(&t.s.core, &new).await;
+        let kept = async || sell_turn::take(&v("bingx"), &asset()).await.last().map(|l| l.deal.clone());
+        t.sell(&old).await;
+        for fresh in [false, true] {
+            t.stop(&usdc());
+            t.ends(&new, Err(unknown())).await;
+            assert!(t.ended(&usdc()).is_some());
+            if fresh {
+                t.stop(&usdc());
+            }
+            assert_eq!(t.quoted(&new).await.is_none(), fresh, "свежий кадр: {fresh}");
+            assert_eq!(t.ended(&usdc()), None, "своё время снято");
+            assert_eq!(kept().await.as_deref(), Some("L5"), "чужой след на месте");
+        }
+    });
+}
+
 /// DEX — по прежнему следу очереди и у сделки со снимком: время пары там не пишется и не читается.
 #[test]
 fn dex_sale_keeps_the_queue_mark() {

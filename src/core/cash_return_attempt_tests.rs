@@ -22,7 +22,10 @@ fn late_retry_does_not_take_the_part() {
         let v = |x: &str| VenueId(x.into());
         let spot = Spot::from(&v("mexc"));
         let mut d = selling("д770-захват");
-        d.step = Step::Closed;
+        // Как после перезапуска: сделка уже закрыта (сам шаг ставит только ledger::finish).
+        let mut closed = serde_json::to_value(&d).unwrap();
+        closed["step"] = serde_json::json!(Step::Closed);
+        d = serde_json::from_value(closed).unwrap();
         put(&mut d, UsdtReturn::wait_retry(Decimal::ONE_HUNDRED, &spot, v("bingx"), 2, "мало денег".into()));
         d.usdt_accepted.push(Accepted {
             relay: "д770-захватu2".into(),

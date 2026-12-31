@@ -287,31 +287,64 @@ fn site_wall_is_told_to_the_person() {
 #[test]
 fn site_wall_on_balance_is_told_too() {
     big(async {
-        for first in [false, true] {
+        for (first, code) in [(false, ErrorCode::InsufficientPermissions), (false, ErrorCode::BadResponse), (true, ErrorCode::InsufficientPermissions)] {
             let acts: &[Act] = if first { &[Act::Wall] } else { &[] };
-            let (core, bank) = stand(&format!("770-fail-wall-read-{first}")).await;
+            let (core, bank) = stand(&format!("770-fail-wall-read-{first}-{code:?}")).await;
             set(&core, "venue.rate_limit_pause_ms", Scope::Venue("mexc".into()), json!(500)).await;
             // Второй раз остаток читают раз в минуту: 403 на него — один.
             set(&core, "venue.order_poll_ms", Scope::Venue("mexc".into()), json!(if first { 60_000 } else { 20 })).await;
             bank.put("USDC", "100");
             bank.act(acts);
-            bank.st().balance_wall = !first;
+            bank.st().balance_wall = Some(code).filter(|_| !first);
             keep(&core, &[sold("a1", change("USDC", "USDT", "100", "bingx", ready()))]).await;
             cash_swap::start(&core, "a1", &mexc());
             if first {
                 until("403 на ордер", &core, || bank.sent().len() == 1).await;
-                bank.st().balance_wall = true;
+                bank.st().balance_wall = Some(code);
             }
             let reads = if first { 2 } else { 5 };
             until("403 на остаток", &core, || bank.st().asked[2] >= reads).await;
             a_while().await;
             let (n, text) = calls(&core).await;
             assert!(n == 1 && text.contains("доступ с IP сервера"), "{first}: {n} {text}");
-            bank.st().balance_wall = false;
+            bank.st().balance_wall = None;
             core.secrets_changed();
             over(&core).await;
             assert_eq!(calls(&core).await.0, 1);
         }
+    });
+}
+
+/// Своя пауза адаптера: в причине каждый раз другое число. Опросов много, а в базу сделка пишется один раз.
+#[test]
+fn same_reason_is_saved_once() {
+    big(async {
+        let (core, bank) = stand("770-fail-saves").await;
+        bank.put("USDC", "100");
+        bank.st().balance_pause = true;
+        keep(&core, &[sold("a1", change("USDC", "USDT", "100", "bingx", ready()))]).await;
+        let sql = "CREATE TABLE saves_770(n INTEGER);
+            CREATE TRIGGER saves_770 BEFORE INSERT ON core_state WHEN NEW.id = 'a1' BEGIN INSERT INTO saves_770 VALUES (1); END;";
+        let ledger = core.inner.deps.db.ledger();
+        ledger.write(move |c| c.execute_batch(sql)).await.unwrap();
+        cash_swap::start(&core, "a1", &mexc());
+        until("опросы", &core, || bank.st().asked[2] >= 10).await;
+        let saves = ledger.write(|c| c.query_row("SELECT count(*) FROM saves_770", [], |r| r.get::<_, i64>(0))).await.unwrap();
+        assert_eq!(saves, 1);
+        assert!(matches!(step(&core, "a1"), Swap::Ready { why: Some(w) } if w.contains("пауза")));
+        bank.st().balance_pause = false;
+        over(&core).await;
+    });
+}
+
+/// Отказ по цене, исполнение, снова отказ: подряд их не было — человека не зовут.
+#[test]
+fn fill_between_refusals_starts_their_count() {
+    big(async {
+        let no = Act::No { code: ErrorCode::PriceOutOfRange, unsent: false };
+        let (core, bank) = paused("770-fail-off", 100, &[no.clone(), Act::Part("40"), no], &[]).await;
+        over(&core).await;
+        assert_eq!((bank.sent().len(), calls(&core).await.0), (4, 0));
     });
 }
 

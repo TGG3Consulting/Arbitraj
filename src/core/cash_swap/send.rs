@@ -23,6 +23,7 @@ use crate::core::ask::Ask;
 use crate::core::exec_book::{self, Book};
 use crate::core::exec_book_flight;
 use crate::core::free_cash;
+use crate::core::reject_shape::shape;
 use crate::core::types::{Asset, Cash, OwnPx, Side, TradeRequest, TradeResult};
 use crate::gateway::contract::Venue;
 use crate::gateway::errors::{ErrorCode, GatewayError};
@@ -114,9 +115,18 @@ pub(super) async fn rest(core: &Core, key: &Key, ticket: &Ticket, stop: Stop) {
     core.inner.swaps.until(ticket, &on, pause).await;
 }
 
+/// Та ли это причина. Числа в тексте не в счёт (reject_shape.rs): «пауза … ещё N мс» каждый раз новая, и база писалась бы на каждый опрос. Ошибок нет.
+fn alike(a: &Swap, b: &Swap) -> bool {
+    match (a, b) {
+        (Swap::Ready { why: Some(a) }, Swap::Ready { why: Some(b) }) => shape(a) == shape(b),
+        (Swap::Refused { why: a, wait: x }, Swap::Refused { why: b, wait: y }) => x == y && shape(a) == shape(b),
+        _ => a == b,
+    }
+}
+
 /// Новый шаг — в запись; тот же самый базу не трогает. Без человека не решится — ещё и уведомление. Ошибок нет.
 async fn set(core: &Core, key: &Key, was: &Change, step: Swap) {
-    if was.step == step {
+    if alike(&was.step, &step) {
         return;
     }
     let ask = match &step {
@@ -371,7 +381,7 @@ async fn place(core: &Core, key: &Key, o: Order, sent: &Change, local: &mut Loca
     local.answered();
     let e = match answer {
         Ok(r) => {
-            (local.denied, local.off) = (0, 0);
+            local.denied = 0;
             return settled(core, key, sent, &r, local).await;
         }
         Err(e) => e,
@@ -401,17 +411,17 @@ async fn denied(core: &Core, key: &Key, sent: &Change, e: &GatewayError, local: 
     if e.unsent || e.raw.is_none() {
         return;
     }
-    local.denied = if matches!(e.code, ErrorCode::RateLimited | ErrorCode::InsufficientPermissions) && e.message.contains("HTTP 403") { local.denied + 1 } else { 0 };
+    // На чтение остатка Kraken и XT отдают его как BadResponse; число ответа — в тексте у всех.
+    local.denied = if matches!(e.code, ErrorCode::RateLimited | ErrorCode::InsufficientPermissions | ErrorCode::BadResponse) && e.message.contains("HTTP 403") { local.denied + 1 } else { 0 };
     if local.denied == 2 {
         call(core, key, sent, &e.message, "проверьте ключ и доступ с IP сервера; бот повторяет после паузы биржи").await;
     }
 }
 
 /// Отказ по цене — биржи или её правил до отправки: лучшая цена закрыта на паузу биржи, дольше нельзя — коридор двигается и при стоящей цене. Второй подряд —
-/// человеку, один раз; другой отказ — счёт с начала. Ошибок нет.
+/// человеку, один раз. Ошибок нет.
 async fn priced(core: &Core, key: &Key, c: &Change, e: &GatewayError, local: &mut Local) {
     if e.code != ErrorCode::PriceOutOfRange {
-        local.off = 0;
         return;
     }
     let until = limit(core, c).map(|p| Instant::now() + p);
@@ -441,6 +451,7 @@ pub(super) fn idle(core: &Core, c: &Change) {
 pub(super) async fn settled(core: &Core, key: &Key, sent: &Change, r: &TradeResult, local: &mut Local) -> Option<Stop> {
     settle::apply(core, key, sent, r).await;
     local.answered();
+    local.off = 0;
     if !r.filled_qty.is_zero() {
         local.filled();
         return None;

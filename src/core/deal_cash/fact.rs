@@ -68,9 +68,11 @@ pub fn sold_at(deal: &Deal) -> Cash {
     }
 }
 
-/// Что делает: сколько единиц валюты сети стоит единица валюты пары `cash` на площадке сделки, по курсам её входа. 1 — снимка нет или валюта та же. None — курса в снимке нет. Ошибок нет.
-pub fn rate_at(deal: &Deal, cash: &Cash) -> Option<Decimal> {
-    value(deal, &deal.at, cash, Decimal::ONE).ok().filter(|k| *k > Decimal::ZERO)
+/// Что делает: сколько единиц валюты сети стоит единица того, за что сделка продаёт (sold_at), — по тем же курсам, что у котировки продажи
+/// (cash_rate.rs unit_of_deal). 1 — снимка нет или валюта та же. Ошибки: NoRate — такой продаже откажет и котировка.
+pub fn sold_rate(core: &Core, deal: &Deal) -> Result<Decimal, NoRate> {
+    let Some(unit) = cash_rate::unit_of_deal(core, deal) else { return Ok(Decimal::ONE) };
+    Ok(unit.ratio(&deal.at, &sold_at(deal))?.unwrap_or(Decimal::ONE))
 }
 
 /// Пара сделки на этой площадке: на площадке покупки — валюта покупки, на площадке продажи — валюта продажи, на прочих — основная. Ошибок нет.

@@ -9,7 +9,7 @@
 //!   проверки коридора (sell_band::release) и продаёт СУЩЕСТВУЮЩИМ путём кнопки; хуже — снова показ нового % с той же
 //!   кнопкой (новый тикет). Без «Да» ордера нет.
 //!
-//! Решение 770: коридор, стакан, убыток и подпись суммы — пары, за которую сделка продаёт сейчас; убыток — в валюте сети, по курсам её входа. Пара между
+//! Решение 770: коридор, стакан, убыток и подпись суммы — пары, за которую сделка продаёт сейчас; убыток — в валюте сети, по курсам котировки продажи. Пара между
 //! показом и «Да» сменилась — это новый показ, а не сравнение двух процентов.
 //! Кто вызывает: core/commands.rs (command).
 //! От чего зависит: sell_band.rs, sell_band_walk.rs, deal_cash.rs, commands.rs (run_command), settings.
@@ -119,7 +119,7 @@ async fn estimate(core: &Core, b: &Block) -> Result<(Decimal, String, Cash), Str
         ));
     };
     let loss = match &deal {
-        Some(d) => d.loss_pct_if(deal_cash::value(d, &b.venue, &cash, w.value).map_err(|no| unwritten(b, &no.cur))?),
+        Some(d) => d.loss_pct_if(w.value * deal_cash::sold_rate(core, d).map_err(|no| unwritten(b, &no.cur))?),
         None => walk::below_best_pct(best, Some(avg)).unwrap_or_default(),
     }
     .round_dp(2);

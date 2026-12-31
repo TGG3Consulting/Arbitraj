@@ -303,8 +303,9 @@ pub(super) async fn sell(
     rule: Rule,
     lot: Option<Box<Lot>>,
 ) {
+    // Решение 770: курс, по которому решили, — в сделку до ордера; ордер — в паре котировки (trade_ops.rs deal_quote).
+    super::deal_cash::keep_rate(&mut deal, &q);
     let (v, a) = (deal.at.clone(), deal.held_asset().clone());
-    // Решение 770: ордер — в паре котировки (trade_ops.rs deal_quote).
     let cash = super::deal_cash::sold_at(&deal);
     // Решение 528: количество ордера — под пределом доступной части (relay_part.rs; нет предела — deal.qty).
     let qty = super::relay_part::qty(&deal);

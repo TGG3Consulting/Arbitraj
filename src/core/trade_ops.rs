@@ -455,7 +455,7 @@ pub async fn deal_quote(
     let quote = super::deep_book_rule::for_deal(deal, quote); // Решение 751: вложено 0 — без самого полного стакана.
     crate::gateway::exit_scope::rung_scope(deal.exit_misses, quote)
         .await
-        .map(|(_, quote)| quote)
+        .map(|(_, (net, q, book))| (net, q.by(unit.as_ref()), book))
 }
 
 /// Сколько получим чистыми в валюте сети сделки (решение 530; конвертаций нет), если продать qty сейчас: котировка × количество минус затраты

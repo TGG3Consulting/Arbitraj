@@ -9,10 +9,12 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use alloy_primitives::Address;
 use arb::core::cash_rate_job;
 use arb::core::deal::Deal;
 use arb::core::deal_cash::{DealCash, Rate};
 use arb::core::op_error::OpError;
+use arb::core::sell_turn;
 use arb::core::types::*;
 use arb::gateway::contract::*;
 use arb::gateway::errors::GatewayResult;
@@ -22,7 +24,7 @@ use arb::gateway::sell_band::SellBand;
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use serde_json::json;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
 use crate::deod_661_common::shop::{Bids, Shop, State};
 use crate::deod_661_common::{COIN, Stand, asset, d, pair, stand, v};
@@ -36,11 +38,32 @@ pub fn usdc() -> Cash {
 fn cur(c: &Cash) -> String {
     match c {
         Cash::Named(t) => t.to_string(),
-        _ => "USDT".into(),
+        Cash::Token(x) => x.0.to_string(),
+        Cash::Base => "USDT".into(),
     }
 }
 
-/// bingx с двумя парами монеты.
+/// Очередь продаж и замки счёта — общие на процесс, а монета у тестов одна: тесты идут по одному.
+static ONE: Mutex<()> = Mutex::new(());
+
+/// Тело теста на большом стеке, по одному в процессе.
+pub fn alone<F>(body: F)
+where
+    F: std::future::Future<Output = ()> + Send + 'static,
+{
+    let _turn = ONE.lock().unwrap_or_else(|p| p.into_inner());
+    crate::deod_661_common::big(body);
+}
+
+/// USDC сети — за неё DEX продаёт монету.
+pub fn token() -> Asset {
+    Asset { chain: None, ticker: "USDC".into(), contract: Some(Address::repeat_byte(0xcc)) }
+}
+
+/// Ордер пришёл (первый конец) и ждёт разрешения (второй).
+type Gate = Option<(oneshot::Sender<()>, oneshot::Receiver<()>)>;
+
+/// Площадка с двумя парами монеты.
 #[derive(Clone)]
 pub struct Pairs {
     pub main: Shop,
@@ -49,9 +72,29 @@ pub struct Pairs {
     pub frame: Arc<Mutex<HashMap<String, DateTime<Utc>>>>,
     /// Коридор продажи пары.
     pub floor: Arc<Mutex<HashMap<String, SellBand>>>,
+    pub gate: Arc<Mutex<Gate>>,
 }
 
 impl Pairs {
+    fn new(main: &Shop, second: Bids) -> Pairs {
+        let second = Shop(Arc::new(State {
+            id: main.0.id,
+            kind: main.0.kind,
+            bids: Mutex::new(second),
+            after_order: Default::default(),
+            after_quote: Default::default(),
+            replies: Default::default(),
+            orders: Default::default(),
+            quotes: Default::default(),
+            cur: Mutex::new("USDC"),
+            coin: Default::default(),
+            coin_after: Default::default(),
+            withdrawals: Default::default(),
+            deep: Default::default(),
+        }));
+        Pairs { main: main.clone(), second, frame: Default::default(), floor: Default::default(), gate: Default::default() }
+    }
+
     pub fn of(&self, c: &Cash) -> &Shop {
         if c.is_base() { &self.main } else { &self.second }
     }
@@ -101,6 +144,11 @@ impl Venue for Pairs {
         Ok(self.floor.lock().unwrap().get(&cur(a.cash())).cloned())
     }
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
+        let gate = self.gate.lock().unwrap().take();
+        if let Some((came, go)) = gate {
+            let _ = came.send(());
+            let _ = go.await;
+        }
         self.order(req, false)
     }
     async fn trade_market_sell(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
@@ -150,47 +198,36 @@ impl Venue for Pairs {
 pub struct Two {
     pub s: Stand,
     pub at: Pairs,
+    pub dex: Pairs,
 }
 
-/// Стенд с двумя парами: стаканы `main` (USDT) и `second` (USDC), у биржи список USDT, USDC и K человека; монет — `coin`.
+/// Стенд с двумя парами: стаканы `main` (USDT) и `second` (USDC), у биржи список USDT, USDC и K человека (пусто — K нет); монет — `coin`. DEX продаёт
+/// монету за те же валюты по тем же ценам.
 pub async fn two(name: &str, main: Bids, second: Bids, k: &str, coin: &str) -> Two {
     let s = stand(&format!("770-{name}"), main).await;
     *s.bingx.0.coin.lock().unwrap() = d(coin);
-    let second = Shop(Arc::new(State {
-        id: "bingx",
-        kind: VenueKind::Cex,
-        bids: Mutex::new(second),
-        after_order: Default::default(),
-        after_quote: Default::default(),
-        replies: Default::default(),
-        orders: Default::default(),
-        quotes: Default::default(),
-        cur: Mutex::new("USDC"),
-        coin: Default::default(),
-        coin_after: Default::default(),
-        withdrawals: Default::default(),
-        deep: Default::default(),
-    }));
-    let at = Pairs { main: s.bingx.clone(), second, frame: Default::default(), floor: Default::default() };
-    s.core.inner.deps.gw.register(Arc::new(at.clone())).await;
+    let (at, dex) = (Pairs::new(&s.bingx, second.clone()), Pairs::new(&s.dex, second));
+    *s.dex.0.bids.lock().unwrap() = s.bingx.0.bids.lock().unwrap().clone();
+    for x in [&at, &dex] {
+        s.core.inner.deps.gw.register(Arc::new(x.clone())).await;
+    }
     s.set("dex.net_currency", Some("bsc_dex"), json!("USDT")).await;
     s.set("venue.quote_list", Some("bingx"), json!(["USDT", "USDC"])).await;
     s.set("venue.quote_k_manual", Some("bingx"), json!(true)).await;
-    s.set("venue.quote_k", Some("bingx"), json!([format!("USDC {k}")])).await;
     s.set("feed.stale_after_ms", Some("bingx"), json!(WAIT_MS)).await;
     cash_rate_job::start(&s.core).await;
     let mut rules = vec![pair(None), pair(None)];
     rules[1].cash = usdc();
     let ev = MarketEvent::SpotPairs { venue: v("bingx"), tickers: vec![COIN.into()], pairs: rules, loaded_at: Utc::now(), cut: vec![] };
     s.core.inner.market.write().unwrap().apply(ev);
-    s.settled().await;
-    for _ in 0..500 {
-        if s.core.inner.cash_rates.all().get(&v("bingx")).is_some_and(|m| m.contains_key("USDC")) {
-            return Two { s, at };
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
+    let t = Two { s, at, dex };
+    if !k.is_empty() {
+        t.k(k).await;
     }
-    panic!("K не появился");
+    t.s.settled().await;
+    // След продаж прошлого теста: очередь — общая на процесс.
+    sell_turn::take(&v("bingx"), &asset()).await.seen();
+    t
 }
 
 /// Срок ожидания стакана после своей продажи (feed.stale_after_ms стенда). Параметр теста.
@@ -202,7 +239,8 @@ pub fn listed(mut x: Deal, sell: Cash, unit: &str, k: &str) -> Deal {
     x.cash = Some(Box::new(DealCash {
         unit: unit.into(),
         buy: unit.into(),
-        k: vec![Rate { venue: v("bingx"), cur: "USDC".into(), k: d(k), manual: true, at }],
+        // Кошелёк DEX берёт K биржи направления: её строка — и под его именем.
+        k: ["bingx", "bsc_dex"].map(|x| Rate { venue: v(x), cur: "USDC".into(), k: d(k), manual: true, at }).to_vec(),
         main: vec![(v("bingx"), "USDT".into()), (v("bsc_dex"), unit.into())],
         sell: cur(&sell),
         dex_out: None,
@@ -217,7 +255,28 @@ pub fn listed(mut x: Deal, sell: Cash, unit: &str, k: &str) -> Deal {
     x
 }
 
+/// Та же сделка куплена на bingx и продаётся на DEX — за USDC сети.
+pub fn on_dex(mut x: Deal) -> Deal {
+    (x.direction.buy_on, x.direction.sell_on, x.at) = (v("bingx"), v("bsc_dex"), v("bsc_dex"));
+    x.direction.sell_cash = BASE;
+    let cash = x.cash.as_mut().unwrap();
+    (cash.dex_out, cash.sell) = (Some(token()), "USDC".into());
+    x
+}
+
 impl Two {
+    /// Нынешний K биржи.
+    pub async fn k(&self, k: &str) {
+        self.s.set("venue.quote_k", Some("bingx"), json!([format!("USDC {k}")])).await;
+        for _ in 0..500 {
+            if self.s.core.inner.cash_rates.all().get(&v("bingx")).and_then(|m| m.get("USDC")).is_some_and(|r| r.k == d(k)) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("K {k} не появился");
+    }
+
     /// Ордера пары: (рыночный ли, количество, цена заявки, валюта запроса).
     pub fn sent(&self, c: &Cash) -> Vec<(bool, Decimal, Decimal, Cash)> {
         let all = self.at.of(c).0.orders.lock().unwrap();

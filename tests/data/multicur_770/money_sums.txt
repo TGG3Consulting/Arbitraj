@@ -47,6 +47,7 @@ src/core/prices_math.rs | quoted_prices | 4 | 0 | котировка: цены �
 src/core/proceeds_deal.rs | run | 1 | 0 | круг: обмен выручки круга
 src/core/proceeds_ledger.rs | add | 0 | 2 | в D: выручка: часть (площадка, валюта) переводится здесь
 src/core/proceeds_ledger.rs | reprice | 0 | 2 | в D: сумма, ждавшая K
+src/core/proceeds_ledger.rs | carry | 1 | 0 | сырая сумма: комиссия в валюте самой части — доля, удержанная биржей у прежней сделки
 src/core/proceeds_quote.rs | assess | 1 | 0 | круг: обмен выручки круга
 src/core/proceeds_settle.rs | gas_of | 1 | 2 | круг: газ обмена выручки круга
 src/core/proceeds_settle.rs | settle | 1 | 3 | круг: обмен выручки круга

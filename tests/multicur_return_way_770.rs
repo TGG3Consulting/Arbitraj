@@ -116,6 +116,7 @@ fn removed_currency_still_goes_home() {
             let (core, tills) = stand(&format!("770-way-removed-{known}")).await;
             rich(&tills);
             let mut x = sold(&core, "a1", &[("USDC", "40")]).await;
+            x.direction.sell_cash = Cash::Named("USDC".into());
             if !known {
                 x.cash.as_mut().unwrap().k.retain(|k| k.venue != v("bingx") || k.cur != "USDC");
             }
@@ -229,9 +230,12 @@ fn planned_stop_leaves_the_record_alone() {
     });
     // Среда закрыта, задача попытки снята на ходу.
     let dir = path.lock().unwrap().clone();
-    let file = std::fs::read_dir(&dir).unwrap().map(|x| x.unwrap().path()).find(|p| p.extension().is_some_and(|e| e == "sqlite" || e == "db")).expect("база стенда");
-    let base = rusqlite::Connection::open(file).unwrap();
-    let body: String = base.query_row("SELECT body FROM core_state WHERE id = 'a1'", [], |r| r.get(0)).unwrap();
+    // Файлов базы несколько: нужен тот, где учёт.
+    let read = |p: std::path::PathBuf| {
+        let base = rusqlite::Connection::open(p).ok()?;
+        base.query_row("SELECT body FROM core_state WHERE kind = 'deal' AND id = 'a1'", [], |r| r.get::<_, String>(0)).ok()
+    };
+    let body = std::fs::read_dir(&dir).unwrap().filter_map(|x| read(x.unwrap().path())).next().expect("сделка в базе стенда");
     let x: Deal = serde_json::from_str(&body).unwrap();
     assert!(matches!(x.usdt_return, Some(UsdtReturn::Pending { .. })), "{:?}", x.usdt_return);
     assert_eq!(x.usdt_accepted.len(), 1);
@@ -378,6 +382,7 @@ fn money_on_the_withdraw_account_leaves_as_itself() {
 fn wallet_is_asked_by_the_token() {
     big(async {
         let (core, tills) = stand("770-way-dex").await;
+        set(&core, "venue.ethereum_network", Scope::Venue("ethereum_dex".into()), json!("ERC20")).await;
         let token = usdc(&core).contract.unwrap();
         tills.put("ethereum_dex", &format!("{token:#x}"), "50");
         let mut x = sold(&core, "a1", &[]).await;

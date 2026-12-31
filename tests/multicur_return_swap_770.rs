@@ -428,7 +428,7 @@ fn money_on_the_fund_account_is_moved_first() {
             if broken {
                 until("вывод принят", &core, || of(&core, "a1").usdt_accepted.iter().any(|a| a.clue.known())).await;
                 a_while().await;
-                core = restart(core).await;
+                core = restart(core, [&mexc, &bingx], &tills).await;
                 tills.st().hidden = false;
             }
             until("вернулась", &core, || back(&core, "a1", "mexc")).await;
@@ -444,7 +444,7 @@ fn money_on_the_fund_account_is_moved_first() {
 #[test]
 fn unasked_withdrawal_goes_after_the_restart() {
     big(async {
-        let (core, mexc, _, tills) = both("770-rs-unasked").await;
+        let (core, mexc, bingx, tills) = both("770-rs-unasked").await;
         mexc.put("USDT", "99.99");
         let mut x = sold(&core, "a1", &[("mexc", "USDC", "100")]).await;
         planned(&core, &mut x);
@@ -452,7 +452,7 @@ fn unasked_withdrawal_goes_after_the_restart() {
         x.usdt_return = Some(UsdtReturn::Pending { amount: d("99.99"), from: v("mexc"), to: v("bingx"), cur: Some("USDT".into()), no: None, unasked: true });
         ledger::save(&core, &x).await;
         assert_eq!(tills.sent(), []);
-        let core = restart(core).await;
+        let core = restart(core, [&mexc, &bingx], &tills).await;
         until("вернулась", &core, || back(&core, "a1", "mexc")).await;
         assert_eq!((tills.ids(), tills.sent()[0].3), (vec!["a1u".to_string()], d("99.99")));
     });
@@ -487,15 +487,12 @@ fn estimate_of_a_manual_sale_knows_the_route() {
     use arb::core::cash_return_way::estimate;
     big(async {
         let (core, _, _, _) = both("770-rs-estimate").await;
-        for id in ["mexc", "bingx"] {
-            set(&core, "venue.networks_stale_s", Scope::Venue(id.into()), json!(3600)).await;
-        }
         let fee = |cur: &str| {
             let all = core.inner.networks.read().unwrap();
             all[&v("mexc")].iter().find(|i| i.asset.ticker == cur && i.network == "ETH").unwrap().withdraw_fee.unwrap()
         };
         for i in core.inner.networks.write().unwrap().values_mut().flat_map(|rows| std::sync::Arc::make_mut(rows).iter_mut()) {
-            (i.updated_at, i.deposit_min) = (chrono::Utc::now(), Some(d("1")));
+            i.deposit_min = Some(d("1"));
         }
         let mut x = sold(&core, "a1", &[("mexc", "USDC", "100")]).await;
         // У USDC здесь K = 1: видна цена самого обмена.

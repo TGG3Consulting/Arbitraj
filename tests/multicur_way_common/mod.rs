@@ -53,6 +53,8 @@ pub struct State {
     pub moved: usize,
     /// До какого времени биржи закрыли вывод сами.
     pub shut: Option<std::time::Instant>,
+    /// Который по счёту процесс бота.
+    pub process: u32,
     /// Сколько удерживает вывод: зачислено меньше на столько.
     pub fee: Decimal,
     /// Чьи зачисления уже названы.

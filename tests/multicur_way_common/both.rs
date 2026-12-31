@@ -28,6 +28,17 @@ struct Both {
     bank: Bank,
     till: Till,
     all: Tills,
+    /// Процесс, которому биржа отвечает (State::process): после перезапуска прежнему — никогда.
+    process: u32,
+}
+
+impl Both {
+    /// Задачи прежнего процесса умерли вместе с ним: здесь они просто не получают ответа.
+    async fn alive(&self) {
+        if self.all.st().process != self.process {
+            std::future::pending::<()>().await;
+        }
+    }
 }
 
 fn unused<T>() -> GatewayResult<T> {
@@ -56,8 +67,9 @@ impl Venue for Both {
         *self.bank.st().free.entry(cur).or_default() -= sum;
         Ok(t)
     }
-    async fn withdrawal_status(&self, n: &str) -> GatewayResult<Transfer> { self.till.withdrawal_status(n).await }
+    async fn withdrawal_status(&self, n: &str) -> GatewayResult<Transfer> { self.alive().await; self.till.withdrawal_status(n).await }
     async fn deposit_status(&self, a: &Asset, tx: &str) -> GatewayResult<Transfer> {
+        self.alive().await;
         let t = self.till.deposit_status(a, tx).await?;
         if self.till.first(tx) {
             if self.all.st().fund {
@@ -101,20 +113,33 @@ pub async fn both(name: &str) -> (Core, Bank, Bank, Tills) {
     let mut banks = vec![];
     for id in ["mexc", "bingx"] {
         let bank = Bank::new(id);
-        core.inner.deps.gw.register(Arc::new(Both { bank: bank.clone(), till: tills.till(id, VenueKind::Cex), all: tills.clone() })).await;
-        for (key, x) in [("venue.book_stale_ms", json!(60_000)), ("venue.order_poll_ms", json!(20)), ("venue.rate_limit_pause_ms", json!(20)), ("venue.balance_events", json!(false))] {
+        register(&core, &bank, &tills).await;
+        for (key, x) in [("venue.book_stale_ms", json!(60_000)), ("venue.order_poll_ms", json!(20)), ("venue.rate_limit_pause_ms", json!(20)), ("venue.balance_events", json!(false)), ("venue.networks_stale_s", json!(3600))] {
             set(&core, key, Scope::Venue(id.into()), x).await;
         }
         pairs(&core, id, vec![rules("0.1", "5")]);
         banks.push(bank);
     }
+    // Записанный справочник сетей «прочитан сейчас».
+    for i in core.inner.networks.write().unwrap().values_mut().flat_map(|rows| Arc::make_mut(rows).iter_mut()) {
+        i.updated_at = chrono::Utc::now();
+    }
     let bingx = banks.pop().unwrap();
     (core, banks.pop().unwrap(), bingx, tills)
 }
 
-/// Новый процесс на той же базе и с теми же биржами; прежний свои сделки больше не ведёт.
-pub async fn restart(old: Core) -> Core {
+async fn register(core: &Core, bank: &Bank, tills: &Tills) {
+    let process = tills.st().process;
+    core.inner.deps.gw.register(Arc::new(Both { bank: bank.clone(), till: tills.till(bank.id, VenueKind::Cex), all: tills.clone(), process })).await;
+}
+
+/// Новый процесс на той же базе и с теми же биржами; прежний свои сделки больше не ведёт, и биржи ему не отвечают.
+pub async fn restart(old: Core, banks: [&Bank; 2], tills: &Tills) -> Core {
     old.inner.deals.lock().unwrap().clear();
+    tills.st().process += 1;
+    for bank in banks {
+        register(&old, bank, tills).await;
+    }
     let core = Core::start(old.inner.deps.clone()).await;
     *core.inner.networks.write().unwrap() = old.inner.networks.read().unwrap().clone();
     *core.inner.cash_addr.write().unwrap() = old.inner.cash_addr.read().unwrap().clone();

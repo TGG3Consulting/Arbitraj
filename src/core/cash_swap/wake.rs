@@ -240,11 +240,11 @@ fn sums(core: &Core, d: &Deal) -> Sums {
 /// Сделка записана: держит меньше — деньги свободны. Зовётся вне замка учёта. Ошибок нет.
 pub(in crate::core) fn tracked(core: &Core, d: &Deal) {
     let swaps = &core.inner.swaps;
-    if let Some(acc) = &d.dex_account {
-        swaps.wallet(acc);
-    }
     if !core.inner.cash_rates.any() && lk(&swaps.held).is_empty() {
         return;
+    }
+    if let Some(acc) = &d.dex_account {
+        swaps.wallet(acc);
     }
     let freed = swaps.swap_held(&d.id, sums(core, d));
     for (venue, cur) in &freed.reserve {

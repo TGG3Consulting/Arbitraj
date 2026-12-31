@@ -133,7 +133,6 @@ pub(super) async fn set(core: &Core, key: &Key, was: &Change, step: Swap) {
     let ask = match &step {
         Swap::Human { why, .. } if on_wallet(core, &was.at) => Some((why.clone(), "деньги остаются на кошельке как есть; бот проверит снова, когда обновится справочник бирж")),
         Swap::Human { why, .. } => Some((why.clone(), "бот продолжит, когда пара появится")),
-        Swap::Refused { why, wait: WaitFor::Person } => Some((why.clone(), "второй откат подряд, газ потрачен — сам бот больше не пробует, деньги на кошельке как есть")),
         Swap::Refused { why, wait: WaitFor::Secrets } => Some((why.clone(), "бот повторит, когда ключ сменят")),
         Swap::Refused { .. } | Swap::Ready { .. } | Swap::Sent { .. } => None,
     };

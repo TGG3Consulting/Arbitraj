@@ -61,7 +61,7 @@ pub(super) async fn follow(core: &Core, key: &Key, sent: &Change, past: bool, lo
         let x = match core.inner.deps.gw.get(&c.at).await {
             Ok(x) => x,
             Err(e) => {
-                hunt.failed(core, key, &c, &e).await;
+                hunt.lost(core, key, &c, &e).await;
                 continue;
             }
         };
@@ -212,6 +212,15 @@ impl Hunt {
         if crate::core::reject_shape::changed(&mut self.last, &e.message, e.code == ErrorCode::RateLimited) {
             let text = format!("Сделка {}: ордер обмена {} на {} пока не выяснен — {}", key.deal, client(&c.step).unwrap_or_default(), c.at.0, e.message);
             core.inner.deps.log(Level::Warn, LOG, Some(&c.at.0), text, None).await;
+        }
+    }
+
+    /// Спросить об ордере не вышло: как failed, а вышел срок — человек. Площадки нет — тоже попытка: сама она может и не появиться. Ошибок нет.
+    pub(super) async fn lost(&mut self, core: &Core, key: &Key, c: &Change, e: &GatewayError) {
+        self.failed(core, key, c, e).await;
+        self.missed += u32::from(e.code == ErrorCode::VenueNotConnected);
+        if self.over(core, &c.at) {
+            ask(core, key, c, &format!("об ордере не спросить: {}", e.message), SEARCH).await;
         }
     }
 

@@ -51,6 +51,9 @@ pub(super) async fn apply(core: &Core, key: &Key, sent: &Change, r: &TradeResult
         };
         (c.given, c.got, c.fee) = (c.given + out, c.got + got, c.fee + third.sum);
         c.step = Swap::Ready { why: None };
+        if !qty.is_zero() {
+            c.burnt = 0;
+        }
         third.lost.iter().for_each(|what| deal_cash::uncounted(d, what.clone()));
         if !qty.is_zero() {
             d.note(text.clone());

@@ -24,7 +24,7 @@ use crate::core::cash_return_state::{Change, Swap};
 use crate::core::deal::{Deal, Step};
 use crate::core::deal_gas::{self, Wasted};
 use crate::core::engine::{Core, lk};
-use crate::core::types::{Asset, Cash, CostKind, DexAccountId, Quote, Side, TradeRequest, TradeResult, VenueId, WalletQueueState};
+use crate::core::types::{Asset, Cash, ChainTx, CostKind, DexAccountId, Quote, Side, TradeRequest, TradeResult, VenueId, WalletQueueState};
 use crate::core::{cash_rate, cash_route, dex_account, fills, outcome_resolve, registry_chains, relay_owner, worst};
 use crate::gateway::contract::Venue;
 use crate::gateway::errors::{ErrorCode, GatewayError};
@@ -33,7 +33,7 @@ use crate::notify::human as h;
 use crate::storage::journal::Level;
 
 use super::resolve::{Hunt, SEARCH, ask};
-use super::run::{Key, LOG, Local, edit, poll, read, rest, same};
+use super::run::{Key, LOG, Local, call, edit, poll, read, rest, same};
 use super::send::{self, Stop, later};
 use super::wake::{Event, Ticket};
 use super::{settle, visible};
@@ -60,10 +60,6 @@ struct Order {
 pub(super) async fn attempt(core: &Core, key: &Key, c: &Change, local: &mut Local) {
     let acc = lk(&core.inner.deals).get(&key.deal).and_then(|d| d.dex_account.clone());
     let ticket = ticket(core, c, acc.as_ref());
-    if matches!(c.step, Swap::Refused { wait: WaitFor::Gas, .. }) {
-        // Прошлый откат мог быть у прежнего процесса.
-        local.burnt = local.burnt.max(1);
-    }
     let desk = match desk(core, key, c).await {
         Ok(desk) => desk,
         Err(stop) => return send::rest(core, key, &ticket, stop).await,
@@ -87,7 +83,7 @@ pub(super) async fn attempt(core: &Core, key: &Key, c: &Change, local: &mut Loca
     };
     let stop = match ready {
         Ok((o, Some(sent))) => place(core, key, &desk, o, &sent, local).await,
-        Ok((o, None)) => approve(core, c, &desk, &o.req, local).await,
+        Ok((o, None)) => approve(core, key, c, &desk, &o.req, local).await,
         Err(stop) => stop,
     };
     match stop {
@@ -221,7 +217,7 @@ async fn gas(core: &Core, c: &Change, desk: &Desk, q: &Quote) -> Result<Decimal,
 }
 
 /// Разрешение на R — своей транзакцией. Кошелёк занят — ждём. Дальше — новая попытка со свежей котировкой. Ошибок нет: чего ждать.
-async fn approve(core: &Core, c: &Change, desk: &Desk, req: &TradeRequest, local: &mut Local) -> Option<Stop> {
+async fn approve(core: &Core, key: &Key, c: &Change, desk: &Desk, req: &TradeRequest, local: &mut Local) -> Option<Stop> {
     if let Some(why) = busy(core, c, desk.acc.as_ref()) {
         return Some(waits(core, c, desk.acc.as_ref(), why));
     }
@@ -238,12 +234,13 @@ async fn approve(core: &Core, c: &Change, desk: &Desk, req: &TradeRequest, local
         }
     };
     let paid = !gas.is_empty();
+    // Хеша разрешения площадка не называет: падение до этой записи потеряет его газ, второй раз он не спишется.
     deal_gas::charge_closed(core, &req.deal_id, &c.at, &mut gas).await;
     let Some(e) = fail else {
         local.approved = true;
         return None;
     };
-    Some(again(core, c, &format!("разрешение на {} не прошло: {}", c.give, e.message), paid, local))
+    Some(again(core, key, c, &format!("разрешение на {} не прошло: {}", c.give, e.message), paid).await)
 }
 
 /// Отправка и разбор ответа. Возвращает: чего ждать; None — итог записан или исход надо искать. Ошибок нет.
@@ -268,7 +265,7 @@ async fn place(core: &Core, key: &Key, desk: &Desk, o: Order, sent: &Change, loc
             }
             None
         }
-        Err(e) => Some(failed(core, key, sent, &e, local).await),
+        Err(e) => Some(failed(core, key, sent, &e).await),
     }
 }
 
@@ -291,59 +288,74 @@ async fn save(core: &Core, key: &Key, sent: &Change, p: &PendingRef) {
 /// Обмен в блоке: итог — в сделку, траты вне его комиссий — в её затраты. Монеты не ушли — как откат. Возвращает: чего ждать; None — дальше сам. Ошибок нет.
 async fn done(core: &Core, key: &Key, sent: &Change, r: &TradeResult, local: &mut Local) -> Option<Stop> {
     if r.filled_qty.is_zero() {
-        let mut gas = r.chain.as_ref().map(|tx| deal_gas::of_failed_tx(tx, "обмена", CostKind::Gas)).unwrap_or_default();
-        let paid = burnt(r.chain.as_ref());
-        return Some(free(core, key, sent, "обмен ничего не исполнил", (&mut gas, paid), local).await);
+        let gas = r.chain.as_ref().map(|tx| deal_gas::of_failed_tx(tx, "обмена", CostKind::Gas)).unwrap_or_default();
+        return Some(free(core, key, sent, "обмен ничего не исполнил", gas, r.chain.as_ref()).await);
     }
+    // Траты — до итога: упала программа между ними — итог найдут снова, а списанное второй раз не спишется.
+    charge(core, key, sent, deal_gas::of_filled(r), r.chain.as_ref()).await;
     settle::apply(core, key, sent, r).await;
-    let mut gas = deal_gas::of_filled(r);
-    deal_gas::charge_closed(core, &r.request.deal_id, &sent.at, &mut gas).await;
-    (local.burnt, local.approved) = (0, false);
+    local.approved = false;
     None
 }
 
 /// Обмена точно нет. Возвращает: чего ждать. Ошибок нет.
-async fn failed(core: &Core, key: &Key, sent: &Change, e: &GatewayError, local: &mut Local) -> Stop {
+async fn failed(core: &Core, key: &Key, sent: &Change, e: &GatewayError) -> Stop {
     let mut gas = e.tx.as_ref().map(|tx| deal_gas::of_failed_tx(tx, "обмена", CostKind::Gas)).unwrap_or_default();
     gas.extend(deal_gas::of_err_approve(e));
-    let paid = burnt(e.tx.as_deref());
     let text = format!("Сделка {}: обмен на {} не прошёл — {}", key.deal, sent.at.0, e.message);
     core.inner.deps.log(Level::Warn, LOG, Some(&sent.at.0), text, None).await;
-    free(core, key, sent, &e.message, (&mut gas, paid), local).await
+    free(core, key, sent, &e.message, gas, e.tx.as_deref()).await
 }
 
 /// Заплачен ли газ сорванной транзакции или её отмены. Ошибок нет.
-fn burnt(tx: Option<&crate::core::types::ChainTx>) -> bool {
+fn burnt(tx: Option<&ChainTx>) -> bool {
     tx.is_some_and(|t| [t.gas_bnb, t.cancel_gas_bnb].into_iter().flatten().any(|x| !x.is_zero()))
 }
 
+/// Траты транзакции вне комиссий итога — в сделку, каждый хеш один раз: списанное записано в сделке по хешу (channel_costs) той же записью. Своего хеша у статьи нет
+/// (разрешение внутри обмена) — берёт хеш обмена. Ошибок нет.
+async fn charge(core: &Core, key: &Key, sent: &Change, mut gas: Vec<Wasted>, tx: Option<&ChainTx>) {
+    let Swap::Sent { req, .. } = &sent.step else { return };
+    for w in &mut gas {
+        w.tx_hash = w.tx_hash.or_else(|| tx.map(|t| t.hash));
+    }
+    {
+        let deals = lk(&core.inner.deals);
+        let known = deals.get(&key.deal).and_then(|d| d.channel_costs.as_ref());
+        let paid = |w: &Wasted| known.zip(w.tx_hash).is_some_and(|(k, h)| k.regular.contains_key(&h));
+        gas.retain(|w| !paid(w));
+    }
+    deal_gas::charge_closed(core, &req.deal_id, &sent.at, &mut gas).await;
+}
+
 /// Шаг снова свободен: траты — в сделку, причина — в запись, деньги — ждущим обменам. Ошибок нет.
-async fn free(core: &Core, key: &Key, sent: &Change, why: &str, (gas, paid): (&mut Vec<Wasted>, bool), local: &mut Local) -> Stop {
-    if let Swap::Sent { req, .. } = &sent.step {
-        deal_gas::charge_closed(core, &req.deal_id, &sent.at, gas).await;
-    }
-    let stop = again(core, sent, why, paid, local);
-    if let Stop::Wait(step, ..) = &stop {
-        send::set(core, key, sent, Swap::clone(step)).await;
-    }
+async fn free(core: &Core, key: &Key, sent: &Change, why: &str, gas: Vec<Wasted>, tx: Option<&ChainTx>) -> Stop {
+    charge(core, key, sent, gas, tx).await;
+    let stop = again(core, key, sent, why, burnt(tx)).await;
     send::idle(core, sent);
     stop
 }
 
-/// Когда пробовать снова: после паузы опроса; второй раз подряд за газ — никогда сам. Ошибок нет.
-fn again(core: &Core, c: &Change, why: &str, paid: bool, local: &mut Local) -> Stop {
-    if !paid {
-        return later(core, c, why);
+/// Обмена не было: причина и счёт оплаченных срывов — в запись. Возвращает: повтор после паузы опроса; второй подряд за газ — бот сам больше не пробует. Ошибок нет.
+async fn again(core: &Core, key: &Key, was: &Change, why: &str, paid: bool) -> Stop {
+    let burnt = was.burnt + u32::from(paid);
+    let step = match burnt {
+        _ if !paid => Swap::Ready { why: Some(why.to_string()) },
+        1 => Swap::Refused { why: why.to_string(), wait: WaitFor::Gas },
+        _ => Swap::Refused { why: why.to_string(), wait: WaitFor::Person },
+    };
+    let done = edit(core, key, was, |_, c| (c.burnt, c.step) = (burnt, step.clone())).await;
+    if paid && burnt > 1 && done.is_some() {
+        call(core, key, was, why, "второй откат подряд, газ потрачен — сам бот больше не пробует, деньги на кошельке как есть").await;
     }
-    local.burnt += 1;
-    let wait = if local.burnt < 2 { WaitFor::Gas } else { WaitFor::Person };
-    Stop::Wait(Box::new(Swap::Refused { why: why.to_string(), wait }), vec![Event::Pairs, Event::Secrets], poll(core, &c.at))
+    Stop::Wait(Box::new(step), vec![Event::Pairs, Event::Secrets], poll(core, &was.at))
 }
 
-/// Ищет обмен `sent`, пока шаг не сменится. Возвращает: true — обмен идёт дальше; false — искать нечем, решает человек. Ошибок нет.
-pub(super) async fn follow(core: &Core, key: &Key, sent: &Change, local: &mut Local) -> bool {
+/// Ищет обмен `sent`, пока шаг не сменится. `past` — его отправил прежний процесс: спрашиваем сразу. Живому — после паузы: строка попыток пишется без ожидания базы и
+/// могла ещё не лечь. Возвращает: true — обмен идёт дальше; false — искать нечем, решает человек. Ошибок нет.
+pub(super) async fn follow(core: &Core, key: &Key, sent: &Change, past: bool, local: &mut Local) -> bool {
     let mut hunt = Hunt::new();
-    let mut now = true;
+    let mut now = past;
     loop {
         if !std::mem::replace(&mut now, false) {
             rest(core, &sent.at).await;
@@ -353,7 +365,7 @@ pub(super) async fn follow(core: &Core, key: &Key, sent: &Change, local: &mut Lo
         let x = match venue(core, key, &c.at).await {
             Ok(x) => x,
             Err(e) => {
-                hunt.failed(core, key, &c, &e).await;
+                hunt.lost(core, key, &c, &e).await;
                 continue;
             }
         };
@@ -368,7 +380,7 @@ pub(super) async fn follow(core: &Core, key: &Key, sent: &Change, local: &mut Lo
                     continue;
                 }
                 Err(e) => {
-                    hunt.failed(core, key, &c, &e).await;
+                    hunt.lost(core, key, &c, &e).await;
                     continue;
                 }
             }
@@ -377,7 +389,7 @@ pub(super) async fn follow(core: &Core, key: &Key, sent: &Change, local: &mut Lo
         };
         let stop = match x.resolve_trade((**req).clone(), &row).await {
             Ok(Some(r)) => done(core, key, &c, &r, local).await,
-            Err(e) if outcome_resolve::definitive(&e) => Some(failed(core, key, &c, &e, local).await),
+            Err(e) if outcome_resolve::definitive(&e) => Some(failed(core, key, &c, &e).await),
             Err(e) if e.code == ErrorCode::NotApplicable => {
                 ask(core, key, &c, &e.message, "автоматически его не найти — проверьте транзакцию").await;
                 return false;

@@ -56,6 +56,11 @@ pub struct SwapDone {
     pub rest: Option<Decimal>,
 }
 
+/// Поле с нулём в запись не идёт. Ошибок нет.
+fn none(n: &u32) -> bool {
+    *n == 0
+}
+
 /// Возврат выручки USDT сделки на площадку покупки (решение 138).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
@@ -153,6 +158,9 @@ pub enum UsdtReturn {
         fee: Decimal,
         /// Номер ордера обмена.
         n: u32,
+        /// Обмен кошельком DEX: транзакций подряд, стоивших газа и ничего не давших. Переживает перезапуск на любом шаге; у вошедшей — снова ноль.
+        #[serde(default, skip_serializing_if = "none")]
+        burnt: u32,
         step: Swap,
     },
     /// Решение 163: «Перегнано вручную» — человек перевёл USDT сам; by — кто нажал (журнал и хронология).

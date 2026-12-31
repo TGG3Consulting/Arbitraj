@@ -6,6 +6,7 @@
 //! - часть с подписью: валюта — нынешняя основная → идёт, а при расхождении у биржи покупки ждёт; валюта — из отметки, а основную
 //!   сменили → ждёт исправления настройки; другая → идёт в своей валюте, если обе площадки знают её по снимку сделки (Deal.cash) или по нынешнему списку: валюту могли
 //!   убрать из списка после покупки, а выручка в ней уже есть; иначе «не вернулись»;
+//! - адрес валюты ещё не известен (бот только запущен) — повтор ждёт пересборку справочника, попытка не потрачена;
 //! - такой же вывод другой части мог уйти, а номера у него нет — ждёт решения о нём (cash_return_twin.rs);
 //! - часть без подписи (старая запись, прежняя сборка): выручка в валюте отметки → идёт, при расхождении ждёт; в другой или неясно →
 //!   «не вернулись», сама не уходит и после исправления: «300 USDT» ушли бы как 300 USDC.
@@ -27,6 +28,7 @@ use crate::settings::venue_quotes::{KEY, base, drift, fixed, is_set};
 use super::cash_return_parts::{self as parts, Spot};
 use super::cash_return_state as st;
 use super::cash_return_twin as twin;
+use super::cash_swap::wake::Event;
 use super::deal::Deal;
 use super::engine::{Core, lk};
 
@@ -186,7 +188,18 @@ pub(super) fn marked(core: &Core, from: &VenueId, to: &VenueId) -> bool {
     fixed(s, &from.0).is_some() || fixed(s, &to.0).is_some()
 }
 
-/// Ждёт, пока часть «ждёт повтора» можно отправлять: просыпается от изменения настроек, а у сделки со снимком валют — и от записи сделок. Причина — в состояние части (экран) и хронологию,
+/// Пересборка справочника.
+const REBUILT: [Event; 1] = [Event::Pairs];
+
+/// Почему части сейчас нечем назвать валюту бирже: её адрес не известен. None — известен. Ошибок нет.
+fn unaddressed(core: &Core, deal: &str, spot: &Spot) -> Option<String> {
+    let d = lk(&core.inner.deals).get(deal).cloned()?;
+    let part = parts::part(&d, spot)?;
+    let to = part.way().map_or(&d.direction.buy_on, |(_, to)| to);
+    super::cash_return_unasked::address(core, &d, (&spot.at, to), part.cur()).err()
+}
+
+/// Ждёт, пока часть «ждёт повтора» можно отправлять: просыпается от изменения настроек, а у сделки со снимком валют — и от записи сделок и пересборки справочника. Причина — в состояние части (экран) и хронологию,
 /// один раз на смену текста. Возвращает: false — отправлять нельзя: часть стала «не вернулись» или программа закрывается. Ошибок нет.
 pub(super) async fn settled(core: &Core, deal: &str, spot: &Spot) -> bool {
     // Подписка — до чтения: изменение между чтением и ожиданием не теряется.
@@ -194,11 +207,26 @@ pub(super) async fn settled(core: &Core, deal: &str, spot: &Spot) -> bool {
     let mut told: Option<String> = None;
     // Решение 770: у сделки со снимком валют часть ждёт и решения о другой части — его несёт запись любой сделки.
     let listed = lk(&core.inner.deals).get(deal).is_some_and(|d| d.cash.is_some());
+    let swaps = &core.inner.swaps;
+    let _here = listed.then(|| swaps.here());
+    let mut rebuilt = false;
     loop {
+        let ticket = listed.then(|| swaps.ticket(&REBUILT));
         let moved = core.inner.cash_twins.moved.notified();
         tokio::pin!(moved);
         moved.as_mut().enable();
-        match verdict(core, deal, spot).await {
+        let mut now = verdict(core, deal, spot).await;
+        // Решение 770: адресов валют после перезапуска ещё нет — попытка сгорела бы зря. Их ставит пересборка справочника: просим её один раз и ждём.
+        if listed
+            && now == Verdict::Go
+            && let Some(why) = unaddressed(core, deal, spot)
+        {
+            now = Verdict::Wait(format!("{why}; деньги не отправлены"));
+            if !std::mem::replace(&mut rebuilt, true) {
+                core.request_rebuild();
+            }
+        }
+        match now {
             Verdict::Go => return true,
             Verdict::Never(cur, why) => {
                 let amount = super::cash_return_attempt::retrying(core, deal, spot).map(|p| p.0);
@@ -213,9 +241,16 @@ pub(super) async fn settled(core: &Core, deal: &str, spot: &Spot) -> bool {
             }
             Verdict::Wait(_) => {}
         }
+        let again = async {
+            match &ticket {
+                Some(ticket) => swaps.until(ticket, &REBUILT, None).await,
+                None => std::future::pending().await,
+            }
+        };
         let closed = tokio::select! {
             x = rx.recv() => matches!(x, Err(RecvError::Closed)),
             () = moved, if listed => false,
+            () = again => false,
         };
         if closed {
             return false;

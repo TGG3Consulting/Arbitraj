@@ -263,6 +263,14 @@ impl No {
     }
 }
 
+impl No {
+    /// Курса нет: появится сам или без человека не будет — то же, что решила задача K (cash_rate_job.rs). Ошибок нет.
+    pub(super) fn rate(core: &Core, no: &super::cash_unit::NoRate) -> No {
+        let lack = if core.inner.cash_rates.needs_person(no) { Lack::Closed } else { Lack::Soon };
+        No { why: no.to_string(), lack }
+    }
+}
+
 impl From<String> for No {
     fn from(why: String) -> Self {
         No { why, lack: Lack::Closed }
@@ -326,7 +334,7 @@ fn one(core: &Core, dir: &Direction, m: &Money, unit: &Unit, cur: &str, (from_de
         Cash::Base
     };
     let row = |v: &VenueId, out: bool| -> Result<CoinNetworkInfo, No> {
-        unit.rates.ratio(v, cur).map_err(|no| No::soon(no.to_string()))?;
+        unit.rates.ratio(v, cur).map_err(|no| No::rate(core, &no))?;
         // Причина называет биржу: у биржа ↔ биржа иначе не понять, какая из двух отказала.
         let named = |e: String| if e.contains(&v.0) { e } else { format!("{}: {e}", v.0) };
         let i = super::net_ready::cash_row(core, v, &asset, out).map_err(named)?;

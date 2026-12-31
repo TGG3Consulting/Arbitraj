@@ -124,6 +124,13 @@ fn bear(d: &mut Deal, work: &Deal, had: usize, from: &VenueId, others: &[&Part],
     if let Some(p) = part {
         super::cash_return_parts::put(d, p.clone());
     }
+    // Решение 770: маршрут части нашли на копии (cash_return_deal.rs start_shares) — без него пришедшее не обменялось бы. K и основные валюты там не меняются; узнанное — тоже сюда.
+    if let Some(c) = &work.cash {
+        let spot = super::cash_return_parts::Spot::from(from);
+        let own = c.ways.iter().find(|x| x.at == spot.at && x.no == spot.no).map(|x| x.back.clone());
+        super::cash_return_way::keep(d, &spot, own);
+        super::deal_cash::learned(d, work);
+    }
     for (_, t) in work.timeline.iter().skip(had) {
         d.note(t.clone());
     }

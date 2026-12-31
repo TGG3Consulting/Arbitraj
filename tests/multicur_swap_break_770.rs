@@ -204,6 +204,26 @@ fn proof_starts_from_latest() {
     });
 }
 
+/// Окно подписи в настройке сменили после отправки: срок доказательства — по большему из записанного с ID и нынешнего. Отправка позже запуска — срок известен точно.
+#[test]
+fn proof_waits_for_the_larger_window() {
+    big(async {
+        for (window, saved) in [(200, 1_500), (1_500, 200)] {
+            let at = Utc::now() + TimeDelta::seconds(3);
+            let mut step = sent(at, Some("счёт-1"), None);
+            if let Swap::Sent { window_ms, .. } = &mut step {
+                *window_ms = Some(saved);
+            }
+            let (core, bank) = stopped(&format!("770-break-window-{window}"), step).await;
+            bank.st().proof = Some(OrderProof { window_ms: window, ..proof() });
+            restart(&core).await;
+            over(&core).await;
+            let first = bank.st().orders[0].0;
+            assert!(first >= at + TimeDelta::milliseconds(1_600), "{window} {saved}: {}", first - at);
+        }
+    });
+}
+
 /// Ордер на бирже есть: найден по своему ID, дальше — по номеру; второго нет.
 #[test]
 fn restart_after_send_adopts_result() {

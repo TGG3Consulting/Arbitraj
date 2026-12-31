@@ -35,7 +35,8 @@ pub(crate) fn reduced_buy(expected: Decimal, paid: Decimal) -> Option<oneshot::R
     Some(receive)
 }
 
-async fn reprice(
+/// Прибыль плана, если покупка принесёт `expected` за `paid`, и срок, до которого она верна. None — не посчитать. Открыта для теста решения 770. Ошибок нет.
+pub async fn reprice(
     core: &Core,
     plan: &Calc,
     frozen: Option<Frozen>,

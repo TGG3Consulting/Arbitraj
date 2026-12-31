@@ -110,6 +110,8 @@ struct Shelf {
     slope: Mutex<Decimal>,
     /// То же у пар обмена бирж: продаём дешевле, покупаем дороже.
     bend: Mutex<Decimal>,
+    /// На этот объём (до копеек) кошелёк обмен не считает.
+    mute: Mutex<Option<Decimal>>,
     /// Объёмы обмена на кошельке, о которых спросили.
     sized: Mutex<Vec<Decimal>>,
     /// После первого ответа окончательному расчёту цена этой пары станет такой.
@@ -197,6 +199,9 @@ impl Shop {
         }
         let price = if self.dex && !coin {
             self.shelf.sized.lock().unwrap().push(qty);
+            if self.shelf.mute.lock().unwrap().is_some_and(|x| x == qty.round_dp(2)) {
+                return Err(GatewayError::new(ErrorCode::NoRoute, Some(self.id()), "стенд: ответа нет"));
+            }
             price - *self.shelf.slope.lock().unwrap() * qty
         } else if !self.dex && !coin {
             let bend = *self.shelf.bend.lock().unwrap() * qty;
@@ -460,6 +465,11 @@ impl Desk {
     /// Цена обмена на кошельке падает на `step` за каждую единицу объёма.
     pub fn slope(&self, step: &str) {
         *self.shelf.slope.lock().unwrap() = d(step);
+    }
+
+    /// На объём `qty` (до копеек) кошелёк обмен не считает.
+    pub fn mute(&self, qty: Decimal) {
+        *self.shelf.mute.lock().unwrap() = Some(qty.round_dp(2));
     }
 
     /// Цена пар обмена бирж хуже на `step` за каждую единицу объёма.

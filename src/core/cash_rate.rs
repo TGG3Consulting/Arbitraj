@@ -58,6 +58,8 @@ pub struct CashRates {
     marked: Mutex<HashSet<VenueId>>,
     /// Основные валюты площадок для расчётов (unit).
     names: ArcSwap<Names>,
+    /// Насколько цена обмена валюты на кошельке хуже с каждой единицей объёма: (площадка DEX, отдаваемая валюта).
+    slopes: Mutex<HashMap<(VenueId, String), Decimal>>,
 }
 
 /// Основные валюты площадок. Собираются заново, когда менялась настройка или набор площадок.
@@ -82,6 +84,16 @@ pub(super) struct Wake {
 }
 
 impl CashRates {
+    /// Наклон цены обмена на кошельке, измеренный последним подбором докупки (cash_route_cost.rs on_wallet): получено за единицу = цена − наклон × объём. None — не измерен. Ошибок нет.
+    pub(super) fn slope(&self, at: &VenueId, give: &str) -> Option<Decimal> {
+        lk(&self.slopes).get(&(at.clone(), give.to_string())).copied()
+    }
+
+    /// Запоминает наклон. Ошибок нет.
+    pub(super) fn sloped(&self, at: &VenueId, give: &str, slope: Decimal) {
+        lk(&self.slopes).insert((at.clone(), give.to_string()), slope);
+    }
+
     /// Снимок курсов. Ошибок нет.
     pub fn all(&self) -> Arc<Table> {
         self.now.load_full()

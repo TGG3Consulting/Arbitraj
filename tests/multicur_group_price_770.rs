@@ -15,10 +15,12 @@ use arb::core::deal::{Deal, Step};
 use arb::core::deal_cash::{self, Goes};
 use arb::core::deal_group::DealGroup;
 use arb::core::dry::Mode;
+use arb::core::precheck::replan_sized;
+use arb::core::precheck_fast::{Path, Want};
 use arb::core::profit::{Verdict, decide};
 use arb::core::size::Fail;
 use arb::core::types::*;
-use arb::core::{coin_group, coin_ride, ledger};
+use arb::core::{coin_group, coin_ride, ledger, tip_reprice};
 use arb::settings::scope::Scope;
 use multicur_cases_common::{BSC, Desk, X, big, cost, d};
 use route::{routes, told};
@@ -264,5 +266,82 @@ fn wallet_swap_after_the_group() {
         assert!((swap - lost).abs() < d("0.01"), "{swap} и {lost}");
         assert!(cost(&first, CostKind::Gas) > cost(&plan, CostKind::Gas), "газ обмена валюты заплатила первая");
         assert_eq!((cost(&first, CostKind::UsdtReturn), cost(&plan, CostKind::UsdtReturn)), (d("0.2997"), d("0")), "0,30 USDC по K — у первой");
+    });
+}
+
+/// Потеря докупки на обмене `own` USDC на кошельке после денег группы `group`: цена `p` падает на 0,000001 за единицу.
+fn lost(p: &str, group: Decimal, own: Decimal) -> Decimal {
+    own * d("0.9990") - own * (d(p) - d("0.000001") * (d("2") * group + own))
+}
+
+/// Быстрый пересчёт предпроверки и повторная покупка (precheck.rs replan_sized) подбора не делают и строят новый расчёт: докупка всё равно платит цену после денег группы, а не среднюю.
+/// Новой котировки денег группы нет. Цена сдвинулась, группа изменилась — доля та же, по нынешней цене и нынешним деньгам.
+#[test]
+fn fast_recalc_pays_the_price_after_the_group() {
+    big(async {
+        let (t, way) = wallet("gp-fast").await;
+        let first = planned(&t, &way).await;
+        let k = d("0.9990");
+        let mut x = riding(&t, &first).await;
+        let plan = planned(&t, &way).await;
+        assert!(plan.cash.as_ref().unwrap().route.as_ref().unwrap().shared && !first.cash.as_ref().unwrap().route.as_ref().unwrap().shared);
+        t.sized();
+        for (price, had) in [("0.9988", first.proceeds), ("0.9980", first.proceeds), ("0.9988", d("600")), ("0.9980", d("1500"))] {
+            t.price("bsc_dex", "USDC", "USDT", price);
+            x.plan["proceeds"] = json!(had.to_string());
+            ledger::save(&t.core, &x).await;
+            let mut want = Want::new(plan.qty);
+            let Verdict::Accept(fast) = replan_sized(&t.core, &way, None, Some(&mut want)).await else { panic!("{want:?}") };
+            assert_eq!(want.path, Some(Path::Used));
+            let (group, own) = (had / k - d("0.30"), fast.sell_qty * fast.sell_avg / k * d("0.999"));
+            let (swap, need) = (cost(&fast, CostKind::SwapDex), lost(price, group, own));
+            assert!((swap - need).abs() < d("0.01"), "{price} {had}: {swap} и {need}");
+            assert_eq!(t.sized().len(), 1, "только наш обмен вместе с группой");
+            if price == "0.9988" && had == first.proceeds {
+                assert!((swap - cost(&plan, CostKind::SwapDex)).abs() < d("0.00001"), "как у кандидата");
+            }
+        }
+    });
+}
+
+/// Котировка денег группы не вышла: второй раз её не просят, наклон неизвестен. Обмен не дешевле настоящего, а лишнее — не больше постоянной части разницы с курсом на долю группы.
+#[test]
+fn silent_group_quote_is_asked_once() {
+    big(async {
+        let (t, way) = wallet("gp-silent").await;
+        let first = planned(&t, &way).await;
+        riding(&t, &first).await;
+        let k = d("0.9990");
+        let group = first.proceeds / k - d("0.30");
+        t.mute(group);
+        t.sized();
+        let plan = planned(&t, &way).await;
+        assert_eq!(t.sized().iter().filter(|q| q.round_dp(2) == group.round_dp(2)).count(), 1);
+        let own = plan.sell_qty * plan.sell_avg / k * d("0.999");
+        let (swap, need) = (cost(&plan, CostKind::SwapDex), lost("0.9988", group, own));
+        // Курс 0,9990, цена первой единицы 0,9988: постоянная часть — 0,0002.
+        let extra = d("0.0002") * own * group / (group + own);
+        assert!(swap > need && swap < need + extra + d("0.01"), "{swap}: {need} и лишнее {extra}");
+    });
+}
+
+/// Переоценка чаевых после уменьшенной покупки узнаёт докупку по плану: фиксированной комиссии и газа обмена у неё нет, минимум вывода — на сумме группы.
+#[test]
+fn tip_reprice_knows_the_top_up() {
+    big(async {
+        let (t, way) = wallet("gp-tip").await;
+        let first = planned(&t, &way).await;
+        riding(&t, &first).await;
+        let plan = planned(&t, &way).await;
+        let mut alone = plan.clone();
+        alone.cash.as_mut().unwrap().route.as_mut().unwrap().shared = false;
+        let profit = async |p: &Calc, part: &str| tip_reprice::reprice(&t.core, p, None, None, p.qty * d(part), p.invested * d(part)).await.map(|x| x.0);
+        let (got, other) = (profit(&plan, "0.5").await.unwrap(), profit(&alone, "0.5").await.unwrap());
+        // Отдельная сделка: 0,30 USDC вывода и газ обмена 0,05, зато пулы — с начала.
+        let (group, own) = (first.proceeds / d("0.9990") - d("0.30"), plan.qty * d("0.5") * d("1.0150") * d("0.999"));
+        let need = d("0.2997") + d("0.05") + lost("0.9988", d("0"), own - d("0.30")) - lost("0.9988", group, own);
+        assert!((got - other - need).abs() < d("0.01"), "{got} − {other}, а не {need}");
+        assert_eq!(profit(&alone, "0.003").await, None, "одна — меньше минимума вывода");
+        assert!(profit(&plan, "0.003").await.is_some());
     });
 }

@@ -2,6 +2,7 @@
 //! same in-memory CEX book, including other group sales ahead of this order.
 use super::{
     ask::View,
+    cash_route_cost::{Amount, Wallet},
     convert::Rates,
     costs_source::Source,
     dirctx::DirCtx,
@@ -35,6 +36,10 @@ pub(super) fn competition(core: &Core, d: &Direction) -> Option<(Decimal, Option
 /// A group can have been created by this order after its initial precheck.
 /// Only continue a shared return when the accepted plan actually used it.
 pub(super) fn shared_return(core: &Core, cx: &DirCtx, calc: &super::costs::Calc, plan: &PlanCosts) -> bool {
+    // Решение 770: у плана с маршрутом это записано в нём самом.
+    if let Some(route) = calc.cash.as_ref().and_then(|c| c.route.as_ref()) {
+        return route.shared;
+    }
     let Some(info) = &cx.usdt_b else {
         return false;
     };
@@ -112,7 +117,12 @@ impl Source for Exit<'_> {
     async fn ret(&self, cx: &DirCtx, amount: Decimal) -> Result<Vec<Cost>, Fail> {
         // Решение 770: возврат по маршруту плана (frozen.rs), с обменами валют.
         if let Some(routes) = &cx.cash {
-            return Box::pin(super::cash_route_cost::ret(self.core, cx, routes, amount, self.shared_return)).await;
+            if !self.shared_return {
+                return Box::pin(super::cash_route_cost::ret(self.core, cx, routes, amount, false)).await;
+            }
+            // Докупка: о деньгах группы отдельно не спрашиваем — как в окончательном расчёте.
+            let (wallet, amount) = (Wallet::last(), Amount { sum: amount, worst: Decimal::ONE });
+            return Box::pin(super::cash_route_cost::priced(self.core, cx, &routes.all, &wallet, amount, true)).await.map(|(_, costs)| costs);
         }
         if self.shared_return {
             return super::costs_withdraw::top_up_return(&self.core.inner.deps, cx, amount);

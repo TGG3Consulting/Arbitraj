@@ -446,3 +446,45 @@ fn group_of_previous_build_returns_as_before() {
         assert_eq!(return_line(&b), None, "возврат ничего не стоил");
     });
 }
+
+/// Две группы одного направления — по одной на пару. Последняя сделка одной уводит только свою выручку: другая ждёт своих.
+#[test]
+fn two_groups_return_apart() {
+    big(async {
+        let (core, mexc, _, tills) = both("770-g-pairs").await;
+        mexc.put("USDT", "60");
+        mexc.put("USDC", "40");
+        coin_group::join(&core, G);
+        coin_group::join(&core, "b1");
+        close(&core, "a1", ("USDT", "60"), |_| {}).await;
+        close(&core, "b1", ("USDC", "40"), |x| x.group = Some(Box::new(DealGroup::new("b1")))).await;
+        go(&core);
+        until("вернулась", &core, || back(&core, "a1")).await;
+        assert_eq!((sent(&tills), part(&core, "b1").is_none(), held(&core, &v("mexc"), None, "USDC").amount), (vec![row("a1u", "USDT", "60")], true, d("40")));
+        coin_group::dropped(&core, &CoinKey::of(&selling(G).direction.asset), "b1");
+        until("вернулась", &core, || back(&core, "b1")).await;
+        assert_eq!(sent(&tills), [row("a1u", "USDT", "60"), row("b1u", "USDC", "40")]);
+        for id in ["a1", "b1"] {
+            assert!(of(&core, id).group.unwrap().sum.is_none(), "{id}: в возврате одна сделка");
+        }
+    });
+}
+
+/// Группа распалась после покупки, и сумма осталась меньше минимума ордера обмена: деньги целы, лежат на бирже и держатся за сделкой, причина названа. 
+#[test]
+fn rest_of_a_broken_group_waits_with_a_reason() {
+    big(async {
+        let (core, mexc, _, tills) = both("770-g-broken").await;
+        mexc.put("USDC", "2");
+        coin_group::join(&core, G);
+        let main = arb::core::registry_chains::usdt_of(&core, Some(&ETHEREUM.chain())).unwrap();
+        close(&core, "a1", ("USDC", "2"), |x| swapped(x, main)).await;
+        go(&core);
+        let state = || format!("{:?}", part(&core, "a1"));
+        until("причина", &core, || state().contains("2 USDC меньше минимума ордера")).await;
+        let x = of(&core, "a1");
+        assert!(matches!(x.usdt_return, Some(UsdtReturn::Converting { .. })), "{}", state());
+        assert_eq!((tills.sent(), held(&core, &v("mexc"), None, "USDC").amount), (vec![], d("2")));
+        assert!(x.timeline.iter().any(|(_, t)| t.contains("меньше минимума ордера")), "{:?}", x.timeline);
+    });
+}

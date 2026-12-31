@@ -34,8 +34,8 @@ struct Final<'a> {
     wallet: Wallet,
     /// Худшая цена продажи и её доля от средней.
     worst: OnceLock<(OwnPx, Decimal)>,
-    /// Номер маршрута, чья цена вошла в расчёт.
-    route: OnceLock<usize>,
+    /// Номер маршрута, чья цена вошла в расчёт, и докупка ли это: едет ли она вместе с группой.
+    route: OnceLock<(usize, bool)>,
 }
 
 /// Что делает: окончательный расчёт на объём с маршрутом в плане. Принимает: ядро, контекст, его маршруты, объём, замер глубины. Ошибки: как у costs.rs evaluate.
@@ -58,12 +58,11 @@ pub(super) async fn evaluate(core: &Core, cx: &DirCtx, routes: &Routes, qty: Dec
 /// Окончательный расчёт по маршрутам одной валюты продажи; `sale` — направление вопроса о ней, если она не основная. Ошибки: как у evaluate.
 async fn one(core: &Core, cx: &DirCtx, routes: &[Route], sale: Option<Direction>, qty: Decimal, capture: Option<&mut Observation>) -> Result<Calc, Fail> {
     let live = Live { core, src: None };
-    let wallet = Wallet::last(cx.cash.as_ref().map(|c| &c.wallet)).await;
-    let src = Final { live, cx, routes, sale, wallet, worst: OnceLock::new(), route: OnceLock::new() };
+    let src = Final { live, cx, routes, sale, wallet: Wallet::last(), worst: OnceLock::new(), route: OnceLock::new() };
     let work = super::costs::evaluate_observed(cx, qty, &src, None, capture);
     let mut plan = super::cash_route_sale::homed(crate::gateway::quote_stage::final_scope(work).await?);
-    if let (Some(i), Some((worst, _))) = (src.route.get(), src.worst.get()) {
-        super::cash_route::attach(cx, &mut plan, routes[*i].clone(), *worst);
+    if let (Some((i, shared)), Some((worst, _))) = (src.route.get(), src.worst.get()) {
+        super::cash_route::attach(cx, &mut plan, Route { shared: *shared, ..routes[*i].clone() }, *worst);
     }
     Ok(plan)
 }
@@ -107,7 +106,8 @@ impl Source for Final<'_> {
         let worst = self.worst.get().map_or(Decimal::ONE, |(_, share)| *share);
         let shared = self.live.shared(&cx.dir);
         let (i, costs) = Box::pin(cost::priced(self.live.core, cx, self.routes, &self.wallet, Amount { sum: amount, worst }, shared)).await?;
-        let _ = self.route.set(i);
+        let joined = shared && self.wallet.joins(self.live.core, cx, &self.routes[i]);
+        let _ = self.route.set((i, joined));
         Ok(costs)
     }
 

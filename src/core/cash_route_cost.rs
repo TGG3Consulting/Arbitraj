@@ -49,10 +49,12 @@ pub(super) struct Wallet {
     compare: bool,
     /// Докупка: что вернётся раньше неё (coin_group.rs coming) — одно на весь расчёт.
     group: OnceLock<Vec<(Option<Back>, Decimal)>>,
-    /// Котировки обмена на кошельке только для денег группы: валюта → ответ. Спрашивает их один подбор объёма, рядом с котировкой на весь объём.
-    before: tokio::sync::Mutex<HashMap<String, Quote>>,
-    /// Окончательный расчёт и сравнение валют рядом с ним: котировка денег группы — только из подбора, новой они не просят.
+    /// Котировки обмена на кошельке только для денег группы: валюта → ответ, None — не ответили. Спрашивает их один подбор объёма, рядом с котировкой на весь объём.
+    before: tokio::sync::Mutex<HashMap<String, Option<Quote>>>,
+    /// Окончательный расчёт и сравнение валют рядом с ним: о деньгах группы отдельно не спрашивают, их долю даёт наклон цены из подбора (Purse::after).
     last: bool,
+    /// Считать ли возврат докупки своим (решение 738): настройка читается один раз на расчёт.
+    own: OnceLock<bool>,
 }
 
 impl Wallet {
@@ -61,18 +63,19 @@ impl Wallet {
         Wallet { wide: true, ..Default::default() }
     }
 
-    /// Память окончательного расчёта: обмен всей суммы он спросит сам, а деньги группы отдельно — нет. `had` — память подбора. Ошибок нет.
-    pub async fn last(had: Option<&Wallet>) -> Wallet {
-        let before = match had {
-            Some(w) => w.before.lock().await.clone(),
-            None => HashMap::new(),
-        };
-        Wallet { before: tokio::sync::Mutex::new(before), last: true, ..Default::default() }
+    /// Память окончательного расчёта: обмен всей суммы он спросит сам, а деньги группы отдельно — нет. Ошибок нет.
+    pub fn last() -> Wallet {
+        Wallet { last: true, ..Default::default() }
     }
 
     /// Память сравнения валют продажи (cash_route_sale.rs). Ошибок нет.
     pub fn compare() -> Wallet {
         Wallet { compare: true, last: true, ..Default::default() }
+    }
+
+    /// Поедут ли деньги докупки вместе с группой по маршруту `r`. Ошибок нет.
+    pub fn joins(&self, core: &Core, cx: &DirCtx, r: &Route) -> bool {
+        self.ahead(core, cx.into(), r).is_some()
     }
 
     /// Сколько выручки группы (в валюте сети) уйдёт этим же маршрутом. None — такой нет: возврат у сделки свой. Ошибок нет.
@@ -230,7 +233,7 @@ async fn one(core: &Core, cx: Terms<'_>, r: &Route, wallet: &Wallet, amount: Amo
     // Общий возврат — только с теми, кто едет этим же маршрутом (coin_group.rs Way): остальные ничего за докупку не платят.
     let ahead = if shared { wallet.ahead(core, cx, r) } else { None };
     let shared = ahead.is_some();
-    let apart = shared && own_return(deps, from);
+    let apart = shared && *wallet.own.get_or_init(|| own_return(deps, from));
     let mut p = Purse { core, t: cx, wallet, sum: amount.sum, low: amount.sum * amount.worst, ahead: ahead.unwrap_or_default(), apart, lines: vec![] };
     if r.out.is_none() {
         // С кошелька DEX — газ перевода, прежняя цена; у докупки его заплатила первая сделка группы.
@@ -427,31 +430,49 @@ impl Purse<'_> {
                     None => told(x, view.price_own(all).await).map(Some),
                 }
             };
-            // Не ответили — цена останется долей в общей.
-            let group = async { if alone { view.price_own(off).await.ok() } else { None } };
+            let group = async { if alone { Some(view.price_own(off).await.ok()) } else { None } };
             let (whole, group) = tokio::join!(whole, group);
-            whole?.into_iter().for_each(|q| drop(seen.insert(asset.ticker.clone(), q)));
+            let whole = whole?;
+            // Обе — одного снимка пулов: по ним виден наклон цены, он нужен расчётам без второй котировки.
+            if let (Some(q), Some(Some(first))) = (&whole, &group)
+                && let Some(slope) = (first.avg_price - q.avg_price).checked_div(q.qty - first.qty)
+            {
+                self.core.inner.cash_rates.sloped(&x.at, &x.give, slope.max(Decimal::ZERO));
+            }
+            whole.into_iter().for_each(|q| drop(seen.insert(asset.ticker.clone(), q)));
+            // Не ответили — тоже ответ: второй раз не спрашиваем.
             group.into_iter().for_each(|q| drop(before.insert(asset.ticker.clone(), q)));
         }
         let q = &seen[&asset.ticker];
         deep(x, q, all)?;
-        // Денег группы нет — вся цена наша. Есть, а их котировки нет (окончательный расчёт без подбора) — наша доля в общей цене.
-        let first = before.get(&asset.ticker).filter(|a| off > Decimal::ZERO && a.qty < q.qty);
-        let Some(first) = first else {
-            let more: Vec<Cost> = q.costs.iter().filter(|c| !c.in_price && off.is_zero()).cloned().collect();
-            let got = (self.sum * q.avg_price, off * q.avg_price);
+        if off.is_zero() {
+            let (got, more) = (self.sum * q.avg_price, q.costs.iter().filter(|c| !c.in_price).cloned().collect::<Vec<_>>());
             drop((seen, before));
             more.into_iter().for_each(|c| self.paid(c));
-            return Ok(got);
+            return Ok((got, Decimal::ZERO));
+        }
+        let ours = match before.get(&asset.ticker).and_then(Option::as_ref).filter(|a| a.qty < q.qty && a.fillable_qty >= a.qty) {
+            // Наша цена — та, что останется после денег группы.
+            Some(first) => marginal(q, first, q.qty - first.qty, first.qty).avg_price,
+            None => self.after(x, q.avg_price, off, all)?,
         };
-        // Наша цена — та, что останется после денег группы; газ обмена у группы один, его заплатила первая сделка.
-        let ours = marginal(q, first, q.qty - first.qty, first.qty).avg_price;
-        let paid = |c: &Cost| first.costs.iter().filter(|x| x.kind == c.kind && x.asset == c.asset && !x.in_price).map(|x| x.amount).sum::<Decimal>();
-        let more: Vec<Cost> = q.costs.iter().filter(|c| !c.in_price).map(|c| Cost { amount: c.amount - paid(c), ..c.clone() }).filter(|c| c.amount > Decimal::ZERO).collect();
-        let got = (self.sum * ours, off * first.avg_price);
-        drop((seen, before));
-        more.into_iter().for_each(|c| self.paid(c));
-        Ok(got)
+        // Газ обмена у группы один, его заплатила первая сделка.
+        let got = self.sum * ours;
+        Ok((got, (all * q.avg_price - got).max(Decimal::ZERO)))
+    }
+
+    /// Наша цена обмена на кошельке после денег группы `off`, когда отдельной котировки на них нет: `avg` — средняя на весь объём `all`. Цена падает с объёмом ровно — тогда на
+    /// отрезке после `off` она ниже средней на наклон × `off`. Наклон измерил подбор; сдвинулась вся цена или изменились деньги группы — он тот же. Не измерен — вся
+    /// разница средней с курсами валют считается падением от объёма: постоянная её часть (комиссия пула) ложится на нас лишней долей `off / all`. Ошибки: Stop — нет K.
+    fn after(&self, x: &Swap, avg: Decimal, off: Decimal, all: Decimal) -> Result<Decimal, Fail> {
+        let down = match self.core.inner.cash_rates.slope(&x.at, &x.give) {
+            Some(slope) => slope * off,
+            None => {
+                let even = self.k(&x.at, &x.give)?.checked_div(self.k(&x.at, &x.take)?).unwrap_or(avg);
+                ((even - avg).max(Decimal::ZERO) * off).checked_div(all).unwrap_or_default()
+            }
+        };
+        Ok((avg - down).max(Decimal::ZERO))
     }
 
     /// Обмен парой биржи по снимку её стакана. Возвращает: получено нетто, остаток отдаваемой валюты, сколько получит группа до нас. Ошибки: как у ret.

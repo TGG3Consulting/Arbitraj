@@ -51,6 +51,9 @@ pub struct DealGroup {
     /// (deal_return_cost.rs shift). None — столько же или валюта одна.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub booked: Option<Decimal>,
+    /// Решение 770: группа вернулась несколькими выводами (coin_group_flush.rs flush): итог у этой сделки — только её вывода, не всей группы.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub split: bool,
     /// Решение 770: дошедшие куски частей, кроме первой: счёт у каждой свой (cash_return_pieces.rs of). У первой — `pieces`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub other_pieces: Vec<PartPieces>,
@@ -148,7 +151,7 @@ impl DealGroup {
             }
             return out;
         }
-        if self.id != deal_id || self.sum.is_some() || self.wait.is_some() {
+        if self.id != deal_id || self.sum.is_some() || self.wait.is_some() || self.split {
             out.push(("Группа", format!("докупка, группа {}", self.id)));
         }
         if let Some(x) = &self.shared_in {
@@ -162,7 +165,7 @@ impl DealGroup {
         if let Some(s) = &self.sum {
             let total = s.others + result.unwrap_or_default();
             out.push((
-                "Итог группы",
+                if self.split { "Итог этих сделок" } else { "Итог группы" },
                 format!(
                     "{} сделок, {} USDT (один общий возврат {} — в этой сделке)",
                     s.deals.len() + 1,

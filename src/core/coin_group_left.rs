@@ -112,6 +112,13 @@ pub(super) fn recorded(core: &Core, deal: &Deal) -> bool {
         .is_some_and(|d| d.group.as_ref().is_some_and(|g| g.left))
 }
 
+/// Валюта, в которой ждёт выручка сделки группы: подписанная, а без подписи — основная валюта площадки из снимка сделки. Снимка нет — «USDT», как раньше. Ошибок нет.
+pub(super) fn waits_in(d: &Deal) -> String {
+    let signed = d.group.as_ref().and_then(|g| g.cur.as_deref());
+    let main = || d.cash.as_ref()?.name(&d.direction.sell_on, &crate::core::types::Cash::Base).ok();
+    signed.or_else(main).unwrap_or("USDT").to_string()
+}
+
 /// Выручка закрытой сделки группы докупки, которой после перезапуска нет ни в чьём возврате, — «не вернулись» со страховкой,
 /// решает человек; сам бот ничего не переводит:
 /// - ждала общего возврата (wait, только в памяти) — перезапуск его потерял (решение 394);
@@ -127,15 +134,15 @@ pub(super) fn unsent(
     d: &Deal,
     shared: &HashMap<String, String>,
     known: &HashSet<String>,
-    started: &HashSet<(String, Option<String>)>,
+    started: &HashSet<(String, String)>,
 ) -> Option<(VenueId, Decimal, String, bool)> {
     let g = d.group.as_ref()?;
     if let Some((from, amount)) = g.wait.clone() {
-        let began = started.contains(&(g.id.clone(), g.cur.clone()));
+        let began = started.contains(&(g.id.clone(), waits_in(d)));
         let why = if began {
             format!("перезапуск: общий возврат группы начинался, но в базу не записался — {CHECK} (решение 587)")
         } else {
-            format!("перезапуск: общий возврат {} группы докупки не состоялся (решение 394)", g.cur.as_deref().unwrap_or("USDT"))
+            format!("перезапуск: общий возврат {} группы докупки не состоялся (решение 394)", waits_in(d))
         };
         return Some((from, amount, why, began));
     }

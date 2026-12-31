@@ -107,13 +107,13 @@ fn share(d: &mut Deal, bearer: &str, cur: &str) {
 
 /// Носитель общего возврата: группа, часть «идёт» (или «не вернулись») и новые строки рабочей копии — в запись учёта.
 /// Принимает: запись учёта (под замком), рабочую копию, сколько строк было у неё в начале, площадку части, остальных, был
-/// ли общий возврат раньше; booked — выручка остальных по их K (решение 770). Ошибок нет.
-fn bear(d: &mut Deal, work: &Deal, had: usize, from: &VenueId, (others, booked): (&[&Part], Option<Decimal>), was: bool) {
+/// ли общий возврат раньше и один ли вывод у группы (split); booked — выручка остальных по их K (решение 770). Ошибок нет.
+fn bear(d: &mut Deal, work: &Deal, had: usize, from: &VenueId, (others, booked): (&[&Part], Option<Decimal>), (was, split): (bool, bool)) {
     let part = super::cash_return_parts::part(work, &super::cash_return_parts::Spot::from(from));
     if let Some(x) = d.group.as_mut() {
         x.wait = None;
         x.shared_in = None;
-        x.left = was;
+        (x.left, x.split) = (was, split);
         if !others.is_empty() {
             x.sum = Some(GroupSum {
                 deals: others.iter().map(|p| p.deal.clone()).collect(),
@@ -156,17 +156,18 @@ fn booked(core: &Core, lead: &Deal, others: &[&Part]) -> Option<Decimal> {
 /// Что делает: общий возврат группы. Решение 770: разные валюты и разные маршруты одной суммой не вернуть — на каждый путь (coin_group.rs Way) свой возврат: свой носитель,
 /// вывод, комиссия и куски. Без списка валют путь один. Принимает: ядро, группу, части, был ли flush раньше. Ошибок нет.
 pub(super) async fn flush(core: &Core, g: &str, parts: Vec<Part>, was: bool) {
+    let split = parts.iter().any(|p| p.way != parts[0].way);
     let mut left = parts;
     while let Some(way) = left.first().map(|p| p.way.clone()) {
         let (mine, rest): (Vec<Part>, Vec<Part>) = left.into_iter().partition(|p| p.way == way);
         left = rest;
-        Box::pin(one(core, g, mine, was)).await;
+        Box::pin(one(core, g, mine, (was, split))).await;
     }
 }
 
 /// Что делает: общий возврат частей одного пути одним перегоном (порядок — в шапке). Принимает: ядро, группу, части, был ли flush
-/// раньше (тогда это сделка, закрывшаяся после общего возврата, — «была частью группы», свой возврат). Ошибок нет.
-async fn one(core: &Core, g: &str, parts: Vec<Part>, was: bool) {
+/// раньше (тогда это сделка, закрывшаяся после общего возврата, — «была частью группы», свой возврат) и несколько ли выводов у группы. Ошибок нет.
+async fn one(core: &Core, g: &str, parts: Vec<Part>, (was, split): (bool, bool)) {
     let Some(bearer) = super::deal_closed_group::bearer(g, &parts).cloned() else { return };
     let others: Vec<&Part> = parts.iter().filter(|p| p.deal != bearer.deal).collect();
     let total: Decimal = parts.iter().map(|p| p.amount).sum();
@@ -224,7 +225,7 @@ async fn one(core: &Core, g: &str, parts: Vec<Part>, was: bool) {
     let (lead, notice, total_msg) = {
         let mut deals = lk(&core.inner.deals);
         let Some(d) = deals.get_mut(&bearer.deal) else { return };
-        bear(d, &lead, had, &bearer.from, (&others, booked), was);
+        bear(d, &lead, had, &bearer.from, (&others, booked), (was, split));
         // Перегон не начат (страховка «не вернулись») — отложенные уведомления носителя уходят сразу.
         let (notice, total_msg) = if jobs.is_empty() {
             (super::deal_closed::take_ready(d), super::group_notice::take(d))

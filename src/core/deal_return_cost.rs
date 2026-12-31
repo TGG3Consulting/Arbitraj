@@ -196,10 +196,26 @@ fn pieces(d: &Deal) -> Decimal {
 /// Решение 770: выручка остальных сделок общего возврата записана по их K, а затраты возврата посчитаны по K этой сделки: разница — в затраты, один раз, когда возврат
 /// закончен и его затраты известны. Считается заново при каждом вызове: повтор, куски и перезапуск её не удваивают. Ошибок нет.
 fn shift(d: &Deal) -> Decimal {
-    let Some((sum, booked)) = d.group.as_ref().and_then(|g| g.sum.as_ref().zip(g.booked)) else { return Decimal::ZERO };
+    shifted(d).map_or(Decimal::ZERO, |(booked, mine)| booked - mine)
+}
+
+/// Выручка остальных сделок общего возврата: сколько записано по их K и сколько выходит по K этой. Площадка — та, где группа продаёт: первой у сделки бывает и часть на площадке
+/// покупки, а K у бирж разные. None — поправки нет или возврат не закончен. Ошибок нет.
+fn shifted(d: &Deal) -> Option<(Decimal, Decimal)> {
+    let (sum, booked) = d.group.as_ref().and_then(|g| g.sum.as_ref().zip(g.booked))?;
     let all = super::cash_return_parts::all(d);
-    let Some(from) = all.first().map(|p| p.venue()).filter(|_| all.iter().all(|p| p.finished() && value(d, p).is_some())) else { return Decimal::ZERO };
-    super::deal_cash::value_in(d, from, sum.cur.as_deref(), sum.usdt).map_or(Decimal::ZERO, |mine| booked - mine)
+    let over = !all.is_empty() && all.iter().all(|p| p.finished() && value(d, p).is_some());
+    let mine = super::deal_cash::value_in(d, &d.direction.sell_on, sum.cur.as_deref(), sum.usdt).ok().filter(|_| over)?;
+    Some((booked, mine))
+}
+
+/// Из чего сложились затраты возврата сделки со снимком валют, кроме самого вывода: (обмены валют, пересчёт выручки других сделок группы). Для текста. Ошибок нет.
+pub(super) fn named(d: &Deal) -> (Decimal, Decimal) {
+    let Some(cash) = d.cash.as_ref() else { return Default::default() };
+    let value = |x: &SwapDone| Some(cash.to_unit(&x.at, &x.give, x.given).ok()? - cash.to_unit(&x.at, &x.take, x.got).ok()? + x.fee);
+    let steps = cash.steps.iter().filter_map(|x| x.swap.as_ref());
+    let done = super::cash_return_parts::all(d).into_iter().flat_map(|p| if let UsdtReturn::Done { swaps, .. } = p { swaps.as_slice() } else { &[] });
+    (steps.chain(done).filter_map(value).sum(), shift(d))
 }
 
 /// Что делает: возврат ещё идёт — есть часть «идёт» или «ждёт повтора»; решение 770: и пока выручка меняется на другую валюту. Принимает: сделку. Ошибок нет.
@@ -238,7 +254,22 @@ pub fn apply(d: &mut Deal) -> Decimal {
         *r -= delta;
     }
     d.return_cost_usd = Some(k);
+    told(d);
     delta
+}
+
+/// Поправка на K других сделок группы вошла в итог — строка о ней в хронологию, одна. Ошибок нет.
+fn told(d: &mut Deal) {
+    const HEAD: &str = "Общий возврат группы: выручка сделок ";
+    let Some((booked, mine)) = shifted(d).filter(|(booked, mine)| booked != mine) else { return };
+    let (Some(sum), Some(cash)) = (d.group.as_ref().and_then(|g| g.sum.as_ref()), d.cash.as_ref()) else { return };
+    if d.timeline.iter().any(|(_, t)| t.starts_with(HEAD)) {
+        return;
+    }
+    let show = |x: Decimal| crate::notify::human::amount(x, &cash.unit);
+    let how = if booked > mine { "в затраты этой сделки" } else { "в плюс этой сделке" };
+    let text = format!("{HEAD}{} записана по их курсам на {}, по курсу этой сделки она — {}: разница {} — {how}", sum.deals.join(", "), show(booked), show(mine), show((booked - mine).abs()));
+    d.note(text);
 }
 
 /// Что делает: после роста затрат возврата закрытой сделки — итог дня (daily::settle с −delta: сделка уже закрыта,

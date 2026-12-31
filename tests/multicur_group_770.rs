@@ -21,7 +21,8 @@ use arb::core::cash_return_state::UsdtReturn;
 use arb::core::coin_key::CoinKey;
 use arb::core::deal::{Deal, Step};
 use arb::core::deal_cash::{Back, Goes, SwapPlan};
-use arb::core::deal_group::DealGroup;
+use arb::core::deal_group::{DealGroup, GroupSum};
+use arb::core::deal_text::return_line;
 use arb::core::types::*;
 use arb::core::{Core, coin_group, ledger, manual_cash};
 use arb::settings::scope::Scope;
@@ -60,6 +61,14 @@ async fn close(core: &Core, id: &str, (cur, sum): (&str, &str), change: impl FnO
     assert_eq!((g.wait, g.cur.as_deref()), (Some((v("mexc"), d(sum))), Some(cur).filter(|c| *c != "USDT")), "{id}: ждёт общего возврата");
 }
 
+/// План: выручка в USDC меняется на MEXC, домой едет USDT.
+fn swapped(x: &mut Deal, main: alloy_primitives::Address) {
+    let asset = Asset { ticker: "USDT".into(), chain: Some(ETHEREUM.chain()), contract: Some(main) };
+    let before = SwapPlan { at: v("mexc"), give: "USDC".into(), take: "USDT".into(), base: "USDC".into(), buy: false };
+    let cash = x.cash.as_mut().unwrap();
+    (cash.goes, cash.back) = (Some(Goes::Route), Some(Back { cur: "USDT".into(), asset, net: "ETH".into(), before: Some(before), after: None }));
+}
+
 /// Последней сделки группы нет — общий возврат уходит.
 fn go(core: &Core) {
     coin_group::dropped(core, &CoinKey::of(&selling(G).direction.asset), G);
@@ -90,9 +99,9 @@ fn limit(core: &Core, cur: &str, set: impl Fn(&mut CoinNetworkInfo)) {
     all.get_mut(&v("mexc")).map(Arc::make_mut).unwrap().iter_mut().filter(|i| i.asset.ticker == cur).for_each(set);
 }
 
-/// K валюты USDC на MEXC у этой сделки.
-fn rate(x: &mut Deal, k: &str) {
-    x.cash.as_mut().unwrap().k.iter_mut().filter(|r| r.venue == v("mexc") && r.cur == "USDC").for_each(|r| r.k = d(k));
+/// K валюты USDC на этой бирже у этой сделки.
+fn rate(x: &mut Deal, at: &str, k: &str) {
+    x.cash.as_mut().unwrap().k.iter_mut().filter(|r| r.venue == v(at) && r.cur == "USDC").for_each(|r| r.k = d(k));
 }
 
 /// Продано за USDT и за USDC: складывать нельзя — два вывода, у каждого свой носитель и свои сделки. Отложенные сообщения о закрытии ушли у всех, «Итог группы» — у носителей.
@@ -118,6 +127,11 @@ fn flush_refuses_mixed() {
         assert_eq!((c.usdt_return.is_none(), c.group.as_ref().unwrap().shared_in.as_deref()), (true, Some("b1")));
         assert!(c.timeline.iter().any(|(_, t)| t.starts_with("Возврат USDC: 0 — общий возврат группы в сделке b1")), "{:?}", c.timeline);
         until("сообщения", &core, || ["a1", "b1", "c1"].iter().all(|id| of(&core, id).closed_notice.is_none())).await;
+        // Выводов два — итог у носителя только своих сделок, и так и назван.
+        let lines = |x: &Deal| x.group.as_ref().unwrap().lines(&x.id, x.result_usd).into_iter().map(|(k, v)| format!("{k}: {v}")).collect::<Vec<_>>();
+        assert_eq!(lines(&a), ["Группа: докупка, группа a1"]);
+        // K(USDC) = 0,5: выручка 20 и 5, вложено по 1.
+        assert_eq!(lines(&b), ["Группа: докупка, группа a1", "Итог этих сделок: 2 сделок, 23 USDT (один общий возврат USDC — в этой сделке)"]);
     });
 }
 
@@ -129,13 +143,7 @@ fn other_route_returns_by_itself() {
         mexc.put("USDC", "140");
         coin_group::join(&core, G);
         let main = arb::core::registry_chains::usdt_of(&core, Some(&ETHEREUM.chain())).unwrap();
-        close(&core, "a1", ("USDC", "100"), |x| {
-            let asset = Asset { ticker: "USDT".into(), chain: Some(ETHEREUM.chain()), contract: Some(main) };
-            let before = SwapPlan { at: v("mexc"), give: "USDC".into(), take: "USDT".into(), base: "USDC".into(), buy: false };
-            let cash = x.cash.as_mut().unwrap();
-            (cash.goes, cash.back) = (Some(Goes::Route), Some(Back { cur: "USDT".into(), asset, net: "ETH".into(), before: Some(before), after: None }));
-        })
-        .await;
+        close(&core, "a1", ("USDC", "100"), |x| swapped(x, main)).await;
         close(&core, "b1", ("USDC", "40"), |_| {}).await;
         go(&core);
         until("вернулись", &core, || back(&core, "a1") && back(&core, "b1")).await;
@@ -166,7 +174,7 @@ fn group_result_with_moved_rate() {
             }
             coin_group::join(&core, G);
             close(&core, "a1", ("USDC", "100"), |_| {}).await;
-            close(&core, "b1", ("USDC", "100"), |x| rate(x, "0.6")).await;
+            close(&core, "b1", ("USDC", "100"), |x| rate(x, "mexc", "0.6")).await;
             go(&core);
             if how == "человеком" {
                 until("отказ", &core, || matches!(part(&core, "a1"), Some(UsdtReturn::NotReturned { .. }))).await;
@@ -183,7 +191,65 @@ fn group_result_with_moved_rate() {
             let (a, b) = (of(&core, "a1"), of(&core, "b1"));
             assert_eq!(a.group.as_ref().unwrap().booked, Some(d("60")), "{how}");
             assert_eq!((a.return_cost_usd, a.result_usd, b.result_usd), (Some(d("10")), Some(d("39")), Some(d("59"))), "{how}");
+            assert_eq!(return_line(&a).unwrap(), "−10.00 USDT (курсы других сделок группы −10.00 USDT) — в факте", "{how}");
+            let told: Vec<_> = a.timeline.iter().filter(|(_, t)| t.starts_with("Общий возврат группы: ")).map(|x| x.1.as_str()).collect();
+            assert_eq!(told, ["Общий возврат группы: выручка сделок b1 записана по их курсам на 60.00 USDT, по курсу этой сделки она — 50.00 USDT: разница 10.00 USDT — в затраты этой сделки"], "{how}");
         }
+    });
+}
+
+/// Наоборот: у носителя K выше. Вторая записана как 50, по его K она — 60: итог вырос на 10, и человек видит плюс.
+#[test]
+fn lower_rate_of_others_is_a_plus() {
+    big(async {
+        let (core, mexc, _, _) = both("770-g-plus").await;
+        mexc.put("USDC", "200");
+        coin_group::join(&core, G);
+        close(&core, "a1", ("USDC", "100"), |x| ["mexc", "bingx"].iter().for_each(|at| rate(x, at, "0.6"))).await;
+        close(&core, "b1", ("USDC", "100"), |_| {}).await;
+        go(&core);
+        until("вернулись", &core, || back(&core, "a1")).await;
+        let a = of(&core, "a1");
+        assert_eq!((a.return_cost_usd, a.result_usd), (Some(d("-10")), Some(d("69"))));
+        assert_eq!(return_line(&a).unwrap(), "+10.00 USDT (курсы других сделок группы +10.00 USDT) — в факте");
+        assert!(a.timeline.iter().any(|(_, t)| t.ends_with("разница 10.00 USDT — в плюс этой сделке")), "{:?}", a.timeline);
+    });
+}
+
+/// K у бирж разные, а первой у носителя стоит часть на бирже покупки: поправка берёт K биржи, где группа продаёт (0,5), а не первой части (0,52).
+#[test]
+fn moved_rate_is_of_the_exchange_of_the_sale() {
+    big(async {
+        let (core, _, _, _) = both("770-g-where").await;
+        let mut x = selling("a1");
+        arb::core::deal_cash::learn(&core, &mut x, &v("bingx"));
+        arb::core::deal_cash::learn(&core, &mut x, &v("mexc"));
+        rate(&mut x, "bingx", "0.52");
+        let done = |from: &str, cost: &str| UsdtReturn::Done {
+            amount: d("1"), credited: d("1"), from: v(from), to: v("bingx"), sent: None, fee_usd: None, cur: Some("USDC".into()), no: None, cost: Some(d(cost)), swaps: vec![], rest: None,
+        };
+        (x.usdt_return, x.usdt_return_parts) = (Some(done("bingx", "1")), vec![done("mexc", "2")]);
+        let g = x.group.as_mut().unwrap();
+        g.sum = Some(GroupSum { deals: vec!["b1".into()], usdt: d("100"), cur: Some("USDC".into()), ..GroupSum::default() });
+        g.booked = Some(d("60"));
+        assert_eq!(arb::core::deal_return_cost::known(&x), d("13"), "1 + 2 + (60 − 50)");
+    });
+}
+
+/// Обмен дороже нуля, вывод — комиссия: в строке возврата они названы отдельно.
+#[test]
+fn swap_has_its_own_word() {
+    big(async {
+        let (core, mexc, _, tills) = both("770-g-words").await;
+        mexc.put("USDC", "100");
+        tills.st().fee = d("1");
+        coin_group::join(&core, G);
+        let main = arb::core::registry_chains::usdt_of(&core, Some(&ETHEREUM.chain())).unwrap();
+        close(&core, "a1", ("USDC", "100"), |x| swapped(x, main)).await;
+        go(&core);
+        until("вернулись", &core, || back(&core, "a1")).await;
+        // K(USDC) = 0,5: отдано 50, получено 99,99; вывод стоил 1.
+        assert_eq!(return_line(&of(&core, "a1")).unwrap(), "+48.99 USDT (вывод: комиссия, газ и разница курсов бирж −1.00 USDT, обмен валют +49.99 USDT) — в факте");
     });
 }
 
@@ -292,6 +358,8 @@ fn restart_keeps_two_returns() {
         for (id, cur, sum) in [("a1", "USDT", "60"), ("b1", "USDC", "40"), ("c1", "USDC", "10")] {
             close(&core, id, (cur, sum), |_| {}).await;
         }
+        // Сообщение о закрытии c1 никого не ждёт, а после него сделка пишется ещё раз: пусть это будет до отказа базы.
+        until("сообщение c1", &core, || of(&core, "c1").closed_notice.is_none()).await;
         let sql = "CREATE TRIGGER stop_770 BEFORE INSERT ON core_state WHEN NEW.id = 'b1' BEGIN SELECT RAISE(ABORT, 'диск не пишет'); END;";
         core.inner.deps.db.ledger().write(move |c| c.execute_batch(sql)).await.unwrap();
         go(&core);
@@ -305,5 +373,33 @@ fn restart_keeps_two_returns() {
             assert!(why.contains("общий возврат USDC группы докупки не состоялся"), "{why}");
         }
         assert_eq!(sent(&tills), [row("a1u", "USDT", "60")]);
+    });
+}
+
+/// База, где общий возврат в USDT начинался, а носитель о нём не записан: «мог уйти» — у сделок в USDT, у сделки в USDC — нет. Основная валюта MEXC у неё в снимке — USDC, подписи
+/// нет, и причина называет USDC.
+#[test]
+fn started_return_is_known_by_its_currency() {
+    big(async {
+        let (core, mexc, bingx, tills) = both("770-g-started").await;
+        for (id, cur, shared) in [("a1", "USDT", false), ("b1", "USDT", true), ("c1", "USDC", false)] {
+            let mut x = selling(id);
+            arb::core::deal_cash::learn(&core, &mut x, &v("bingx"));
+            arb::core::deal_cash::learn(&core, &mut x, &v("mexc"));
+            let cash = x.cash.as_mut().unwrap();
+            cash.main.iter_mut().filter(|(at, _)| *at == v("mexc")).for_each(|(_, main)| *main = cur.into());
+            arb::core::proceeds_ledger::add(&core, &mut x, &v("mexc"), &Cash::Base, d("40")).await;
+            x.sells.push(fill("mexc", &x.direction.asset, Cash::Base, Side::Sell, "1", "40", &[]));
+            x.step = Step::Closed;
+            let g = x.group.as_mut().unwrap();
+            if shared { g.shared_in = Some("a1".into()) } else { g.wait = Some((v("mexc"), d("40"))) }
+            ledger::save(&core, &x).await;
+        }
+        let core = restart(core, [&mexc, &bingx], &tills).await;
+        for (id, maybe, text) in [("a1", true, "ушёл ли перевод"), ("b1", true, "ушёл ли перевод"), ("c1", false, "общий возврат USDC группы докупки не состоялся")] {
+            let Some(UsdtReturn::NotReturned { why, maybe_sent, .. }) = part(&core, id) else { panic!("{id}: {:?}", part(&core, id)) };
+            assert!(maybe_sent == Some(maybe) && why.contains(text), "{id}: {maybe_sent:?} {why}");
+        }
+        assert_eq!(tills.sent(), []);
     });
 }

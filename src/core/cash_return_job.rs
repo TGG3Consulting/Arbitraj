@@ -43,7 +43,7 @@ pub struct Job {
     pub(super) tag: String,
     /// Решение 533: сеть монеты сделки — сеть денег биржа ↔ биржа (cex_net.rs; старая база её не читает).
     pub(super) coin: Option<ChainId>,
-    /// Решение 770: валюта части — в ней она и едет. None — в записи не названа: основная валюта биржи, как раньше.
+    /// Решение 770: валюта, в которой часть едет сама (cash_return_drift.rs own). None — основной валютой биржи, как раньше.
     pub(super) cur: Option<String>,
 }
 
@@ -111,13 +111,7 @@ impl Job {
     pub fn start(self, core: &Core) {
         let c = core.clone();
         tokio::spawn(urgency::scope(Urgency::Trade, async move {
-            let mut guard = Guard {
-                core: c.clone(),
-                deal: self.deal.clone(),
-                amount: self.amount,
-                from: self.from.clone(),
-                done: false,
-            };
+            let mut guard = Guard::new(&c, &self.deal, self.amount, &self.from);
             // Решение 770: уходит только та валюта, в которой получена выручка.
             if Box::pin(self.held(&c)).await {
                 guard.done = true;
@@ -198,6 +192,13 @@ pub(super) struct Guard {
     pub(super) amount: Decimal,
     from: Spot,
     pub(super) done: bool,
+}
+
+impl Guard {
+    /// Страховка попытки. Принимает: ядро, сделку, сумму части, её место. Ошибок нет.
+    pub(super) fn new(core: &Core, deal: &str, amount: Decimal, from: &Spot) -> Self {
+        Self { core: core.clone(), deal: deal.to_string(), amount, from: from.clone(), done: false }
+    }
 }
 
 impl Drop for Guard {

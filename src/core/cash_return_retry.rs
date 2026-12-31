@@ -231,7 +231,7 @@ async fn run(core: &Core, deal: &str, spot: &Spot) {
         }
         match attempt(core, deal, amount, (spot, &to), &format!("u{n}")).await {
             Ok((sent, r)) => {
-                let cur = named(core, deal, spot);
+                let cur = named(core, deal, spot, &to);
                 let t = format!(
                     "{} вернулись на попытке {n} из {}: {sent} {} → {}, зачислено {}{}",
                     cur.as_deref().unwrap_or("USDT"),

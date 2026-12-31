@@ -42,8 +42,8 @@ use super::wake::{Event, Ticket};
 
 /// Почему ордера сейчас нет.
 pub(super) enum Stop {
-    /// Остаток меньше ордера, а часть уже обменяна: обмен закончен.
-    Finish,
+    /// Дальше менять нечего, а часть уже обменяна: обмен закончен; почему.
+    Finish(&'static str),
     /// Ждём: что записать, какое событие разбудит, не дольше какого срока.
     Wait(Box<Swap>, Vec<Event>, Option<Duration>),
 }
@@ -96,7 +96,7 @@ pub(super) async fn attempt(core: &Core, key: &Key, c: &Change, local: &mut Loca
     match stop {
         // Исход ордера может искать resolve.rs: ему нужна отметка до ордера.
         None => local.ticket = Some(ticket),
-        Some(Stop::Finish) => settle::finish(core, key, c, "остаток меньше ордера биржи и лежит на ней").await,
+        Some(Stop::Finish(why)) => settle::finish(core, key, c, why).await,
         Some(stop) => rest(core, key, &ticket, stop).await,
     }
 }
@@ -272,7 +272,7 @@ async fn order(core: &Core, key: &Key, c: &Change, local: &mut Local) -> Result<
         Ok(_) => {}
         Err(NoLot::Stop(stop)) => return Err(stop),
         Err(NoLot::Small(Small::Depth)) => return Err(thin()),
-        Err(NoLot::Small(Small::Money)) if !c.given.is_zero() => return Err(Stop::Finish),
+        Err(NoLot::Small(Small::Money)) if !c.given.is_zero() => return Err(Stop::Finish("остаток меньше ордера биржи и лежит на ней")),
         Err(NoLot::Small(Small::Money)) => {
             let why = format!("{} {} меньше минимума ордера", c.left().normalize(), c.give);
             return Err(wait(Swap::Refused { why, wait: WaitFor::Rules }, Event::Pairs, None));

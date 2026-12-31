@@ -75,7 +75,7 @@ pub async fn mark(core: &Core, relay: &str, from: &VenueId, qty: Decimal) {
     let Some(deal) = super::cash_return_hold::owner_of(core, relay) else {
         return;
     };
-    {
+    let listed = {
         let mut deals = lk(&core.inner.deals);
         let Some(d) = deals.get_mut(&deal) else {
             return;
@@ -99,6 +99,11 @@ pub async fn mark(core: &Core, relay: &str, from: &VenueId, qty: Decimal) {
             cur,
             no: spot.no,
         });
+        d.cash.is_some()
+    };
+    // Решение 770: у вывода есть номер биржи — такой же вывод другой части больше не ждёт.
+    if listed {
+        core.inner.cash_twins.moved();
     }
     persist(core, &deal).await;
 }

@@ -508,10 +508,10 @@ fn fund_book_resumes_the_part_of_its_currency() {
         let sent = Sent { asked: d("100"), client_id: "c1".into(), at: 0, from: "SPOT".into(), to: "FUND".into(), dest: Dest::WithdrawAcc };
         fund_book::set(&key, |_| Some(BookStep::Unknown { last: Box::new(BookStep::Moving { sent, prev: None }), why: "нет ответа".into() })).unwrap();
         let got = fund_book_cmd::command(&core, &ManualAction::FundCheck { key: key.id() }, "тест").await.unwrap().unwrap();
-        // Перегон не основной валюты ещё закрыт (П6.4): отказ говорит о USDC — нажата вторая часть, а не первая.
-        assert!(got.contains("выручка получена в USDC"), "{got}");
+        // Чем и сколько ушло в самом выводе — tests/multicur_return_way_770.rs money_on_the_withdraw_account_leaves_as_itself.
+        assert!(got.contains("перегон USDC mexc → bingx запущен (сумма части 100)"), "{got}");
         let now = core.inner.deals.lock().unwrap().get("770-book-part").cloned().unwrap();
-        assert!(all(&now).iter().all(|p| p.can_press(Button::Return)));
+        assert!(part(&now, &Spot::from(&v("mexc"))).unwrap().can_press(Button::Return), "первую часть, в USDT, не нажимали");
         fund_book::set(&key, |_| Some(BookStep::Done)).unwrap();
     });
 }

@@ -12,6 +12,7 @@
 //! Решение 227: продажи на нескольких площадках (живой случай JCT: часть на Bitget, остаток на DEX) — возврат по
 //! частям: с каждой площадки выручки ровно её выручка минус комиссия, каждая часть — своим перегоном (Job), состояние —
 //! по частям (cash_return_parts.rs; части считает cash_return_split.rs). Одна площадка продаж — как раньше.
+//! Решение 770: как едет часть — cash_return_way.rs: сразу или после обмена на месте (cash_swap).
 //! Решение 770: у сделки со снимком валют часть — площадка и валюта (cash_return_split.rs by_currency); одной суммой разные валюты не едут.
 //! Решение 394 (t179): у сделки группы докупки части — через coin_group::hold_parts (общий возврат группы).
 //! Кто вызывает: core/ledger.rs (finish); start_parts — ещё coin_group.rs.
@@ -38,13 +39,20 @@ pub use super::cash_return_job::Job;
 
 /// Нужен ли возврат этой закрытой сделке: per_trade или «Продать и перегнать». Ошибок нет: режим не задан — нет.
 pub fn wanted(core: &Core, deal: &Deal) -> bool {
+    if deal.return_usdt {
+        return true;
+    }
+    // Решение 770: сделка вошла с выключенным возвратом — выручка остаётся на месте, как бы настройку ни сменили потом.
+    if deal.cash.as_ref().is_some_and(|c| c.goes == Some(super::deal_cash::Goes::Off)) {
+        return false;
+    }
     let mode = core
         .inner
         .deps
         .settings
         .text("usdt_return.mode", At::default());
     // Варианты настройки — per_trade / separate (settings/catalog/trade.rs).
-    deal.return_usdt || mode.ok().as_deref() == Some("per_trade")
+    mode.ok().as_deref() == Some("per_trade")
 }
 
 /// Решает возврат закрытой сделки и ставит состояние в сделку (сохранит ledger::finish). Решение 227: продажи на
@@ -77,13 +85,16 @@ pub async fn prepare(core: &Core, deal: &mut Deal) -> Vec<Job> {
     // без будущих; общий возврат — после сохранения закрытия, ledger::finish → after_close); вышла из группы — свой
     // возврат. Без группы (докупка выключена) — как раньше. Перегоны — в куче (путь «застрявшая монета → продажа →
     // закрытие» чувствителен к стеку, решение 389, tests/core_exec_book_238.rs).
-    let parts = if deal.group.is_some() {
+    // Решение 770: обмен на месте общего возврата не ждёт — деньги никуда не едут.
+    let (here, parts): (Vec<Share>, Vec<Share>) = parts.into_iter().partition(|x| x.from.at == deal.direction.buy_on);
+    let mut parts = if deal.group.is_some() && !parts.is_empty() {
         // Ревью 4, Н7: пометка «была частью группы» — из записи учёта (копия задачи её может не нести).
         super::coin_group_left::sync(core, deal);
         hold(deal, parts)
     } else {
         parts
     };
+    parts.extend(here);
     if parts.is_empty() {
         return vec![];
     }
@@ -156,30 +167,53 @@ async fn start_shares(core: &Core, deal: &mut Deal, parts: Vec<Share>, with: &[S
             }
         };
         let unit = cur.clone().unwrap_or_else(|| super::quote_unit::of(core, &from.at));
-        // Валюта части не важна: её сумма уже включает ввод человека (cash_return_parts.rs amount_at), и сомнение о нём ведёт к человеку, а не к отправке.
-        let doubt = || super::manual_own::human_sale::block(deal, &from.at, amount, &unit);
-        if let Some(why) = return_block(core, deal, &from.at, &to).or_else(doubt) {
+        // Валюта части без снимка не важна: её сумма уже включает ввод человека (cash_return_parts.rs amount_at), и сомнение о нём ведёт к человеку, а не к отправке.
+        // Со снимком ввод — в части основной валюты, другие едут без него.
+        let theirs = deal.cash.is_none() || unit == super::manual_own::human_sale::main_of(core, &from.at);
+        let doubt = || super::manual_own::human_sale::block(deal, &from.at, amount, &unit).filter(|_| theirs);
+        let rule = if from.at == to { None } else { return_block(core, deal, &from.at, &to) };
+        if let Some(why) = rule.or_else(doubt) {
             not_returned_in(core, deal, (amount, cur), &from, st::Why::unsent(&why)).await;
             continue;
         }
+        // Решение 770: едет ли часть сразу или сначала меняется — по снимку сделки (cash_return_way.rs).
+        let way = match &cur {
+            Some(cur) => Box::pin(super::cash_return_way::choose(core, deal, &from, (cur, amount))).await,
+            None => Ok(super::cash_return_way::Way { take: None, new: None, cost: None }),
+        };
+        let way = match way {
+            Ok(way) => way,
+            Err(why) => {
+                not_returned_in(core, deal, (amount, cur), &from, st::Why::unsent(&why)).await;
+                continue;
+            }
+        };
         let of = if n > 1 {
             format!(" (часть {} из {n}, решение 227)", i + 1)
         } else {
             String::new()
         };
-        let text = format!(
-            "Сделка {}: возврат {unit} {amount}: {} → {} начат{of}",
-            deal.id,
-            from.at.0,
-            to.0
-        );
+        let text = match &way.take {
+            Some(take) => format!("Сделка {}: обмен выручки {amount} {unit} → {take} на {} начат{of}", deal.id, from.at.0),
+            None => format!("Сделка {}: возврат {unit} {amount}: {} → {} начат{of}", deal.id, from.at.0, to.0),
+        };
         deal.note(text.clone());
         core.inner
             .deps
             .log(Level::Info, "core.usdt_return", Some(&from.at.0), text, None)
             .await;
-        super::cash_return_parts::put(deal, UsdtReturn::start(amount, &from, to.clone(), cur));
+        let own = super::cash_return_drift::own(core, deal, (&from.at, &to), cur.as_deref());
+        let state = match (&way.take, &cur) {
+            (Some(take), Some(give)) => UsdtReturn::change(amount, (give, take), &from, to.clone()),
+            _ => UsdtReturn::start(amount, &from, to.clone(), cur),
+        };
+        super::cash_return_parts::put(deal, state);
+        if way.new.is_some() {
+            super::cash_return_way::keep(deal, &from, way.new);
+        }
         jobs.push(Job {
+            cur: own,
+            swap: way.take.is_some(),
             deal: deal.id.clone(),
             amount,
             from,

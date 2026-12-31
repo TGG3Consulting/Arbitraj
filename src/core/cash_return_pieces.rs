@@ -69,6 +69,17 @@ pub fn ok(
         .unwrap_or_default();
     acc.n += 1;
     acc.amount += piece;
+    // Решение 770: дома нужна другая валюта — кусок меняется своей частью, и затраты перевода у неё; здесь остаётся счёт кусков.
+    let left = (total - acc.amount).max(Decimal::ZERO);
+    if super::cash_return_came::piece(d, (&spot, to), piece, !left.is_zero(), r) {
+        if !left.is_zero() {
+            super::cash_return_parts::put(d, UsdtReturn::start(left, &spot, to.clone(), None));
+        }
+        if let Some(g) = d.group.as_mut() {
+            g.pieces = (!left.is_zero()).then_some(acc);
+        }
+        return left;
+    }
     acc.sent += r.sent;
     acc.credited += r.credited;
     acc.fee_usd = match (acc.fee_usd, r.fee_usd) {
@@ -133,7 +144,7 @@ pub(super) async fn run(core: &Core, job: &Job, guard: &mut Guard) {
     let k = done_n + job.pieces.len();
     let way = (&job.from, &job.to);
     // Решение 533: куски сделки биржа ↔ биржа — по сети сделки (Job.coin).
-    let own = super::cex_net::Own::Coin(job.coin.as_ref());
+    let cargo = super::cash_return::Cargo { own: super::cex_net::Own::Coin(job.coin.as_ref()), cur: job.cur.as_deref() };
     let mut sent = Decimal::ZERO;
     for (i, piece) in job.pieces.iter().copied().enumerate() {
         let no = done_n + i + 1;
@@ -153,24 +164,26 @@ pub(super) async fn run(core: &Core, job: &Job, guard: &mut Guard) {
             }
         }
         // Решение 587: у сделки с вводом человека — сначала запись в базу, повтор только видимых денег (human_hold.rs).
-        let one = Box::pin(super::cash_return::relay_try(core, &id, &way.0.at, way.1, job.acc.as_ref(), piece, own));
+        let one = Box::pin(super::cash_return::relay_try(core, &id, &way.0.at, way.1, job.acc.as_ref(), piece, cargo));
         let res = Box::pin(super::manual_own::human_hold::watched(core, &job.deal, way.0, one)).await;
         match res {
             Ok(r) => {
                 sent += piece;
                 guard.amount = rem - sent;
                 let note = format!(
-                    "USDT вернулись: кусок {no} из {k} — {piece} {} → {}, зачислено {}{} (решение 394)",
+                    "{} вернулись: кусок {no} из {k} — {piece} {} → {}, зачислено {}{} (решение 394)",
+                    job.cur.as_deref().unwrap_or("USDT"),
                     job.from.at.0,
                     job.to.0,
                     r.credited,
-                    r.tail(&super::quote_unit::of(core, &job.from.at))
+                    r.tail(&job.cur.clone().unwrap_or_else(|| super::quote_unit::of(core, &job.from.at)))
                 );
                 commit(core, &job.deal, |d| {
                     d.note(note);
                     ok(d, way, total, piece, &r)
                 })
                 .await;
+                super::cash_return_came::swaps(core, &job.deal);
             }
             Err(e) => {
                 guard.done = true;
@@ -223,7 +236,9 @@ pub(super) fn start_manual(
     }
     let net = super::cex_net::of_deal(&core.inner.deps.settings, &d);
     let own = super::cex_net::Own::Coin(net);
-    let (_, split) = super::coin_group_flush::return_parts(core, from, to, amount, own);
+    let cur = super::cash_return_drift::own(core, &d, (from, to), super::cash_return_parts::part(&d, spot).and_then(UsdtReturn::cur));
+    let cargo = super::cash_return::Cargo { own, cur: cur.as_deref() };
+    let (_, split) = super::coin_group_flush::return_parts(core, from, to, amount, cargo);
     let Ok(acc) = super::dex_account::of(core, &d) else {
         return false;
     };
@@ -239,6 +254,8 @@ pub(super) fn start_manual(
         pieces: split.into_iter().map(|(_, a)| a).collect(),
         tag: tag.to_string(),
         coin: net.cloned(),
+        cur,
+        swap: false,
     }
     .start(core);
     true

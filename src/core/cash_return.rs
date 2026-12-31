@@ -16,6 +16,7 @@
 //! донора (cex_link::pair); иначе этот донор не берётся.
 //! Решение 611: «отдельно» — перевод под записью в базе (cash_transfer/record.rs): исход неизвестен — получатель ждёт человека;
 //! сообщение о сбое — cash_return/failed.rs (вывод мог уйти — «проверьте», кнопки перевода нет).
+//! Решение 770: часть едет в своей валюте (Cargo.cur, route_in): USDC — как USDC, а не основной валютой биржи.
 //! Решение 731: «отдельно» не берёт деньги с биржи, которая сейчас закрыла вывод (withdraw_closed_cash.rs) — следующая сверка выберет снова.
 //! Настройки: usdt_return.mode, usdt_return.low_balance_usd, usdt_return.amount_usd (по площадке), venue.quote_asset;
 //! venue.cex_cex, venue.cex_cex_deny (через cex_link.rs).
@@ -47,16 +48,7 @@ pub type Holder = (VenueId, Option<DexAccountId>);
 pub fn route_asset(core: &Core, venue: &VenueId, to: &VenueId, own: Own) -> Result<Asset, String> {
     let from_dex = super::daily_venue::is_dex(core, &venue.0);
     let to_dex = super::daily_venue::is_dex(core, &to.0);
-    if from_dex
-        && to_dex
-        && venue != to
-        && super::chain::tag_of_dex(core, venue)? != super::chain::tag_of_dex(core, to)?
-    {
-        return Err(format!(
-            "{} → {}: для возврата USDT нужен межсетевой перевод",
-            venue.0, to.0
-        ));
-    }
+    one_net(core, venue, to)?;
     let ticker = crate::settings::venue_quotes::base(&core.inner.deps.settings, At { venue: Some(&venue.0), coin: None })
         .map_err(|e| e.message)?;
     // Живой бот 29.11.2026: одно правило сети возврата для перегона и расчёта направления (cash_chain.rs, dirctx.rs).
@@ -68,14 +60,8 @@ pub fn route_asset(core: &Core, venue: &VenueId, to: &VenueId, own: Own) -> Resu
     let net = super::net_cash::of_tag(core, tag.as_ref())?;
     super::settlement::direct_return(&net, &ticker, other.as_deref())?;
     let addr = super::net_ready::usdt_of(core, network, tag.as_ref())?;
-    if (from_dex || to_dex)
-        && let Some(bound) = super::settlement_market::configured(core, network)?
-        && bound.contract != Some(addr)
-    {
-        return Err(
-            "Адрес расчётного токена DEX отличается от подтверждённого адреса прямого возврата"
-                .into(),
-        );
+    if from_dex || to_dex {
+        bound(core, network, addr)?;
     }
     let asset = Asset {
         chain: tag,
@@ -89,8 +75,73 @@ pub fn route_asset(core: &Core, venue: &VenueId, to: &VenueId, own: Own) -> Resu
     Ok(asset)
 }
 
-/// Перегон USDT с from на to. Принимает: …, счёт DEX перегона (решение 132; None — DEX не участвует), сумму, чей перевод
-/// (решение 533: монета сделки или без монеты — сеть биржа ↔ биржа, route_asset).
+/// Кошельки DEX двух сетей: такого перевода нет. Ошибки: текст причины.
+fn one_net(core: &Core, venue: &VenueId, to: &VenueId) -> Result<(), String> {
+    let dex = |v: &VenueId| super::daily_venue::is_dex(core, &v.0);
+    if dex(venue) && dex(to) && venue != to && super::chain::tag_of_dex(core, venue)? != super::chain::tag_of_dex(core, to)? {
+        return Err(format!("{} → {}: для возврата USDT нужен межсетевой перевод", venue.0, to.0));
+    }
+    Ok(())
+}
+
+/// Адрес валюты сети — тот же, что подтверждён у площадки DEX. Ошибки: текст причины.
+fn bound(core: &Core, dex: &VenueId, addr: alloy_primitives::Address) -> Result<(), String> {
+    if let Some(bound) = super::settlement_market::configured(core, dex)?
+        && bound.contract != Some(addr)
+    {
+        return Err("Адрес расчётного токена DEX отличается от подтверждённого адреса прямого возврата".into());
+    }
+    Ok(())
+}
+
+/// Решение 770: монета перегона в валюте части `cur` — обе стороны её держат (cash_return_drift.rs own). None и основная валюта обеих сторон — route_asset, как раньше.
+/// Другая едет сама собой: сеть перевода та же, адрес — из справочников бирж, отправитель её выводит, получатель принимает. Ошибки: чего нет.
+pub(super) fn route_in(core: &Core, venue: &VenueId, to: &VenueId, own: Own, cur: Option<&str>) -> Result<Asset, String> {
+    let Some(cur) = cur else { return route_asset(core, venue, to, own) };
+    one_net(core, venue, to)?;
+    let s = &core.inner.deps.settings;
+    let (network, tag) = super::cash_chain::route(core, venue, to, own)?;
+    let in_net = super::net_cash::of_tag(core, tag.as_ref())? == cur;
+    let main = crate::settings::venue_quotes::base(s, at(venue)).is_ok_and(|m| m == cur);
+    if in_net && main && crate::settings::venue_quotes::own(s, to).is_none_or(|m| m == cur) {
+        return route_asset(core, venue, to, own);
+    }
+    let dex = |v: &VenueId| super::daily_venue::is_dex(core, &v.0);
+    let addr = super::registry_chains::cash_of(core, tag.as_ref(), cur)?;
+    if in_net && (dex(venue) || dex(to)) {
+        bound(core, &network, addr)?;
+    }
+    let asset = Asset { chain: tag, ticker: cur.to_string(), contract: Some(addr) };
+    for (v, out) in [(venue, true), (to, false)] {
+        if !dex(v) {
+            super::net_ready::cash_row(core, v, &asset, out)?;
+        }
+    }
+    Ok(asset)
+}
+
+/// Имя валюты для запроса остатка отправителя: на бирже — тикер; кошелёк DEX по тикеру знает только валюту сети, другую — по адресу. Ошибок нет.
+pub(super) fn purse(core: &Core, from: &VenueId, asset: &Asset) -> String {
+    if super::daily_venue::is_dex(core, &from.0) && super::quote_unit::of(core, from) != asset.ticker {
+        return super::venue_ticker::balance_key(core, asset, from);
+    }
+    asset.ticker.clone()
+}
+
+/// Чьи деньги едут: чей перевод (решение 533: монета сделки или без монеты — сеть биржа ↔ биржа) и валюта, в которой они едут (решение 770, cash_return_drift.rs own; None — основная валюта биржи).
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Cargo<'a> {
+    pub own: Own<'a>,
+    pub cur: Option<&'a str>,
+}
+
+impl<'a> From<Own<'a>> for Cargo<'a> {
+    fn from(own: Own<'a>) -> Self {
+        Self { own, cur: None }
+    }
+}
+
+/// Перегон USDT с from на to. Принимает: …, счёт DEX перегона (решение 132; None — DEX не участвует), сумму, что едет (Cargo).
 /// Возвращает: итог перегона (решение 236: ушло, зачислено, газ в USDT). Ошибки: перегон не состоялся (OpError; уже в
 /// журнале и usdt.relay_failed).
 pub(super) async fn relay(
@@ -100,11 +151,12 @@ pub(super) async fn relay(
     to: &VenueId,
     acc: Option<&DexAccountId>,
     amount: Decimal,
-    own: Own<'_>,
+    cargo: impl Into<Cargo<'_>>,
 ) -> Result<Relayed, OpError> {
-    let res = relay_try(core, id, from, to, acc, amount, own).await;
+    let cargo = cargo.into();
+    let res = relay_try(core, id, from, to, acc, amount, cargo).await;
     if let Err(e) = &res {
-        failed::tell(core, id, (from, to), acc, (amount, own != Own::Free), e).await;
+        failed::tell(core, id, (from, to), acc, (amount, cargo.own != Own::Free, cargo.cur), e).await;
     }
     res
 }
@@ -121,11 +173,11 @@ pub(super) async fn relay_try(
     to: &VenueId,
     acc: Option<&DexAccountId>,
     amount: Decimal,
-    own: Own<'_>,
+    cargo: Cargo<'_>,
 ) -> Result<Relayed, OpError> {
     let deps = &core.inner.deps;
     // Решение 108: ожидание баланса у отправителя и повтор при откате (cash_relay_retry.rs).
-    let a = route_asset(core, from, to, own)?;
+    let a = route_in(core, from, to, cargo.own, cargo.cur)?;
     let sent_q = super::transfers::floored(core, from, &a, amount);
     let (sent, t) = super::cash_relay_retry::send(core, id, from, to, acc, &a, amount).await?;
     let net = deps.gw.get(from).await.is_ok_and(|g| g.use_net_withdrawal_budget());
@@ -158,8 +210,9 @@ pub(super) async fn relay_try(
             (None, Some(n))
         }
     };
+    let name = cargo.cur.unwrap_or("USDT");
     let mut text = format!(
-        "{id}: USDT {amount}: {} → {}, зачислено {}",
+        "{id}: {name} {amount}: {} → {}, зачислено {}",
         from.0, to.0, t.amount
     );
     if let Some(fee) = &sent.fee {
@@ -180,13 +233,13 @@ pub(super) async fn relay_try(
     deps.log(Level::Info, "core.usdt_return", Some(&from.0), &text, None)
         .await;
     // Решение 164: текст Telegram — человеческий.
-    let tg = crate::notify::human::Msg::new(crate::notify::human::OK, "USDT перегнаны")
+    let tg = crate::notify::human::Msg::new(crate::notify::human::OK, format!("{name} перегнаны"))
         .line(format!(
             "{} {}",
-            crate::notify::human::usd(amount),
+            crate::notify::human::amount(amount, name),
             crate::notify::human::route(&from.0, &to.0)
         ))
-        .kv("Зачислено", crate::notify::human::usd(t.amount))
+        .kv("Зачислено", crate::notify::human::amount(t.amount, name))
         .id(id)
         .render();
     deps.notify("usdt.relayed", Some(&from.0), &tg).await;

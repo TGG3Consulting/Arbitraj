@@ -71,6 +71,44 @@ pub struct Change {
 }
 
 impl UsdtReturn {
+    /// Обмен начат, ордера ещё нет. Принимает: сумму, что отдаём и что берём, место части, куда она едет (туда же, где лежит, — обмен на месте). Ошибок нет.
+    pub fn change(amount: Decimal, (give, take): (&str, &str), spot: &Spot, to: VenueId) -> UsdtReturn {
+        UsdtReturn::Converting {
+            amount,
+            give: give.to_string(),
+            take: take.to_string(),
+            at: spot.at.clone(),
+            from: spot.at.clone(),
+            to,
+            cur: Some(take.to_string()),
+            no: spot.no,
+            after: false,
+            given: Decimal::ZERO,
+            got: Decimal::ZERO,
+            fee: Decimal::ZERO,
+            n: 0,
+            burnt: 0,
+            step: Swap::Ready { why: None },
+        }
+    }
+
+    /// Обмен пришедшего на получателе `to`: ордера ещё нет. Принимает: зачисленное, что отдаём и что берём, место части (отправитель), получателя. Ошибок нет.
+    pub fn change_here(amount: Decimal, pair: (&str, &str), spot: &Spot, to: VenueId) -> UsdtReturn {
+        let mut state = Self::change(amount, pair, spot, to.clone());
+        if let Self::Converting { at, after, .. } = &mut state {
+            (*at, *after) = (to, true);
+        }
+        state
+    }
+
+    /// Обмен до вывода закончен, а вывода ещё не просили: сумма и куда. None — не так. Ошибок нет.
+    pub fn unasked(&self) -> Option<(Decimal, &VenueId)> {
+        match self {
+            Self::Pending { amount, to, unasked: true, .. } => Some((*amount, to)),
+            Self::Pending { .. } | Self::Retrying { .. } | Self::Converting { .. } | Self::Done { .. } | Self::NotReturned { .. } | Self::Manual { .. } => None,
+        }
+    }
+
     /// Обмен этой части; None — часть сейчас не меняется. Ошибок нет.
     pub fn swap(&self) -> Option<Change> {
         match self {
@@ -136,6 +174,11 @@ impl Change {
     /// Обмен до вывода закончен: дальше уходит полученное, вывода ещё не просили. Ошибок нет.
     pub fn withdraw(self) -> UsdtReturn {
         UsdtReturn::Pending { amount: self.got, from: self.from, to: self.to, cur: Some(self.take), no: self.no, unasked: true }
+    }
+
+    /// Обмена не будет, ничего не отдано: уходит то, что есть, вывода ещё не просили. Ошибок нет.
+    pub fn as_is(self) -> UsdtReturn {
+        UsdtReturn::Pending { amount: self.amount, from: self.from, to: self.to, cur: Some(self.give), no: self.no, unasked: true }
     }
 
     /// Последний обмен закончен — часть вернулась. Принимает: затраты этого обмена в валюте сети. Ошибок нет.

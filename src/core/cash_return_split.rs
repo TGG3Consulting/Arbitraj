@@ -33,10 +33,10 @@ impl From<(VenueId, Decimal)> for Share {
 }
 
 /// Решение 770: части сделки со снимком валют — по площадке и валюте, подписанные: каждая валюта едет, ждёт и держит деньги сама. Вторая валюта той же площадки — часть с
-/// номером. Деньги на площадке покупки уже дома. Принимает: ядро, сделку, её выручку (cash_return_parts.rs money). Ошибок нет.
+/// номером. Деньги на площадке покупки в валюте покупки уже дома, в другой — обмен на месте. Принимает: ядро, сделку, её выручку (cash_return_parts.rs money). Ошибок нет.
 pub(super) async fn by_currency(core: &Core, deal: &Deal, all: Vec<parts::Money>) -> Vec<Share> {
     let mut out: Vec<Share> = vec![];
-    for m in all.into_iter().filter(|m| m.at != deal.direction.buy_on) {
+    for m in all.into_iter().filter(|m| !super::cash_return_way::home(deal, &m.at, &m.cur)) {
         let before = out.iter().filter(|x| x.from.at == m.at).count();
         let no = u32::try_from(before + 1).ok().filter(|n| *n > 1);
         out.push(Share { from: Spot { at: m.at, no }, amount: m.amount, cur: Some(m.cur) });

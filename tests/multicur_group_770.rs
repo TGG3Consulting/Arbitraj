@@ -131,7 +131,7 @@ fn flush_refuses_mixed() {
         let lines = |x: &Deal| x.group.as_ref().unwrap().lines(&x.id, x.result_usd).into_iter().map(|(k, v)| format!("{k}: {v}")).collect::<Vec<_>>();
         assert_eq!(lines(&a), ["Группа: докупка, группа a1"]);
         // K(USDC) = 0,5: выручка 20 и 5, вложено по 1.
-        assert_eq!(lines(&b), ["Группа: докупка, группа a1", "Итог этих сделок: 2 сделок, 23 USDT (один общий возврат USDC — в этой сделке)"]);
+        assert_eq!(lines(&b), ["Группа: докупка, группа a1", "Итог этих сделок: 2 сделок, 23.0 USDT (один общий возврат USDC — в этой сделке)"]);
     });
 }
 

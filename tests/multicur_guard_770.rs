@@ -285,6 +285,9 @@ async fn towards(name: &str, (here, there): (&str, &str), set: &[(&str, Option<&
     r.s.set("dex.net_currency", Some("bsc_dex"), json!("USDT")).await;
     for (key, at, x) in set {
         r.s.set(key, *at, x.clone()).await;
+        if *key == "venue.quote_asset" {
+            *r.s.polo.0.cur.lock().unwrap() = "USDC";
+        }
     }
     r.settled().await;
     let mut x = deal("770-P1", LEFT, "200");

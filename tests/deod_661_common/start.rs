@@ -29,6 +29,7 @@ fn shop(id: &'static str, kind: VenueKind, bids: Bids, coin: &str) -> Shop {
         replies: Default::default(),
         orders: Default::default(),
         quotes: Default::default(),
+        cur: Mutex::new("USDT"),
         coin: Mutex::new(d(coin)),
         coin_after: Default::default(),
         withdrawals: Default::default(),

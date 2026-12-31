@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/resolve.rs
++++ b/src/core/cash_swap/resolve.rs
+@@ -158,7 +158,7 @@
+         (Ok(_), Some(_)) => Whose::Other,
+         (Err(e), _) if e.code == ErrorCode::SecretsLocked => Whose::Locked,
+         (Err(_), Some(_)) => Whose::Other,
+-        (_, None) => Whose::Unknown,
++        (_, None) => Whose::Same,
+     }
+ }
+ 

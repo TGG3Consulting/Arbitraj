@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/send.rs
++++ b/src/core/cash_swap/send.rs
+@@ -158,7 +158,7 @@
+ async fn book(core: &Core, c: &Change, p: &Pair, local: &Local) -> Result<(Book, OwnPx), Stop> {
+     let b = exec_book::book_on(core, &c.at, p.base.clone(), &p.cash, p.side()).await;
+     let b = b.map_err(|e| frame(core, c, Swap::Ready { why: Some(e.message) }))?;
+-    if local.after.is_some_and(|t| b.snap.taken_at() <= t) {
++    if local.after.is_some_and(|t| b.snap.taken_at() <= t) && b.rest {
+         return Err(frame(core, c, Swap::Ready { why: None }));
+     }
+     let Some(best) = b.snap.own().and_then(|x| x.best(p.side())) else {

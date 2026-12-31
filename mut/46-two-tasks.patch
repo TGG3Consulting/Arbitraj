@@ -1,0 +1,16 @@
+--- a/src/core/cash_swap/wake.rs
++++ b/src/core/cash_swap/wake.rs
+@@ -135,10 +135,9 @@
+     /// Берёт часть себе; false — её обмен уже ведут. Ошибок нет.
+     pub(super) fn take(&self, deal: &str, spot: &Spot) -> bool {
+         let new = lk(&self.tasks).insert((deal.to_string(), spot.clone()));
+-        if new {
+-            self.running.fetch_add(1, Ordering::SeqCst);
+-        }
+-        new
++        self.running.fetch_add(1, Ordering::SeqCst);
++        let _ = new;
++        true
+     }
+ 
+     /// Обмен больше не ведётся. Ошибок нет.

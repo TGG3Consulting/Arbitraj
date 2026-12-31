@@ -410,6 +410,16 @@ fn single_currency_sale_return() {
         s.set("usdt_return.mode", None, json!("per_trade")).await;
         s.set("dex.net_currency", Some("bsc_dex"), json!("USDT")).await;
         s.settled().await;
+        let mut t = vec![];
+        {
+            // Сети вывода USDT в справочнике нет: стоимость возврата не посчитать.
+            let mut x = deal("770-V0", LEFT, "250");
+            let mut g = arb::core::deal_group::DealGroup::new("770-V9");
+            g.left = true;
+            x.group = Some(Box::new(g));
+            t.push(format!("сети нет: {:?}", value(&s.core, &x).await.map(|x| x.0)));
+            assert!(t[0].contains("стоимость отдельного возврата USDT неизвестна"), "{t:?}");
+        }
         {
             // Вывод USDT: с bingx — 1, с poloniex — 2.
             let mut all = s.core.inner.networks.write().unwrap();
@@ -421,7 +431,6 @@ fn single_currency_sale_return() {
                 rows.push(n);
             }
         }
-        let mut t = vec![];
         let mut seen = vec![];
         for (what, before) in [("прежних продаж нет", None), ("прежняя на bingx", Some("bingx")), ("прежняя на poloniex", Some("poloniex"))] {
             let mut x = deal("770-V1", LEFT, "250");

@@ -1,0 +1,11 @@
+--- a/src/core/manual_price.rs
++++ b/src/core/manual_price.rs
+@@ -346,7 +346,7 @@
+     let mut cost = Decimal::ZERO;
+     for m in all {
+         // Прежняя выручка этой же биржи в другой валюте: мала — вывод не состоится, она останется на месте и затрат не даст.
+-        let old = m.at == deal.at && m.cur != own;
++        let old = m.cur != own;
+         match returns(core, deal, wallet.as_ref(), vec![(m.at.clone(), Some(m.cur.clone()), m.amount)]).await {
+             Ok(x) => cost += x,
+             Err(Miss::Small(why)) if old => stays(core, deal, &m, &why),

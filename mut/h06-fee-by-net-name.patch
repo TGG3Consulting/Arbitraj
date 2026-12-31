@@ -1,0 +1,12 @@
+--- a/src/core/manual_price.rs
++++ b/src/core/manual_price.rs
+@@ -291,7 +291,8 @@
+ /// не было — валюта сети; снимка валют у сделки нет (None) — основная валюта площадки, как sale_cash. Ошибки: как у sale_cash.
+ pub fn sold_cash(core: &Core, deal: &Deal, q: &crate::core::types::Quote, qty: Decimal) -> Result<(Option<String>, Decimal), String> {
+     let (cur, costs) = match (&q.raw, &deal.cash) {
+-        (Some(raw), _) => (&raw.cur, &raw.costs),
++        (Some(raw), Some(cash)) => (&cash.unit, &raw.costs),
++        (Some(raw), None) => (&raw.cur, &raw.costs),
+         (None, Some(cash)) => (&cash.unit, &q.costs),
+         (None, None) => return sale_cash(core, &deal.at, qty * q.avg_price, &q.costs).map(|x| (None, x)),
+     };

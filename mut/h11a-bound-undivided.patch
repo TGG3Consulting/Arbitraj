@@ -1,0 +1,11 @@
+--- a/src/core/types/trade.rs
++++ b/src/core/types/trade.rs
+@@ -176,7 +176,7 @@
+     /// Решение 770: наименьший выход и цена порога посчитаны в валюте сети, а площадка сверяет их в своей — перевод один раз, перед ордером (core/sell.rs).
+     /// Принимает: сколько валюты сети стоит единица её валюты, больше нуля. Ошибок нет.
+     pub fn paid_in(mut self, rate: Decimal) -> Remeasure {
+-        if rate != Decimal::ONE {
++        if rate < Decimal::ZERO {
+             self.floor /= rate;
+             self.limit = self.limit.map(|p| p / rate);
+         }

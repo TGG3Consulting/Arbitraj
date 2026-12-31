@@ -1,0 +1,11 @@
+--- a/src/core/manual_price.rs
++++ b/src/core/manual_price.rs
+@@ -337,7 +337,7 @@
+         return Err("стоимость отдельного возврата неизвестна: валюта прежней продажи в сделке не записана".into());
+     };
+     let own = cur.clone();
+-    match all.iter_mut().find(|m| m.at == deal.at && m.cur == cur) {
++    match all.iter_mut().find(|m| m.at == deal.at) {
+         Some(m) => m.amount += cash,
+         None => all.push(super::cash_return_parts::Money { at: deal.at.clone(), cur, amount: cash }),
+     }

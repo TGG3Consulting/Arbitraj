@@ -1,0 +1,11 @@
+--- a/src/core/dust.rs
++++ b/src/core/dust.rs
+@@ -214,7 +214,7 @@
+     }
+     // Решение 770: выходной токен — тот, за который сделка продаёт.
+     let sold = super::deal_cash::sold_at(deal);
+-    let (paid, cash) = if let Cash::Token(x) = &sold {
++    let (paid, cash) = if let (Cash::Token(x), true) = (&sold, deal.id.is_empty()) {
+         (x.0.to_string(), x.1)
+     } else {
+         let mut cash_assets = Vec::new();

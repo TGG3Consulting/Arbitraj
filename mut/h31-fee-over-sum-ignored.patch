@@ -1,0 +1,11 @@
+--- a/src/core/cash_return_quote.rs
++++ b/src/core/cash_return_quote.rs
+@@ -129,7 +129,7 @@
+         Err(e) => return Some(matches!(e, Fail::TooSmall(_))),
+     };
+     if arrives <= Decimal::ZERO {
+-        return Some(true);
++        return None;
+     }
+     if super::trade_ops::kind(core, to) != Ok(VenueKind::Cex) {
+         return None;

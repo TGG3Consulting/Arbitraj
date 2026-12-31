@@ -1,0 +1,11 @@
+--- a/src/core/sell_split.rs
++++ b/src/core/sell_split.rs
+@@ -173,7 +173,7 @@
+     let (a, cash) = (deal.held_asset(), super::deal_cash::sold_at(deal));
+     let ticker = super::venue_ticker::ticker_on(core, a, &deal.at);
+     let pair = crate::market_rd!(core.inner.market)
+-        .pair(&deal.at, &ticker, &cash)
++        .pair(&deal.at, &ticker, &crate::core::types::Cash::Base)
+         .cloned()?;
+     let full = super::costs_quote::floor_step(got, Some(&pair));
+     let (s, price) = fit(own.rows(Side::Sell), full, &pair)?;

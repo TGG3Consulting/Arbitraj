@@ -1,0 +1,11 @@
+--- a/src/core/sell_split.rs
++++ b/src/core/sell_split.rs
+@@ -176,7 +176,7 @@
+         .pair(&deal.at, &ticker, &cash)
+         .cloned()?;
+     let full = super::costs_quote::floor_step(got, Some(&pair));
+-    let (s, price) = fit(own.rows(Side::Sell), full, &pair)?;
++    let (s, price) = fit(levels, full, &pair)?;
+     if super::dust::below_order(&pair, s, price) {
+         return None;
+     }

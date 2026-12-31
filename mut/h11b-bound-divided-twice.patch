@@ -1,0 +1,13 @@
+--- a/src/core/types/trade.rs
++++ b/src/core/types/trade.rs
+@@ -177,8 +177,8 @@
+     /// Принимает: сколько валюты сети стоит единица её валюты, больше нуля. Ошибок нет.
+     pub fn paid_in(mut self, rate: Decimal) -> Remeasure {
+         if rate != Decimal::ONE {
+-            self.floor /= rate;
+-            self.limit = self.limit.map(|p| p / rate);
++            self.floor /= rate * rate;
++            self.limit = self.limit.map(|p| p / rate / rate);
+         }
+         self
+     }

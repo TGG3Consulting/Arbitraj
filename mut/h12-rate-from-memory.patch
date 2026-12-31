@@ -1,0 +1,11 @@
+--- a/src/core/deal_cash/fact.rs
++++ b/src/core/deal_cash/fact.rs
+@@ -79,7 +79,7 @@
+ /// нынешним курсам сделки. Ошибки: текст — курса нет совсем: без границы ордер не ставится.
+ pub fn floor_in_pair(core: &Core, deal: &Deal, q: &crate::core::types::Quote, floor: Option<crate::core::types::Remeasure>) -> Result<Option<crate::core::types::Remeasure>, String> {
+     let Some(floor) = floor else { return Ok(None) };
+-    let rate = match q.rate() {
++    let rate = match q.rate().filter(|_| deal.id.is_empty()) {
+         Some(x) => Ok(x),
+         None => sold_rate(core, deal).map_err(|no| no.cur),
+     };

@@ -1,0 +1,11 @@
+--- a/src/core/sell.rs
++++ b/src/core/sell.rs
+@@ -279,7 +279,7 @@
+         "Котировка продажи на {}{}: средняя {}{cur}, исполнимо {} из {qty} (котировке {age} мс к отправке ордера); {worst}",
+         q.venue.0,
+         deep.map_or(String::new(), |d| format!(" {d}")),
+-        q.own_price(),
++        q.avg_price,
+         q.fillable_qty
+     )
+ }

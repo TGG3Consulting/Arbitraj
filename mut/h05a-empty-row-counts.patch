@@ -1,0 +1,11 @@
+--- a/src/core/sell_split.rs
++++ b/src/core/sell_split.rs
+@@ -85,7 +85,7 @@
+ 
+ /// Номер первой строки дешевле границы — той, на которой остановился `walk`. None — таких нет. Ошибок нет.
+ pub fn below(bids: &[PriceLevel], border: Decimal) -> Option<usize> {
+-    bids.iter().position(|l| l.qty > Decimal::ZERO && l.price < border)
++    bids.iter().position(|l| l.price < border)
+ }
+ 
+ /// Количество и цена заявки в пределах пары: самый глубокий уровень, где количество × цена и количество проходят

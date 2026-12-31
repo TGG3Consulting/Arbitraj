@@ -1,0 +1,11 @@
+--- a/src/core/manual_price.rs
++++ b/src/core/manual_price.rs
+@@ -361,7 +361,7 @@
+ 
+ /// Прежняя выручка мала для возврата: одна строка журнала на сделку и валюту; котировка записи не ждёт. Ошибок нет.
+ fn stays(core: &Core, deal: &Deal, m: &super::cash_return_parts::Money, why: &str) {
+-    if !lk(&TOLD).insert((deal.id.clone(), m.cur.clone())) {
++    if !lk(&TOLD).insert((deal.id.clone(), m.cur.clone())) && deal.id.is_empty() {
+         return;
+     }
+     let text = format!(

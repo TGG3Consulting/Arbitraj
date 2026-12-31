@@ -1,0 +1,11 @@
+--- a/src/core/deal_cash/fact.rs
++++ b/src/core/deal_cash/fact.rs
+@@ -81,7 +81,7 @@
+     let Some(floor) = floor else { return Ok(None) };
+     let rate = match q.rate() {
+         Some(x) => Ok(x),
+-        None => sold_rate(core, deal).map_err(|no| no.cur),
++        None => Ok(Decimal::ONE),
+     };
+     let rate = rate.and_then(|x| if x > Decimal::ZERO { Ok(x) } else { Err(q.raw.as_ref().map(|r| r.cur.clone()).unwrap_or_default()) });
+     let no = |cur: String| format!("курсы сделки не записаны ({cur} на {}) — продайте вручную или заберите сделку", crate::notify::human::venue(&deal.at.0));

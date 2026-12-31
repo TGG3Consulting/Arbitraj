@@ -328,7 +328,7 @@ impl Desk {
             let at = || Scope::Venue(cex.into());
             set(&core, "venue.quote_list", at(), json!([bot.cash, cur])).await;
             set(&core, "venue.quote_k_manual", at(), json!(true)).await;
-            set(&core, "venue.quote_k", at(), json!([format!("{cur} 1")])).await;
+            set(&core, "venue.quote_k", at(), json!(["USDC 1"])).await;
         }
         arb::core::cash_rate_job::start(&core).await;
         let token = token(&core, &bot, cur);
@@ -610,6 +610,8 @@ fn missing_wallet_is_told() {
         t.go().await;
         until("причина", &t.core, || t.why().contains("нет в реестре")).await;
         *t.core.inner.kinds.write().unwrap() = kinds;
+        // Справочник, пересобранный без площадки, адреса валюты не знает.
+        t.core.inner.cash_addr.write().unwrap().insert((Some(t.bot.chain()), t.w.cur.into()), t.w.token);
         t.over().await;
     });
 }

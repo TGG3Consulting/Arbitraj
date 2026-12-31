@@ -403,3 +403,46 @@ fn started_return_is_known_by_its_currency() {
         assert_eq!(tills.sent(), []);
     });
 }
+
+/// Запись сделки группы, как её писала прежняя сборка (c1886ed19, вид — из tests/data/multicur_770/single/group_ethereum.txt): ни валюты, ни маршрута, ни снимка валют.
+fn of_previous_build(id: &str, step: &str, sum: &str, wait: &str) -> Deal {
+    let coin = r#"{"bsc_contract":"0x00000000000000000000000000000000000077a0","chain":"ethereum","ticker":"XCOIN"}"#;
+    let now = chrono::Utc::now().to_rfc3339();
+    let text = format!(
+        r#"{{"at":"mexc","buy":null,"dex_account":"w","direction":{{"asset":{coin},"buy_on":"bingx","sell_on":"mexc"}},"dust":"0","exit_misses":0,"group":{{"id":"a1"{wait}}},"id":"{id}","invested":"1","plan":{{}},"plan_profit_usd":"0","proceeds":"{sum}","provisional_usd":null,"qty":"0","relays":0,"result_usd":null,"return_usdt":false,"sells":[{{"avg_price":"{sum}","chain":null,"executor":null,"fees":[],"filled_qty":"1","finished_at":"{now}","request":{{"asset":{coin},"deal_id":"770","exit_position":true,"qty":"1","remeasure":null,"route":null,"side":"Sell","venue":"mexc","worst_price":"{sum}"}},"status":"Filled","venue_ref":"mexc-Sell-1"}}],"spent":"0","started_at":"{now}","step":"{step}","timeline":[],"transfers":[],"unsent_here":false,"unsent_retries":0,"updated_at":"{now}","usdt_return":null,"usdt_return_skip":null}}"#
+    );
+    serde_json::from_str(&text).unwrap()
+}
+
+/// Группу начала прежняя сборка, у новой задан список валют: одна сделка ждала общего возврата и после перезапуска вернулась по кнопке, две другие — одним общим возвратом. Едет
+/// основная валюта, новых полей в записях нет, поправки K нет.
+#[test]
+fn group_of_previous_build_returns_as_before() {
+    big(async {
+        let (core, mexc, bingx, tills) = both("770-g-previous").await;
+        mexc.put("USDT", "110");
+        ledger::save(&core, &of_previous_build("a1", "Closed", "60", r#","wait":["mexc","60"]"#)).await;
+        let core = restart(core, [&mexc, &bingx], &tills).await;
+        let Some(UsdtReturn::NotReturned { why, amount, maybe_sent, .. }) = part(&core, "a1") else { panic!("{:?}", part(&core, "a1")) };
+        assert!(why.contains("общий возврат USDT группы докупки не состоялся"), "{why}");
+        assert_eq!((amount, maybe_sent), (d("60"), Some(false)));
+        manual_cash::command(&core, &ManualAction::UsdtRetry { deal_id: "a1".into(), not_sent: None }, "тест").await.expect("своё действие").unwrap();
+        until("вернулась", &core, || back(&core, "a1")).await;
+        coin_group::join(&core, G);
+        for (id, sum) in [("b1", "40"), ("c1", "10")] {
+            let mut x = of_previous_build(id, "Selling", sum, "");
+            ledger::save(&core, &x).await;
+            ledger::finish(&core, &mut x, Step::Closed, "продано").await;
+            assert_eq!(json!(of(&core, id).group), json!({"id": "a1", "wait": ["mexc", sum]}), "{id}");
+        }
+        go(&core);
+        until("вернулись", &core, || back(&core, "b1")).await;
+        assert_eq!(tills.sent().into_iter().map(|x| (x.1, x.3)).collect::<Vec<_>>(), [("USDT".to_string(), d("60")), ("USDT".to_string(), d("50"))]);
+        let (b, c) = (of(&core, "b1"), of(&core, "c1"));
+        assert_eq!((b.cash.is_none(), c.cash.is_none()), (true, true));
+        let group = json!(b.group);
+        assert_eq!((&group["sum"]["deals"], &group["sum"]["usdt"], group.get("booked"), group.get("split")), (&json!(["c1"]), &json!("10"), None, None));
+        assert_eq!(json!(c.group), json!({"id": "a1", "shared_in": "b1"}));
+        assert_eq!(return_line(&b), None, "возврат ничего не стоил");
+    });
+}

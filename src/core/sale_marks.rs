@@ -47,10 +47,13 @@ struct Mark {
     sales: u64,
 }
 
+/// Отметки монеты: площадка и валюта пары.
+type Pairs = Vec<(VenueId, Cash, Mark)>;
+
 /// Отметки продаж ядра (поле inner.sales).
 #[derive(Debug, Default)]
 pub struct Marks {
-    by_coin: Mutex<HashMap<CoinKey, Vec<(VenueId, Cash, Mark)>>>,
+    by_coin: Mutex<HashMap<CoinKey, Pairs>>,
     orders_live: AtomicUsize,
     /// ID сделки → (площадка, монета) с неизвестным исходом продажи.
     unsure: Mutex<HashMap<String, (VenueId, CoinKey)>>,

@@ -518,6 +518,72 @@ fn no_route_waits_and_started_swap_keeps_its_own() {
     });
 }
 
+/// Обмен идёт, отдано 40 из 100, и вывод USDT закрыли, а USDC ещё проезжает: маршрут посреди обмена не меняется — иначе домой поехала бы вся сумма, часть которой уже отдана.
+#[test]
+fn started_swap_keeps_the_route_when_another_currency_could_go() {
+    big(async {
+        let (core, mexc, _, tills) = both("770-rs-middle").await;
+        set(&core, "usdt.return_retry_s", Scope::Global, json!(1)).await;
+        set(&core, "usdt.return_retries_max", Scope::Global, json!(30)).await;
+        mexc.put("USDC", "100");
+        // Второй ордер биржа отклоняет: обмен ждёт денег, ордера нет.
+        mexc.act(&[Act::Part("40"), Act::No { code: arb::gateway::errors::ErrorCode::InsufficientBalance, unsent: true }]);
+        let mut x = sold(&core, "a1", &[("mexc", "USDC", "100")]).await;
+        planned(&core, &mut x);
+        close(&core, x).await;
+        let change = || state(&core, "a1", "mexc").swap();
+        until("ждёт денег", &core, || change().is_some_and(|c| c.given == d("40") && matches!(c.step, arb::core::cash_return_state::Swap::Refused { .. }))).await;
+        network(&core, "mexc", "USDT", true, false);
+        core.inner.swaps.money(&v("mexc"), "USDC");
+        until("обменяно всё", &core, || change().is_none()).await;
+        network(&core, "mexc", "USDT", true, true);
+        until("вернулась", &core, || back(&core, "a1", "mexc")).await;
+        assert_eq!((tills.sent().len(), tills.sent()[0].1.as_str(), tills.sent()[0].3), (1, "USDT", d("99.99")));
+        assert!(of(&core, "a1").timeline.iter().all(|(_, t)| !t.contains("Маршрут возврата сменён")));
+    });
+}
+
+/// База отказывает ровно на снятии пометки «вывода не просили» — после обмена и у части, которая дождалась маршрута и едет как есть: вывода нет, пометка на месте, причина
+/// названа. Приняла — вывод один; бот перезапущен, пока она отказывала, — тоже один.
+#[test]
+fn unsaved_mark_sends_nothing() {
+    big(async {
+        for (swapped, again) in [(true, false), (true, true), (false, false), (false, true)] {
+            let (mut core, mexc, bingx, tills) = both(&format!("770-rs-mark-{swapped}-{again}")).await;
+            mexc.put("USDC", "100");
+            let sql = "CREATE TRIGGER mark_770 BEFORE INSERT ON core_state WHEN NEW.id = 'a1' AND NEW.body LIKE '%\"state\":\"pending\"%' AND NEW.body NOT LIKE '%\"unasked\":true%' \
+                       BEGIN SELECT RAISE(ABORT, 'диск не пишет'); END;";
+            core.inner.deps.db.ledger().write(move |c| c.execute_batch(sql)).await.unwrap();
+            let mut x = sold(&core, "a1", &[("mexc", "USDC", "100")]).await;
+            if swapped {
+                planned(&core, &mut x);
+            } else {
+                network(&core, "bingx", "USDC", false, false);
+            }
+            close(&core, x).await;
+            if !swapped {
+                until("ждёт маршрута", &core, || !waits(&core, "a1").is_empty()).await;
+                network(&core, "bingx", "USDC", false, true);
+            }
+            let refused = |core: &Core| of(core, "a1").timeline.iter().filter(|(_, t)| t.starts_with("Возврат стоит: база не приняла")).count();
+            until("база отказала", &core, || refused(&core) == 1).await;
+            a_while().await;
+            assert_eq!((tills.sent(), refused(&core)), (vec![], 1), "{swapped} {again}");
+            assert!(state(&core, "a1", "mexc").unasked().is_some(), "{:?}", state(&core, "a1", "mexc"));
+            if again {
+                core = restart(core, [&mexc, &bingx], &tills).await;
+                a_while().await;
+                assert_eq!(tills.sent(), []);
+            }
+            core.inner.deps.db.ledger().write(|c| c.execute_batch("DROP TRIGGER mark_770;")).await.unwrap();
+            until("вернулась", &core, || back(&core, "a1", "mexc")).await;
+            a_while().await;
+            let (cur, sum) = if swapped { ("USDT", "99.99") } else { ("USDC", "100") };
+            assert_eq!((tills.sent().len(), tills.sent()[0].1.as_str(), tills.sent()[0].3), (1, cur, d(sum)), "{swapped} {again}");
+        }
+    });
+}
+
 /// «Перегнать»: база не приняла запись — вывода нет, человеку причина, часть снова «не вернулись». Приняла — вывод один.
 #[test]
 fn pressed_return_needs_the_record() {

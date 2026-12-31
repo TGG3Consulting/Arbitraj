@@ -22,15 +22,18 @@ use arb::core::cash_return_state::UsdtReturn;
 use arb::core::deal::{Deal, Step};
 use arb::core::deal_cash::{Back, Goes, SwapPlan};
 use arb::core::types::*;
+use arb::core::deal_group::DealGroup;
 use arb::core::{Core, ledger, manual_cash};
-use both::{book, both, network};
+use arb::settings::scope::Scope;
+use both::{book, both, network, restart};
 use multicur_ledger_common::fill;
 use multicur_money_common::{d, deal, usdc, way};
 use multicur_net_common::{ETHEREUM, big};
 use multicur_swap_common::Act;
 use multicur_way_common::{of, until};
 use rust_decimal::Decimal;
-use t533_common::v;
+use serde_json::json;
+use t533_common::{set, v};
 
 /// Продажа за `cur` на `at`: в учёт выручки и в сделку.
 async fn sale(core: &Core, x: &mut Deal, (at, cur, sum): (&str, &str, &str)) {
@@ -49,13 +52,22 @@ async fn sold(core: &Core, id: &str, sums: &[(&str, &str, &str)]) -> Deal {
     x
 }
 
+fn swap(at: &str, give: &str, take: &str) -> SwapPlan {
+    SwapPlan { at: v(at), give: give.into(), take: take.into(), base: "USDC".into(), buy: take == "USDC" }
+}
+
+/// План: домой едет сама USDC, а на BingX меняется на USDT.
+fn swapped_at_home(core: &Core, x: &mut Deal) {
+    let cash = x.cash.as_mut().unwrap();
+    (cash.goes, cash.back) = (Some(Goes::Route), Some(Back { cur: "USDC".into(), asset: usdc(core), net: "ETH".into(), before: None, after: Some(swap("bingx", "USDC", "USDT")) }));
+}
+
 /// План: выручка в USDC меняется на MEXC, домой едет USDT.
 fn planned(core: &Core, x: &mut Deal) {
     let main = arb::core::registry_chains::usdt_of(core, Some(&ETHEREUM.chain())).unwrap();
     let asset = Asset { ticker: "USDT".into(), chain: Some(ETHEREUM.chain()), contract: Some(main) };
-    let before = SwapPlan { at: v("mexc"), give: "USDC".into(), take: "USDT".into(), base: "USDC".into(), buy: false };
     let cash = x.cash.as_mut().unwrap();
-    (cash.goes, cash.back) = (Some(Goes::Route), Some(Back { cur: "USDT".into(), asset, net: "ETH".into(), before: Some(before), after: None }));
+    (cash.goes, cash.back) = (Some(Goes::Route), Some(Back { cur: "USDT".into(), asset, net: "ETH".into(), before: Some(swap("mexc", "USDC", "USDT")), after: None }));
 }
 
 async fn close(core: &Core, mut x: Deal) {
@@ -317,5 +329,103 @@ fn unproven_input_stops_only_its_own_currency() {
         until("USDC дома", &core, || matches!(at("USDC"), UsdtReturn::Done { .. })).await;
         assert!(matches!(at("USDT"), UsdtReturn::NotReturned { amount, .. } if amount == d("40")), "{:?}", at("USDT"));
         assert_eq!(tills.sent().iter().map(|x| x.1.clone()).collect::<Vec<_>>(), ["USDC"]);
+    });
+}
+
+/// Домой приехала USDC, а куплено за USDT: часть не «вернулась», а меняется на BingX; вернулась — после обмена, с затратами перевода и обмена. Пока меняется, деньги закреплены.
+#[test]
+fn arrived_money_is_swapped_at_home() {
+    big(async {
+        let (core, mexc, bingx, tills) = both("770-rs-after").await;
+        mexc.put("USDC", "100");
+        bingx.act(&[Act::Hang]);
+        let mut x = sold(&core, "a1", &[("mexc", "USDC", "100")]).await;
+        swapped_at_home(&core, &mut x);
+        close(&core, x).await;
+        until("ордер", &core, || bingx.sent().len() == 1).await;
+        let c = state(&core, "a1", "mexc").swap().unwrap();
+        assert_eq!((c.at.0.as_str(), c.after, c.amount), ("bingx", true, d("100")));
+        assert_eq!((held(&core, &v("bingx"), None, "USDC").amount, held(&core, &v("mexc"), None, "USDC").amount), (d("100"), d("0")));
+        assert!(of(&core, "a1").usdt_accepted.is_empty(), "вывод закончен");
+        bingx.open();
+        until("вернулась", &core, || back(&core, "a1", "mexc")).await;
+        let UsdtReturn::Done { cur, credited, swaps, cost, .. } = state(&core, "a1", "mexc") else { unreachable!() };
+        // K(USDC) стенда — 0,5: отдано 50, получено 99,99.
+        assert_eq!((cur.as_deref(), credited, swaps.len(), cost), (Some("USDT"), d("99.99"), 1, Some(d("-49.99"))));
+        assert_eq!((mexc.sent().len(), tills.sent().len(), tills.sent()[0].1.as_str()), (0, 1, "USDC"));
+        assert!(of(&core, "a1").cash.unwrap().steps.is_empty());
+    });
+}
+
+/// Два обмена: USDC → USDT на MEXC, вывод USDT, USDT → USDC на BingX — куплено было за USDC.
+#[test]
+fn both_ends_are_swapped() {
+    big(async {
+        let (core, mexc, bingx, tills) = both("770-rs-ends").await;
+        mexc.put("USDC", "100");
+        let mut x = sold(&core, "a1", &[("mexc", "USDC", "100")]).await;
+        planned(&core, &mut x);
+        let cash = x.cash.as_mut().unwrap();
+        cash.buy = "USDC".into();
+        cash.back.as_mut().unwrap().after = Some(swap("bingx", "USDT", "USDC"));
+        close(&core, x).await;
+        until("вернулась", &core, || back(&core, "a1", "mexc")).await;
+        let UsdtReturn::Done { cur, swaps, .. } = state(&core, "a1", "mexc") else { unreachable!() };
+        assert_eq!((cur.as_deref(), swaps.iter().map(|x| x.at.0.as_str()).collect::<Vec<_>>()), (Some("USDC"), vec!["mexc", "bingx"]));
+        assert_eq!((mexc.sent().len(), bingx.sent().len(), tills.sent().len()), (1, 1, 1));
+    });
+}
+
+/// Общий возврат выше максимума вывода: каждый пришедший кусок — своя часть и меняется сам; вернулись все.
+#[test]
+fn every_piece_is_swapped_by_itself() {
+    big(async {
+        let (core, mexc, bingx, tills) = both("770-rs-pieces").await;
+        mexc.put("USDC", "100");
+        for i in core.inner.networks.write().unwrap().get_mut(&v("mexc")).unwrap().iter_mut().filter(|i| i.asset.ticker == "USDC") {
+            i.withdraw_max = Some(d("60"));
+        }
+        let mut x = sold(&core, "a1", &[("mexc", "USDC", "100")]).await;
+        swapped_at_home(&core, &mut x);
+        x.group = Some(Box::new(DealGroup::new("a1")));
+        close(&core, x).await;
+        let parts = || arb::core::cash_return_parts::all(&of(&core, "a1")).into_iter().cloned().collect::<Vec<_>>();
+        until("обе части", &core, || parts().len() == 2 && arb::core::cash_return_parts::all_done(&of(&core, "a1"))).await;
+        assert_eq!(tills.sent().iter().map(|x| (x.1.as_str(), x.3)).collect::<Vec<_>>(), [("USDC", d("50")), ("USDC", d("50"))]);
+        assert_eq!(tills.ids(), ["a1up1", "a1up2"]);
+        assert_eq!(bingx.sent(), [d("50"), d("50")]);
+        let mut spots: Vec<_> = parts().iter().map(|p| (p.spot().no, p.cur().unwrap().to_string())).collect();
+        spots.sort();
+        assert_eq!(spots, [(None, "USDT".to_string()), (Some(2), "USDT".to_string())]);
+        assert!(of(&core, "a1").group.unwrap().pieces.is_none());
+    });
+}
+
+/// Пришедшее ложится на счёт зачисления (BingX — Fund): его перекладывают на торговый, и обмен идёт. То же, если бота перезапустили в пути: приход найден поиском.
+#[test]
+fn money_on_the_fund_account_is_moved_first() {
+    big(async {
+        for broken in [false, true] {
+            let (mut core, mexc, bingx, tills) = both(&format!("770-rs-fund-{broken}")).await;
+            set(&core, "risk.outcome_poll_s", Scope::Global, json!(1)).await;
+            set(&core, "transfer.max_time_s", Scope::Venue("bingx".into()), json!(60)).await;
+            mexc.put("USDC", "100");
+            tills.st().fund = true;
+            tills.st().hidden = broken;
+            let mut x = sold(&core, "a1", &[("mexc", "USDC", "100")]).await;
+            swapped_at_home(&core, &mut x);
+            close(&core, x).await;
+            if broken {
+                until("вывод принят", &core, || of(&core, "a1").usdt_accepted.iter().any(|a| a.clue.known())).await;
+                a_while().await;
+                core = restart(core).await;
+                tills.st().hidden = false;
+            }
+            until("вернулась", &core, || back(&core, "a1", "mexc")).await;
+            let moved = tills.st().moved;
+            assert_eq!((tills.sent().len(), moved, bingx.sent()), (1, 1, vec![d("100")]), "{broken}");
+            let UsdtReturn::Done { cur, credited, .. } = state(&core, "a1", "mexc") else { unreachable!() };
+            assert_eq!((cur.as_deref(), credited), (Some("USDT"), d("99.99")));
+        }
     });
 }

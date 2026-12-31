@@ -243,8 +243,7 @@ async fn run(core: &Core, deal: &str, spot: &Spot) {
                 );
                 log(core, Level::Info, from, format!("Сделка {deal}: {t}")).await;
                 // Решение 236: затраты возврата — в итог сделки (cash_return_state::set).
-                let state = r.done(sent, spot, to);
-                return st::set(core, deal, state, &t).await;
+                return super::cash_return_came::came(core, deal, (spot, &to), sent, &r, &t).await;
             }
             Err(e) => {
                 if !fail(core, deal, amount, (spot, &to), n, &e).await {

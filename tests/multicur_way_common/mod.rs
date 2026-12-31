@@ -47,6 +47,10 @@ pub struct State {
     pub sent: Vec<(String, WithdrawRequest)>,
     /// Принятые: номер → запрос.
     pub taken: HashMap<String, WithdrawRequest>,
+    /// Пришедшее ложится на счёт зачисления: торговать им нельзя, пока не переложат. Что там лежит: (биржа, тикер); сколько раз перекладывали.
+    pub fund: bool,
+    pub lying: HashMap<(String, String), Decimal>,
+    pub moved: usize,
     /// До какого времени биржи закрыли вывод сами.
     pub shut: Option<std::time::Instant>,
     /// Чьи зачисления уже названы.

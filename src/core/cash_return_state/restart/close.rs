@@ -7,6 +7,7 @@
 use rust_decimal::Decimal;
 
 use crate::core::cash_return_parts::{Spot, put};
+use crate::core::cash_return_came as came;
 use crate::core::cash_return_pieces as pieces;
 use crate::core::deal::Deal;
 use crate::core::engine::Core;
@@ -58,12 +59,16 @@ pub(super) async fn close(core: &Core, x: &Lost, found: Found, told: &mut Told) 
             let bad = (!rest.is_zero()).then(|| failed(d, (&spot, rest), Why::unsent(why), unit));
             return (Some(line), bad);
         }
-        crate::core::cash_accepted::forget_finished(d, &spot);
-        put(d, r.done(x.part, &spot, x.to.clone()));
+        // Решение 770: дома нужна другая валюта — пришедшее меняется (cash_return_came.rs).
+        if !came::arrived(d, (&spot, &x.to), x.part, &r) {
+            crate::core::cash_accepted::forget_finished(d, &spot);
+            put(d, r.done(x.part, &spot, x.to.clone()));
+        }
         (Some(line), None)
     };
     let done = Box::pin(commit_past(core, &x.deal, x.at(), &mut told.closed, apply)).await;
     let (back, bad) = done.unwrap_or_default();
+    came::swaps(core, &x.deal);
     told.back.extend(back.map(|line| (x.from.clone(), line)));
     told.bad.extend(bad);
 }

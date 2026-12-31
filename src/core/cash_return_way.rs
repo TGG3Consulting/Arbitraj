@@ -8,7 +8,7 @@
 //!   меняет. Годного нет — обмен ждёт справочник. Биржа сама закрыла вывод до срока (решение 731) — закрыт он для всех валют сразу: маршрут не меняется, обмен ждёт срока.
 //!
 //! find выбирает под тем же замком до П7.5 (cash_route.rs LOCKED).
-//! Кто вызывает: cash_return_deal.rs (choose), cash_swap/run.rs (recheck). От чего зависит: cash_route.rs, cash_route_cost.rs, cash_return.rs, cash_return_drift.rs, net_ready.rs, withdraw_closed_cash.rs.
+//! Кто вызывает: cash_return_deal.rs (choose), cash_swap/run.rs (recheck), cash_return_came.rs (after). От чего зависит: cash_route.rs, cash_route_cost.rs, cash_return.rs, cash_return_drift.rs, net_ready.rs, withdraw_closed_cash.rs.
 //! Настройки: через cash_route.rs.
 
 use std::time::Duration;
@@ -21,7 +21,7 @@ use crate::notify::human as h;
 use super::cash_return_parts::{self as parts, Spot};
 use super::cash_return_state::{Change, UsdtReturn};
 use super::deal::Deal;
-use super::deal_cash::{Back, Goes, PartWay};
+use super::deal_cash::{Back, Goes, PartWay, SwapPlan};
 use super::engine::{Core, lk};
 
 /// Как едет часть.
@@ -58,6 +58,14 @@ pub(super) fn of<'a>(d: &'a Deal, spot: &Spot, cur: &str) -> Option<&'a Back> {
     }
     let fits = |b: &&Back| b.before.as_ref().map_or(b.cur == cur, |x| x.give == cur);
     cash.back.as_ref().filter(|_| cash.goes == Some(Goes::Route) && spot.at == d.direction.sell_on).filter(fits)
+}
+
+/// Обмен после прихода валюты `cur` этой части на площадку покупки. None — не нужен: по маршруту она и есть та, что нужна дома, или часть едет как есть. Ошибок нет.
+pub(super) fn after<'a>(d: &'a Deal, spot: &Spot, cur: &str) -> Option<&'a SwapPlan> {
+    let cash = d.cash.as_ref()?;
+    let own = cash.ways.iter().find(|x| x.at == spot.at && x.no == spot.no).map(|x| &x.back);
+    let plan = || cash.back.as_ref().filter(|_| cash.goes == Some(Goes::Route) && spot.at == d.direction.sell_on);
+    own.or_else(plan).filter(|b| b.cur == cur)?.after.as_ref().filter(|x| x.give == cur)
 }
 
 /// Дома ли деньги: на площадке покупки и в валюте покупки. Снимок прежней сборки маршрута не знает — дома, как раньше. Ошибок нет.

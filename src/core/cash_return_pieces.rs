@@ -69,6 +69,17 @@ pub fn ok(
         .unwrap_or_default();
     acc.n += 1;
     acc.amount += piece;
+    // Решение 770: дома нужна другая валюта — кусок меняется своей частью, и затраты перевода у неё; здесь остаётся счёт кусков.
+    let left = (total - acc.amount).max(Decimal::ZERO);
+    if super::cash_return_came::piece(d, (&spot, to), piece, !left.is_zero(), r) {
+        if !left.is_zero() {
+            super::cash_return_parts::put(d, UsdtReturn::start(left, &spot, to.clone(), None));
+        }
+        if let Some(g) = d.group.as_mut() {
+            g.pieces = (!left.is_zero()).then_some(acc);
+        }
+        return left;
+    }
     acc.sent += r.sent;
     acc.credited += r.credited;
     acc.fee_usd = match (acc.fee_usd, r.fee_usd) {
@@ -172,6 +183,7 @@ pub(super) async fn run(core: &Core, job: &Job, guard: &mut Guard) {
                     ok(d, way, total, piece, &r)
                 })
                 .await;
+                super::cash_return_came::swaps(core, &job.deal);
             }
             Err(e) => {
                 guard.done = true;

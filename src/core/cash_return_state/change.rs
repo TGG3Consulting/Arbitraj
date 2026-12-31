@@ -92,6 +92,15 @@ impl UsdtReturn {
         }
     }
 
+    /// Обмен пришедшего на получателе `to`: ордера ещё нет. Принимает: зачисленное, что отдаём и что берём, место части (отправитель), получателя. Ошибок нет.
+    pub fn change_here(amount: Decimal, pair: (&str, &str), spot: &Spot, to: VenueId) -> UsdtReturn {
+        let mut state = Self::change(amount, pair, spot, to.clone());
+        if let Self::Converting { at, after, .. } = &mut state {
+            (*at, *after) = (to, true);
+        }
+        state
+    }
+
     /// Обмен до вывода закончен, а вывода ещё не просили: сумма и куда. None — не так. Ошибок нет.
     pub fn unasked(&self) -> Option<(Decimal, &VenueId)> {
         match self {

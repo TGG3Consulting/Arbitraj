@@ -54,6 +54,7 @@ pub mod cash_rate_job;
 pub mod cash_relay_retry;
 pub mod cash_return;
 pub mod cash_return_attempt;
+mod cash_return_came;
 mod cash_return_claim;
 pub mod cash_return_deal;
 pub mod cash_return_drift;

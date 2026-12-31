@@ -190,8 +190,7 @@ impl Job {
                         r.credited,
                         r.tail(&self.cur.clone().unwrap_or_else(|| super::quote_unit::of(&c, &self.from.at)))
                     );
-                    let state = r.done(self.amount, &self.from, self.to);
-                    st::set(&c, &self.deal, state, &note).await;
+                    super::cash_return_came::came(&c, &self.deal, way, self.amount, &r, &note).await;
                 }
                 // Решение 163: исход неизвестен, вывод мог уйти, повторов нет — «не вернулись» (cash_return_retry::fail).
                 Err(e) => {

@@ -289,8 +289,7 @@ fn start(core: &Core, deal: &str, cap: Decimal, spot: Spot, to: VenueId, who: &s
                         r.tail(&cur.clone().unwrap_or_else(|| super::quote_unit::of(&c, &spot.at)))
                     );
                     // Решение 236: затраты возврата — в итог сделки (cash_return_state::set).
-                    let state = r.done(sent, &spot, to);
-                    st::set(&c, &d, state, &t).await;
+                    super::cash_return_came::came(&c, &d, (&spot, &to), sent, &r, &t).await;
                 }
                 Err(e) => {
                     let why = if doubt::maybe(&e) {

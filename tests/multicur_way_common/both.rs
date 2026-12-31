@@ -25,6 +25,7 @@ use crate::t533_common::{set, v};
 struct Both {
     bank: Bank,
     till: Till,
+    all: Tills,
 }
 
 fn unused<T>() -> GatewayResult<T> {
@@ -56,8 +57,26 @@ impl Venue for Both {
     async fn withdrawal_status(&self, n: &str) -> GatewayResult<Transfer> { self.till.withdrawal_status(n).await }
     async fn deposit_status(&self, a: &Asset, tx: &str) -> GatewayResult<Transfer> {
         let t = self.till.deposit_status(a, tx).await?;
-        if self.till.first(tx) { *self.bank.st().free.entry(a.ticker.clone()).or_default() += t.amount; }
+        if self.till.first(tx) {
+            if self.all.st().fund {
+                *self.all.st().lying.entry((self.bank.id.into(), a.ticker.clone())).or_default() += t.amount;
+            } else {
+                *self.bank.st().free.entry(a.ticker.clone()).or_default() += t.amount;
+            }
+        }
         Ok(t)
+    }
+    async fn deposit_to_trading(&self, a: &Asset, amount: Decimal) -> GatewayResult<Option<String>> {
+        {
+            let mut s = self.all.st();
+            if !s.fund { return Ok(None); }
+            let row = s.lying.entry((self.bank.id.into(), a.ticker.clone())).or_default();
+            assert!(*row >= amount, "на счёте зачисления {row}, а перекладывают {amount}");
+            *row -= amount;
+            s.moved += 1;
+        }
+        *self.bank.st().free.entry(a.ticker.clone()).or_default() += amount;
+        Ok(Some(format!("{amount} {} — на торговый счёт", a.ticker)))
     }
     async fn deposit_address(&self, a: &Asset, net: &str) -> GatewayResult<String> { self.till.deposit_address(a, net).await }
     async fn quote(&self, _: &Pair, _: Side, _: Decimal) -> GatewayResult<Quote> { unused() }
@@ -80,7 +99,7 @@ pub async fn both(name: &str) -> (Core, Bank, Bank, Tills) {
     let mut banks = vec![];
     for id in ["mexc", "bingx"] {
         let bank = Bank::new(id);
-        core.inner.deps.gw.register(Arc::new(Both { bank: bank.clone(), till: tills.till(id, VenueKind::Cex) })).await;
+        core.inner.deps.gw.register(Arc::new(Both { bank: bank.clone(), till: tills.till(id, VenueKind::Cex), all: tills.clone() })).await;
         for (key, x) in [("venue.book_stale_ms", json!(60_000)), ("venue.order_poll_ms", json!(20)), ("venue.rate_limit_pause_ms", json!(20)), ("venue.balance_events", json!(false))] {
             set(&core, key, Scope::Venue(id.into()), x).await;
         }
@@ -89,6 +108,20 @@ pub async fn both(name: &str) -> (Core, Bank, Bank, Tills) {
     }
     let bingx = banks.pop().unwrap();
     (core, banks.pop().unwrap(), bingx, tills)
+}
+
+/// Новый процесс на той же базе и с теми же биржами; прежний свои сделки больше не ведёт.
+pub async fn restart(old: Core) -> Core {
+    old.inner.deals.lock().unwrap().clear();
+    let core = Core::start(old.inner.deps.clone()).await;
+    *core.inner.networks.write().unwrap() = old.inner.networks.read().unwrap().clone();
+    *core.inner.cash_addr.write().unwrap() = old.inner.cash_addr.read().unwrap().clone();
+    *core.inner.usdt_other.write().unwrap() = old.inner.usdt_other.read().unwrap().clone();
+    *core.inner.kinds.write().unwrap() = old.inner.kinds.read().unwrap().clone();
+    for id in ["mexc", "bingx"] {
+        pairs(&core, id, vec![rules("0.1", "5")]);
+    }
+    core
 }
 
 /// Стакан пары обмена — в память ядра: по нему ищут маршрут.

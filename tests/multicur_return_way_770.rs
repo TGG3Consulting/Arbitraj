@@ -223,7 +223,28 @@ fn twin_wakes_without_the_lists() {
     });
 }
 
-/// Часть ждёт повтора, бот перезапущен, а адресов валют ещё нет: ждёт с причиной, повторы целы — сколько бы их пауз ни прошло. Справочник пришёл — едет.
+/// Сколько раз человеку сообщили, что возврат ждёт.
+async fn called(core: &Core) -> usize {
+    let log = core.inner.deps.journal.list(1000, None).await.unwrap();
+    log.iter().filter(|r| r.message.contains("человеку сообщено, что возврат ждёт")).count()
+}
+
+/// Адрес валюты пропал, а пересборка его ставит: повтор ждёт только её, человека не зовут.
+#[test]
+fn retry_asks_for_the_rebuild_first() {
+    big(async {
+        let (core, tills) = stand("770-way-rebuild").await;
+        rich(&tills);
+        waiting(&core, "a1", &[(None, "USDC", "50")]).await;
+        core.inner.cash_addr.write().unwrap().clear();
+        cash_return_retry::resume(&core);
+        until("поехала", &core, || back(&state(&core, "a1", None))).await;
+        assert!(of(&core, "a1").timeline.iter().any(|(_, t)| t.starts_with("Возврат USDT стоит: адрес USDC")), "{:?}", of(&core, "a1").timeline);
+        assert_eq!((called(&core).await, tills.sent()), (0, vec![row("USDC", "50")]));
+    });
+}
+
+/// Часть ждёт повтора, бот перезапущен, а адресов валют нет и после пересборок: повторы целы, сколько бы их пауз ни прошло, человеку — одно сообщение. Справочник пришёл — едет.
 #[test]
 fn retry_without_the_address_is_not_spent() {
     big(async {
@@ -235,9 +256,11 @@ fn retry_without_the_address_is_not_spent() {
         *core.inner.kinds.write().unwrap() = old.inner.kinds.read().unwrap().clone();
         cash_return_retry::resume(&core);
         until("ждёт", &core, || why(&state(&core, "a1", None)).contains("адрес USDC")).await;
-        for _ in 0..3 {
-            a_while().await;
+        for _ in 0..5 {
+            core.request_rebuild();
+            tokio::time::sleep(Duration::from_millis(700)).await;
         }
+        assert_eq!(called(&core).await, 1);
         assert!(matches!(state(&core, "a1", None), UsdtReturn::Retrying { tries: 0, .. }), "{:?}", state(&core, "a1", None));
         assert_eq!(tills.sent(), []);
         *core.inner.networks.write().unwrap() = old.inner.networks.read().unwrap().clone();

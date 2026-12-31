@@ -232,8 +232,7 @@ fn closed_networks_call_the_person_once() {
                 core.inner.swaps.pairs();
                 a_while().await;
             }
-            let log = core.inner.deps.journal.list(1000, None).await.unwrap();
-            assert_eq!(log.iter().filter(|r| r.message.contains("человеку сообщено, что возврат ждёт")).count(), 1, "{pairless}");
+            assert_eq!(called(&core).await, 1, "{pairless}");
             let why = if pairless { "пары у биржи нет" } else { "USDT — mexc: вывод USDT" };
             let told = waits(&core, "a1");
             assert!(told.iter().any(|t| t.starts_with("Возврат ждёт вас: ") && t.contains(why)), "{told:?}");
@@ -248,6 +247,56 @@ fn closed_networks_call_the_person_once() {
             let (swapped, cur) = if pairless { (1, "USDT") } else { (0, "USDC") };
             assert_eq!((mexc.sent().len(), tills.sent()[0].1.as_str(), tills.sent().len()), (swapped, cur, 1));
         }
+    });
+}
+
+/// Сколько раз человеку сообщили, что возврат ждёт.
+async fn called(core: &Core) -> usize {
+    let log = core.inner.deps.journal.list(1000, None).await.unwrap();
+    log.iter().filter(|r| r.message.contains("человеку сообщено, что возврат ждёт")).count()
+}
+
+/// Две части с одной суммой, валютой и путём: о каждой сказано отдельно.
+#[test]
+fn equal_parts_are_told_apart() {
+    big(async {
+        let (core, _, _, _) = both("770-rs-equal").await;
+        network(&core, "bingx", "USDC", false, false);
+        network(&core, "mexc", "USDT", true, false);
+        let mut x = sold(&core, "a1", &[("mexc", "USDC", "80")]).await;
+        x.step = Step::Closed;
+        let part = |no| UsdtReturn::later(d("40"), "USDC", &Spot { at: v("mexc"), no }, v("bingx"));
+        (x.usdt_return, x.usdt_return_parts) = (Some(part(None)), vec![part(Some(2))]);
+        ledger::save(&core, &x).await;
+        cash_swap::resume(&core);
+        until("обе", &core, || waits(&core, "a1").len() == 2).await;
+        for _ in 0..3 {
+            core.inner.swaps.pairs();
+            a_while().await;
+        }
+        let told = waits(&core, "a1");
+        assert!(told.len() == 2 && told.iter().filter(|t| t.contains("(часть 2)")).count() == 1, "{told:?}");
+        assert_eq!(called(&core).await, 2);
+    });
+}
+
+/// Срок справочника сетей не задан: свежим он сам не станет — человека зовут. Задали — возврат идёт.
+#[test]
+fn missing_setting_calls_the_person() {
+    big(async {
+        let (core, mexc, _, tills) = both("770-rs-unset").await;
+        mexc.put("USDC", "40");
+        network(&core, "bingx", "USDC", false, false);
+        book(&core, "mexc");
+        core.inner.deps.settings.set("venue.networks_stale_s", Scope::Venue("mexc".into()), None, "тест").await.unwrap();
+        close(&core, sold(&core, "a1", &[("mexc", "USDC", "40")]).await).await;
+        until("человеку", &core, || !waits(&core, "a1").is_empty()).await;
+        let told = waits(&core, "a1");
+        assert!(told[0].starts_with("Возврат ждёт вас: ") && told[0].contains("venue.networks_stale_s"), "{told:?}");
+        assert_eq!(tills.sent(), []);
+        set(&core, "venue.networks_stale_s", Scope::Venue("mexc".into()), json!(3600)).await;
+        until("вернулась", &core, || back(&core, "a1", "mexc")).await;
+        assert_eq!((mexc.sent().len(), tills.sent()[0].1.as_str()), (1, "USDT"));
     });
 }
 
@@ -271,26 +320,35 @@ fn changing_reasons_do_not_pile_up() {
     });
 }
 
-/// Пары для K у биржи покупки нет: сам он не появится — человека зовут один раз. K задали — часть его узнаёт и едет.
+/// K у биржи покупки пока нет, но пара для него есть: человека не зовут. Пара пропала, пока часть ждёт, — сам K не появится: зовут один раз. K задали — часть его узнаёт и едет.
 #[test]
 fn rate_without_a_pair_calls_the_person() {
     big(async {
         let (core, mexc, _, tills) = both("770-rs-no-rate").await;
         mexc.put("USDC", "40");
         multicur_swap_common::pairs(&core, "mexc", vec![]);
-        multicur_swap_common::pairs(&core, "bingx", vec![]);
         set(&core, "venue.quote_k_manual", Scope::Venue("bingx".into()), json!(false)).await;
-        until("K нет", &core, || core.inner.cash_rates.whys().get(&("bingx".to_string(), "USDC".to_string())).is_some_and(|x| x.contains("задайте K вручную"))).await;
+        let no_rate = |why: &str| core.inner.cash_rates.whys().get(&("bingx".to_string(), "USDC".to_string())).is_some_and(|x| x.contains(why));
+        until("стакана нет", &core, || no_rate("стакана USDC/USDT")).await;
         let mut x = sold(&core, "a1", &[("mexc", "USDC", "40")]).await;
         x.cash.as_mut().unwrap().k.retain(|k| k.venue != v("bingx") || k.cur != "USDC");
         close(&core, x).await;
-        until("человеку", &core, || !waits(&core, "a1").is_empty()).await;
+        until("ждёт", &core, || !waits(&core, "a1").is_empty()).await;
+        a_while().await;
+        let told = waits(&core, "a1");
+        assert!(told.len() == 1 && told[0].starts_with("Возврат стоит: ") && told[0].contains("нет K для USDC на BingX"), "{told:?}");
+        assert_eq!(called(&core).await, 0);
+        multicur_swap_common::pairs(&core, "bingx", vec![]);
+        core.request_rebuild();
+        until("пары нет", &core, || no_rate("задайте K вручную")).await;
+        until("человеку", &core, || waits(&core, "a1").len() == 2).await;
         for _ in 0..3 {
             core.inner.swaps.pairs();
             a_while().await;
         }
         let told = waits(&core, "a1");
-        assert!(told.len() == 1 && told[0].starts_with("Возврат ждёт вас: ") && told[0].contains("нет K для USDC на BingX"), "{told:?}");
+        assert!(told.len() == 2 && told[1].starts_with("Возврат ждёт вас: ") && told[1].contains("нет K для USDC на BingX"), "{told:?}");
+        assert_eq!(called(&core).await, 1);
         assert_eq!(tills.sent(), []);
         set(&core, "venue.quote_k_manual", Scope::Venue("bingx".into()), json!(true)).await;
         until("вернулась", &core, || back(&core, "a1", "mexc")).await;

@@ -160,12 +160,15 @@ impl Swaps {
         Ticket(on.iter().map(|e| (e.clone(), counts.get(e).copied().unwrap_or_default())).collect())
     }
 
+    /// Было ли одно из событий `on` после отметки. Ошибок нет.
+    pub(in crate::core) fn passed(&self, ticket: &Ticket, on: &[Event]) -> bool {
+        let counts = lk(&self.counts);
+        ticket.0.iter().any(|(e, n)| on.contains(e) && counts.get(e).copied().unwrap_or_default() > *n)
+    }
+
     /// Ждёт любого из событий `on` после отметки, не дольше `pause` (None — только событие). Событие уже было — сразу. Ошибок нет.
     pub(in crate::core) async fn until(&self, ticket: &Ticket, on: &[Event], pause: Option<Duration>) {
-        let grew = || {
-            let counts = lk(&self.counts);
-            ticket.0.iter().any(|(e, n)| on.contains(e) && counts.get(e).copied().unwrap_or_default() > *n)
-        };
+        let grew = || self.passed(ticket, on);
         let events = async {
             loop {
                 let kick = self.kick.notified();

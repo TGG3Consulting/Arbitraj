@@ -7,7 +7,7 @@
 //! - пары нет, сеть закрыта, адреса так и нет — то же, и человеку одно уведомление (usdt.return_waits): бот продолжит сам, когда появится.
 //!
 //! Маршрут ищется заново при каждом событии (cash_return_way.rs fresh); нашёлся с обменом — часть меняется, без обмена — уходит. Деньги всё это время в резерве.
-//! Кто вызывает: cash_return_job.rs (start: маршрута при закрытии нет), cash_swap/settle.rs (received), cash_swap/run.rs resume (go_on), cash_return_drift.rs (address). От чего зависит: cash_return_way.rs,
+//! Кто вызывает: cash_return_job.rs (start: маршрута при закрытии нет), cash_swap/settle.rs (received), cash_swap/run.rs resume (go_on), cash_return_drift.rs (address, tell). От чего зависит: cash_return_way.rs,
 //! cash_return_twin.rs, cash_return_job.rs (Job), cash_swap (события, start), registry_sync.rs (enabled), reject_shape.rs. Настройки: venue.enabled; пауза — risk.outcome_poll_s,
 //! venue.order_poll_ms.
 
@@ -199,9 +199,11 @@ fn job(core: &Core, d: &Deal, spot: &Spot, (amount, to): (Decimal, &VenueId)) ->
 
 /// Причина — в хронологию, один раз у этой части: строки части — и есть память о сказанном, она переживает и панику, и перезапуск; у соседней части свои строки. `human` — ещё и
 /// уведомление. Числа в причине не в счёт (reject_shape.rs). Ошибок нет.
-async fn tell(core: &Core, d: &Deal, (spot, to): (&Spot, &VenueId), amount: Decimal, why: &str, human: bool) {
+pub(super) async fn tell(core: &Core, d: &Deal, (spot, to): (&Spot, &VenueId), amount: Decimal, why: &str, human: bool) {
     let cur = parts::part(d, spot).and_then(UsdtReturn::cur).unwrap_or("USDT");
-    let what = format!("{} {}", h::amount(amount, cur), h::route(&spot.at.0, &to.0));
+    // Номер места — чтобы не принять за свою строку о такой же другой части.
+    let no = spot.no.map(|n| format!(" (часть {n})")).unwrap_or_default();
+    let what = format!("{} {}{no}", h::amount(amount, cur), h::route(&spot.at.0, &to.0));
     let next = if human { "бот продолжит сам, когда это появится" } else { "бот продолжит сам" };
     let mine = format!("{}{what} — ", if human { "Возврат ждёт вас: " } else { "Возврат стоит: " });
     let kind = super::reject_shape::shape(why);

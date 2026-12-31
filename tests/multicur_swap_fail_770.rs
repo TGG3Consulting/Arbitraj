@@ -53,7 +53,7 @@ fn refusal_waits_for_its_event() {
             (ErrorCode::InvalidCredentials, WaitFor::Secrets, |core, _| core.secrets_changed()),
         ];
         for (code, wait, kick) in all {
-            let (core, bank) = hundred(&format!("770-fail-{code:?}"), &[Act::No { code, unsent: false }]).await;
+            let (core, bank) = paused(&format!("770-fail-{code:?}"), 60_000, &[Act::No { code, unsent: false }], &[]).await;
             until("отказ", &core, || waits(&core, wait)).await;
             a_while().await;
             assert_eq!(bank.sent().len(), 1, "{code:?}: без события ордера нет");
@@ -212,18 +212,39 @@ fn fill_starts_the_count_again() {
     });
 }
 
-/// Цену биржа отвергла: она закрыта до исполнения, сколько бы ни прошло и какие бы цены ни были потом.
+/// Лучшая цена стоит, а биржа её отвергает: до конца паузы ордеров нет, потом — снова один. Второй отказ подряд — человеку, один раз. Коридор сдвинулся — обмен прошёл.
 #[test]
-fn refused_price_stays_closed() {
+fn refused_price_is_tried_after_the_pause() {
     big(async {
-        let acts = [Act::No { code: ErrorCode::PriceOutOfRange, unsent: false }, Act::Part("0")];
-        let (core, bank) = paused("770-fail-back", 20, &acts, &["0.9998", "0.9999"]).await;
-        until("ноль по другой цене", &core, || bank.sent().len() == 2).await;
-        tokio::time::sleep(Duration::from_millis(500)).await;
-        assert_eq!(bank.sent().len(), 2, "вернулась отвергнутая цена");
-        bank.st().bids = vec![("0.9998", "1000")];
+        let no = Act::No { code: ErrorCode::PriceOutOfRange, unsent: false };
+        let (core, bank) = paused("770-fail-back", 700, &[no.clone(), no.clone(), no], &[]).await;
+        until("первый отказ", &core, || waits(&core, WaitFor::Frame)).await;
+        a_while().await;
+        assert_eq!((bank.sent().len(), calls(&core).await.0), (1, 0), "цена та же");
         over(&core).await;
-        assert_eq!(bank.sent().len(), 3);
+        assert_eq!((bank.sent().len(), calls(&core).await.0), (4, 1));
+        let at: Vec<_> = bank.st().orders.iter().map(|x| x.0).collect();
+        assert!(at.windows(2).all(|w| w[1] - w[0] >= chrono::TimeDelta::milliseconds(700)), "{at:?}");
+    });
+}
+
+/// Цена не проходит правила биржи ещё до отправки: на кадры остаток не читают — раз за паузу; человеку сказано один раз.
+#[test]
+fn price_rule_before_sending_is_not_asked_each_frame() {
+    big(async {
+        let (core, bank) = stand("770-fail-prepare").await;
+        set(&core, "venue.rate_limit_pause_ms", Scope::Venue("mexc".into()), json!(500)).await;
+        bank.put("USDC", "100");
+        bank.st().prepare_no = Some(ErrorCode::PriceOutOfRange);
+        keep(&core, &[sold("a1", change("USDC", "USDT", "100", "bingx", ready()))]).await;
+        cash_swap::start(&core, "a1", &mexc());
+        tokio::time::sleep(Duration::from_millis(1_300)).await;
+        let reads = bank.st().asked[2];
+        assert!((2..=3).contains(&reads), "остаток прочитан {reads} раз");
+        assert_eq!((bank.sent().len(), calls(&core).await.0), (0, 1));
+        bank.st().prepare_no = None;
+        over(&core).await;
+        assert_eq!(bank.sent().len(), 1);
     });
 }
 
@@ -262,10 +283,50 @@ fn site_wall_is_told_to_the_person() {
     });
 }
 
-/// Правила сменились, пока исход ордера искали: отказ «не подходит под правила» — уже по прежним, новый ордер — сразу.
+/// Защита сайта отвечает на чтение остатка: до ордера дело не доходит, а человек узнаёт — и когда первый 403 был на ордер.
+#[test]
+fn site_wall_on_balance_is_told_too() {
+    big(async {
+        for first in [false, true] {
+            let acts: &[Act] = if first { &[Act::Wall] } else { &[] };
+            let (core, bank) = stand(&format!("770-fail-wall-read-{first}")).await;
+            set(&core, "venue.rate_limit_pause_ms", Scope::Venue("mexc".into()), json!(500)).await;
+            // Второй раз остаток читают раз в минуту: 403 на него — один.
+            set(&core, "venue.order_poll_ms", Scope::Venue("mexc".into()), json!(if first { 60_000 } else { 20 })).await;
+            bank.put("USDC", "100");
+            bank.act(acts);
+            bank.st().balance_wall = !first;
+            keep(&core, &[sold("a1", change("USDC", "USDT", "100", "bingx", ready()))]).await;
+            cash_swap::start(&core, "a1", &mexc());
+            if first {
+                until("403 на ордер", &core, || bank.sent().len() == 1).await;
+                bank.st().balance_wall = true;
+            }
+            let reads = if first { 2 } else { 5 };
+            until("403 на остаток", &core, || bank.st().asked[2] >= reads).await;
+            a_while().await;
+            let (n, text) = calls(&core).await;
+            assert!(n == 1 && text.contains("доступ с IP сервера"), "{first}: {n} {text}");
+            bank.st().balance_wall = false;
+            core.secrets_changed();
+            over(&core).await;
+            assert_eq!(calls(&core).await.0, 1);
+        }
+    });
+}
+
+/// Правила сменились, пока биржа думала над ордером или пока его искали: отказ «не подходит под правила» — уже по прежним, новый ордер — сразу.
 #[test]
 fn rules_changed_during_the_search_are_not_missed() {
     big(async {
+        let (core, bank) = hundred("770-fail-rules-early", &[Act::ToldLate(ErrorCode::OrderRejected)]).await;
+        until("ордер", &core, || bank.sent().len() == 1).await;
+        bank.st().verdict = Some(ErrorCode::OrderRejected);
+        core.inner.swaps.pairs();
+        a_while().await;
+        bank.open();
+        over(&core).await;
+        assert_eq!(bank.sent().len(), 2);
         let (core, bank) = hundred("770-fail-rules-between", &[Act::Told(ErrorCode::OrderRejected)]).await;
         until("поиск", &core, || bank.st().asked[1] > 1).await;
         core.inner.swaps.pairs();
@@ -277,7 +338,7 @@ fn rules_changed_during_the_search_are_not_missed() {
     });
 }
 
-/// Кадр в памяти снят до ответа биржи — ордера нет; пришёл новый — ордер. Опрос здесь редкий: будит только кадр.
+/// Кадр в памяти снят до ответа биржи — ордера нет; пришёл новый — ордер. Стакан запросом биржа не отдаёт, а опрос редкий: спросили один раз, дальше будит только кадр.
 #[test]
 fn old_frame_does_not_place_an_order() {
     big(async {
@@ -285,7 +346,7 @@ fn old_frame_does_not_place_an_order() {
         set(&core, "venue.order_poll_ms", Scope::Venue("mexc".into()), json!(60_000)).await;
         bank.put("USDC", "100");
         bank.act(&[Act::Part("40")]);
-        bank.st().stream = Stream::Since(chrono::Utc::now());
+        (bank.st().stream, bank.st().rest_fails) = (Stream::Since(chrono::Utc::now()), true);
         keep(&core, &[sold("a1", change("USDC", "USDT", "100", "bingx", ready()))]).await;
         cash_swap::start(&core, "a1", &mexc());
         until("первый", &core, || back(&core, "a1").swap().is_some_and(|c| c.given == d("40"))).await;
@@ -293,21 +354,21 @@ fn old_frame_does_not_place_an_order() {
             core.inner.swaps.frame(&v("mexc"));
             a_while().await;
         }
-        assert_eq!((bank.sent().len(), bank.st().rests), (1, 0), "кадр прежний");
+        assert_eq!((bank.sent().len(), bank.st().rests), (1, 1), "кадр прежний");
         bank.st().stream = Stream::Live;
         core.inner.swaps.frame(&v("mexc"));
         over(&core).await;
-        assert_eq!((bank.sent(), bank.st().rests), (vec![d("100"), d("60")], 0));
+        assert_eq!((bank.sent(), bank.st().rests), (vec![d("100"), d("60")], 1));
     });
 }
 
-/// Нового кадра нет и нет: стакан спрашивают запросом, раньше паузы опроса — нет. Поток устарел — запросом каждый раз, и снимок до ответа биржи второй раз не берут.
+/// Нового кадра нет: стакан спрашивают запросом сразу, паузу опроса не ждут. Поток устарел — запросом каждый раз, и снимок до ответа биржи второй раз не берут.
 #[test]
 fn quiet_pair_is_asked_by_request() {
     big(async {
         for stale in [false, true] {
             let (core, bank) = stand(&format!("770-fail-rest-{stale}")).await;
-            set(&core, "venue.order_poll_ms", Scope::Venue("mexc".into()), json!(400)).await;
+            set(&core, "venue.order_poll_ms", Scope::Venue("mexc".into()), json!(60_000)).await;
             bank.put("USDC", "100");
             bank.act(&[Act::Part("40")]);
             bank.st().stream = if stale { Stream::Stale } else { Stream::Since(chrono::Utc::now()) };
@@ -316,7 +377,7 @@ fn quiet_pair_is_asked_by_request() {
             over(&core).await;
             let (at, rests) = { let s = bank.st(); (s.orders.iter().map(|x| x.0).collect::<Vec<_>>(), s.rests) };
             assert_eq!((at.len(), rests), (2, if stale { 2 } else { 1 }), "{stale}");
-            assert_eq!(at[1] - at[0] >= chrono::TimeDelta::milliseconds(400), !stale, "{stale}: {}", at[1] - at[0]);
+            assert!(at[1] - at[0] < chrono::TimeDelta::seconds(3), "{stale}: {}", at[1] - at[0]);
         }
     });
 }
@@ -327,6 +388,7 @@ fn refusal_found_by_search_waits_for_its_event() {
     big(async {
         for (code, wait) in [(ErrorCode::OrderRejected, WaitFor::Rules), (ErrorCode::PriceOutOfRange, WaitFor::Frame)] {
             let (core, bank) = stand(&format!("770-fail-found-{code:?}")).await;
+            set(&core, "venue.rate_limit_pause_ms", Scope::Venue("mexc".into()), json!(60_000)).await;
             bank.put("USDC", "100");
             bank.act(&[Act::Told(code)]);
             keep(&core, &[sold("a1", change("USDC", "USDT", "100", "bingx", ready()))]).await;
@@ -366,9 +428,10 @@ fn refusal_wakes_the_neighbour() {
         let (core, bank) = stand("770-fail-neighbour").await;
         bank.put("USDC", "100");
         bank.act(&[Act::HangNo(ErrorCode::OrderRejected)]);
-        keep(&core, &[sold("1a", change("USDC", "USDT", "100", "bingx", ready())), sold("2b", change("USDC", "USDT", "100", "bingx", ready()))]).await;
+        keep(&core, &[sold("2b", change("USDC", "USDT", "100", "bingx", ready()))]).await;
         cash_swap::start(&core, "2b", &mexc());
         until("ордер 2b", &core, || bank.sent().len() == 1).await;
+        keep(&core, &[sold("1a", change("USDC", "USDT", "100", "bingx", ready()))]).await;
         cash_swap::start(&core, "1a", &mexc());
         until("1a ждёт", &core, || matches!(step(&core, "1a"), Swap::Ready { why: Some(w) } if w.contains("свободно"))).await;
         a_while().await;

@@ -45,6 +45,8 @@ pub enum Act {
     HangNo(ErrorCode),
     /// Назовёт номер ордера и откажет этим кодом.
     Told(ErrorCode),
+    /// То же, но откажет после open.
+    ToldLate(ErrorCode),
     /// Ордер исполнится, а программа упадёт на его ответе.
     Panic,
     /// Ответила защита сайта: HTTP 403 без кода биржи.
@@ -81,6 +83,12 @@ pub struct State {
     pub stream: Stream,
     /// Сколько раз стакан спросили запросом.
     pub rests: usize,
+    /// Стакан запросом биржа не отдаёт.
+    pub rest_fails: bool,
+    /// Подготовка ордера отказывает этим кодом: правила цены биржи.
+    pub prepare_no: Option<ErrorCode>,
+    /// На чтение остатка отвечает защита сайта: HTTP 403.
+    pub balance_wall: bool,
     /// Биржа изменений баланса не присылает, что бы ни стояло в настройке.
     pub silent: bool,
     /// До этого времени ордера «нет», а потом — эти ответы по одному; кончились — как есть.
@@ -123,6 +131,9 @@ impl Bank {
             next_bids: VecDeque::new(),
             stream: Stream::Live,
             rests: 0,
+            rest_fails: false,
+            prepare_no: None,
+            balance_wall: false,
             silent: false,
             told_absent: None,
             fee: (Decimal::ZERO, None),
@@ -257,16 +268,19 @@ impl Venue for Bank {
     }
     async fn quote_rest(&self, _: &Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
         self.st().rests += 1;
+        if self.st().rest_fails { return Err(self.fail(ErrorCode::Unreachable, "стакан не отдан")); }
         Ok(self.snap(side, Utc::now()))
     }
     fn silent_balance(&self) -> bool { self.st().silent }
     async fn balances(&self) -> GatewayResult<Vec<Balance>> {
         let mut s = self.st();
         s.asked[2] += 1;
+        if s.balance_wall { return Err(self.fail(ErrorCode::InsufficientPermissions, "HTTP 403").with_raw("<html>")); }
         Ok(s.free.iter().map(|(t, free)| Balance { venue: v(self.id), asset: t.clone(), free: *free, locked: Decimal::ZERO }).collect())
     }
     async fn prepare_order(&self, mut req: TradeRequest) -> GatewayResult<(TradeRequest, PendingRef)> {
         let mut s = self.st();
+        if let Some(code) = s.prepare_no { return Err(self.fail(code, "цена вне правил биржи")); }
         s.ids += 1;
         let id = req.client_id.clone().unwrap_or_else(|| format!("{}-{}", self.id, s.ids));
         req.client_id = Some(id.clone());
@@ -310,6 +324,12 @@ impl Venue for Bank {
             Some(Act::Told(code)) => {
                 self.came(req.clone());
                 arb::gateway::order_mark::placed("n-отказ");
+                Err(self.fail(code, "отказ").with_raw("{}"))
+            }
+            Some(Act::ToldLate(code)) => {
+                self.came(req.clone());
+                arb::gateway::order_mark::placed("n-отказ");
+                self.open.notified().await;
                 Err(self.fail(code, "отказ").with_raw("{}"))
             }
             Some(Act::Panic) => {

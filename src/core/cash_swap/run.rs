@@ -16,6 +16,7 @@ use crate::core::deal::Deal;
 use crate::core::engine::{Core, lk};
 use crate::core::ledger;
 use crate::core::types::{OwnPx, VenueId};
+use crate::gateway::errors::GatewayError;
 use crate::gateway::urgency::{self, Urgency};
 use crate::notify::human as h;
 use crate::settings::read::At;
@@ -38,17 +39,21 @@ pub(super) struct Key {
 pub(super) struct Local {
     /// Когда биржа ответила о прошлом ордере: следующему нужен стакан новее — в прежнем лежат уровни, которые он съел.
     pub after: Option<DateTime<Utc>>,
-    /// С какого времени ждём кадр новее или когда стакан уже спрашивали запросом.
-    pub old_since: Option<Instant>,
-    /// Лучшие цены, при которых ордер ставить незачем, и до какого времени; None — до первого исполнения. Другая цена записей не стирает: иначе цена, скачущая между
+    /// Когда после этого ответа стакан уже спрашивали запросом.
+    pub asked_at: Option<Instant>,
+    /// Лучшие цены, при которых ордер ставить незачем, и до какого времени; None — паузы у биржи нет: до первого исполнения. Другая цена записей не стирает: иначе цена, скачущая между
     /// двумя, обошла бы предел.
     pub shut: Vec<(OwnPx, Option<Instant>)>,
     /// Лучшая цена стакана, по которому посчитан последний ордер.
     pub best: Option<OwnPx>,
     /// Лучшая цена, при которой последний ордер исполнил ноль. None — нуля не было или после него было исполнение.
     pub zero_at: Option<OwnPx>,
-    /// Ответов HTTP 403 без кода биржи подряд.
+    /// Ответов HTTP 403 подряд.
     pub denied: u32,
+    /// Отказов по цене подряд.
+    pub off: u32,
+    /// Отказ чтения или подготовки ордера: разбирают его вне очереди обменов.
+    pub heard: Option<GatewayError>,
     /// Отметка событий до ордера, исход которого ищет resolve.rs: событие между ордером и ответом не теряется.
     pub ticket: Option<Ticket>,
     /// О нулях подряд человеку уже сказано.
@@ -60,7 +65,7 @@ pub(super) struct Local {
 impl Local {
     /// Биржа ответила об ордере: прежние кадры стакана больше не годятся. Ошибок нет.
     pub fn answered(&mut self) {
-        (self.after, self.old_since) = (Some(Utc::now()), None);
+        (self.after, self.asked_at) = (Some(Utc::now()), None);
     }
 
     /// При этой лучшей цене ордеров пока не ставим. Бессрочная запись срока не получает. Ошибок нет.
@@ -233,7 +238,7 @@ mod tests {
         assert!(x.closed(px(2)).flatten().is_some_and(|left| left > Duration::from_secs(50)));
         assert_eq!(x.closed(px(3)), None, "срок вышел");
         x.close(px(1), Some(gone));
-        assert_eq!(x.closed(px(1)), Some(None), "биржа отвергла саму цену");
+        assert_eq!(x.closed(px(1)), Some(None), "бессрочная срока не получает");
         x.close(px(3), Some(soon));
         assert!(x.closed(px(3)).is_some() && x.shut.len() == 3);
         x.filled();

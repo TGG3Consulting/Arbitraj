@@ -981,22 +981,31 @@ fn landed_part_resets_the_count_of_burnt_gas() {
     });
 }
 
-/// Сделка заняла кошелёк, пока считалась котировка: ID не выдан и не записан — в базу и обратно запись не ходит. Кошелёк свободен — обмен с первым ID.
+/// Сделка заняла кошелёк, пока считалась котировка: ни разрешения, ни обмена; ID не выдан и не записан — в базу и обратно запись не ходит. Кошелёк свободен — обмен с первым ID.
 #[test]
 fn wallet_taken_while_the_price_is_asked() {
     big(async {
-        let t = Desk::new("770-wallet-price", ETHEREUM).await;
-        let mut y = deal("b2", way(Some(t.bot.chain()), "mexc", t.w.id), vec![]);
-        y.step = Step::Buying;
-        let (core, x) = (t.core.clone(), y.clone());
-        t.w.st().meanwhile = Some(Box::new(move || { core.inner.deals.lock().unwrap().insert(x.id.clone(), x); }));
-        t.go().await;
-        until("ждёт", &t.core, || t.why().contains("занят сделкой")).await;
-        assert_eq!((t.w.sent(), t.back().swap().unwrap().n), (0, 0), "ID не потрачен");
-        y.step = Step::Closed;
-        keep(&t.core, &[y]).await;
-        t.over().await;
-        assert_eq!(t.w.st().sent[0].deal_id, "a1x1");
+        for approve in [None, Some(d("0.00003"))] {
+            let t = Desk::new(&format!("770-wallet-price-{}", approve.is_some()), ETHEREUM).await;
+            let mut y = deal("b2", way(Some(t.bot.chain()), "mexc", t.w.id), vec![]);
+            y.step = Step::Buying;
+            let (core, x) = (t.core.clone(), y.clone());
+            {
+                let mut s = t.w.st();
+                s.approve = approve;
+                s.meanwhile = Some(Box::new(move || { core.inner.deals.lock().unwrap().insert(x.id.clone(), x); }));
+            }
+            t.go().await;
+            until("ждёт", &t.core, || t.why().contains("занят сделкой")).await;
+            a_while().await;
+            let (sent, approved) = (t.w.sent(), t.w.st().approved);
+            assert_eq!((sent, approved, t.back().swap().unwrap().n), (0, 0, 0), "ни разрешения, ни ID: {approve:?}");
+            y.step = Step::Closed;
+            keep(&t.core, &[y]).await;
+            t.over().await;
+            let s = t.w.st();
+            assert_eq!((s.approved, s.sent[0].deal_id.as_str()), (usize::from(approve.is_some()), "a1x1"));
+        }
     });
 }
 

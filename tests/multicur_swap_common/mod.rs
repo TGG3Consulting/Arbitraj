@@ -125,7 +125,7 @@ pub struct Bank {
 }
 
 impl Bank {
-    fn new(id: &'static str) -> Bank {
+    pub fn new(id: &'static str) -> Bank {
         let state = State {
             free: HashMap::new(),
             bids: vec![("0.9999", "1000000")],

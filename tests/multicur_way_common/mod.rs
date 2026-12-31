@@ -1,10 +1,11 @@
 //! Файл: tests/multicur_way_common/mod.rs
 //! Что делает: решение 770, П6.4 — стенд возврата с настоящим переводом: биржи BingX и MEXC принимают вывод любой валюты, называют номер и хеш, получатель зачисляет.
 //! Ответы бирж СОСТАВЛЕНЫ по контракту шлюза; справочники сетей — записанные (tests/t533_common). У каждого вывода свой хеш; зачисление можно придержать.
-//! Кто вызывает: tests/multicur_return_way_770.rs. От чего зависит: tests/{multicur_money,multicur_net,t533}_common, arb::core.
+//! Биржа, которая ещё и меняет валюты, — both.rs.
+//! Кто вызывает: tests/multicur_return_way_770.rs, multicur_return_swap_770.rs. От чего зависит: tests/{multicur_money,multicur_net,t533}_common, arb::core.
 #![allow(dead_code)]
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -46,6 +47,10 @@ pub struct State {
     pub sent: Vec<(String, WithdrawRequest)>,
     /// Принятые: номер → запрос.
     pub taken: HashMap<String, WithdrawRequest>,
+    /// До какого времени биржи закрыли вывод сами.
+    pub shut: Option<std::time::Instant>,
+    /// Чьи зачисления уже названы.
+    pub came: HashSet<String>,
     /// Зачисления не видно.
     pub hidden: bool,
     /// Чьи остатки спросили.
@@ -81,13 +86,18 @@ impl Tills {
         self.st().sent.iter().map(|(at, r)| (at.clone(), r.asset.ticker.clone(), r.network.clone(), r.amount)).collect()
     }
 
+    /// Касса биржи.
+    pub fn till(&self, id: &'static str, kind: VenueKind) -> Till {
+        Till { id, kind, all: self.clone() }
+    }
+
     /// ID переводов запрошенных выводов.
     pub fn ids(&self) -> Vec<String> {
         self.st().sent.iter().map(|(_, r)| r.deal_id.clone()).collect()
     }
 }
 
-struct Till {
+pub struct Till {
     id: &'static str,
     kind: VenueKind,
     all: Tills,
@@ -98,6 +108,17 @@ fn unused<T>() -> GatewayResult<T> {
 }
 
 impl Till {
+    /// Сколько ещё закрыт вывод.
+    pub fn closed(&self) -> Option<WithdrawClosed> {
+        let left = self.all.st().shut?.checked_duration_since(std::time::Instant::now())?;
+        Some(WithdrawClosed { left, gap: Duration::ZERO })
+    }
+
+    /// Первый ли раз названо это зачисление.
+    pub fn first(&self, tx: &str) -> bool {
+        self.all.st().came.insert(tx.to_string())
+    }
+
     fn moved(&self, n: &str, r: &WithdrawRequest, status: TransferStatus) -> Transfer {
         let tx = (status == TransferStatus::Credited).then(|| format!("0x{:0>64}", n.trim_start_matches('w')));
         Transfer {
@@ -174,7 +195,7 @@ pub async fn stand(name: &str) -> (Core, Tills) {
     }
     let all = Tills::default();
     for (id, kind) in [("bingx", VenueKind::Cex), ("mexc", VenueKind::Cex), ("ethereum_dex", VenueKind::Dex)] {
-        core.inner.deps.gw.register(Arc::new(Till { id, kind, all: all.clone() })).await;
+        core.inner.deps.gw.register(Arc::new(all.till(id, kind))).await;
     }
     (core, all)
 }

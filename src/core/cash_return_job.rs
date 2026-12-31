@@ -107,8 +107,8 @@ impl Job {
         let mut told = false;
         while let Err(why) = self.asking(core).await {
             if !std::mem::replace(&mut told, true) {
-                let text = format!("Сделка {}: {why}; бот повторит", self.deal);
-                super::cash_return_attempt::log(core, crate::storage::journal::Level::Warn, &self.from.at, text).await;
+                // Уведомления о сбое записи базы у бота нет: причина — в хронологию сделки, экран её видит и без базы.
+                super::cash_return_attempt::note(core, &self.deal, &format!("Возврат стоит: {why}; бот повторит сам")).await;
             }
             super::cash_swap::pause(core, &self.from.at).await;
             if Box::pin(self.held(core)).await {

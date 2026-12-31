@@ -1,0 +1,11 @@
+--- a/src/core/sell_turn_fresh.rs
++++ b/src/core/sell_turn_fresh.rs
+@@ -121,7 +121,7 @@
+     if u != Use::Sale {
+         return f().await;
+     }
+-    let pair = own_pair(core, deal);
++    let pair = own_pair(core, deal).filter(|_| deal.id.is_empty());
+     let last = match &pair {
+         Some(cash) => super::sale_marks::ended(core, &deal.at, deal.held_asset(), cash).map(of_pair),
+         None => turn.last().cloned(),

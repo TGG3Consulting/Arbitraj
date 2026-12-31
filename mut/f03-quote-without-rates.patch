@@ -1,0 +1,11 @@
+--- a/src/core/trade_ops.rs
++++ b/src/core/trade_ops.rs
+@@ -451,7 +451,7 @@
+     // Решение 770: пара — та, за которую сделка продаёт; числа — в валюте сети, по курсам её входа. Снимка валют нет — основная, без курсов.
+     let (cash, unit) = (super::deal_cash::sold_at(deal), super::cash_rate::unit_of_deal(core, deal));
+     let qty = super::relay_part::qty(deal);
+-    let quote = sell_quote_unit(core, acc.as_ref(), v, a, &cash, qty, Some(&deal.id), None, unit.as_ref());
++    let quote = sell_quote_unit(core, acc.as_ref(), v, a, &cash, qty, Some(&deal.id), None, unit.as_ref().filter(|_| !cash.is_base()));
+     let quote = super::deep_book_rule::for_deal(deal, quote); // Решение 751: вложено 0 — без самого полного стакана.
+     crate::gateway::exit_scope::rung_scope(deal.exit_misses, quote)
+         .await

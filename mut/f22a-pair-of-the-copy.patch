@@ -1,0 +1,11 @@
+--- a/src/core/sell_band_cmd.rs
++++ b/src/core/sell_band_cmd.rs
+@@ -80,7 +80,7 @@
+ fn sale(core: &Core, b: &Block) -> (Option<Deal>, Cash) {
+     let kept = b.deal.as_ref().filter(|d| d.cash.is_some());
+     let now = kept.and_then(|d| lk(&core.inner.deals).get(&d.id).filter(|x| x.cash.is_some() && x.at == b.venue).cloned());
+-    let deal = now.or_else(|| b.deal.clone());
++    let deal = now.filter(|_| b.key.is_empty()).or_else(|| b.deal.clone());
+     let cash = deal.as_ref().map_or(Cash::Base, deal_cash::sold_at);
+     (deal, cash)
+ }

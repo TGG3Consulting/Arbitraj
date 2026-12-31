@@ -1,0 +1,11 @@
+--- a/src/core/sell_split.rs
++++ b/src/core/sell_split.rs
+@@ -191,7 +191,7 @@
+     let cash = super::deal_cash::sold_at(deal);
+     let floor = book.snap.own()?.deepest(Side::Sell, s)?;
+     let raw = super::trade_ops::sell_quote_unit(core, acc.as_ref(), &deal.at, a, &cash, s, id, snap, unit);
+-    let raw = Box::pin(raw).await.map(|(_, (net, q, book))| (net, q.by(unit), book));
++    let raw = Box::pin(raw).await.map(|(_, (net, q, book))| (net, q.by(None), book));
+     let raw = Box::pin(super::sell_turn_fresh::settled(core, &one, raw));
+     let (net, q, _) = raw.await.ok()?;
+     Some(Cut::Part(Box::new(Lot {

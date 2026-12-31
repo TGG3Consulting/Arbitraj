@@ -1,0 +1,10 @@
+--- a/src/core/sell_turn_fresh.rs
++++ b/src/core/sell_turn_fresh.rs
+@@ -150,7 +150,6 @@
+             return q;
+         }
+         if Instant::now() >= until || !ticks.next(core, deal, Some(until)).await {
+-            seen();
+             Box::pin(warn(core, deal, &last, pair.as_ref(), wait)).await;
+             return q;
+         }

@@ -1,0 +1,11 @@
+--- a/src/core/remeasure.rs
++++ b/src/core/remeasure.rs
+@@ -119,7 +119,7 @@
+     super::closed_rule::decided(deal, g); // Решение 670: по какому правилу решена продажа — повтору после невхода.
+     // Решение 751: цена порога нужна только лимитному ордеру биржи; у DEX запрос прежний.
+     let pair = sold.filter(|_| cex);
+-    let price = |v_min: Decimal| limit(deal, value, gross, v_min).and_then(|p| Some(if pair? == Decimal::ONE { p } else { p / pair? }));
++    let price = |v_min: Decimal| limit(deal, value, gross, v_min).and_then(|p| Some(if pair? == Decimal::ONE { p } else { p * pair? }));
+     let whole = || {
+         let mut r = of(deal, value, gross, g)?;
+         r.floor = out(r.floor);

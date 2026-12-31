@@ -1,0 +1,11 @@
+--- a/src/core/remeasure.rs
++++ b/src/core/remeasure.rs
+@@ -114,7 +114,7 @@
+     // Решение 770: value, gross и порог — в валюте сети, а сверяет площадка в своей: DEX — наименьший выход, биржа — лимит. Курса нет — у DEX
+     // пере-замера нет, у биржи нет лимита (и самой продажи: откажет котировка).
+     let sold = super::deal_cash::sold_rate(core, deal).ok();
+-    let rate = if cex { Decimal::ONE } else { sold? };
++    let rate = if cex { Decimal::ONE } else { sold?.max(Decimal::ONE) };
+     let out = |floor: Decimal| if rate == Decimal::ONE { floor } else { floor / rate };
+     super::closed_rule::decided(deal, g); // Решение 670: по какому правилу решена продажа — повтору после невхода.
+     // Решение 751: цена порога нужна только лимитному ордеру биржи; у DEX запрос прежний.

@@ -1,0 +1,16 @@
+--- a/src/core/sell_turn_fresh.rs
++++ b/src/core/sell_turn_fresh.rs
+@@ -129,6 +129,13 @@
+     let Some(last) = last else {
+         return f().await;
+     };
++    let mut seen = || match &pair {
++        Some(cash) => super::sale_marks::shown(core, &deal.at, deal.held_asset(), cash, last.at),
++        None => {}
++    };
++    if pair.is_some() {
++        turn.seen();
++    }
+     let mut seen = || match &pair {
+         Some(cash) => super::sale_marks::shown(core, &deal.at, deal.held_asset(), cash, last.at),
+         None => turn.seen(),

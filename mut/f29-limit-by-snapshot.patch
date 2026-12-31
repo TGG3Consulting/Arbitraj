@@ -1,0 +1,12 @@
+--- a/src/core/deal_cash/fact.rs
++++ b/src/core/deal_cash/fact.rs
+@@ -71,6 +71,9 @@
+ /// Что делает: сколько единиц валюты сети стоит единица того, за что сделка продаёт (sold_at), — по тем же курсам, что у котировки продажи
+ /// (cash_rate.rs unit_of_deal). 1 — снимка нет или валюта та же. Ошибки: NoRate — такой продаже откажет и котировка.
+ pub fn sold_rate(core: &Core, deal: &Deal) -> Result<Decimal, NoRate> {
++    if deal.cash.is_some() {
++        return value(deal, &deal.at, &sold_at(deal), Decimal::ONE);
++    }
+     let Some(unit) = cash_rate::unit_of_deal(core, deal) else { return Ok(Decimal::ONE) };
+     Ok(unit.ratio(&deal.at, &sold_at(deal))?.unwrap_or(Decimal::ONE))
+ }

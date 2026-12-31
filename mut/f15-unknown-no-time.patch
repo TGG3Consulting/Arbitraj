@@ -1,0 +1,11 @@
+--- a/src/core/credit_lock.rs
++++ b/src/core/credit_lock.rs
+@@ -140,7 +140,7 @@
+         Err(e) => e.outcome_unknown(),
+     };
+     // Решение 770: конец продажи — по ответу площадки; исхода нет — сейчас.
+-    mark.finish(counted.then(|| r.as_ref().map_or_else(|_| chrono::Utc::now(), |x| x.finished_at)));
++    mark.finish((counted && r.is_ok()).then(|| r.as_ref().map_or_else(|_| chrono::Utc::now(), |x| x.finished_at)));
+     drop(g);
+     r
+ }

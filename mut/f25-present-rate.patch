@@ -1,0 +1,11 @@
+--- a/src/core/cash_unit.rs
++++ b/src/core/cash_unit.rs
+@@ -125,7 +125,7 @@
+             let listed = base.get(v).is_some_and(|m| m.listed);
+             own.insert(v.clone(), Main { name: name.clone(), listed });
+         }
+-        Unit { rates: Rates::of_deal(cash).over(fresh), base: Arc::new(own) }
++        Unit { rates: Rates::new(&cash.unit, Arc::new(fresh.clone())).over(&Rates::of_deal(cash).table), base: Arc::new(own) }
+     }
+ 
+     /// Валюта сети. Ошибок нет.

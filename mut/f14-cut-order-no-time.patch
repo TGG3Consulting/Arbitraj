@@ -1,0 +1,11 @@
+--- a/src/core/sale_marks.rs
++++ b/src/core/sale_marks.rs
+@@ -160,7 +160,7 @@
+             }
+         };
+         if unknown {
+-            self.sold(Utc::now(), dec);
++            edit(m, &self.v, &self.key, &self.cash, dec);
+         } else {
+             edit(m, &self.v, &self.key, &self.cash, dec);
+         }

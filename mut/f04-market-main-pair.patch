@@ -1,0 +1,11 @@
+--- a/src/core/sell_range_run.rs
++++ b/src/core/sell_range_run.rs
+@@ -500,7 +500,7 @@
+     // Решение 413: продажа — под общим доступом к счёту (credit_lock.rs), проданное сразу в учёте памяти.
+     // Решение 770: пара — та же, что у котировки (trade_ops.rs deal_quote).
+     Box::pin(async move {
+-        let cash = super::deal_cash::sold_at(deal);
++        let cash = crate::core::types::Cash::Base;
+         let trade = super::trade_ops::trade_seen(
+             core,
+             &deal.id,

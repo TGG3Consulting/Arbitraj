@@ -1,0 +1,11 @@
+--- a/src/core/sell_split.rs
++++ b/src/core/sell_split.rs
+@@ -196,7 +196,7 @@
+     let (net, q, _) = raw.await.ok()?;
+     Some(Cut::Part(Box::new(Lot {
+         qty: s,
+-        price: floor,
++        price: if s.is_zero() { floor } else { OwnPx::new(price) },
+         q,
+         net,
+         rest,

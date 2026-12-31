@@ -1,0 +1,11 @@
+--- a/src/core/trade_ops.rs
++++ b/src/core/trade_ops.rs
+@@ -455,7 +455,7 @@
+     let quote = super::deep_book_rule::for_deal(deal, quote); // Решение 751: вложено 0 — без самого полного стакана.
+     crate::gateway::exit_scope::rung_scope(deal.exit_misses, quote)
+         .await
+-        .map(|(_, (net, q, book))| (net, q.by(unit.as_ref()), book))
++        .map(|(_, (net, q, book))| (net, q.by(None), book))
+ }
+ 
+ /// Сколько получим чистыми в валюте сети сделки (решение 530; конвертаций нет), если продать qty сейчас: котировка × количество минус затраты

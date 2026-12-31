@@ -207,10 +207,14 @@ fn received_money_leaves_after_the_record() {
         mexc.put("USDC", "100");
         let mut x = sold(&core, "a1", &[("mexc", "USDC", "100")]).await;
         planned(&core, &mut x);
+        x.result_usd = Some(d("10"));
+        let day = || core.inner.risk.lock().unwrap().day.final_usd;
         refuse(&core, "\"state\":\"pending\"").await;
         close(&core, x).await;
+        let closed = day();
         until("обменяно", &core, || state(&core, "a1", "mexc").unasked().is_some()).await;
         a_while().await;
+        assert_eq!(day(), closed, "итог обмена не записан — в итог дня затраты не идут");
         assert_eq!(tills.sent(), [], "итог ещё не записан");
         assert!(state(&core, "a1", "mexc").unasked().is_some(), "вывода не просили");
         let told = of(&core, "a1").timeline.iter().filter(|(_, t)| t.contains("Возврат стоит: база не приняла")).count();
@@ -220,6 +224,10 @@ fn received_money_leaves_after_the_record() {
         assert_eq!((mexc.sent().len(), tills.sent().len(), tills.sent()[0].3), (1, 1, d("99.99")));
         let cash = of(&core, "a1").cash.unwrap();
         assert!(cash.steps.is_empty(), "шаги обмена ушли в часть: {:?}", cash.steps);
+        // K(USDC) стенда — 0,5: обмен отдал 50, получил 99,99; перевод ничего не стоил.
+        until("итог дня", &core, || day() == closed + d("49.99")).await;
+        a_while().await;
+        assert_eq!(day(), closed + d("49.99"), "затраты — один раз");
     });
 }
 

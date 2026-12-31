@@ -357,6 +357,28 @@ fn rate_without_a_pair_calls_the_person() {
     });
 }
 
+/// Пауза опроса длиннее теста, пересборки нет: часть, которой не хватало K, будит само его появление.
+#[test]
+fn new_rate_wakes_the_waiting_part() {
+    big(async {
+        let (core, mexc, _, tills) = both("770-rs-rate-wakes").await;
+        mexc.put("USDC", "40");
+        multicur_swap_common::pairs(&core, "mexc", vec![]);
+        set(&core, "venue.order_poll_ms", Scope::Venue("mexc".into()), json!(600_000)).await;
+        core.inner.deps.settings.set("venue.quote_k", Scope::Venue("bingx".into()), None, "тест").await.unwrap();
+        until("K нет", &core, || core.inner.cash_rates.whys().contains_key(&("bingx".to_string(), "USDC".to_string()))).await;
+        let mut x = sold(&core, "a1", &[("mexc", "USDC", "40")]).await;
+        x.cash.as_mut().unwrap().k.retain(|k| k.venue != v("bingx") || k.cur != "USDC");
+        close(&core, x).await;
+        until("человеку", &core, || !waits(&core, "a1").is_empty()).await;
+        a_while().await;
+        assert_eq!(tills.sent(), []);
+        set(&core, "venue.quote_k", Scope::Venue("bingx".into()), json!(["USDC 0.5"])).await;
+        until("вернулась", &core, || back(&core, "a1", "mexc")).await;
+        assert_eq!((tills.sent().len(), tills.sent()[0].1.as_str()), (1, "USDC"));
+    });
+}
+
 /// Пока часть ждала, она уже меняется, а обмена никто не ведёт (так бывает после паники сразу за записью обмена): ожидание кончается и начинает его.
 #[test]
 fn recorded_swap_is_started_by_the_waiting_task() {

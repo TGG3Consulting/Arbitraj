@@ -67,6 +67,12 @@ pub struct Quote {
 }
 
 impl Quote {
+    /// Решение 770: по какому курсу котировка переведена в валюту сети: 1 — перевода не было. None — переведена, а курсов не помнит. Ошибок нет.
+    pub fn rate(&self) -> Option<Decimal> {
+        let Some(raw) = &self.raw else { return Some(Decimal::ONE) };
+        raw.unit.as_ref()?.ratio(&self.venue, &raw.cash).ok().map(|x| x.unwrap_or(Decimal::ONE))
+    }
+
     /// Решение 770: котировка помнит курсы своего перевода. Перевода не было — та же. Ошибок нет.
     pub fn by(mut self, unit: Option<&Unit>) -> Quote {
         if let Some(raw) = self.raw.as_mut() {
@@ -164,6 +170,18 @@ pub struct Remeasure {
     /// 0), не прошла или DEX. Адаптеры не читают.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<Decimal>,
+}
+
+impl Remeasure {
+    /// Решение 770: наименьший выход и цена порога посчитаны в валюте сети, а площадка сверяет их в своей — перевод один раз, перед ордером (core/sell.rs).
+    /// Принимает: сколько валюты сети стоит единица её валюты, больше нуля. Ошибок нет.
+    pub fn paid_in(mut self, rate: Decimal) -> Remeasure {
+        if rate != Decimal::ONE {
+            self.floor /= rate;
+            self.limit = self.limit.map(|p| p / rate);
+        }
+        self
+    }
 }
 
 /// Итоговое состояние исполнения.

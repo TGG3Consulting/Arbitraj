@@ -75,6 +75,19 @@ pub fn sold_rate(core: &Core, deal: &Deal) -> Result<Decimal, NoRate> {
     Ok(unit.ratio(&deal.at, &sold_at(deal))?.unwrap_or(Decimal::ONE))
 }
 
+/// Что делает: граница продажи (пере-замер DEX, цена порога биржи) — в валюту, за которую продаём: по курсу котировки `q`, по которой решили; она его не помнит — по
+/// нынешним курсам сделки. Ошибки: текст — курса нет совсем: без границы ордер не ставится.
+pub fn floor_in_pair(core: &Core, deal: &Deal, q: &crate::core::types::Quote, floor: Option<crate::core::types::Remeasure>) -> Result<Option<crate::core::types::Remeasure>, String> {
+    let Some(floor) = floor else { return Ok(None) };
+    let rate = match q.rate() {
+        Some(x) => Ok(x),
+        None => sold_rate(core, deal).map_err(|no| no.cur),
+    };
+    let rate = rate.and_then(|x| if x > Decimal::ZERO { Ok(x) } else { Err(q.raw.as_ref().map(|r| r.cur.clone()).unwrap_or_default()) });
+    let no = |cur: String| format!("курсы сделки не записаны ({cur} на {}) — продайте вручную или заберите сделку", crate::notify::human::venue(&deal.at.0));
+    rate.map(|x| Some(floor.paid_in(x))).map_err(no)
+}
+
 /// Пара сделки на этой площадке: на площадке покупки — валюта покупки, на площадке продажи — валюта продажи, на прочих — основная. Ошибок нет.
 pub fn pair_at(deal: &Deal, venue: &VenueId) -> Cash {
     let d = &deal.direction;

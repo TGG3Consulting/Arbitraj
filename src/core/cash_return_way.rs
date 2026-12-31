@@ -148,11 +148,14 @@ async fn here(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (&str, Decimal
     cost.map_err(|e| e.to_string())?.ok_or_else(|| format!("затраты обмена {cur} на {} сейчас не посчитать", h::venue(&at.0)))
 }
 
-/// Во что обойдётся вернуть `amount` основной валюты площадки — для оценки ручной продажи. None — снимка валют нет или это валюта сети: считается как раньше. Ошибки: затрат не
+/// Во что обойдётся вернуть `amount` валюты `cur` (None — основной валюты площадки) — для оценки продажи. None — снимка валют нет или это валюта сети: считается как раньше. Ошибки: затрат не
 /// посчитать — почему.
-pub async fn estimate(core: &Core, d: &Deal, at: &VenueId, amount: Decimal, wallet: Option<&crate::core::types::DexAccountId>) -> Option<Result<Decimal, String>> {
+pub async fn estimate(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (Option<&str>, Decimal), wallet: Option<&crate::core::types::DexAccountId>) -> Option<Result<Decimal, String>> {
     let cash = d.cash.as_ref()?;
-    let cur = cash.name(at, &crate::core::types::Cash::Base).ok()?;
+    let cur = match cur {
+        Some(cur) => cur,
+        None => cash.name(at, &crate::core::types::Cash::Base).ok()?,
+    };
     if at == &d.direction.buy_on {
         return if home(d, at, cur) { None } else { Some(here(core, d, at, (cur, amount)).await) };
     }

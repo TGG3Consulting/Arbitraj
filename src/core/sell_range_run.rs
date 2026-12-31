@@ -298,7 +298,7 @@ async fn branch_lot(
     };
     let verdict = met(rule, fresh, why);
     let estimate = match &value {
-        Ok(v) => format!("оценка выручки {v} USDT (средняя {})", q.avg_price),
+        Ok(v) => format!("оценка выручки {v} {} (средняя {})", deal.cash.as_ref().map_or("USDT", |c| c.unit.as_str()), q.avg_price),
         Err(err) => format!("оценки нет: {err}"),
     };
     let what = match &lot {

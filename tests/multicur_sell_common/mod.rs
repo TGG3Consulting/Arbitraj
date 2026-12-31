@@ -18,7 +18,7 @@ use arb::core::sell_turn;
 use arb::core::types::*;
 use arb::gateway::contract::*;
 use arb::gateway::errors::GatewayResult;
-use arb::gateway::events::MarketEvent;
+use arb::gateway::events::{MarketEvent, SpotPairState};
 use arb::gateway::frozen::{FrozenBook, QuoteSnapshot};
 use arb::gateway::sell_band::SellBand;
 use chrono::{DateTime, Utc};
@@ -272,6 +272,14 @@ pub fn on_dex(mut x: Deal) -> Deal {
 }
 
 impl Two {
+    /// Правила пар монеты на bingx: у пары к USDT — прежние, у пары к USDC — как задаст тест (None — её правил в памяти нет).
+    pub fn rules(&self, second: Option<SpotPairState>) {
+        let second = second.map(|p| SpotPairState { cash: usdc(), ..p });
+        let pairs = [Some(pair(None)), second].into_iter().flatten().collect();
+        let ev = MarketEvent::SpotPairs { venue: v("bingx"), tickers: vec![COIN.into()], pairs, loaded_at: Utc::now(), cut: vec![] };
+        self.s.core.inner.market.write().unwrap().apply(ev);
+    }
+
     /// Нынешний K биржи.
     pub async fn k(&self, k: &str) {
         self.s.set("venue.quote_k", Some("bingx"), json!([format!("USDC {k}")])).await;

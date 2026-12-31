@@ -286,6 +286,18 @@ pub(super) fn sale_cash(
     Ok(gross - fee)
 }
 
+/// Деньги, которыми заплатят за `qty` монет по этой котировке, за вычетом комиссии ими же, и их валюта (решение 770): переведённая котировка — валюта пары; перевода
+/// не было — валюта сети; снимка валют у сделки нет (None) — основная валюта площадки, как sale_cash. Ошибки: как у sale_cash.
+pub fn sold_cash(core: &Core, deal: &Deal, q: &crate::core::types::Quote, qty: Decimal) -> Result<(Option<String>, Decimal), String> {
+    let (cur, costs) = match (&q.raw, &deal.cash) {
+        (Some(raw), _) => (&raw.cur, &raw.costs),
+        (None, Some(cash)) => (&cash.unit, &q.costs),
+        (None, None) => return sale_cash(core, &deal.at, qty * q.avg_price, &q.costs).map(|x| (None, x)),
+    };
+    let fee: Decimal = costs.iter().filter(|c| !c.in_price && c.paid_in.is_none() && c.asset == *cur).map(|c| c.amount).sum();
+    Ok((Some(cur.clone()), qty * q.own_price().get() - fee))
+}
+
 pub(super) fn needs_individual_return(core: &Core, deal: &Deal) -> bool {
     deal.group
         .as_ref()
@@ -310,6 +322,22 @@ pub(super) async fn individual_value(
     Ok(net - cost)
 }
 
+/// То же у продажи отдельной сделки здесь по котировке `q` (решение 770): возврат считается по каждой валюте выручки отдельно — и прежних продаж, и этой. Снимка валют нет —
+/// individual_value. Принимает: ядро, сделку, котировку, количество, выручку чистыми. Ошибки: как там.
+pub async fn own_return(core: &Core, deal: &Deal, q: &crate::core::types::Quote, qty: Decimal, net: Decimal) -> Result<Decimal, String> {
+    let (cur, cash) = sold_cash(core, deal, q, qty)?;
+    let Some(cur) = cur else { return individual_value(core, deal, &deal.at, net, cash).await };
+    let mut all = super::cash_return_parts::money(deal).ok_or("стоимость отдельного возврата неизвестна: валюта прежней продажи в сделке не записана")?;
+    match all.iter_mut().find(|m| m.at == deal.at && m.cur == cur) {
+        Some(m) => m.amount += cash,
+        None => all.push(super::cash_return_parts::Money { at: deal.at.clone(), cur, amount: cash }),
+    }
+    let wallet = super::manual_price_exec::wallet(core, deal, &deal.at)?;
+    let parts = all.into_iter().map(|m| (m.at, Some(m.cur), m.amount)).collect();
+    let cost = returns(core, deal, wallet.as_ref(), parts).await.map_err(|e| format!("стоимость отдельного возврата выручки неизвестна: {e}"))?;
+    Ok(net - cost)
+}
+
 async fn settlement_cost(
     core: &Core,
     deal: &Deal,
@@ -318,16 +346,22 @@ async fn settlement_cost(
     past: &[(VenueId, Decimal)],
     cash: Decimal,
 ) -> Result<Decimal, String> {
+    let parts = return_amounts(past, venue, cash).into_iter().map(|(v, x)| (v, None, x)).collect();
+    returns(core, deal, wallet, parts).await
+}
+
+/// Во что обойдётся вернуть выручку: (место, валюта, сумма). Валюта None — основная валюта площадки, как до решения 770.
+async fn returns(core: &Core, deal: &Deal, wallet: Option<&DexAccountId>, parts: Vec<(VenueId, Option<String>, Decimal)>) -> Result<Decimal, String> {
     let mut total = Decimal::ZERO;
     let unit = super::cash_rate::unit_of_deal(core, deal);
-    let parts = return_amounts(past, venue, cash);
-    for (from, budget) in parts {
+    for (from, cur, budget) in parts {
+        let cur = cur.as_deref();
         if budget <= Decimal::ZERO {
             continue;
         }
         if from == deal.direction.buy_on {
             // Решение 770: деньги дома, но не в валюте покупки — обмен на месте; прочее дома ничего не стоит.
-            if let Some(cost) = Box::pin(super::cash_return_way::estimate(core, deal, &from, budget, wallet)).await {
+            if let Some(cost) = Box::pin(super::cash_return_way::estimate(core, deal, &from, (cur, budget), wallet)).await {
                 total += cost?;
             }
             continue;
@@ -343,15 +377,16 @@ async fn settlement_cost(
             && !super::coin_group_left::recorded(core, deal);
         // Решения 533, 770: деньги сделки биржа ↔ биржа — по сети сделки (cex_net::of_deal).
         let own = super::cex_net::Own::Coin(super::cex_net::of_deal(&core.inner.deps.settings, deal));
+        let cargo = super::cash_return::Cargo { own, cur };
         let parts = if active_group {
-            super::coin_group_flush::return_parts(core, &from, &deal.direction.buy_on, budget, own.into())
+            super::coin_group_flush::return_parts(core, &from, &deal.direction.buy_on, budget, cargo)
                 .1
         } else {
             vec![(from, budget)]
         };
         for (from, amount) in parts {
             // Решение 770: выручка не в валюте сети — маршрут части, с обменами (cash_return_way.rs).
-            if let Some(cost) = Box::pin(super::cash_return_way::estimate(core, deal, &from, amount, wallet)).await {
+            if let Some(cost) = Box::pin(super::cash_return_way::estimate(core, deal, &from, (cur, amount), wallet)).await {
                 total += cost?;
                 continue;
             }
@@ -361,7 +396,7 @@ async fn settlement_cost(
                 &deal.direction.buy_on,
                 wallet,
                 amount,
-                own.into(),
+                cargo,
                 unit.as_ref(),
             )
             .await?;

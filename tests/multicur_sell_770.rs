@@ -14,8 +14,9 @@ use arb::core::op_error::OpError;
 use arb::core::remeasure::{self, Guard};
 use arb::core::types::*;
 use arb::core::sell::sell_or_stuck;
-use arb::core::{coin_account, credit_lock, ledger, sale_marks, sell_band, sell_band_cmd, sell_fresh, sell_here_ok, sell_turn, trade_ops};
+use arb::core::{coin_account, credit_lock, deal_cash, ledger, manual_price, sale_marks, sell_band, sell_band_cmd, sell_fresh, sell_here_ok, sell_split, sell_turn, trade_ops};
 use arb::gateway::errors::{ErrorCode, GatewayError};
+use arb::gateway::events::SpotPairState;
 use arb::gateway::rules::{Rule, RuleAction, RuleScope};
 use arb::gateway::sell_band::SellBand;
 use arb::settings::value::Scope;
@@ -110,6 +111,87 @@ fn split_order_price_is_own_level() {
     });
 }
 
+/// Хвост 76,51 по 0,0132 USDC — 1,01 USDC, а в валюте сети 0,50. Минимум пары 1 USDC — не пыль: части нет, продаётся всё. Минимум 2 — пыль: часть уходит, хвост списан
+/// по цене своей пары. Минимум пары к USDT в обоих случаях 1.
+#[test]
+fn tail_is_judged_by_the_rules_of_own_pair() {
+    alone(async {
+        for (n, min) in [("P1", "1"), ("P2", "2")] {
+            let t = two(&format!("tail-{n}"), level("0.0122", "500000"), levels(&[("0.0244", "113485.35"), ("0.0132", "500000")]), "0.5", Q).await;
+            t.rules(Some(SpotPairState { min_notional: Some(d(min)), ..pair(None) }));
+            t.sell(&listed(deal(n, Q, "960"), usdc(), "USDT", "0.5")).await;
+            let lines = t.s.lines(n);
+            if n == "P1" {
+                assert_eq!(t.sent(&usdc())[0], (false, d(Q), d("0.0132"), usdc()), "{lines:#?}");
+            } else {
+                assert_eq!(t.sent(&usdc()), [(false, d("113485.35"), d("0.0244"), usdc())], "{lines:#?}");
+                assert_eq!(t.s.saved(n).dust, d("76.51"), "{lines:#?}");
+                assert!(lines.iter().any(|l| l.starts_with("Пыль 76.51: по стакану 1.01 USDC, по цене покупки 0.65 USDT")), "{lines:#?}");
+            }
+        }
+    });
+}
+
+/// Предел суммы ордера 500 USDC у пары к USDC, у пары к USDT предела нет: 500 / 0,0244 = 20491,80 монет, а не 40983,60 (по цене в валюте сети) и не весь верх.
+#[test]
+fn part_is_limited_by_own_pair() {
+    alone(async {
+        let t = two("limit", level("0.0122", "500000"), levels(&[("0.0244", "113485.35"), ("0.000252", "500000")]), "0.5", Q).await;
+        t.rules(Some(pair(Some("500"))));
+        t.sell(&listed(deal("P3", Q, "960"), usdc(), "USDT", "0.5")).await;
+        assert_eq!(t.sent(&usdc())[0], (false, d("20491.80"), d("0.0244"), usdc()), "{:#?}", t.s.lines("P3"));
+    });
+}
+
+/// Правил своей пары в памяти рынка нет: часть не отрезается, продаётся всё обычным путём — правила чужой пары не берутся.
+#[test]
+fn no_rules_of_own_pair_no_part() {
+    alone(async {
+        let t = two("no-rules", level("0.0122", "500000"), levels(&[("0.0244", "113485.35"), ("0.000252", "500000")]), "0.5", Q).await;
+        t.rules(None);
+        t.sell(&listed(deal("P4", Q, "960"), usdc(), "USDT", "0.5")).await;
+        assert_eq!(t.sent(&usdc())[0], (false, d(Q), d("0.000252"), usdc()), "{:#?}", t.s.lines("P4"));
+    });
+}
+
+/// Две соседние цены в валюте сети совпали (последний знак съело округление), а в паре разные: заявка — цена последней нужной строки, а не первой с тем же числом.
+#[test]
+fn equal_net_prices_keep_their_own_rows() {
+    alone(async {
+        let (a, b) = ("0.0244000000000000000000000004", "0.0244000000000000000000000003");
+        assert_eq!(d(a) * d("0.5"), d(b) * d("0.5"));
+        let t = two("equal", level("0.0122", "500000"), levels(&[(a, "100000"), (b, "13485.35"), ("0.000252", "500000")]), "0.5", Q).await;
+        t.sell(&listed(deal("P5", Q, "960"), usdc(), "USDT", "0.5")).await;
+        assert_eq!(t.sent(&usdc()), [(false, d("113485.35"), d(b), usdc())], "{:#?}", t.s.lines("P5"));
+    });
+}
+
+/// Номер первой строки дешевле границы — та, где остановился проход: пустая строка не считается, цена ровно на границе — годная.
+#[test]
+fn row_below_the_border_is_where_the_walk_stopped() {
+    let rows = levels(&[("5", "10"), ("4", "0"), ("3", "10"), ("1", "0"), ("2", "10"), ("1.5", "10")]);
+    for (qty, border, stop) in [("40", "3", Some(4)), ("40", "3.1", Some(2)), ("20", "3", None), ("40", "1", None)] {
+        let (_, _, next) = sell_split::walk(&rows, d(qty), d(border));
+        let row = next.and_then(|_| sell_split::below(&rows, d(border)));
+        assert_eq!((row, next), (stop, stop.map(|i: usize| rows[i].price)), "{qty} до {border}");
+    }
+}
+
+/// Сеть считает в USDC, биржа берёт комиссию в USDT: доля после комиссии 0,999, а не 1. Последняя монета по 0,7195 USDT — 0,72022 USDC, с комиссией 0,7195: ниже границы 0,72
+/// (0,9 с запасом 20 %), это пыль; без комиссии строка осталась бы годной и продалась бы вся тысяча.
+#[test]
+fn fee_of_another_main_currency_is_counted() {
+    alone(async {
+        let t = two("fee", levels(&[("1.0100", "999"), ("0.7195", "500000")]), level("1.0100", "500000"), "0.9990", "1000").await;
+        let x = listed(deal("P6", "1000", "900"), BASE, "USDC", "0.9990");
+        let (_, q, _) = trade_ops::deal_quote(&t.s.core, &x).await.unwrap();
+        // 999 × 1,01 + 0,7195 = 1009,7095 USDT минус 0,1 %.
+        assert_eq!(manual_price::sold_cash(&t.s.core, &x, &q, d("1000")).unwrap(), (Some("USDT".into()), d("1008.6997905")));
+        t.sell(&x).await;
+        assert_eq!(t.sent(&BASE), [(false, d("999"), d("1.0100"), BASE)], "{:#?}", t.s.lines("P6"));
+    });
+}
+
 /// Биржа отклонила заявку на всё по 0,0242 USDC, на новом стакане верх — 0,0244: он дороже отклонённой, и часть уходит. Сравнение цены части в валюте сети
 /// (0,0122) с отклонённой в USDC сказало бы «дороже нечего».
 #[test]
@@ -148,8 +230,11 @@ fn deep_floor_is_own_price() {
         for (x, want) in [(deal("F1", "1000", "10"), "0.010011"), (new("F2"), "0.020022"), (forgot(new("F3")), "0.0250275")] {
             let mut x = x;
             x.spent = Decimal::ZERO;
-            let r = remeasure::of_at(&t.s.core, &x, d("10.989"), d("11"), Guard::Open(Decimal::ZERO)).await.unwrap();
-            assert_eq!(r.limit, Some(d(want)));
+            let (_, q, _) = trade_ops::deal_quote(&t.s.core, &x).await.unwrap();
+            let r = remeasure::of_at(&t.s.core, &x, d("10.989"), d("11"), Guard::Open(Decimal::ZERO)).await;
+            assert_eq!(r.as_ref().unwrap().limit, Some(d("0.010011")), "до перевода — в валюте сети");
+            let bound = deal_cash::floor_in_pair(&t.s.core, &x, &q, r).unwrap().unwrap();
+            assert_eq!(bound.limit, Some(d(want)));
         }
     });
 }
@@ -189,11 +274,52 @@ fn no_rate_no_order() {
         let mut x = forgot(gain("K2", usdc()));
         x.spent = Decimal::ZERO;
         let r = remeasure::of_at(&t.s.core, &x, d("90"), d("90"), Guard::Open(Decimal::ZERO)).await;
-        assert_eq!(r.unwrap().limit, None);
+        // Котировки у такой сделки не бывает; окажись она — границы нет, и ордер не уйдёт.
+        let q = translated(&desk("no-rate-quote", QTY).await).await;
+        let no = deal_cash::floor_in_pair(&t.s.core, &x, &q, r).unwrap_err();
+        assert_eq!(no, "курсы сделки не записаны (USDC на BingX) — продайте вручную или заберите сделку");
         t.sell(&x).await;
         assert!(t.sent(&usdc()).is_empty() && t.sent(&BASE).is_empty());
         let lines = t.s.lines("K2");
         assert!(lines.iter().any(|l| l.contains("курсы сделки не записаны (USDC на BingX)")), "{lines:#?}");
+    });
+}
+
+/// Котировка за USDC, которая своих курсов не помнит.
+async fn translated(t: &Two) -> Quote {
+    let (_, q, _) = trade_ops::deal_quote(&t.s.core, &gain("Y0", usdc())).await.unwrap();
+    q.by(None)
+}
+
+/// Граница и цена порога уходят в запрос в валюте пары, поделённые на курс один раз. Вложено 70, потрачено 18, нужно 88; выручка 90,9, чистыми 90,8091. Наименьший выход —
+/// 90,9 + 88 − 90,8091 = 88,0909, это 176,1818 USDC; запас 2,8091 на 9000 монет — предел 0,0101 − 0,000312… = 0,00978787…, это 0,0195757556 USDC.
+#[test]
+fn bounds_go_to_the_exchange_in_pair_currency() {
+    alone(async {
+        let t = desk("bounds", QTY).await;
+        t.sell(&gain("Y1", usdc())).await;
+        let r = t.at.second.0.orders.lock().unwrap()[0].0.remeasure.clone().expect("граница в запросе");
+        assert_eq!((r.floor, r.limit.map(|p| p.round_dp(10))), (d("176.1818"), Some(d("0.0195757556"))));
+        // Котировка курсов не помнит — граница по курсам сделки, а не без границы.
+        let x = gain("Y2", usdc());
+        let r = remeasure::of_at(&t.s.core, &x, d("90.8091"), d("90.9"), Guard::Open(Decimal::ZERO)).await;
+        let bound = deal_cash::floor_in_pair(&t.s.core, &x, &translated(&t).await, r).unwrap().unwrap();
+        assert_eq!(bound.floor, d("176.1818"));
+    });
+}
+
+/// K сменился между котировкой и расчётом границы: делим на курс котировки, 0,5, — предел 0,020022, а не 0,0250275.
+#[test]
+fn bounds_use_the_rate_of_the_quote() {
+    alone(async {
+        let t = desk("bounds-rate", QTY).await;
+        let mut x = forgot(listed(deal("Y3", "1000", "10"), usdc(), "USDT", "0.5"));
+        x.spent = Decimal::ZERO;
+        let (_, q, _) = trade_ops::deal_quote(&t.s.core, &x).await.unwrap();
+        t.k("0.4").await;
+        let r = remeasure::of_at(&t.s.core, &x, d("10.989"), d("11"), Guard::Open(Decimal::ZERO)).await;
+        let bound = deal_cash::floor_in_pair(&t.s.core, &x, &q, r).unwrap().unwrap();
+        assert_eq!(bound.limit, Some(d("0.020022")));
     });
 }
 
@@ -512,7 +638,7 @@ fn button_checks_the_band_of_own_pair() {
         *t.at.floor.lock().unwrap() = [("USDC".to_string(), band("0.0205"))].into();
         assert_eq!(press(&t, &deal("B3", QTY, "70")).await, Ok(()));
         let told = press(&t, &gain("B4", usdc())).await.unwrap_err();
-        assert!(told.contains("по цене до 0.0202 не пройдёт — граница продажи 0.0205"), "{told}");
+        assert!(told.contains("по цене до 0.0202 USDC не пройдёт — граница продажи 0.0205 USDC"), "{told}");
     });
 }
 

@@ -176,7 +176,7 @@ async fn run(core: &Core, deal: &str, spot: &Spot) {
             return;
         };
         let part = amount;
-        // Ревью 08.11: у старых сделок (до 227) — не больше своей выручки продаж бота на площадке части.
+        // Ревью 08.11: у старых сделок (до 227) — не больше своей выручки продаж бота на площадке части. Со снимком валют (решение 770) — вся часть.
         let amount = {
             let deals = lk(&core.inner.deals);
             match deals.get(super::cash_return_parts::parse(deal).0) {

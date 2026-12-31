@@ -2,7 +2,7 @@
 //! Что делает: решение 770, проект 6.7 — события, которые будят ждущий обмен, и память о том, что сделки держат на биржах. Обмен берёт отметку (ticket) ДО проверки, а
 //! ждёт (until) после неё: событие, случившееся между ними, отметку уже изменило, и потерять его нельзя.
 //! - money — денег валюты стало больше: пришли (credit_event.rs), новое чтение остатка больше прежнего (free_cash.rs) или их отпустила сделка (tracked);
-//! - frame — кадр пары обмена; pairs — справочник пар пересобран; secrets — сменились ключи;
+//! - frame — кадр пары обмена или новые K биржи (cash_rate_job.rs); pairs — справочник пар пересобран; secrets — сменились ключи;
 //! - tracked — после каждой записи сделки: держит меньше, чем прежде, — деньги свободны и обмену, и покупке (пауза «ждёт пополнения» снимается). Прежней записи в
 //!   учёте к этому моменту нет, поэтому прежние суммы помнятся здесь.
 //!
@@ -91,10 +91,10 @@ impl Default for Swaps {
 
 /// Отметка: сколько раз каждое событие уже было.
 #[derive(Debug)]
-pub(super) struct Ticket(Vec<(Event, u64)>);
+pub(in crate::core) struct Ticket(Vec<(Event, u64)>);
 
 /// Кто-то ждёт событий (Swaps::here).
-pub(super) struct Here<'a>(&'a Swaps);
+pub(in crate::core) struct Here<'a>(&'a Swaps);
 
 impl Drop for Here<'_> {
     fn drop(&mut self) {
@@ -132,7 +132,7 @@ impl Swaps {
         }
     }
 
-    /// Кадр пары, похожей на пару обмена. Ошибок нет.
+    /// Кадр пары, похожей на пару обмена, или новые K биржи. Ошибок нет.
     pub fn frame(&self, venue: &VenueId) {
         self.happened(Event::Frame(venue.clone()));
     }
@@ -148,13 +148,13 @@ impl Swaps {
     }
 
     /// Отметка событий — брать до проверки. Ошибок нет.
-    pub(super) fn ticket(&self, on: &[Event]) -> Ticket {
+    pub(in crate::core) fn ticket(&self, on: &[Event]) -> Ticket {
         let counts = lk(&self.counts);
         Ticket(on.iter().map(|e| (e.clone(), counts.get(e).copied().unwrap_or_default())).collect())
     }
 
     /// Ждёт любого из событий `on` после отметки, не дольше `pause` (None — только событие). Событие уже было — сразу. Ошибок нет.
-    pub(super) async fn until(&self, ticket: &Ticket, on: &[Event], pause: Option<Duration>) {
+    pub(in crate::core) async fn until(&self, ticket: &Ticket, on: &[Event], pause: Option<Duration>) {
         let grew = || {
             let counts = lk(&self.counts);
             ticket.0.iter().any(|(e, n)| on.contains(e) && counts.get(e).copied().unwrap_or_default() > *n)
@@ -178,7 +178,7 @@ impl Swaps {
     }
 
     /// Ждущий, у которого обмена нет: до конца ожидания события считаются. Ошибок нет.
-    pub(super) fn here(&self) -> Here<'_> {
+    pub(in crate::core) fn here(&self) -> Here<'_> {
         self.running.fetch_add(1, Ordering::SeqCst);
         Here(self)
     }
@@ -272,15 +272,14 @@ pub(in crate::core) fn tracked(core: &Core, d: &Deal) {
     }
 }
 
-/// После перезапуска: что держат незаконченные сделки. Списка валют нет ни у одной биржи — ничего. Ошибок нет.
+/// После перезапуска: что держат незаконченные сделки. Списка валют нет ни у одной биржи — только сделки со снимком валют: списки могли снять, а их части ждут событий
+/// (tracked без этой памяти выходит сразу). Таких нет — ничего. Ошибок нет.
 pub(super) fn remember(core: &Core) {
-    if crate::core::cash_rate::listed(core).is_none() {
-        return;
-    }
+    let listed = crate::core::cash_rate::listed(core).is_some();
     let ids = crate::core::unsettled::ids(core);
     let deals: Vec<Deal> = {
         let all = lk(&core.inner.deals);
-        ids.iter().filter_map(|id| all.get(id).cloned()).collect()
+        ids.iter().filter_map(|id| all.get(id)).filter(|d| listed || d.cash.is_some()).cloned().collect()
     };
     for d in &deals {
         core.inner.swaps.swap_held(&d.id, sums(core, d));

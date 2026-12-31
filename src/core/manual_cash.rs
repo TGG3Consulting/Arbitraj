@@ -197,7 +197,7 @@ async fn take(
             // Запись до решения 587 (usdt_return_skip): не больше выручки продаж бота на площадке части; его продаж там
             // нет — ровно введённая выручка человека (решение 521).
             let bot = super::cash_return_deal::amount_of(core, d, at);
-            if d.usdt_return_skip.is_some() && bot > Decimal::ZERO {
+            if d.usdt_return_skip.is_some() && d.cash.is_none() && bot > Decimal::ZERO {
                 amount = amount.min(bot);
             }
             // Ревью 08.11: у старых сделок (до 227) — не больше своей выручки на площадке части.

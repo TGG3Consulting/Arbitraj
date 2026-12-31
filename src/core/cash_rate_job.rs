@@ -173,6 +173,8 @@ impl Job {
         }
         let any = !new.is_empty();
         self.core.inner.cash_rates.put(&self.venue, new);
+        // Возврат, которому для маршрута не хватало K (cash_return_unasked.rs).
+        self.core.inner.swaps.frame(&self.venue);
         // Сделки, которым для итога не хватало этого K, закрываются сами.
         if any {
             super::proceeds_wait::wake(&self.core);

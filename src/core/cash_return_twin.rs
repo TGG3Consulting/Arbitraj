@@ -4,13 +4,14 @@
 //! биржи, ни доказанного исхода; номер есть — второй уходит сразу.
 //! - enter — место вывода перед запросом: первый ещё ждёт ответа биржи — ждём события; его исход неизвестен — отказ, вывод не уходил;
 //! - exit — вывод зачислен или точно не ушёл: место свободно сразу. Исход неизвестен — место держится, пока о первом не решено (запись его части);
+//! - lead — часть, чьего вывода ещё не просили, ведёт одна задача (cash_return_unasked.rs);
 //! - unclear — то же до попытки (cash_return_drift.rs verdict): часть «ждёт повтора» с причиной, повторы целы.
 //!
 //! Только у сделок со снимком валют (Deal.cash): у остальных порядок выводов прежний, проверок нет.
-//! Кто вызывает: cash_relay_retry.rs (place, enter, exit), cash_return_drift.rs (unclear, moved), cash_accepted.rs и cash_swap/wake.rs (moved). От чего зависит: cash_accepted.rs,
+//! Кто вызывает: cash_relay_retry.rs (place, enter, exit), cash_return_unasked.rs (lead), cash_return_drift.rs (unclear, moved), cash_accepted.rs и cash_swap/wake.rs (moved). От чего зависит: cash_accepted.rs,
 //! cash_return_parts.rs, cash_return_state (maybe_sent), unsettled.rs, transfers.rs (округление вывода). Настройки: нет.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
 use rust_decimal::Decimal;
@@ -49,7 +50,27 @@ pub(super) struct Place {
 #[derive(Default)]
 pub struct Twins {
     asked: Mutex<HashMap<Wire, Owner>>,
+    /// Части, которые до вывода уже ведёт задача.
+    leads: Mutex<HashSet<Owner>>,
     pub(super) moved: Notify,
+}
+
+/// Место задачи, которая ведёт часть до вывода; кончилась — место свободно.
+pub(super) struct Lead {
+    core: Core,
+    me: Owner,
+}
+
+impl Drop for Lead {
+    fn drop(&mut self) {
+        lk(&self.core.inner.cash_twins.leads).remove(&self.me);
+    }
+}
+
+/// Взять часть себе. None — её уже ведут. Принимает: ядро, ID сделки, место части. Ошибок нет.
+pub(super) fn lead(core: &Core, deal: &str, spot: &Spot) -> Option<Lead> {
+    let me = (deal.to_string(), spot.clone());
+    lk(&core.inner.cash_twins.leads).insert(me.clone()).then(|| Lead { core: core.clone(), me })
 }
 
 /// Почему второму вывода нет.
@@ -111,15 +132,16 @@ pub(super) fn exit(core: &Core, Place { me, wire: w }: &Place, failed: Option<&O
 
 /// Место свободно — оно наше. Ошибки: кем занято.
 fn take(core: &Core, me: &Owner, w: &Wire, asset: &Asset) -> Result<(), Busy> {
-    if let Some(why) = unclear(core, me, w, asset) {
-        return Err(Busy::Unclear(why));
-    }
     // Замки — по порядку: место, затем сделки.
     let mut asked = lk(&core.inner.cash_twins.asked);
     if let Some((deal, spot)) = asked.get(w).filter(|x| *x != me)
         && lk(&core.inner.deals).get(deal).and_then(|d| Some((d, parts::part(d, spot)?))).is_some_and(|(d, p)| p.moving().is_some() && !numbered(d, p))
     {
         return Err(Busy::Asking);
+    }
+    // Под тем же замком и после первого вопроса: «идёт» могло стать «мог уйти» только между ними, а новый вывод места ещё не займёт.
+    if let Some(why) = unclear(core, me, w, asset) {
+        return Err(Busy::Unclear(why));
     }
     asked.insert(w.clone(), me.clone());
     Ok(())

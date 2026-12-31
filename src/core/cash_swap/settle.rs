@@ -68,13 +68,13 @@ pub(super) async fn apply(core: &Core, key: &Key, sent: &Change, r: &TradeResult
     if done.await == Some(true) {
         let text = format!("Сделка {}: {text}, ордер {}", key.deal, r.venue_ref);
         core.inner.deps.log(Level::Info, LOG, Some(&sent.at.0), text, None).await;
-        onward(core, key).await;
+        onward(core, key);
     }
 }
 
-/// Обмен закончен, и деньги едут дальше — вывод полученного: начнётся после записи в базу (cash_return_job.rs). Ошибок нет.
-pub(super) async fn onward(core: &Core, key: &Key) {
-    Box::pin(crate::core::cash_return_job::received(core, &key.deal, &key.spot)).await;
+/// Обмен закончен, и деньги едут дальше — вывод полученного: начнётся после записи в базу (cash_return_unasked.rs). Ошибок нет.
+pub(super) fn onward(core: &Core, key: &Key) {
+    crate::core::cash_return_unasked::received(core, &key.deal, &key.spot);
 }
 
 /// Остаток менять незачем: обмен закончен, остаток записан. Принимает: ядро, часть, обмен, почему. Шаг уже другой — ничего. Ошибок нет.
@@ -86,7 +86,7 @@ pub(super) async fn finish(core: &Core, key: &Key, was: &Change, why: &str) {
         }
     })
     .await;
-    onward(core, key).await;
+    onward(core, key);
 }
 
 /// Конец обмена: дальше вывод полученного (его ещё не просили) или часть вернулась. Ошибок нет.

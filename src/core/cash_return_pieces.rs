@@ -255,7 +255,8 @@ pub(super) fn start_manual(
         tag: tag.to_string(),
         coin: net.cloned(),
         cur,
-        swap: false,
+        first: super::cash_return_job::First::Nothing,
+        lead: None,
     }
     .start(core);
     true

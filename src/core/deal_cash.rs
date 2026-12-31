@@ -298,6 +298,21 @@ pub fn renew(core: &Core, deal: &mut Deal, plan: &Calc) {
     }
 }
 
+/// Что узнал `learn` на копии сделки — в её запись; записанное не меняется. Ошибок нет.
+pub(super) fn learned(deal: &mut Deal, now: &Deal) {
+    let (Some(cash), Some(new)) = (deal.cash.as_mut(), now.cash.as_ref()) else { return };
+    for x in &new.main {
+        if !cash.main.iter().any(|(v, _)| *v == x.0) {
+            cash.main.push(x.clone());
+        }
+    }
+    for r in &new.k {
+        if !cash.k.iter().any(|x| x.venue == r.venue && x.cur == r.cur) {
+            cash.k.push(r.clone());
+        }
+    }
+}
+
 /// Что делает: дописывает в снимок площадку, которой не было в плане (цель перегона), и K валюты, которого тогда не было. Записанное не
 /// меняется. У сделки без снимка он появляется, только если у этой площадки задан список валют. Списков нет — ничего. Запросов нет.
 /// Принимает: ядро, сделку, площадку. Ошибок нет: K так и нет — сумму не оценить (proceeds_ledger.rs).

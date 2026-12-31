@@ -112,7 +112,7 @@ pub fn resume(core: &Core) {
         let old = client(&c.step).map(str::to_string);
         spawn(core, key, old);
     }
-    crate::core::cash_return_job::go_on(core);
+    crate::core::cash_return_unasked::go_on(core);
 }
 
 /// ID отправленного ордера. Ошибок нет.
@@ -177,7 +177,7 @@ async fn drive(core: &Core, key: &Key, mut old: Option<String>) {
             match Box::pin(recheck(core, &key.deal, &c)).await {
                 Recheck::Go => {}
                 Recheck::Changed => {
-                    super::settle::onward(core, key).await;
+                    super::settle::onward(core, key);
                     continue;
                 }
                 Recheck::Wait(why, pause) => {
@@ -247,7 +247,7 @@ pub(super) async fn edit(core: &Core, key: &Key, was: &Change, f: impl FnOnce(&m
 }
 
 /// Как часто спрашивать биржу: risk.outcome_poll_s, иначе venue.order_poll_ms. None — не задано ни то ни другое. Ошибок нет.
-pub(super) fn poll(core: &Core, v: &VenueId) -> Option<Duration> {
+pub(in crate::core) fn poll(core: &Core, v: &VenueId) -> Option<Duration> {
     let (s, at) = (&core.inner.deps.settings, At { venue: Some(&v.0), coin: None });
     let every = s.integer("risk.outcome_poll_s", at).map(Duration::from_secs);
     every.or_else(|_| s.integer("venue.order_poll_ms", at).map(Duration::from_millis)).ok()

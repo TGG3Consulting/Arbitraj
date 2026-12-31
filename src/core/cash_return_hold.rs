@@ -222,6 +222,23 @@ pub fn held_except(
     out
 }
 
+/// Решение 770: резерв возвратов без одной части — `own` (сделка и место): у сделки с двумя частями в одной валюте деньги второй первая не тратит. Своих частей рядом
+/// нет — как held_except. Принимает: как held_except. Ошибок нет.
+pub(super) fn held_beside(core: &Core, venue: &VenueId, acc: Option<&DexAccountId>, cur: &str, own: Option<(&str, &Spot)>) -> Held {
+    let mut out = held_except(core, venue, acc, cur, own.map(|x| x.0));
+    let Some((deal, spot)) = own else { return out };
+    let several = lk(&core.inner.deals).get(deal).is_some_and(|d| d.cash.is_some() && !d.usdt_return_parts.is_empty());
+    if several {
+        for l in rows_except(core, venue, acc, cur, None).into_iter().filter(|l| l.deal == deal && l.spot.as_ref().is_some_and(|s| s != spot)) {
+            out.amount += l.amount;
+            out.lines.push((l.deal.clone(), l.what.clone(), l.amount));
+            out.deals.push((l.deal, l.what));
+        }
+        out.deals.sort();
+    }
+    out
+}
+
 /// Строки резерва (held_except) с местом части, по сделке и тексту. Принимает и возвращает: как held_except. Ошибок нет.
 pub(super) fn rows_except(core: &Core, venue: &VenueId, acc: Option<&DexAccountId>, cur: &str, own: Option<&str>) -> Vec<Row> {
     let ids = super::unsettled::ids(core);

@@ -43,6 +43,8 @@ pub struct Job {
     pub(super) tag: String,
     /// Решение 533: сеть монеты сделки — сеть денег биржа ↔ биржа (cex_net.rs; старая база её не читает).
     pub(super) coin: Option<ChainId>,
+    /// Решение 770: валюта части — в ней она и едет. None — в записи не названа: основная валюта биржи, как раньше.
+    pub(super) cur: Option<String>,
 }
 
 impl Job {
@@ -75,6 +77,22 @@ impl Job {
             Verdict::Never(cur, why) => stop(core, &self.deal, self.amount, &self.from, cur, &why).await,
         }
         true
+    }
+
+    /// Решение 770: сейчас попросим вывод — пометка «вывода не просили» (впереди был обмен) снимается отдельной записью. База её не приняла — вывода нет: после перезапуска
+    /// он ушёл бы второй раз. Пометки нет — ничего, записи нет. Ошибки: ответ базы.
+    async fn asking(&self, core: &Core) -> Result<(), String> {
+        let mark = |on: bool| {
+            let mut deals = lk(&core.inner.deals);
+            let part = deals.get_mut(&self.deal).and_then(|d| super::cash_return_parts::edit(d, &self.from, |p| p.mark_unasked(on)));
+            part.unwrap_or(false)
+        };
+        if !mark(false) {
+            return Ok(());
+        }
+        let Some(e) = super::ledger::save_now(core, &self.deal).await else { return Ok(()) };
+        mark(true);
+        Err(human_sale::no_record(&e))
     }
 
     /// Решение 731: вывод закрыт, а повторы заданы и части с вводом человека нет — причина для «ждёт повтора». None — попытка идёт. Ошибок нет.
@@ -113,7 +131,7 @@ impl Job {
             let acc = self.acc.as_ref();
             // Решение 163: повторы заданы — сбой первой попытки известит итог повторов, а не usdt.relay_failed.
             let way = (&self.from, &self.to);
-            let own = super::cex_net::Own::Coin(self.coin.as_ref());
+            let cargo = super::cash_return::Cargo { own: super::cex_net::Own::Coin(self.coin.as_ref()), cur: self.cur.as_deref() };
             if let Some(why) = self.shut(&c) {
                 guard.done = true;
                 return self.refused(&c, &why).await;
@@ -124,11 +142,15 @@ impl Job {
                 guard.done = true;
                 return;
             }
+            if let Err(why) = self.asking(&c).await {
+                guard.done = true;
+                return self.refused(&c, &why).await;
+            }
             let res = if super::cash_return_retry::plan(&c, &self.from.at).is_some() {
-                super::cash_return::relay_try(&c, &id, &self.from.at, &self.to, acc, self.amount, own)
+                super::cash_return::relay_try(&c, &id, &self.from.at, &self.to, acc, self.amount, cargo)
                     .await
             } else {
-                super::cash_return::relay(&c, &id, &self.from.at, &self.to, acc, self.amount, own)
+                super::cash_return::relay(&c, &id, &self.from.at, &self.to, acc, self.amount, cargo)
                     .await
             };
             guard.done = true;
@@ -136,12 +158,13 @@ impl Job {
                 Ok(r) => {
                     // Решение 236: затраты возврата (ушло − зачислено + газ) — в итог сделки (cash_return_state::set).
                     let note = format!(
-                        "USDT вернулись: {} {} → {}, зачислено {}{}",
+                        "{} вернулись: {} {} → {}, зачислено {}{}",
+                        self.cur.as_deref().unwrap_or("USDT"),
                         self.amount,
                         self.from.at.0,
                         self.to.0,
                         r.credited,
-                        r.tail(&super::quote_unit::of(&c, &self.from.at))
+                        r.tail(&self.cur.clone().unwrap_or_else(|| super::quote_unit::of(&c, &self.from.at)))
                     );
                     let state = r.done(self.amount, &self.from, self.to);
                     st::set(&c, &self.deal, state, &note).await;

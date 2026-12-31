@@ -58,6 +58,7 @@ fn lost(core: &Core, d: &Deal, a: &Accepted, to: &VenueId) -> Lost {
         qty: a.qty,
         part: a.part,
         no: a.no,
+        cur: a.cur.clone(),
         clue: a.clue.clone(),
         since: d.started_at,
         last,

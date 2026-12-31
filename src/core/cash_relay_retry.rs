@@ -72,7 +72,7 @@ async fn attempts_loop(
         // Решение 577 (P7): деньги части уже на счёте вывода по книге — баланс не ждём (чужие не засчитываются).
         let staged = own
             .as_deref()
-            .map(|o| super::fund_book_core::part_ready(o, from, &asset.ticker, amount))
+            .map(|o| super::fund_book_core::part_ready(o, &spot, &asset.ticker, amount))
             .transpose()?
             .flatten();
         let ready = if staged.is_some() {
@@ -131,7 +131,9 @@ async fn wait_balance(
         (Ok(w), Ok(p)) => Some((w, p)),
         _ => None,
     };
-    let reserved = |c: &Core| super::cash_return_hold::held_except(c, venue, acc, ticker, own);
+    // Решение 770: деньги другой части той же сделки — тоже чужие.
+    let reserved = |c: &Core| super::cash_return_hold::held_beside(c, venue, acc, ticker, own.map(|d| (d, spot)));
+    let purse = super::cash_return::purse(core, venue, asset);
     if wait.is_none() && reserved(core).amount.is_zero() && !human_hold::at(core, own, spot) {
         return Ok(amount);
     }
@@ -149,7 +151,7 @@ async fn wait_balance(
     let started = Instant::now();
     loop {
         let h = reserved(core);
-        let last = match super::limits::free_now(core, venue, acc, ticker).await {
+        let last = match super::limits::free_now(core, venue, acc, &purse).await {
             Ok(free) if human_hold::enough(super::cash_return_hold::spendable(free, &h), debit, slack) => {
                 // Retain the reservation even if terms change before the withdrawal.
                 return Ok(amount.min(super::cash_return_hold::spendable(free, &h)));

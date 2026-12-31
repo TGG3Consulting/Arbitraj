@@ -79,7 +79,7 @@ async fn neighbour(core: &Core, buy: &str, last: &str) {
     let mut y = bought("b2", buy, last);
     (y.step, y.group) = (Step::Transfer, Some(Box::new(DealGroup::new("G"))));
     ledger::save(core, &y).await;
-    let ride = Ride { deal_id: y.id.clone(), buy_on: v(buy), sell_on: v(last), group: Some("G".into()) };
+    let ride = Ride { deal_id: y.id.clone(), buy_on: v(buy), sell_on: v(last), buy_cash: Default::default(), sell_cash: Default::default(), group: Some("G".into()) };
     core.inner.rides.lock().unwrap().insert(CoinKey::of(&y.direction.asset), vec![ride]);
 }
 

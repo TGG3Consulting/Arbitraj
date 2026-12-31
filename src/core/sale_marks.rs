@@ -10,6 +10,8 @@
 //!   (credit_lock::selling); новая сделка монеты на этой площадке не считается (не торгуем вслепую), человеку —
 //!   уведомление deal.sale_unknown_block (одно на сделку, при входе в набор).
 //!
+//! Решение 770: ордера и итоги — ещё и по валюте пары: у биржи ордер в одной валюте стакан другой не меняет. Неизвестный исход держит монету целиком.
+//!
 //! Горячий путь: атомарные счётчики «ордеров в полёте» и «неясных» — 0: без замков; поиск по монете — по ссылке на
 //! ключ (у монеты с адресом контракта без выделения памяти), площадки монеты — коротким списком.
 //! Кто вызывает: credit_lock.rs (order, finish, track), ledger.rs и ledger_load.rs (track), ride_settled.rs (busy,
@@ -23,7 +25,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use tokio::sync::Notify;
 
-use crate::core::types::{Asset, VenueId};
+use crate::core::types::{Asset, Cash, VenueId};
 
 use super::coin_key::CoinKey;
 use super::deal::{Deal, Step};
@@ -36,7 +38,7 @@ pub const EVENT: &str = "deal.sale_unknown_block";
 /// отказ от прочих. В текстах для человека (blocked_text, Telegram) её нет.
 pub const MARK: &str = "(решение 464: своя продажа)";
 
-/// Отметки одной площадки монеты.
+/// Отметки одной пары монеты на площадке (решение 770: у биржи каждая валюта пары — свой стакан; без списка валют и на DEX пара одна).
 #[derive(Debug, Default)]
 struct Mark {
     /// Ордеров продажи в полёте.
@@ -48,7 +50,7 @@ struct Mark {
 /// Отметки продаж ядра (поле inner.sales).
 #[derive(Debug, Default)]
 pub struct Marks {
-    by_coin: Mutex<HashMap<CoinKey, Vec<(VenueId, Mark)>>>,
+    by_coin: Mutex<HashMap<CoinKey, Vec<(VenueId, Cash, Mark)>>>,
     orders_live: AtomicUsize,
     /// ID сделки → (площадка, монета) с неизвестным исходом продажи.
     unsure: Mutex<HashMap<String, (VenueId, CoinKey)>>,
@@ -62,20 +64,21 @@ pub struct Order<'a> {
     core: &'a Core,
     v: VenueId,
     key: CoinKey,
+    cash: Cash,
     /// Итог ордера отдан finish.
     finished: bool,
 }
 
-/// Правка отметки (площадка, монета) под замком. Ошибок нет.
-fn edit(m: &Marks, v: &VenueId, key: &CoinKey, f: impl FnOnce(&mut Mark)) {
+/// Правка отметки (площадка, монета, валюта пары) под замком. Ошибок нет.
+fn edit(m: &Marks, v: &VenueId, key: &CoinKey, cash: &Cash, f: impl FnOnce(&mut Mark)) {
     let mut g = lk(&m.by_coin);
     let list = g.entry(key.clone()).or_default();
-    match list.iter_mut().find(|(x, _)| x == v) {
-        Some((_, mk)) => f(mk),
+    match list.iter_mut().find(|(x, c, _)| x == v && c == cash) {
+        Some((.., mk)) => f(mk),
         None => {
             let mut mk = Mark::default();
             f(&mut mk);
-            list.push((v.clone(), mk));
+            list.push((v.clone(), cash.clone(), mk));
         }
     }
 }
@@ -83,14 +86,20 @@ fn edit(m: &Marks, v: &VenueId, key: &CoinKey, f: impl FnOnce(&mut Mark)) {
 /// Что делает: отметить ордер продажи в полёте. Принимает: ядро, площадку, монету. Возвращает: отметку (снять —
 /// finish или Drop). Ошибок нет.
 pub fn order<'a>(core: &'a Core, v: &VenueId, a: &Asset) -> Order<'a> {
+    order_in(core, v, a, Cash::Base)
+}
+
+/// То же с валютой пары, в которой продаём (решение 770). Ошибок нет.
+pub(super) fn order_in<'a>(core: &'a Core, v: &VenueId, a: &Asset, cash: Cash) -> Order<'a> {
     let key = CoinKey::of(a);
     let m = &core.inner.sales;
-    edit(m, v, &key, |x| x.orders += 1);
+    edit(m, v, &key, &cash, |x| x.orders += 1);
     m.orders_live.fetch_add(1, Ordering::AcqRel);
     Order {
         core,
         v: v.clone(),
         key,
+        cash,
         finished: false,
     }
 }
@@ -101,7 +110,7 @@ impl Order<'_> {
     pub fn finish(mut self, counted: bool) {
         self.finished = true;
         if counted {
-            edit(&self.core.inner.sales, &self.v, &self.key, |x| x.sales += 1);
+            edit(&self.core.inner.sales, &self.v, &self.key, &self.cash, |x| x.sales += 1);
         }
     }
 }
@@ -119,30 +128,37 @@ impl Drop for Order<'_> {
                 x.sales += 1;
             }
         };
-        edit(m, &self.v, &self.key, dec);
+        edit(m, &self.v, &self.key, &self.cash, dec);
         m.orders_live.fetch_sub(1, Ordering::AcqRel);
         m.done.notify_waiters();
     }
 }
 
-/// Отметка (площадка, монета) без создания. Ошибок нет.
-fn read<R>(core: &Core, v: &VenueId, a: &Asset, f: impl Fn(&Mark) -> R) -> Option<R> {
+/// Сумма по отметкам монеты на площадке без создания; `cash` — только этой пары (None — всех). Ошибок нет.
+fn read(core: &Core, v: &VenueId, a: &Asset, cash: Option<&Cash>, f: impl Fn(&Mark) -> u64) -> u64 {
     let g = lk(&core.inner.sales.by_coin);
-    let list = g.get(&CoinKey::of(a))?;
-    list.iter().find(|(x, _)| x == v).map(|(_, mk)| f(mk))
+    let Some(list) = g.get(&CoinKey::of(a)) else { return 0 };
+    list.iter().filter(|(x, c, _)| x == v && cash.is_none_or(|y| super::coin_ride::same_pair(c, y))).map(|(.., mk)| f(mk)).sum()
 }
 
 /// Что делает: идёт ли сейчас ордер продажи монеты на площадке. Принимает: ядро, площадку, монету. Ошибок нет.
 pub fn busy(core: &Core, v: &VenueId, a: &Asset) -> bool {
-    if core.inner.sales.orders_live.load(Ordering::Acquire) == 0 {
-        return false;
-    }
-    read(core, v, a, |m| m.orders > 0).unwrap_or(false)
+    busy_in(core, v, a, None)
+}
+
+/// То же, только в паре `cash` (None — в любой): ордер в одной валюте стакан другой не меняет (решение 770). Ошибок нет.
+pub(super) fn busy_in(core: &Core, v: &VenueId, a: &Asset, cash: Option<&Cash>) -> bool {
+    core.inner.sales.orders_live.load(Ordering::Acquire) != 0 && read(core, v, a, cash, |m| m.orders.into()) > 0
 }
 
 /// Что делает: число итогов продаж монеты на площадке. Принимает: ядро, площадку, монету. Ошибок нет.
 pub fn sales(core: &Core, v: &VenueId, a: &Asset) -> u64 {
-    read(core, v, a, |m| m.sales).unwrap_or(0)
+    sales_in(core, v, a, None)
+}
+
+/// То же, только в паре `cash` (None — во всех). Ошибок нет.
+pub(super) fn sales_in(core: &Core, v: &VenueId, a: &Asset, cash: Option<&Cash>) -> u64 {
+    read(core, v, a, cash, |m| m.sales)
 }
 
 /// Что делает: внести или убрать сделку в наборе «исход продажи неизвестен» по её записи; вошла впервые —

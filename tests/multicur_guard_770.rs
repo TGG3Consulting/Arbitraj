@@ -306,7 +306,7 @@ fn single_currency_relay_run() {
         let mut t = vec![];
         for (name, prices, goes) in [("run-there", ("0.0040", "0.0080"), true), ("run-here", ("0.0060", "0.0050"), false), ("run-none", ("0.0060", "0.0001"), false)] {
             let got = towards(name, prices, &[]).await;
-            assert_eq!(has(&got, "вывод [(\"bingx\""), goes, "{name}: {got:#?}");
+            assert_eq!(has(&got, "вывод [\"bingx\"]"), goes, "{name}: {got:#?}");
             assert_eq!(has(&got, "Sell на poloniex"), goes, "{name}: {got:#?}");
             assert!(!has(&got, "перегон не ищем"), "{name}: {got:#?}");
             t.push(format!("== {prices:?}"));
@@ -325,7 +325,7 @@ fn single_currency_relay_currency() {
             let set = [("usdt_return.mode", None, json!(mode)), ("venue.quote_asset", Some("poloniex"), json!("USDC"))];
             let got = towards(&format!("cur-{mode}"), ("0.0040", "0.0080"), &set).await;
             assert_eq!(has(&got, "конвертаций между валютами нет"), !goes, "{mode}: {got:#?}");
-            assert_eq!(has(&got, "вывод [(\"bingx\""), goes, "{mode}: {got:#?}");
+            assert_eq!(has(&got, "вывод [\"bingx\"]"), goes, "{mode}: {got:#?}");
             t.push(format!("== возврат {mode}"));
             t.extend(got);
         }
@@ -361,15 +361,17 @@ fn single_currency_sell_turn_fresh() {
         let (left, _) = value(&s.core, &x).await.unwrap();
         assert_eq!(whole - left, d("1"), "вычтен свой возврат");
         let mut t = vec![format!("обычная {whole} по {}, вышла из группы {left}", q.avg_price)];
-        *s.bingx.0.coin.lock().unwrap() = d("18000");
-        for id in ["770-T2", "770-T3"] {
+        *s.bingx.0.coin.lock().unwrap() = d("27000");
+        for id in ["770-T2", "770-T3", "770-T4"] {
             ledger::save(&s.core, &deal(id, "9000", "70")).await;
         }
-        sell_or_stuck(&s.core, s.saved("770-T2")).await;
-        t.extend(told(&s, "770-T2"));
-        let sold = s.saved("770-T2").sells[0].finished_at;
         let next = s.saved("770-T3");
-        for (what, first, want) in [("стакан старше продажи", -1, 2), ("след уже снят", -1, 1)] {
+        for (what, sells, first, want) in [("стакан новее продажи", Some("770-T2"), 1, 1), ("стакан старше продажи", Some("770-T4"), -1, 2), ("продажу стакан уже показал", None, -1, 1)] {
+            if let Some(id) = sells {
+                sell_or_stuck(&s.core, s.saved(id)).await;
+                t.extend(told(&s, id));
+            }
+            let sold = s.saved(sells.unwrap_or("770-T4")).sells[0].finished_at;
             let (asked, core) = (AtomicUsize::new(0), &s.core);
             let read = || {
                 // Первый ответ — стакан на секунду старше конца чужой продажи, следующий — новее; тик монеты будит ожидание.

@@ -8,7 +8,6 @@ mod multicur_cases_common;
 mod route;
 mod t533_common;
 
-
 use arb::core::costs::{self, Calc, Live, Source};
 use arb::core::deal::{Deal, Step};
 use arb::core::deal_cash::{self, Goes, SwapPlan};

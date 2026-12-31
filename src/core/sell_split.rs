@@ -184,13 +184,16 @@ async fn part(
     let mut one = deal.clone();
     one.qty = s;
     let (id, snap) = (Some(deal.id.as_str()), Some(book.clone()));
-    let raw = super::trade_ops::sell_quote_source(core, acc.as_ref(), &deal.at, a, &crate::core::types::Cash::Base, s, id, snap);
+    // Решение 770: стакан — пары сделки; нижняя цена заявки — его же уровень в валюте пары, а не переведённый обратно.
+    let (cash, unit) = (super::deal_cash::sold_at(deal), super::cash_rate::unit_of_deal(core, deal));
+    let floor = book.snap.own()?.deepest(Side::Sell, s)?;
+    let raw = super::trade_ops::sell_quote_unit(core, acc.as_ref(), &deal.at, a, &cash, s, id, snap, unit.as_ref());
     let raw = Box::pin(raw).await.map(|x| x.1);
     let raw = Box::pin(super::sell_turn_fresh::settled(core, &one, raw));
     let (net, q, _) = raw.await.ok()?;
     Some(Cut::Part(Box::new(Lot {
         qty: s,
-        price: OwnPx::new(price),
+        price: floor,
         q,
         net,
         rest,

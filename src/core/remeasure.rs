@@ -116,7 +116,9 @@ pub async fn of_at(
     super::closed_rule::decided(deal, g); // Решение 670: по какому правилу решена продажа — повтору после невхода.
     // Решение 751: цена порога нужна только лимитному ордеру биржи; у DEX запрос прежний.
     let cex = super::trade_ops::kind(core, &deal.at) == Ok(crate::gateway::contract::VenueKind::Cex);
-    let price = |v_min: Decimal| limit(deal, value, gross, v_min).filter(|_| cex);
+    // Решение 770: порог посчитан в валюте сети, а лимит биржи — цена её пары.
+    let pair = cex.then(|| super::deal_cash::rate_at(deal, &super::deal_cash::sold_at(deal))).flatten();
+    let price = |v_min: Decimal| limit(deal, value, gross, v_min).and_then(|p| Some(if pair? == Decimal::ONE { p } else { p / pair? }));
     let whole = || {
         let mut r = of(deal, value, gross, g)?;
         r.floor = out(r.floor);

@@ -115,6 +115,11 @@ fn removed_currency_still_goes_home() {
         for known in [true, false] {
             let (core, tills) = stand(&format!("770-way-removed-{known}")).await;
             rich(&tills);
+            for id in ["bingx", "mexc"] {
+                for key in ["venue.networks_stale_s", "venue.book_stale_ms"] {
+                    set(&core, key, Scope::Venue(id.into()), json!(60_000)).await;
+                }
+            }
             let mut x = sold(&core, "a1", &[("USDC", "40")]).await;
             if !known {
                 x.cash.as_mut().unwrap().k.retain(|k| k.venue != v("bingx") || k.cur != "USDC");
@@ -133,7 +138,8 @@ fn removed_currency_still_goes_home() {
             } else {
                 until("отказ", &core, || matches!(state(&core, "a1", None), UsdtReturn::NotReturned { .. })).await;
                 let why = why(&state(&core, "a1", None));
-                assert!(why.contains("bingx") && why.contains("USDC нет"), "{why}");
+                // Сама USDC дома не нужна, а обменять её на MEXC не на чем.
+                assert!(why.contains("MEXC → BingX") && why.contains("USDT — обмен USDC → USDT на MEXC: пары у биржи нет"), "{why}");
                 assert_eq!(tills.sent(), []);
             }
         }
@@ -381,7 +387,8 @@ fn money_on_the_withdraw_account_leaves_as_itself() {
 fn wallet_is_asked_by_the_token() {
     big(async {
         let (core, tills) = stand("770-way-dex").await;
-        set(&core, "venue.ethereum_network", Scope::Venue("ethereum_dex".into()), json!("ERC20")).await;
+        // Имя своей сети кошелёк DEX берёт из этой настройки, какой бы ни была сеть (transfers.rs own_name, решение 430).
+        set(&core, "venue.bsc_network", Scope::Venue("ethereum_dex".into()), json!("ERC20")).await;
         let token = usdc(&core).contract.unwrap();
         tills.put("ethereum_dex", &format!("{token:#x}"), "50");
         let mut x = sold(&core, "a1", &[]).await;

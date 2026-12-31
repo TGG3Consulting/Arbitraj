@@ -561,6 +561,8 @@ fn costs_survive_a_break_once() {
         let r = { let s = t.w.st(); s.last.clone().unwrap() };
         t.w.st().row = Some((r.request.clone(), PendingRef { venue_ref: Some("0x1".into()), nonce: Some(1), ..PendingRef::default() }, Some(r)));
         a_while().await;
+        // Процесс упал раньше, чем база снова пишет: живой дописал бы итог сам (commit_sure).
+        t.core.inner.deals.lock().unwrap().clear();
         t.refuse("").await;
         let t = t.restart().await;
         assert!(t.back().swap().is_some(), "в базе — отправленный обмен без итога");

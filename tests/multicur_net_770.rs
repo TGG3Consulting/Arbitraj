@@ -78,6 +78,18 @@ async fn legacy_base_uses_coin_net() {
     }
 }
 
+/// Имени сети нет: отказ советует ту настройку, которую площадка и читает, — биржа свою по сети, кошелёк DEX — venue.bsc_network при любой сети.
+#[tokio::test]
+async fn missing_name_of_the_net_names_the_right_setting() {
+    let (core, _) = ETHEREUM.core("770-net-advice", false).await;
+    let asset = Asset { ticker: "NOPE".into(), chain: Some(ETHEREUM.chain()), contract: Some(alloy_primitives::Address::repeat_byte(0x7e)) };
+    for (id, key) in [("bingx", "venue.ethereum_network"), ("ethereum_dex", "venue.bsc_network")] {
+        core.inner.deps.settings.set(key, Scope::Venue(id.into()), None, "тест").await.unwrap();
+        let e = transfers::network(&core, &asset, &v(id)).unwrap_err();
+        assert!(e.starts_with(&format!("{id}: нет имени сети ethereum")) && e.contains(&format!("задайте {key} площадки")), "{e}");
+    }
+}
+
 #[tokio::test]
 async fn legacy_bsc_net_unchanged() {
     let (core, asked) = ETHEREUM.core("770-net-bsc", false).await;

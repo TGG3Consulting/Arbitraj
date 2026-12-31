@@ -428,6 +428,7 @@ fn wallet_is_asked_by_the_token() {
         let (core, tills) = stand("770-way-dex").await;
         // Имя своей сети кошелёк DEX берёт из этой настройки, какой бы ни была сеть (transfers.rs own_name, решение 430).
         set(&core, "venue.bsc_network", Scope::Venue("ethereum_dex".into()), json!("ERC20")).await;
+        set(&core, "venue.status_poll_ms", Scope::Venue("ethereum_dex".into()), json!(100)).await;
         let token = usdc(&core).contract.unwrap();
         tills.put("ethereum_dex", &format!("{token:#x}"), "50");
         let mut x = sold(&core, "a1", &[]).await;

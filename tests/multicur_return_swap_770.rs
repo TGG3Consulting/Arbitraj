@@ -643,6 +643,8 @@ fn unsaved_arrival_is_counted_once() {
         until("пришло", &core, || state(&core, "a1", "mexc").swap().is_some()).await;
         a_while().await;
         assert_eq!(bingx.sent().len(), 0, "без записи ордера нет");
+        // Процесс упал раньше, чем база снова пишет: живой записал бы приход сам.
+        core.inner.deals.lock().unwrap().clear();
         refuse(&core, "").await;
         let core = restart(core, [&mexc, &bingx], &tills).await;
         until("вернулась", &core, || back(&core, "a1", "mexc")).await;

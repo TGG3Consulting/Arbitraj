@@ -22,7 +22,7 @@
 //! Отложенные части живут в записях сделок (Deal.group.wait, база): перезапуск — «не вернулись» с точной суммой,
 //! решает человек (ledger_load.rs).
 //! Кто вызывает: cash_return_deal.rs (hold_parts), ledger.rs (finish → after_close; save → on_saved), coin_ride.rs
-//! (admit → join, flushed), executor.rs через ride_guard.rs (joined, dropped, released).
+//! (admit → join, flushed), cash_route_cost.rs (coming), executor.rs через ride_guard.rs (joined, dropped, released).
 //! От чего зависит: coin_key.rs, coin_ride.rs (идущие), deal.rs, coin_group_flush.rs (общий возврат), engine.rs.
 //! Настройки: нет (пределы вывода — coin_group_flush.rs; включатель — coin_ride.rs).
 
@@ -35,7 +35,7 @@ use crate::core::types::{Cash, ChainId, VenueId};
 use super::cash_return_parts::Spot;
 use super::coin_key::CoinKey;
 use super::deal::{Deal, Step};
-use super::deal_cash::Back;
+use super::deal_cash::{Back, Goes};
 use super::engine::{Core, lk};
 
 pub use super::coin_group_flush::pieces;
@@ -186,6 +186,30 @@ fn tidy(core: &Core, key: &CoinKey, g: &str, groups: &mut std::collections::Hash
     {
         groups.remove(g);
     }
+}
+
+/// Что делает: решение 770 — сколько выручки группы вернётся раньше новой докупки и какими маршрутами: у отложенных частей — сколько пришло, у идущих сделок — сколько ждёт их план.
+/// Вышедшие из группы и сделки без снимка валют возвращаются сами — их нет. Зовёт расчёт докупки у бота со списком валют (cash_route_cost.rs). Принимает: ядро, монету, группу.
+/// Возвращает: (маршрут, None — прямо в валюте сети; сумма в валюте сети). Ошибок нет.
+pub(super) fn coming(core: &Core, key: &CoinKey, g: &str) -> Vec<(Option<Back>, Decimal)> {
+    let groups = lk(&core.inner.groups);
+    let rides = lk(&core.inner.rides);
+    let deals = lk(&core.inner.deals);
+    let pool = groups.get(g);
+    let mut all = vec![];
+    for p in pool.iter().flat_map(|x| &x.parts) {
+        let sum = |m: &Money| super::deal_cash::value_in(deals.get(&p.deal)?, &p.from, Some(&m.cur), p.amount).ok();
+        all.extend(p.way.money.as_ref().and_then(|m| Some((m.back.clone(), sum(m)?))));
+    }
+    let going = |id: &String| !pool.is_some_and(|x| x.closing.contains(id));
+    for r in rides.get(key).into_iter().flatten().filter(|r| r.group.as_deref() == Some(g) && going(&r.deal_id)) {
+        let Some(x) = deals.get(&r.deal_id) else { continue };
+        let on_path = matches!(x.step, Step::Transfer | Step::Selling | Step::Closed) && !x.group.as_ref().is_some_and(|y| y.left);
+        let Some(cash) = x.cash.as_ref().filter(|c| on_path && c.goes != Some(Goes::Off)) else { continue };
+        let sum = x.plan.get("proceeds").and_then(|p| p.as_str()?.parse().ok()).unwrap_or_default();
+        all.push((cash.back.clone(), sum));
+    }
+    all
 }
 
 /// Что делает: сделка группы закрыта и сохранена (ledger::finish, любой конечный шаг) — её отложенная часть в пул,

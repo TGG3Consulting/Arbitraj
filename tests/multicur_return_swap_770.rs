@@ -1017,7 +1017,7 @@ fn small_earlier_money_does_not_block_the_sale() {
         assert_eq!(value("s7", ("bingx", "USDC", "3"), ("bingx", "USDT", "50")).await, Ok(d("90.8")), "дома: 3 USDC меньше минимума ордера обмена, 5");
         // Другая биржа: правила те же, что у MEXC.
         core.inner.kinds.write().unwrap().push((v("kucoin"), arb::gateway::contract::VenueKind::Cex));
-        for (key, x) in [("venue.quote_asset", json!("USDT")), ("venue.networks_stale_s", json!(3600))] {
+        for (key, x) in [("venue.quote_asset", json!("USDT")), ("venue.quote_list", json!(["USDT"])), ("venue.networks_stale_s", json!(3600))] {
             set(&core, key, Scope::Venue("kucoin".into()), x).await;
         }
         let mut rows = core.inner.networks.read().unwrap()[&v("mexc")].to_vec();

@@ -108,7 +108,7 @@ pub fn network(core: &Core, asset: &Asset, venue: &VenueId) -> Result<String, St
                 venue.0,
                 asset.ticker,
                 // Кошелёк DEX имя своей сети, какой бы она ни была, берёт из venue.bsc_network (own_name).
-                crate::gateway::own_nets::setting_of(Some(c).filter(|_| !super::daily_venue::is_dex(core, &venue.0)))
+                crate::gateway::own_nets::setting_of((!super::daily_venue::is_dex(core, &venue.0)).then_some(c))
             ),
         })
 }

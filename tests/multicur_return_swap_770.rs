@@ -970,33 +970,69 @@ fn own_return_pays_for_each_currency() {
     });
 }
 
-/// Прежние 3 USDT меньше минимума вывода 5: биржа их не выпустит, затрат у них нет — продажа за USDC не встаёт: 90,8 − 1 × 0,5 = 90,3, и одна строка о том, что осталось. Ровно 5 —
-/// обычный вывод: ещё минус 1. Правил вывода USDT в справочнике нет — оценка неизвестна.
+/// Прежняя выручка этой же биржи в другой валюте мала для возврата: биржа её не выпустит, затрат у неё нет — продажа не встаёт. Продаётся 100 USDC (K 0,5), комиссия вывода 1:
+/// 90,8 − 0,5 = 90,3. Мала — по минимуму вывода 5, по минимуму депозита 10, по комиссии, по сумме после комиссии, как у HTX, и по минимуму ордера обмена. Ноль — только прежней
+/// части здесь: сама эта продажа и деньги на другой бирже судятся, как раньше.
 #[test]
 fn small_earlier_money_does_not_block_the_sale() {
     big(async {
         let (core, _, _, _) = both("770-rs-small").await;
-        let rows = |f: &dyn Fn(&mut Vec<CoinNetworkInfo>)| f(std::sync::Arc::make_mut(core.inner.networks.write().unwrap().get_mut(&v("mexc")).unwrap()));
-        for i in core.inner.networks.write().unwrap().values_mut().flat_map(|rows| std::sync::Arc::make_mut(rows).iter_mut()) {
-            i.deposit_min = Some(d("1"));
-        }
-        rows(&|all| all.iter_mut().filter(|i| i.network == "ETH").for_each(|i| (i.withdraw_fee, i.withdraw_min) = (Some(d("1")), Some(d("5")))));
-        let value = async |id: &str, before: &str| {
-            let mut x = sold(&core, id, &[("mexc", "USDT", before)]).await;
-            x.cash.as_mut().unwrap().k.iter_mut().filter(|k| k.cur == "USDC").for_each(|k| k.k = d("0.5"));
-            let mut q: Quote = serde_json::from_value(json!({"venue": "mexc", "asset": x.direction.asset, "side": "Sell", "qty": "50", "fillable_qty": "50", "avg_price": "1", "costs": [], "route": null, "at": chrono::Utc::now()})).unwrap();
-            q.raw = Some(Box::new(RawQuote { cash: Cash::Named("USDC".into()), avg_price: d("2"), cur: "USDC".into(), costs: vec![], unit: None }));
+        let all = |f: &dyn Fn(&mut CoinNetworkInfo)| core.inner.networks.write().unwrap().values_mut().flat_map(|rows| std::sync::Arc::make_mut(rows).iter_mut()).for_each(f);
+        // Правила USDT: минимум вывода, минимум депозита у получателя, комиссия сверх суммы.
+        let usdt = |min: Option<&str>, deposit: &str, over: bool| {
+            all(&|i| {
+                (i.withdraw_fee, i.withdraw_fee_pct, i.withdraw_min, i.deposit_min, i.use_net_withdrawal_budget) = (Some(d("1")), None, Some(d("5")), Some(d("1")), false);
+                if i.asset.ticker == "USDT" {
+                    (i.withdraw_min, i.deposit_min, i.use_net_withdrawal_budget) = (min.map(d), Some(d(deposit)), over);
+                }
+            });
+        };
+        // Сделка с прежней выручкой, продаёт на `at` монеты на `sum` валюты `cur`.
+        let value = async |id: &str, before: (&str, &str, &str), (at, cur, sum): (&str, &str, &str)| {
+            let mut x = sold(&core, id, &[before]).await;
+            x.at = v(at);
+            let cash = x.cash.as_mut().unwrap();
+            cash.k.iter_mut().filter(|k| k.cur == "USDC").for_each(|k| k.k = d("0.5"));
+            let mut q: Quote = serde_json::from_value(json!({"venue": at, "asset": x.direction.asset, "side": "Sell", "qty": "50", "fillable_qty": "50", "avg_price": "1", "costs": [], "route": null, "at": chrono::Utc::now()})).unwrap();
+            if cur == "USDC" {
+                q.raw = Some(Box::new(RawQuote { cash: Cash::Named("USDC".into()), avg_price: d(sum) / d("50"), cur: "USDC".into(), costs: vec![], unit: None }));
+            }
             arb::core::manual_price::own_return(&core, &x, &q, d("50"), d("90.8")).await
         };
-        assert_eq!(value("s1", "3").await, Ok(d("90.3")));
-        assert_eq!(value("s1", "3").await, Ok(d("90.3")));
-        assert_eq!(value("s2", "5").await, Ok(d("89.3")));
+        let hundred = ("mexc", "USDC", "100");
+        usdt(Some("5"), "1", false);
+        assert_eq!(value("s1", ("mexc", "USDT", "3"), hundred).await, Ok(d("90.3")), "меньше минимума вывода");
+        assert_eq!(value("s1", ("mexc", "USDT", "3"), hundred).await, Ok(d("90.3")));
+        assert_eq!(value("s2", ("mexc", "USDT", "5"), hundred).await, Ok(d("89.3")), "ровно минимум — обычный вывод");
+        let own = value("s3", ("mexc", "USDT", "100"), ("mexc", "USDC", "2")).await.unwrap_err();
+        assert!(own.contains("меньше минимума вывода"), "эта продажа мала: {own}");
+        usdt(Some("5"), "10", false);
+        assert_eq!(value("s4", ("mexc", "USDT", "8"), hundred).await, Ok(d("90.3")), "дойдёт 7 при минимуме депозита 10");
+        usdt(None, "1", false);
+        assert_eq!(value("s5", ("mexc", "USDT", "0.8"), hundred).await, Ok(d("90.3")), "меньше комиссии");
+        usdt(Some("5"), "1", true);
+        assert_eq!(value("s6", ("mexc", "USDT", "5.5"), hundred).await, Ok(d("90.3")), "уйдёт 4,5: комиссия сверх суммы");
+        usdt(Some("5"), "1", false);
+        book(&core, "bingx");
+        assert_eq!(value("s7", ("bingx", "USDC", "3"), ("bingx", "USDT", "50")).await, Ok(d("90.8")), "дома: 3 USDC меньше минимума ордера обмена, 5");
+        // Другая биржа: правила те же, что у MEXC.
+        core.inner.kinds.write().unwrap().push((v("kucoin"), arb::gateway::contract::VenueKind::Cex));
+        for (key, x) in [("venue.quote_asset", json!("USDT")), ("venue.networks_stale_s", json!(3600))] {
+            set(&core, key, Scope::Venue("kucoin".into()), x).await;
+        }
+        let mut rows = core.inner.networks.read().unwrap()[&v("mexc")].to_vec();
+        rows.iter_mut().for_each(|i| i.venue = v("kucoin"));
+        core.inner.networks.write().unwrap().insert(v("kucoin"), std::sync::Arc::new(rows));
+        let far = value("s8", ("kucoin", "USDT", "3"), hundred).await.unwrap_err();
+        assert!(far.contains("меньше минимума вывода"), "деньги на другой бирже: {far}");
         tokio::time::sleep(Duration::from_millis(50)).await;
         let log = core.inner.deps.journal.list(1000, None).await.unwrap();
-        let told: Vec<_> = log.into_iter().filter(|r| r.message.contains("останется на")).map(|r| r.message).collect();
+        let told: Vec<_> = log.into_iter().filter(|r| r.message.contains("останется на") && r.message.starts_with("s1:")).map(|r| r.message).collect();
         assert!(told.len() == 1 && told[0].contains("s1: прежняя выручка 3 USDT останется на MEXC"), "{told:?}");
-        rows(&|all| all.retain(|i| i.asset.ticker != "USDT"));
-        assert!(value("s3", "3").await.unwrap_err().starts_with("стоимость отдельного возврата выручки неизвестна"));
+        for rows in core.inner.networks.write().unwrap().values_mut() {
+            std::sync::Arc::make_mut(rows).retain(|i| i.asset.ticker != "USDT");
+        }
+        assert!(value("s9", ("mexc", "USDT", "3"), hundred).await.unwrap_err().starts_with("стоимость отдельного возврата выручки неизвестна"), "правил нет");
     });
 }
 

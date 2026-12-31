@@ -173,6 +173,12 @@ impl Bank {
         self.st().orders.iter().map(|(_, r)| r.qty).collect()
     }
 
+    /// Дошло ордеров, выдано ID, спрошено об итоге. Одним замком: второй `st()` в том же выражении повис бы.
+    pub fn count(&self) -> (usize, usize, usize) {
+        let s = self.st();
+        (s.orders.len(), s.ids, s.asked[1])
+    }
+
     /// Отпускает задержанный ответ.
     pub fn open(&self) {
         self.open.notify_one();

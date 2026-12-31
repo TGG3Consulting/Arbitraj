@@ -162,7 +162,7 @@ fn start_during_resume_is_one_task() {
         until("ордер", &core, || bank.sent().len() == 1).await;
         cash_swap::start(&core, "a1", &mexc());
         tokio::time::sleep(Duration::from_millis(300)).await;
-        assert_eq!((bank.sent().len(), bank.st().ids, bank.st().asked[1]), (1, 1, 0));
+        assert_eq!(bank.count(), (1, 1, 0));
         bank.open();
         over(&core).await;
         assert_eq!((bank.sent().len(), bank.st().ids), (1, 1));

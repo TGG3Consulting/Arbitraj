@@ -149,6 +149,11 @@ impl Venue for CoinEx {
         VenueKind::Cex
     }
 
+    /// Решение 770: потока аккаунта у адаптера нет — изменений баланса он не присылает.
+    fn silent_balance(&self) -> bool {
+        true
+    }
+
     /// Проба ставки комиссии — на любой паре справочника (справочник не получен — без пробы).
     async fn check_connection(&self) -> GatewayResult<ConnectionCheck> {
         let _ = self.symbols.ensure_fresh(&self.ctx).await;

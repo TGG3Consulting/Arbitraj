@@ -132,6 +132,13 @@ fn flush_refuses_mixed() {
         assert_eq!(lines(&a), ["Группа: докупка, группа a1"]);
         // K(USDC) = 0,5: выручка 20 и 5, вложено по 1.
         assert_eq!(lines(&b), ["Группа: докупка, группа a1", "Итог этих сделок: 2 сделок, 23.0 USDT (один общий возврат USDC — в этой сделке)"]);
+        for (split, head) in [(true, "Итог части группы докупки a1"), (false, "Итог группы докупки a1")] {
+            let mut x = b.clone();
+            x.closed_notice = None;
+            x.group.as_mut().unwrap().split = split;
+            arb::core::group_notice::mark(&mut x);
+            assert!(arb::core::group_notice::take(&mut x).unwrap().contains(head), "{split}");
+        }
     });
 }
 

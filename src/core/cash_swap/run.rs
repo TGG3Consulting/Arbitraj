@@ -1,5 +1,5 @@
 //! Файл: core/cash_swap/run.rs
-//! Что делает: решение 770, проект 6.3 — задача одного обмена. Каждый круг читает записанный шаг и делает следующий: ордера нет — send.rs, ордер ушёл — resolve.rs, на кошельке DEX — wallet.rs;
+//! Что делает: решение 770, проект 6.3 — задача одного обмена. Каждый круг читает записанный шаг и делает следующий: ордера нет — send.rs, ордер ушёл — resolve.rs;
 //! обмен закончен или часть забрал человек — задача кончается. На одну часть — одна задача. Упала — поднимается снова после паузы опроса: шаг записан, а ордер этого
 //! процесса она только ищет.
 //! После перезапуска (resume) продолжаются все обмены из базы; ордер, записанный прежним процессом, помечен — только у него «ордера не было» можно доказать.
@@ -11,20 +11,17 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, Utc};
 
 use crate::core::cash_return_parts::{self as parts, Spot};
-use crate::core::cash_return_state::converting::WaitFor;
 use crate::core::cash_return_state::{Change, Swap};
-use crate::gateway::contract::VenueKind;
 use crate::core::deal::Deal;
 use crate::core::engine::{Core, lk};
 use crate::core::ledger;
 use crate::core::types::{OwnPx, VenueId};
-use crate::gateway::errors::{ErrorCode, GatewayError};
+use crate::gateway::errors::GatewayError;
 use crate::gateway::urgency::{self, Urgency};
 use crate::notify::human as h;
 use crate::settings::read::At;
 use crate::storage::journal::Level;
 
-use super::resolve::Hunt;
 use super::wake::{Event, Ticket};
 
 /// Код журнала обмена.
@@ -55,8 +52,6 @@ pub(super) struct Local {
     pub denied: u32,
     /// Отказов по цене подряд.
     pub off: u32,
-    /// Кошелёк DEX: разрешение на валюту уже спрошено — вторую подряд транзакцию разрешения не шлём.
-    pub approved: bool,
     /// Отказ чтения или подготовки ордера: разбирают его вне очереди обменов.
     pub heard: Option<GatewayError>,
     /// Отметка событий до ордера, исход которого ищет resolve.rs: событие между ордером и ответом не теряется.
@@ -154,41 +149,15 @@ fn for_human(step: &Swap) -> bool {
     match step {
         Swap::Human { maybe_sent, .. } => *maybe_sent,
         Swap::Sent { ask, .. } => ask.is_some(),
-        Swap::Refused { wait, .. } => *wait == WaitFor::Person,
-        Swap::Ready { .. } => false,
+        Swap::Ready { .. } | Swap::Refused { .. } => false,
     }
 }
 
 /// Круги обмена до его конца. Ошибок нет.
 async fn drive(core: &Core, key: &Key, mut old: Option<String>) {
     let mut local = Local::default();
-    // Сколько ищем ордер, пока площадки нет.
-    let mut away: Option<Hunt> = None;
     while let Some(c) = read(core, key) {
-        let wallet = match crate::core::trade_ops::kind(core, &c.at) {
-            Ok(kind) => kind == VenueKind::Dex,
-            // Площадка не подключена: чем меняют, неизвестно. Причина — в записи; у отправленного — человек, как у любого поиска.
-            Err(why) if client(&c.step).is_some() => {
-                let e = GatewayError::new(ErrorCode::VenueNotConnected, Some(c.at.clone()), why);
-                away.get_or_insert_with(Hunt::new).lost(core, key, &c, &e).await;
-                rest(core, &c.at).await;
-                continue;
-            }
-            Err(why) => {
-                let ticket = super::send::ticket(core, &c);
-                super::send::rest(core, key, &ticket, super::send::later(core, &c, why)).await;
-                continue;
-            }
-        };
         match &c.step {
-            Swap::Refused { wait: WaitFor::Person, .. } => return,
-            Swap::Sent { .. } if wallet => {
-                let past = old.take().is_some_and(|id| client(&c.step) == Some(&id));
-                if !super::wallet::follow(core, key, &c, past, &mut local).await {
-                    return;
-                }
-            }
-            Swap::Ready { .. } | Swap::Refused { .. } | Swap::Human { maybe_sent: false, .. } if wallet => super::wallet::attempt(core, key, &c, &mut local).await,
             Swap::Ready { .. } | Swap::Refused { .. } | Swap::Human { maybe_sent: false, .. } => super::send::attempt(core, key, &c, &mut local).await,
             Swap::Human { maybe_sent: true, .. } => return,
             Swap::Sent { .. } => {

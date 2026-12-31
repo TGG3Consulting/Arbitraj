@@ -32,10 +32,6 @@ pub enum WaitFor {
     Limit,
     /// Сменились секреты.
     Secrets,
-    /// Обмен кошельком DEX: транзакция стоила газа и ничего не дала — одна попытка ещё, после паузы опроса площадки.
-    Gas,
-    /// То же второй раз подряд: сам бот больше не пробует, продолжит человек.
-    Person,
 }
 
 /// Шаг обмена.
@@ -144,8 +140,6 @@ impl Swap {
             Self::Ready { why: Some(w) } => format!("ждёт: {w}"),
             Self::Sent { ask: None, .. } => "ордер отправлен".into(),
             Self::Sent { ask: Some(why), .. } => format!("исход ордера неизвестен: {why} — бот ищет его, нужно ваше решение"),
-            Self::Refused { why, wait: WaitFor::Person } => format!("нужно ваше решение: обмен дважды не прошёл, газ потрачен — {why}"),
-            Self::Refused { why, wait: WaitFor::Gas } => format!("обмен не прошёл, газ потрачен: {why} — попробуем ещё раз"),
             Self::Refused { why, .. } => format!("отказ биржи: {why} — повторим сами"),
             Self::Human { why, .. } => format!("нужно ваше решение: {why}"),
         }
@@ -304,7 +298,7 @@ impl UsdtReturn {
             Self::NotReturned { amount, at, cur, why, result_at_failure, .. } => {
                 Some(Human { at, cur: cur.as_deref(), amount: *amount, why, result: *result_at_failure })
             }
-            Self::Converting { amount, given, give, at, step: Swap::Human { why, .. } | Swap::Sent { ask: Some(why), .. } | Swap::Refused { why, wait: WaitFor::Person }, .. } => {
+            Self::Converting { amount, given, give, at, step: Swap::Human { why, .. } | Swap::Sent { ask: Some(why), .. }, .. } => {
                 Some(Human { at, cur: Some(give), amount: (*amount - *given).max(Decimal::ZERO), why, result: None })
             }
             Self::Converting { step: Swap::Ready { .. } | Swap::Sent { ask: None, .. } | Swap::Refused { .. }, .. } => None,

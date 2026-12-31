@@ -434,7 +434,7 @@ pub async fn stand(name: &str) -> (Core, Bank) {
 pub fn change(give: &str, take: &str, amount: &str, to: &str, step: Swap) -> UsdtReturn {
     UsdtReturn::Converting {
         amount: d(amount), give: give.into(), take: take.into(), at: v("mexc"), from: v("mexc"), to: v(to), cur: Some(take.into()), no: None, after: false, given: d("0"),
-        got: d("0"), fee: d("0"), n: 0, burnt: 0, step,
+        got: d("0"), fee: d("0"), n: 0, step,
     }
 }
 

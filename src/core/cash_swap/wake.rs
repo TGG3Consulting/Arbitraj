@@ -23,7 +23,7 @@ use crate::core::cash_return_hold::{Of, saved_returns};
 use crate::core::cash_return_parts::{self as parts, Spot};
 use crate::core::deal::Deal;
 use crate::core::engine::{Core, lk};
-use crate::core::types::{DexAccountId, VenueId};
+use crate::core::types::VenueId;
 
 /// Чего ждут.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -34,8 +34,6 @@ pub enum Event {
     Frame(VenueId),
     Pairs,
     Secrets,
-    /// Сменилась запись сделки этого кошелька DEX: он мог освободиться.
-    Wallet(DexAccountId),
 }
 
 /// Биржа и валюта.
@@ -113,13 +111,6 @@ impl Swaps {
         let all: Vec<String> = lk(&self.turns).keys().filter(|(v, _)| v == venue).map(|(_, cur)| cur.clone()).collect();
         for cur in all {
             self.money(venue, &cur);
-        }
-    }
-
-    /// Записана сделка кошелька. Обменов нет — одно чтение счётчика. Ошибок нет.
-    fn wallet(&self, acc: &DexAccountId) {
-        if self.running.load(Ordering::SeqCst) != 0 {
-            self.happened(Event::Wallet(acc.clone()));
         }
     }
 
@@ -242,9 +233,6 @@ pub(in crate::core) fn tracked(core: &Core, d: &Deal) {
     let swaps = &core.inner.swaps;
     if !core.inner.cash_rates.any() && lk(&swaps.held).is_empty() {
         return;
-    }
-    if let Some(acc) = &d.dex_account {
-        swaps.wallet(acc);
     }
     let freed = swaps.swap_held(&d.id, sums(core, d));
     for (venue, cur) in &freed.reserve {

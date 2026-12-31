@@ -66,7 +66,6 @@ pub struct Change {
     pub got: Decimal,
     pub fee: Decimal,
     pub n: u32,
-    pub burnt: u32,
     pub step: Swap,
 }
 
@@ -74,7 +73,7 @@ impl UsdtReturn {
     /// Обмен этой части; None — часть сейчас не меняется. Ошибок нет.
     pub fn swap(&self) -> Option<Change> {
         match self {
-            Self::Converting { amount, give, take, at, from, to, cur, no, after, given, got, fee, n, burnt, step } => Some(Change {
+            Self::Converting { amount, give, take, at, from, to, cur, no, after, given, got, fee, n, step } => Some(Change {
                 amount: *amount,
                 give: give.clone(),
                 take: take.clone(),
@@ -88,7 +87,6 @@ impl UsdtReturn {
                 got: *got,
                 fee: *fee,
                 n: *n,
-                burnt: *burnt,
                 step: step.clone(),
             }),
             Self::Pending { .. } | Self::Retrying { .. } | Self::Done { .. } | Self::NotReturned { .. } | Self::Manual { .. } => None,
@@ -98,8 +96,8 @@ impl UsdtReturn {
 
 impl From<Change> for UsdtReturn {
     fn from(x: Change) -> Self {
-        let Change { amount, give, take, at, from, to, cur, no, after, given, got, fee, n, burnt, step } = x;
-        Self::Converting { amount, give, take, at, from, to, cur, no, after, given, got, fee, n, burnt, step }
+        let Change { amount, give, take, at, from, to, cur, no, after, given, got, fee, n, step } = x;
+        Self::Converting { amount, give, take, at, from, to, cur, no, after, given, got, fee, n, step }
     }
 }
 

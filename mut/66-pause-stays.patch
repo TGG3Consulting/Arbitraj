@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/wake.rs
++++ b/src/core/cash_swap/wake.rs
+@@ -189,7 +189,7 @@
+             if now.lying < was.lying {
+                 freed.money.push(place.clone());
+             }
+-            if now.all < was.all {
++            if now.lying < was.lying {
+                 freed.reserve.push(place);
+             }
+         }

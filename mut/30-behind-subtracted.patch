@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/visible.rs
++++ b/src/core/cash_swap/visible.rs
+@@ -20,7 +20,7 @@
+     let rows = crate::core::cash_return_hold::rows_except(core, &c.at, None, &c.give, None);
+     let others = rows.into_iter().filter(|r| {
+         let who = r.spot.clone().map(|spot| (r.deal.clone(), spot));
+-        who.is_none_or(|who| who != me && !behind.contains(&who))
++        who.is_none_or(|who| who != me )
+     });
+     (free - others.map(|r| r.amount - r.coming).sum::<Decimal>()).max(Decimal::ZERO)
+ }

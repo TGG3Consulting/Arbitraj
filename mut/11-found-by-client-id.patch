@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/resolve.rs
++++ b/src/core/cash_swap/resolve.rs
+@@ -117,7 +117,7 @@
+                 (Ok(OrderFound::Absent), None) => {}
+             }
+         }
+-        let by = order_id.as_ref().map_or_else(|| (**pending).clone(), |id| pending.with_ref(id));
++        let by = order_id.as_ref().map_or_else(|| (**pending).clone(), |id| { let _ = id; (**pending).clone() });
+         match x.resolve_trade((**req).clone(), &by).await {
+             Ok(Some(r)) => {
+                 if let Some(stop) = send::settled(core, key, &c, &r, local).await {

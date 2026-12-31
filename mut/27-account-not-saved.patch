@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/send.rs
++++ b/src/core/cash_swap/send.rs
+@@ -341,7 +341,7 @@
+         expect: o.expect,
+         at: Utc::now(),
+         window_ms: o.x.order_proof().map(|p| p.window_ms),
+-        account: o.x.swap_account().ok().map(|print| Account::of(&print, &id)),
++        account: { let _ = |p: &str| Account::of(p, &id); None },
+         ask: None,
+     };
+     let sent = Change { n: was.n + 1, step: step.clone(), ..was.clone() };

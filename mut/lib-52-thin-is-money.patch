@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/qty.rs
++++ b/src/core/cash_swap/qty.rs
+@@ -58,7 +58,7 @@
+             break;
+         }
+     }
+-    lot.ok_or(Small::Depth)
++    lot.ok_or(Small::Money)
+ }
+ 
+ #[cfg(test)]

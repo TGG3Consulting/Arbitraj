@@ -1,0 +1,12 @@
+--- a/src/core/cash_swap/send.rs
++++ b/src/core/cash_swap/send.rs
+@@ -466,7 +466,8 @@
+         local.close(px, pause.map(|p| Instant::now() + p));
+     }
+     let why = format!("биржа снимает ордера без исполнения при цене {best}");
+-    if !std::mem::replace(&mut local.told, true) {
++    local.told = true;
++    {
+         call(core, key, sent, &why, "бот пробует снова: при другой цене или после паузы биржи").await;
+     }
+     Some(wait(Swap::Ready { why: Some(why) }, Event::Frame(sent.at.clone()), pause))

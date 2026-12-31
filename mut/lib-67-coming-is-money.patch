@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/wake.rs
++++ b/src/core/cash_swap/wake.rs
+@@ -186,7 +186,7 @@
+         let mut freed = Freed::default();
+         for (place, was) in held.remove(deal).unwrap_or_default() {
+             let now = now.get(&place).copied().unwrap_or_default();
+-            if now.lying < was.lying {
++            if now.all < was.all {
+                 freed.money.push(place.clone());
+             }
+             if now.all < was.all {

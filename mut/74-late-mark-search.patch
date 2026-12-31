@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/resolve.rs
++++ b/src/core/cash_swap/resolve.rs
+@@ -129,7 +129,7 @@
+             Err(e) if crate::core::outcome_resolve::definitive(&e) => {
+                 let stop = send::rejected(core, key, &c, &e, local).await;
+                 local.answered();
+-                send::rest(core, key, &ticket, stop).await;
++                send::rest(core, key, &send::ticket(core, &c), stop).await;
+                 return true;
+             }
+             Err(e) if e.code == ErrorCode::NotApplicable => {

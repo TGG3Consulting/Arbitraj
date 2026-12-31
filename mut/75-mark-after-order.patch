@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/send.rs
++++ b/src/core/cash_swap/send.rs
+@@ -95,7 +95,7 @@
+     };
+     match stop {
+         // Исход ордера может искать resolve.rs: ему нужна отметка до ордера.
+-        None => local.ticket = Some(ticket),
++        None => drop(ticket),
+         Some(Stop::Finish) => settle::finish(core, key, c).await,
+         Some(stop) => rest(core, key, &ticket, stop).await,
+     }

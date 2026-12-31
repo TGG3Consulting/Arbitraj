@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/send.rs
++++ b/src/core/cash_swap/send.rs
+@@ -460,7 +460,7 @@
+     let best = local.best?;
+     // Первый ноль — следующий кадр. Со второго подряд, при любой цене, — не чаще ордера на цену за паузу биржи: иначе ордера на каждый кадр упрутся в её лимит, и
+     // встанут её обычные сделки.
+-    let before = local.zero_at.replace(best)?;
++    let before = local.zero_at.replace(best).filter(|x| *x == best)?;
+     let pause = limit(core, sent);
+     for px in [before, best] {
+         local.close(px, pause.map(|p| Instant::now() + p));

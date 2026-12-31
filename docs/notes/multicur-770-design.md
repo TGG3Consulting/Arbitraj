@@ -1411,6 +1411,7 @@ storage/cex_funds.rs, cex_funds_held.sql, cex_funds_watch.rs, cash_holds.rs и �
 **П6.2. Обмен на бирже.** Новые core/cash_swap/{mod, run, qty, send, settle, resolve, wake, visible}.rs; **ledger_now.rs:23 `tracked`** → `wake::tracked` (6.7), ledger_load.rs (память резервов при запуске), route_funds.rs (снятие тем же событием, только со списком). `outcome_resolve::poll` не используется. Тесты `tests/multicur_swap_770.rs`, `tests/multicur_swap_fail_770.rs`:
 `zero_fill_tries_again_without_settings`, `poll_runs_without_venue_pause`, `order_id_saved_at_once`, `live_process_only_searches`, `proof_starts_from_latest`, `break_after_id_*` (13, по `order_proof()`), `unnamed_memory_is_human`,
 `release_by_commit_wakes_y`, `no_list_no_reserve_compare`.
+**Часть 3 — возврат по валютам.** cash_return_parts.rs (`money`), cash_return_split.rs (`Share`, `by_currency`), cash_return_deal.rs (`prepare`, `hold`, `start_shares`, `own_cap`), cash_return_retry.rs, manual_cash.rs: у сделки со снимком валют часть — площадка и валюта, вторая валюта площадки — с номером. Отправку не основной валюты и обмен выручки начинает П6.4. Тест `tests/multicur_return_cash_770.rs`.
 
 **П6.3. Обмен на кошельке.** Новый core/cash_swap/wallet.rs. Адаптер не меняется. Тест `tests/multicur_swap_wallet_770.rs`: `uses_market_settings_not_circles`, `restart_by_pending_for`, `pot_and_circle_wallets_untouched`, `gas_of_swap_is_charged_to_deal`.
 

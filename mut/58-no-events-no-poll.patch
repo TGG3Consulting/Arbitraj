@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/send.rs
++++ b/src/core/cash_swap/send.rs
+@@ -151,7 +151,7 @@
+     let at = At { venue: Some(&c.at.0), coin: None };
+     let on = core.inner.deps.settings.flag("venue.balance_events", at).unwrap_or(false);
+     let silent = core.inner.deps.gw.now(&c.at).is_none_or(|x| x.silent_balance());
+-    wait(step, money(c), if on && !silent { None } else { poll(core, &c.at) })
++    wait(step, money(c), { let _ = (on, silent); None })
+ }
+ 
+ /// Пауза биржи после лимита запросов; не задана — пауза опроса. Ошибок нет.

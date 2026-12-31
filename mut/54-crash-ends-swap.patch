@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/run.rs
++++ b/src/core/cash_swap/run.rs
+@@ -132,7 +132,7 @@
+                 let text = format!("Обмен сделки {} прерван ошибкой программы — продолжаем с записанного шага", key.deal);
+                 core.inner.deps.log(Level::Error, LOG, Some(&key.spot.at.0), text, None).await;
+                 rest(&core, &key.spot.at).await;
+-                continue;
++                return;
+             }
+             core.inner.swaps.free(&key.deal, &key.spot);
+             // Новый обмен этой части мог начаться, пока место было занято.

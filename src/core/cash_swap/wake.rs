@@ -93,6 +93,15 @@ impl Default for Swaps {
 #[derive(Debug)]
 pub(super) struct Ticket(Vec<(Event, u64)>);
 
+/// Кто-то ждёт событий (Swaps::here).
+pub(super) struct Here<'a>(&'a Swaps);
+
+impl Drop for Here<'_> {
+    fn drop(&mut self) {
+        self.0.running.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 impl Swaps {
     /// Событие случилось. Обменов нет — ничего. Ошибок нет.
     fn happened(&self, e: Event) {
@@ -166,6 +175,12 @@ impl Swaps {
             Some(pause) => tokio::select! { () = events => {}, () = tokio::time::sleep(pause) => {} },
             None => events.await,
         }
+    }
+
+    /// Ждущий, у которого обмена нет: до конца ожидания события считаются. Ошибок нет.
+    pub(super) fn here(&self) -> Here<'_> {
+        self.running.fetch_add(1, Ordering::SeqCst);
+        Here(self)
     }
 
     /// Берёт часть себе; false — её обмен уже ведут. Ошибок нет.

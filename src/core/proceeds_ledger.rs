@@ -136,7 +136,8 @@ pub fn waits_k(deal: &Deal) -> bool {
 }
 
 /// Что делает: «Вернуть боту» — суммы прежней сделки, ждущие K, переходят новой той же долей, что и вложенное: переведёт и вернёт их она. Принимает:
-/// прежнюю сделку, новую (со снимком валют прежней), долю. Ошибок нет: ждущих сумм нет — ничего не меняется.
+/// прежнюю сделку, новую (со снимком валют прежней), долю. Комиссию прежней продажи, взятую этой же валютой, биржа уже удержала — переходит то, что лежит на счёте.
+/// Ошибок нет: ждущих сумм нет — ничего не меняется.
 pub fn carry(old: &mut Deal, new: &mut Deal, share: Decimal) {
     if !waits_k(old) {
         return;
@@ -148,7 +149,10 @@ pub fn carry(old: &mut Deal, new: &mut Deal, share: Decimal) {
     for p in old.cash_parts.iter_mut().filter(|p| !p.unpriced.is_zero()) {
         let x = p.unpriced * share;
         p.unpriced -= x;
+        let fee: Decimal = old.sells.iter().filter(|r| r.request.venue == p.venue).map(|r| r.fee_in(&p.quote)).sum();
+        let part = x.checked_div(p.raw).unwrap_or_default();
         p.raw -= x;
+        let x = (x - fee * part).max(Decimal::ZERO);
         if !x.is_zero() {
             new.cash_parts.push(CashPart { venue: p.venue.clone(), quote: p.quote.clone(), raw: x, ledger: Decimal::ZERO, unpriced: x });
             new.note(format!("От прежней сделки: выручка {} {} на {} ждёт K", x.normalize(), p.quote, p.venue.0));

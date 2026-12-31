@@ -429,3 +429,38 @@ fn money_on_the_fund_account_is_moved_first() {
         }
     });
 }
+
+/// Обмен закончен и записан, а вывода ещё не просили — и бот перезапущен: вывод уходит сам, один раз, хотя повторы не заданы, а справочник сетей прочитан позже.
+#[test]
+fn unasked_withdrawal_goes_after_the_restart() {
+    big(async {
+        let (core, mexc, _, tills) = both("770-rs-unasked").await;
+        mexc.put("USDT", "99.99");
+        let mut x = sold(&core, "a1", &[("mexc", "USDC", "100")]).await;
+        planned(&core, &mut x);
+        x.step = Step::Closed;
+        x.usdt_return = Some(UsdtReturn::Pending { amount: d("99.99"), from: v("mexc"), to: v("bingx"), cur: Some("USDT".into()), no: None, unasked: true });
+        ledger::save(&core, &x).await;
+        assert_eq!(tills.sent(), []);
+        let core = restart(core).await;
+        until("вернулась", &core, || back(&core, "a1", "mexc")).await;
+        assert_eq!((tills.ids(), tills.sent()[0].3), (vec!["a1u".to_string()], d("99.99")));
+    });
+}
+
+/// «Вернуть боту», а K не было: новая сделка везёт то, что лежит на счёте, — выручку без комиссии, которую биржа удержала у прежней.
+#[test]
+fn carried_revenue_is_what_lies_on_the_account() {
+    big(async {
+        let (core, _, _, _) = both("770-rs-carry").await;
+        let mut old = sold(&core, "a1", &[]).await;
+        arb::core::deal_cash::learn(&core, &mut old, &v("mexc"));
+        old.sells.push(fill("mexc", &old.direction.asset, Cash::Named("USDC".into()), Side::Sell, "1", "100", &[("USDC", "0.1")]));
+        old.cash_parts.push(arb::core::proceeds_ledger::CashPart { venue: v("mexc"), quote: "USDC".into(), raw: d("100"), ledger: Decimal::ZERO, unpriced: d("100") });
+        let mut new = sold(&core, "a2", &[]).await;
+        new.cash = old.cash.clone();
+        arb::core::proceeds_ledger::carry(&mut old, &mut new, d("0.5"));
+        let sum: Vec<_> = arb::core::cash_return_parts::money(&new).unwrap().into_iter().map(|m| (m.at.0, m.cur, m.amount)).collect();
+        assert_eq!(sum, [("mexc".to_string(), "USDC".to_string(), d("49.95"))]);
+    });
+}

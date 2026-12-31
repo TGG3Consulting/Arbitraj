@@ -204,6 +204,25 @@ impl Job {
     }
 }
 
+/// После перезапуска: части, чьего вывода ещё не просили, — каждая своей задачей. Справочник сетей их бирж ещё не прочитан — ждём его: без него вывод отказал бы. Ошибок нет.
+pub(super) fn go_on(core: &Core) {
+    let all: Vec<(String, Spot, VenueId)> = {
+        let deals = lk(&core.inner.deals);
+        let mine = |d: &super::deal::Deal| super::cash_return_parts::all(d).into_iter().filter_map(|p| Some((d.id.clone(), p.spot(), p.unasked()?.1.clone()))).collect::<Vec<_>>();
+        deals.values().flat_map(mine).collect()
+    };
+    for (deal, spot, to) in all {
+        let c = core.clone();
+        tokio::spawn(urgency::scope(Urgency::Trade, async move {
+            let read = |v: &VenueId| super::daily_venue::is_dex(&c, &v.0) || super::engine::rd(&c.inner.networks).get(v).is_some_and(|rows| !rows.is_empty());
+            while ![&spot.at, &to].into_iter().all(read) {
+                super::cash_swap::pause(&c, &spot.at).await;
+            }
+            received(&c, &deal, &spot).await;
+        }));
+    }
+}
+
 /// Решение 770: обмен до вывода закончен — выводим полученное. Часть уже другая — ничего. Принимает: ядро, ID сделки, место части. Ошибок нет.
 pub(super) async fn received(core: &Core, deal: &str, spot: &Spot) {
     let Some(d) = lk(&core.inner.deals).get(deal).cloned() else { return };

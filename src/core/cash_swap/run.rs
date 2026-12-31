@@ -112,6 +112,7 @@ pub fn resume(core: &Core) {
         let old = client(&c.step).map(str::to_string);
         spawn(core, key, old);
     }
+    crate::core::cash_return_job::go_on(core);
 }
 
 /// ID отправленного ордера. Ошибок нет.
@@ -253,9 +254,15 @@ pub(super) fn poll(core: &Core, v: &VenueId) -> Option<Duration> {
 }
 
 /// Пауза опроса; не задана — до смены справочника или ключей. Ошибок нет.
-pub(in crate::core) async fn rest(core: &Core, v: &VenueId) {
+pub(super) async fn rest(core: &Core, v: &VenueId) {
     let (s, on) = (&core.inner.swaps, [Event::Pairs, Event::Secrets]);
     s.until(&s.ticket(&on), &on, poll(core, v)).await;
+}
+
+/// То же для ждущего вне обмена (вывод полученного): пока он ждёт, события считаются и без идущих обменов. Ошибок нет.
+pub(in crate::core) async fn pause(core: &Core, v: &VenueId) {
+    let _here = core.inner.swaps.here();
+    rest(core, v).await;
 }
 
 /// Человеку: обмен сам не закончится или бот не знает исхода. Принимает: обмен, что случилось, что бот делает дальше. Ошибок нет.

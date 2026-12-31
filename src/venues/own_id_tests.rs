@@ -343,7 +343,7 @@ fn silent_adapters_say_so() {
         }
         let files = std::fs::read_dir(&v).unwrap().map(|x| x.unwrap().path()).filter(|x| x.is_file());
         let tells = files.map(|x| std::fs::read_to_string(x).unwrap()).any(|s| s.lines().any(|l| l.contains("MarketEvent::Balance(") && !l.trim_start().starts_with("//")));
-        assert_ne!(tells, main.contains("fn silent_balance"), "{}", v.display());
+        assert_ne!(tells, main.contains("fn silent_balance(&self) -> bool {\n        true\n"), "{}", v.display());
         seen += 1;
     }
     assert_eq!(seen, 14, "все биржи");

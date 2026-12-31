@@ -45,6 +45,8 @@ pub enum Act {
     HangNo(ErrorCode),
     /// Назовёт номер ордера и откажет этим кодом.
     Told(ErrorCode),
+    /// То же, но откажет после open.
+    ToldLate(ErrorCode),
     /// Ордер исполнится, а программа упадёт на его ответе.
     Panic,
     /// Ответила защита сайта: HTTP 403 без кода биржи.
@@ -310,6 +312,12 @@ impl Venue for Bank {
             Some(Act::Told(code)) => {
                 self.came(req.clone());
                 arb::gateway::order_mark::placed("n-отказ");
+                Err(self.fail(code, "отказ").with_raw("{}"))
+            }
+            Some(Act::ToldLate(code)) => {
+                self.came(req.clone());
+                arb::gateway::order_mark::placed("n-отказ");
+                self.open.notified().await;
                 Err(self.fail(code, "отказ").with_raw("{}"))
             }
             Some(Act::Panic) => {

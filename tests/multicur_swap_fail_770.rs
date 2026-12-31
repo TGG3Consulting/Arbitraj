@@ -262,10 +262,18 @@ fn site_wall_is_told_to_the_person() {
     });
 }
 
-/// Правила сменились, пока исход ордера искали: отказ «не подходит под правила» — уже по прежним, новый ордер — сразу.
+/// Правила сменились, пока биржа думала над ордером или пока его искали: отказ «не подходит под правила» — уже по прежним, новый ордер — сразу.
 #[test]
 fn rules_changed_during_the_search_are_not_missed() {
     big(async {
+        let (core, bank) = hundred("770-fail-rules-early", &[Act::ToldLate(ErrorCode::OrderRejected)]).await;
+        until("ордер", &core, || bank.sent().len() == 1).await;
+        bank.st().verdict = Some(ErrorCode::OrderRejected);
+        core.inner.swaps.pairs();
+        a_while().await;
+        bank.open();
+        over(&core).await;
+        assert_eq!(bank.sent().len(), 2);
         let (core, bank) = hundred("770-fail-rules-between", &[Act::Told(ErrorCode::OrderRejected)]).await;
         until("поиск", &core, || bank.st().asked[1] > 1).await;
         core.inner.swaps.pairs();

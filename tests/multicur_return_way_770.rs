@@ -210,6 +210,31 @@ fn broken_task_does_not_hold_the_twin_forever() {
     });
 }
 
+/// Бот остановлен посреди повтора: задача снята вместе с программой, и запись о ней прежняя — «идёт», с принятым выводом. По ней следующий запуск ищет вывод сам.
+#[test]
+fn planned_stop_leaves_the_record_alone() {
+    let path = std::sync::Arc::new(std::sync::Mutex::new(std::path::PathBuf::new()));
+    let told = path.clone();
+    big(async move {
+        let (core, tills) = stand("770-way-stop").await;
+        rich(&tills);
+        tills.st().hidden = true;
+        waiting(&core, "a1", &[(None, "USDC", "50")]).await;
+        cash_return_retry::resume(&core);
+        until("вывод принят", &core, || !of(&core, "a1").usdt_accepted.is_empty()).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        *told.lock().unwrap() = core.inner.deps.data_dir.clone();
+    });
+    // Среда закрыта, задача попытки снята на ходу.
+    let dir = path.lock().unwrap().clone();
+    let file = std::fs::read_dir(&dir).unwrap().map(|x| x.unwrap().path()).find(|p| p.extension().is_some_and(|e| e == "sqlite" || e == "db")).expect("база стенда");
+    let base = rusqlite::Connection::open(file).unwrap();
+    let body: String = base.query_row("SELECT body FROM core_state WHERE id = 'a1'", [], |r| r.get(0)).unwrap();
+    let x: Deal = serde_json::from_str(&body).unwrap();
+    assert!(matches!(x.usdt_return, Some(UsdtReturn::Pending { .. })), "{:?}", x.usdt_return);
+    assert_eq!(x.usdt_accepted.len(), 1);
+}
+
 /// Первый ждёт денег и вывода ещё не просил: такой же второй за ним не стоит.
 #[test]
 fn part_without_money_holds_nobody() {

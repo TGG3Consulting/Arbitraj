@@ -1,0 +1,11 @@
+--- a/src/core/cash_return.rs
++++ b/src/core/cash_return.rs
+@@ -97,7 +97,7 @@
+ /// Решение 770: монета перегона в валюте части `cur` — обе стороны её держат (cash_return_drift.rs own). None и основная валюта обеих сторон — route_asset, как раньше.
+ /// Другая едет сама собой: сеть перевода та же, адрес — из справочников бирж, отправитель её выводит, получатель принимает. Ошибки: чего нет.
+ pub(super) fn route_in(core: &Core, venue: &VenueId, to: &VenueId, own: Own, cur: Option<&str>) -> Result<Asset, String> {
+-    let Some(cur) = cur else { return route_asset(core, venue, to, own) };
++    let Some(cur) = cur.filter(|_| false) else { return route_asset(core, venue, to, own) };
+     one_net(core, venue, to)?;
+     let s = &core.inner.deps.settings;
+     let (network, tag) = super::cash_chain::route(core, venue, to, own)?;

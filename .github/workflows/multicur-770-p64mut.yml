@@ -1,0 +1,31 @@
+# Временная ветка test/multicur-snap-770 решения 770 (не вливать): два теста сети денег.
+name: Multicur 770 p64-mut
+on:
+  push:
+    branches: ["test/multicur-snap-770"]
+env:
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
+jobs:
+  guard:
+    name: ${{ matrix.m }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 30
+      matrix:
+        m: ["00-base", "a01-main-currency-goes", "a02-list-only", "a03-recipient-unasked", "a04-signature-is-enough", "a05-twin-not-waited", "a06-twin-waits-credit", "a07-unclear-goes", "a08-any-sum", "a09-place-not-freed", "a10-place-before-money", "a11-no-guard", "a12-no-wake", "a13-other-part-spent", "a14-unsaved-claim-sent", "a15-off-ignored", "a16-off-beats-person", "a17-wallet-by-ticker", "a18-place-for-everyone", "b01-plan-ignored", "b02-home-is-any", "b03-as-is-off", "b04-closed-unseen", "b05-started-changes", "b06-shut-ignored", "b07-unsaved-withdrawal", "b08-unsaved-result", "b09-press-unsaved", "b10-input-stops-all", "b11-nobody-withdraws", "b12-route-not-kept", "c01-arrived-is-done", "c02-transfer-cost-lost", "c03-piece-takes-place", "c04-swap-not-started", "c05-accepted-stays", "c06-old-place", "f01-revenue-not-held", "f02-route-not-held", "g01-restart-forgets", "g02-unasked-is-doubt", "g03-networks-not-waited", "g04-fee-carried", "g05-fee-of-the-rest", "g06-estimate-net-only", "g07-home-is-free", "g08-old-revenue-doubled", "h01-cap-is-back", "h02-off-is-waited", "h03-address-not-waited", "h04-address-calls-person", "h05-book-calls-person", "h06-closed-is-silent", "h07-told-every-time", "h08-no-route-is-lost", "h09-route-only-once", "h10-two-tasks", "h11-lists-forgotten", "h12-dex-advice", "v02-group-loses-route", "v03-no-pair-is-soon", "v03b-rates-wake-nobody", "v04-address-not-waited", "v04b-rebuild-wakes-nobody", "w01-address-is-silent", "w02-address-calls-at-once", "w04-equal-parts-mixed", "w05-unset-is-soon", "v06-swap-left-alone", "v07-unknown-goes"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: multicur-770
+      - run: sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
+      - run: git apply mut/${{ matrix.m }}.patch
+      - if: ${{ !startsWith(matrix.m, 'lib') }}
+        run: cargo test --locked --no-fail-fast --test multicur_return_way_770 --test multicur_subscribe_770 --test multicur_return_swap_770 --test multicur_net_770 --test multicur_return_cash_770 --test multicur_swap_wallet_770
+      - if: ${{ startsWith(matrix.m, 'lib') }}
+        run: cargo test --locked --lib -- cash_swap fund_book

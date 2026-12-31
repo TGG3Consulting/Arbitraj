@@ -1,0 +1,13 @@
+--- a/src/core/cash_return_job.rs
++++ b/src/core/cash_return_job.rs
+@@ -109,8 +109,8 @@
+             return Ok(self.lead.is_none());
+         }
+         let Some(e) = super::ledger::save_now(core, &self.deal).await else { return Ok(true) };
+-        mark(true);
+-        Err(human_sale::no_record(&e))
++        let _ = e;
++        Ok(true)
+     }
+ 
+     /// То же до ответа базы «записано»: деньги на месте, вывода не просили — ждать можно сколько угодно, повторы usdt.return_retry_* тут ни при чём. Возвращает: false — отправлять

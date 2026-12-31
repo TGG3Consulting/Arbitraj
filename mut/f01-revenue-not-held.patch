@@ -1,0 +1,11 @@
+--- a/src/core/feed_hold.rs
++++ b/src/core/feed_hold.rs
+@@ -63,7 +63,7 @@
+         // Выручка идущей сделки: у кончившейся её несут части возврата.
+         if !matches!(d.step, Step::Closed | Step::TakenOver) {
+             let here = |at: &VenueId| at == venue || &d.direction.buy_on == venue;
+-            out.extend(d.cash_parts.iter().filter(|p| !p.raw.is_zero() && here(&p.venue)).map(|p| p.quote.clone()));
++            out.extend(d.cash_parts.iter().filter(|p| p.raw.is_zero() && here(&p.venue)).map(|p| p.quote.clone()));
+         }
+         route(d, c, venue, &mut out);
+     }

@@ -1,0 +1,11 @@
+--- a/src/core/cash_return_twin.rs
++++ b/src/core/cash_return_twin.rs
+@@ -135,7 +135,7 @@
+     // Замки — по порядку: место, затем сделки.
+     let mut asked = lk(&core.inner.cash_twins.asked);
+     if let Some((deal, spot)) = asked.get(w).filter(|x| *x != me)
+-        && lk(&core.inner.deals).get(deal).and_then(|d| Some((d, parts::part(d, spot)?))).is_some_and(|(d, p)| p.moving().is_some() && !numbered(d, p))
++        && lk(&core.inner.deals).get(deal).and_then(|d| Some((d, parts::part(d, spot)?))).is_some_and(|(d, p)| p.moving().is_some())
+     {
+         return Err(Busy::Asking);
+     }

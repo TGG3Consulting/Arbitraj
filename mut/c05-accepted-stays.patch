@@ -1,0 +1,10 @@
+--- a/src/core/cash_return_came.rs
++++ b/src/core/cash_return_came.rs
+@@ -48,7 +48,6 @@
+ /// Пришедшее — в обмен на месте. Возвращает: false — обмена после прихода у части нет, ничего не изменено. Под замком учёта. Ошибок нет.
+ pub(super) fn arrived(d: &mut Deal, (spot, to): (&Spot, &VenueId), amount: Decimal, r: &Relayed) -> bool {
+     let Some(x) = next(d, spot) else { return false };
+-    super::cash_accepted::forget_finished(d, spot);
+     change(d, (spot, to), (amount, spot), r, &x);
+     true
+ }

@@ -1,0 +1,11 @@
+--- a/src/core/cash_route.rs
++++ b/src/core/cash_route.rs
+@@ -427,7 +427,7 @@
+     })?;
+     let quote = if buy { give } else { take };
+     let rules = Box::new(rules.clone());
+-    let book = super::ask::own_book(&m, v, base, &cash).ok_or_else(|| No::soon(format!("{what}: стакана {base}/{quote} нет")))?;
++    let book = super::ask::own_book(&m, v, base, &cash).ok_or_else(|| No::from(format!("{what}: стакана {base}/{quote} нет")))?;
+     let now = chrono::Utc::now().timestamp_millis();
+     let quiet = m.quiet_until(v, base, &cash).is_some_and(|until| until > now);
+     if !quiet && now - book.at().timestamp_millis() > stale as i64 {

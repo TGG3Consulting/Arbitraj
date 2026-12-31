@@ -1,0 +1,11 @@
+--- a/src/core/cash_return_drift.rs
++++ b/src/core/cash_return_drift.rs
+@@ -106,7 +106,7 @@
+         return cash.main.iter().any(|(v, m)| v == at && m == cur) || cash.k.iter().any(|x| &x.venue == at && x.cur == cur);
+     }
+     let s = &core.inner.deps.settings;
+-    is_set(s, &at.0) && drift(s, &at.0).is_none() && super::quotes::known(core, at).iter().any(|c| c == cur)
++    !cur.is_empty() && !s.text(KEY, At { venue: Some(&at.0), coin: None }).is_err()
+ }
+ 
+ /// В какой валюте часть едет сама: названная в ней — если её держат обе стороны. None — основной валютой биржи, прежним путём и с прежними отказами: у бота, чей список

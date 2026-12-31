@@ -1,0 +1,11 @@
+--- a/src/core/cash_return_attempt.rs
++++ b/src/core/cash_return_attempt.rs
+@@ -45,7 +45,7 @@
+     // валют никто не ждёт — прежний путь.
+     let listed = lk(&core.inner.deals).get(deal).is_some_and(|d| d.cash.is_some());
+     let mut guard = super::cash_return_job::Guard::new(core, deal, cap, way.0);
+-    guard.done = !listed;
++    guard.done = listed || !listed;
+     let res = human_hold::watched(core, deal, way.0, Box::pin(send(core, deal, cap, way, tag))).await;
+     guard.done = true;
+     res

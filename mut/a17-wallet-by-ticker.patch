@@ -1,0 +1,11 @@
+--- a/src/core/cash_return.rs
++++ b/src/core/cash_return.rs
+@@ -123,7 +123,7 @@
+ /// Имя валюты для запроса остатка отправителя: на бирже — тикер; кошелёк DEX по тикеру знает только валюту сети, другую — по адресу. Ошибок нет.
+ pub(super) fn purse(core: &Core, from: &VenueId, asset: &Asset) -> String {
+     if super::daily_venue::is_dex(core, &from.0) && super::quote_unit::of(core, from) != asset.ticker {
+-        return super::venue_ticker::balance_key(core, asset, from);
++        return asset.ticker.clone();
+     }
+     asset.ticker.clone()
+ }

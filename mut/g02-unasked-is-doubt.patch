@@ -1,0 +1,12 @@
+--- a/src/core/cash_return_state/restart.rs
++++ b/src/core/cash_return_state/restart.rs
+@@ -73,8 +73,7 @@
+     let left: Vec<(UsdtReturn, VenueId, bool)> = all(d)
+         .into_iter()
+         .filter_map(|p| match p {
+-            UsdtReturn::Pending { unasked: true, .. } => None,
+-            UsdtReturn::Pending { to, unasked: false, .. } => Some((p.clone(), to.clone(), true)),
++            UsdtReturn::Pending { to, .. } => Some((p.clone(), to.clone(), true)),
+             UsdtReturn::NotReturned { .. } => Some((p.clone(), home.clone(), false)),
+             UsdtReturn::Retrying { .. } | UsdtReturn::Converting { .. } | UsdtReturn::Done { .. } | UsdtReturn::Manual { .. } => None,
+         })

@@ -1,0 +1,11 @@
+--- a/src/core/cash_return_way.rs
++++ b/src/core/cash_return_way.rs
+@@ -170,7 +170,7 @@
+ /// Почему валюта сейчас не проедет: биржа-отправитель её не выводит или получатель не принимает. None — проедет. Только память. Ошибок нет.
+ fn closed(core: &Core, (from, to): (&VenueId, &VenueId), asset: &crate::core::types::Asset) -> Option<String> {
+     let cex = |v: &VenueId| !super::daily_venue::is_dex(core, &v.0);
+-    [(from, true), (to, false)].into_iter().filter(|(v, _)| cex(v)).find_map(|(v, out)| super::net_ready::cash_row(core, v, asset, out).err())
++    [(from, true), (to, false)].into_iter().filter(|(v, _)| cex(v)).find_map(|(v, out)| super::net_ready::cash_row(core, v, asset, out).err().filter(String::is_empty))
+ }
+ 
+ /// Записать маршрут за частью. Ошибок нет.

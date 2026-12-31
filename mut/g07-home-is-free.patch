@@ -1,0 +1,11 @@
+--- a/src/core/cash_return_way.rs
++++ b/src/core/cash_return_way.rs
+@@ -154,7 +154,7 @@
+     let cash = d.cash.as_ref()?;
+     let cur = cash.name(at, &crate::core::types::Cash::Base).ok()?;
+     if at == &d.direction.buy_on {
+-        return if home(d, at, cur) { None } else { Some(here(core, d, at, (cur, amount)).await) };
++        return if home(d, at, cur) || !cur.is_empty() { None } else { Some(here(core, d, at, (cur, amount)).await) };
+     }
+     let cur = Some(cur).filter(|c| *c != cash.unit)?;
+     let spot = Spot::from(at);

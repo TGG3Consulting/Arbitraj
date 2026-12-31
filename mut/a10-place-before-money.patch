@@ -1,0 +1,10 @@
+--- a/src/core/cash_relay_retry.rs
++++ b/src/core/cash_relay_retry.rs
+@@ -76,6 +76,7 @@
+             .map(|o| super::fund_book_core::part_ready(o, &spot, &asset.ticker, amount))
+             .transpose()?
+             .flatten();
++        if let Some(x) = &twin::place(core, own.as_deref(), &spot, (from, to), acc, asset, amount) { twin::enter(core, x, asset).await?; }
+         let ready = if staged.is_some() {
+             Ok(amount)
+         } else {

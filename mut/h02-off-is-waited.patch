@@ -1,0 +1,11 @@
+--- a/src/core/cash_return_unasked.rs
++++ b/src/core/cash_return_unasked.rs
+@@ -134,7 +134,7 @@
+ /// Один взгляд на часть. Ошибки: Stay — вывода пока нет.
+ async fn step(core: &Core, d: &Deal, spot: &Spot, (amount, to): (Decimal, &VenueId)) -> Result<Next, Stay> {
+     let from = &spot.at;
+-    if let Some(v) = [from, to].into_iter().find(|v| !super::registry_sync::enabled(core, v)) {
++    if let Some(v) = [from, to].into_iter().find(|v| !super::registry_sync::enabled(core, v) && v.0.is_empty()) {
+         return Err(Stay::Stop(format!("{} выключена или убрана из бирж бота — вывода не просили, деньги на {}", h::venue(&v.0), h::venue(&from.0))));
+     }
+     let read = |v: &VenueId| super::daily_venue::is_dex(core, &v.0) || rd(&core.inner.networks).get(v).is_some_and(|rows| !rows.is_empty());

@@ -1,0 +1,11 @@
+--- a/src/core/cash_return_unasked.rs
++++ b/src/core/cash_return_unasked.rs
+@@ -202,7 +202,7 @@
+ pub(super) async fn tell(core: &Core, d: &Deal, (spot, to): (&Spot, &VenueId), amount: Decimal, why: &str, human: bool) {
+     let cur = parts::part(d, spot).and_then(UsdtReturn::cur).unwrap_or("USDT");
+     // Номер места — чтобы не принять за свою строку о такой же другой части.
+-    let no = spot.no.map(|n| format!(" (часть {n})")).unwrap_or_default();
++    let no = String::new();
+     let what = format!("{} {}{no}", h::amount(amount, cur), h::route(&spot.at.0, &to.0));
+     let next = if human { "бот продолжит сам, когда это появится" } else { "бот продолжит сам" };
+     let mine = format!("{}{what} — ", if human { "Возврат ждёт вас: " } else { "Возврат стоит: " });

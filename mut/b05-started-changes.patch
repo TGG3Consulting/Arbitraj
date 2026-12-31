@@ -1,0 +1,11 @@
+--- a/src/core/cash_return_way.rs
++++ b/src/core/cash_return_way.rs
+@@ -194,7 +194,7 @@
+ 
+ /// Перед ордером обмена: проедет ли полученное. Менять маршрут можно, только пока ничего не отдано и ордера нет. Принимает: ядро, ID сделки, обмен. Ошибок нет.
+ pub(super) async fn recheck(core: &Core, deal: &str, c: &Change) -> Recheck {
+-    if !c.goes_on() || !c.given.is_zero() {
++    if !c.goes_on() {
+         return Recheck::Go;
+     }
+     // Обменяли бы — и встали перед закрытым выводом; другая валюта с той же биржи не уйдёт тоже.

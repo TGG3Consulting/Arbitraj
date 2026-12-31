@@ -1,0 +1,11 @@
+--- a/src/core/cash_return_unasked.rs
++++ b/src/core/cash_return_unasked.rs
+@@ -117,7 +117,7 @@
+             }
+             Err(Stay::Wait(no)) => no,
+         };
+-        let ask = no.lack == Lack::Address && !std::mem::replace(&mut rebuilt, true);
++        let ask = no.lack == Lack::Address && std::mem::replace(&mut rebuilt, false);
+         let human = no.lack != Lack::Soon && !ask;
+         tell(core, &d, (spot, &to), amount, &no.why, human).await;
+         if ask {

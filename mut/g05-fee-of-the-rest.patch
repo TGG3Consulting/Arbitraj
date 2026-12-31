@@ -1,0 +1,11 @@
+--- a/src/core/proceeds_ledger.rs
++++ b/src/core/proceeds_ledger.rs
+@@ -154,7 +154,7 @@
+         p.unpriced -= x;
+         let fee: Decimal = old.sells.iter().filter(|r| r.request.venue == p.venue).map(|r| r.fee_in(&p.quote)).sum();
+         // Доля комиссии — от всей выручки, а не от остатка: перенос бывает не один.
+-        let part = x.checked_div(p.raw + p.gone).unwrap_or_default();
++        let part = x.checked_div(p.raw).unwrap_or_default();
+         p.raw -= x;
+         p.gone += x;
+         let x = (x - fee * part).max(Decimal::ZERO);

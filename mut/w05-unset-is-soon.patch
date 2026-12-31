@@ -1,0 +1,11 @@
+--- a/src/core/cash_route.rs
++++ b/src/core/cash_route.rs
+@@ -342,7 +342,7 @@
+             // Срок не задан — справочник сам свежим не станет: нужен человек.
+             let at = At { venue: Some(&v.0), coin: None };
+             let set = core.inner.deps.settings.integer("venue.networks_stale_s", at).is_ok();
+-            if set { No::soon(why) } else { No::from(why) }
++            if set || !why.is_empty() { No::soon(why) } else { No::from(why) }
+         })?;
+         Ok(i)
+     };

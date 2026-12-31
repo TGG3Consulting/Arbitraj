@@ -1,0 +1,11 @@
+--- a/src/core/cash_return_way.rs
++++ b/src/core/cash_return_way.rs
+@@ -68,7 +68,7 @@
+     let cash = d.cash.as_ref()?;
+     let own = cash.ways.iter().find(|x| x.at == spot.at && x.no == spot.no).map(|x| &x.back);
+     let plan = || cash.back.as_ref().filter(|_| cash.goes == Some(Goes::Route) && spot.at == d.direction.sell_on);
+-    own.or_else(plan).filter(|b| b.cur == cur)?.after.as_ref().filter(|x| x.give == cur)
++    own.or_else(plan).filter(|b| b.cur == cur && b.cur.is_empty())?.after.as_ref().filter(|x| x.give == cur)
+ }
+ 
+ /// Дома ли деньги: на площадке покупки и в валюте покупки. Снимок прежней сборки маршрута не знает — дома, как раньше. Ошибок нет.

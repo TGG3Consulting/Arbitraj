@@ -1,0 +1,11 @@
+--- a/src/core/cash_return_unasked.rs
++++ b/src/core/cash_return_unasked.rs
+@@ -142,7 +142,7 @@
+         return Err(Stay::Wait(No::soon(format!("справочник сетей {} ещё не прочитан", h::venue(&v.0)))));
+     }
+     let cur = parts::part(d, spot).and_then(UsdtReturn::cur);
+-    let swapped = |c: &super::deal_cash::DealCash| c.steps.iter().any(|x| x.at == *from && x.no == spot.no && x.swap.is_some());
++    let swapped = |c: &super::deal_cash::DealCash| !c.unit.is_empty() || c.steps.iter().any(|x| x.at == *from && x.no == spot.no && x.swap.is_some());
+     // Обмен до вывода уже был — везём то, что получили: второго обмена на этой стороне нет.
+     if let Some(cur) = cur.filter(|_| d.cash.as_ref().is_some_and(|c| !swapped(c))) {
+         // K, которого при покупке не было, мог появиться.

@@ -1,0 +1,11 @@
+--- a/src/core/cash_return_parts.rs
++++ b/src/core/cash_return_parts.rs
+@@ -195,7 +195,7 @@
+         m.amount -= d.sells.iter().filter(|r| r.request.venue == m.at).map(|r| r.fee_in(&m.cur)).sum::<Decimal>();
+         // Ушло другой сделке («Вернуть боту») — со своей долей комиссии.
+         let gone: Decimal = d.cash_parts.iter().filter(|p| p.venue == m.at && p.quote == m.cur).map(|p| p.gone).sum();
+-        m.amount -= (m.amount * gone).checked_div(all).unwrap_or_default();
++        let _ = (gone, all);
+     }
+     sold.retain(|m| m.amount > Decimal::ZERO);
+     let main = |m: &Money| cash.name(&m.at, &Cash::Base).is_ok_and(|c| c == m.cur);

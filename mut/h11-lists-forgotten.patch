@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/wake.rs
++++ b/src/core/cash_swap/wake.rs
+@@ -289,7 +289,7 @@
+     let ids = crate::core::unsettled::ids(core);
+     let deals: Vec<Deal> = {
+         let all = lk(&core.inner.deals);
+-        ids.iter().filter_map(|id| all.get(id)).filter(|d| listed || d.cash.is_some()).cloned().collect()
++        ids.iter().filter_map(|id| all.get(id)).filter(|_| listed).cloned().collect()
+     };
+     for d in &deals {
+         core.inner.swaps.swap_held(&d.id, sums(core, d));

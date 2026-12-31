@@ -1,0 +1,11 @@
+--- a/src/core/cash_return_deal.rs
++++ b/src/core/cash_return_deal.rs
+@@ -40,7 +40,7 @@
+ 
+ /// Нужен ли возврат этой закрытой сделке: per_trade или «Продать и перегнать». Ошибок нет: режим не задан — нет.
+ pub fn wanted(core: &Core, deal: &Deal) -> bool {
+-    if deal.return_usdt {
++    if deal.return_usdt && deal.cash.is_none() {
+         return true;
+     }
+     // Решение 770: сделка вошла с выключенным возвратом — выручка остаётся на месте, как бы настройку ни сменили потом.

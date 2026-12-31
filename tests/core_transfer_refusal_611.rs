@@ -129,12 +129,12 @@ async fn deal_transfer_failure_leads_to_deal_record() {
     let rec = core.manual_records().into_iter().find(|r| r.kind == RecordKind::UsdtReturn).unwrap();
     assert_eq!(b.data, format!("usdt_retry:{}", rec.key), "та же кнопка, что у записи");
     let e = OpError::from("отказ".to_string());
-    tell(&core, "d1DOGEu", (&from, &to), None, (sum, true), &e).await;
+    tell(&core, "d1DOGEu", (&from, &to), None, (sum, true, None), &e).await;
     let max = Duration::from_secs(5);
     let own = wait_entries(&j, "core.usdt_return", "«USDT не вернулись»", max).await;
     assert!(own[0].message.contains("«Перегнать»"), "{}", own[0].message);
     assert!(!own[0].message.contains("вручную"), "{}", own[0].message);
-    tell(&core, "u9", (&from, &to), None, (sum, false), &e).await;
+    tell(&core, "u9", (&from, &to), None, (sum, false, None), &e).await;
     let free = wait_entries(&j, "core.usdt_return", "перегнать вручную", max).await;
     assert_eq!(free.len(), 1, "перевод вне сделки — прежний совет");
 }

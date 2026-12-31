@@ -329,3 +329,22 @@ fn usual_order_keeps_its_codes() {
     let e = kraken::errors::from_errors(&two, kraken::errors::Op::Trade, &json!({"error": two}).to_string());
     assert_eq!(told("kraken", e, &usual), ErrorCode::InsufficientBalance);
 }
+
+/// Биржа без потока аккаунта говорит об этом сама (silent_balance): иначе обмен, которому не хватило денег, ждал бы события, а его не будет. Проверка — по коду адаптеров:
+/// кто отдаёт ядру MarketEvent::Balance, тот не молчит, остальные — молчат.
+#[test]
+fn silent_adapters_say_so() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/venues");
+    let mut seen = 0;
+    for v in std::fs::read_dir(dir).unwrap().map(|x| x.unwrap().path()).filter(|x| x.join("mod.rs").is_file()) {
+        let main = std::fs::read_to_string(v.join("mod.rs")).unwrap();
+        if !main.contains("VenueKind::Cex") {
+            continue;
+        }
+        let files = std::fs::read_dir(&v).unwrap().map(|x| x.unwrap().path()).filter(|x| x.is_file());
+        let tells = files.map(|x| std::fs::read_to_string(x).unwrap()).any(|s| s.lines().any(|l| l.contains("MarketEvent::Balance(") && !l.trim_start().starts_with("//")));
+        assert_ne!(tells, main.contains("fn silent_balance"), "{}", v.display());
+        seen += 1;
+    }
+    assert_eq!(seen, 14, "все биржи");
+}

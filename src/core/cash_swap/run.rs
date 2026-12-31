@@ -21,7 +21,7 @@ use crate::notify::human as h;
 use crate::settings::read::At;
 use crate::storage::journal::Level;
 
-use super::wake::Event;
+use super::wake::{Event, Ticket};
 
 /// Код журнала обмена.
 pub(super) const LOG: &str = "core.usdt_swap";
@@ -38,16 +38,51 @@ pub(super) struct Key {
 pub(super) struct Local {
     /// Когда биржа ответила о прошлом ордере: следующему нужен стакан новее — в прежнем лежат уровни, которые он съел.
     pub after: Option<DateTime<Utc>>,
-    /// Лучшая цена, при которой ордер ставить незачем: ждём другую. Со сроком — не дольше него.
-    pub refused_at: Option<(OwnPx, Option<Instant>)>,
+    /// С какого времени ждём кадр новее или когда стакан уже спрашивали запросом.
+    pub old_since: Option<Instant>,
+    /// Лучшие цены, при которых ордер ставить незачем, и до какого времени; None — до первого исполнения. Другая цена записей не стирает: иначе цена, скачущая между
+    /// двумя, обошла бы предел.
+    pub shut: Vec<(OwnPx, Option<Instant>)>,
     /// Лучшая цена стакана, по которому посчитан последний ордер.
     pub best: Option<OwnPx>,
-    /// Лучшая цена, при которой последний ордер исполнил ноль; исполнение её снимает.
+    /// Лучшая цена, при которой последний ордер исполнил ноль. None — нуля не было или после него было исполнение.
     pub zero_at: Option<OwnPx>,
+    /// Ответов HTTP 403 без кода биржи подряд.
+    pub denied: u32,
+    /// Отметка событий до ордера, исход которого ищет resolve.rs: событие между ордером и ответом не теряется.
+    pub ticket: Option<Ticket>,
     /// О нулях подряд человеку уже сказано.
     pub told: bool,
     /// Прежний ID для новой попытки: биржа повтор отклонит сама (OrderProof.same_id).
     pub same_id: Option<String>,
+}
+
+impl Local {
+    /// Биржа ответила об ордере: прежние кадры стакана больше не годятся. Ошибок нет.
+    pub fn answered(&mut self) {
+        (self.after, self.old_since) = (Some(Utc::now()), None);
+    }
+
+    /// При этой лучшей цене ордеров пока не ставим. Бессрочная запись срока не получает. Ошибок нет.
+    pub fn close(&mut self, px: OwnPx, until: Option<Instant>) {
+        if !self.shut.contains(&(px, None)) {
+            self.shut.retain(|(x, _)| *x != px);
+            self.shut.push((px, until));
+        }
+    }
+
+    /// Закрыта ли цена: Some(None) — бессрочно, Some(остаток) — ещё столько. Ошибок нет.
+    pub fn closed(&self, px: OwnPx) -> Option<Option<Duration>> {
+        let (_, until) = self.shut.iter().find(|(x, _)| *x == px)?;
+        let left = until.map(|t| t.saturating_duration_since(Instant::now()));
+        left.is_none_or(|x| !x.is_zero()).then_some(left)
+    }
+
+    /// Биржа исполнила ордер: счёт нулей и закрытые цены — с начала. Ошибок нет.
+    pub fn filled(&mut self) {
+        (self.zero_at, self.told) = (None, false);
+        self.shut.clear();
+    }
 }
 
 /// Начинает обмен части, если его ещё никто не ведёт. Часть не меняется — ничего. Принимает: ядро, ID сделки, место части. Ошибок нет.
@@ -175,4 +210,33 @@ pub(super) async fn call(core: &Core, key: &Key, c: &Change, why: &str, next: &s
     core.inner.deps.log(Level::Warn, LOG, Some(&c.at.0), text, None).await;
     let tg = h::Msg::event("usdt.swap_waits").line(format!("Обмен {what}")).reason(why).line(next).id(&key.deal).render();
     core.inner.deps.notify("usdt.swap_waits", Some(&c.at.0), &tg).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn px(x: i64) -> OwnPx {
+        OwnPx::for_test(x.into())
+    }
+
+    /// Закрытая цена не открывается от другой цены; бессрочная не получает срока; исполнение открывает все.
+    #[test]
+    fn closed_prices() {
+        let (soon, gone) = (Instant::now() + Duration::from_secs(60), Instant::now());
+        let mut x = Local::default();
+        assert_eq!(x.closed(px(1)), None);
+        x.close(px(1), None);
+        x.close(px(2), Some(soon));
+        x.close(px(3), Some(gone));
+        assert_eq!(x.closed(px(1)), Some(None));
+        assert!(x.closed(px(2)).flatten().is_some_and(|left| left > Duration::from_secs(50)));
+        assert_eq!(x.closed(px(3)), None, "срок вышел");
+        x.close(px(1), Some(gone));
+        assert_eq!(x.closed(px(1)), Some(None), "биржа отвергла саму цену");
+        x.close(px(3), Some(soon));
+        assert!(x.closed(px(3)).is_some() && x.shut.len() == 3);
+        x.filled();
+        assert!([1, 2, 3].iter().all(|n| x.closed(px(*n)).is_none()));
+    }
 }

@@ -132,6 +132,43 @@ fn break_after_id_places_one_order() {
     });
 }
 
+/// Один ответ «ордера нет» — не доказательство: второй раз биржа ордер нашла — он принят, нового нет. Сбой чтения между двумя «нет» начинает счёт с начала.
+#[test]
+fn one_absent_answer_is_not_a_proof() {
+    big(async {
+        for (i, told) in [vec![Ask::Absent], vec![Ask::Absent, Ask::Fails, Ask::Absent]].into_iter().enumerate() {
+            // Отправка позже запуска: срок — ровно от неё, окно 200 мс и 100 мс запаса.
+            let at = Utc::now() + TimeDelta::seconds(3);
+            let (core, bank) = stopped(&format!("770-break-one-no-{i}"), sent(at, Some("счёт-1"), None)).await;
+            placed(&bank).await;
+            bank.st().told_absent = Some((at + TimeDelta::milliseconds(300), told.into()));
+            restart(&core).await;
+            over(&core).await;
+            assert!(Utc::now() >= at + TimeDelta::milliseconds(300));
+            assert_eq!((bank.sent().len(), back(&core, "a1").amount()), (1, d("99.99")), "{i}: найден прежний");
+            assert!(bank.st().told_absent.as_ref().unwrap().1.is_empty(), "{i}");
+        }
+    });
+}
+
+/// Обмен поднимается после перезапуска, и его же начинают снова: задача одна — пока ордер идёт, второй его не ищет; один ордер, один ID.
+#[test]
+fn start_during_resume_is_one_task() {
+    big(async {
+        let (core, bank) = stopped("770-break-one-task", ready()).await;
+        bank.act(&[Act::Hang]);
+        restart(&core).await;
+        cash_swap::start(&core, "a1", &mexc());
+        until("ордер", &core, || bank.sent().len() == 1).await;
+        cash_swap::start(&core, "a1", &mexc());
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!((bank.sent().len(), bank.st().ids, bank.st().asked[1]), (1, 1, 0));
+        bank.open();
+        over(&core).await;
+        assert_eq!((bank.sent().len(), bank.st().ids), (1, 1));
+    });
+}
+
 /// Повтор с прежним ID биржа отклонила: отказ не доказывает, что ордера нет, — его ищут, нового не ставят.
 #[test]
 fn refusal_of_the_repeated_id_is_not_believed() {

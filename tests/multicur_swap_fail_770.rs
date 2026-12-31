@@ -147,36 +147,177 @@ fn small_sum_waits_for_the_rules() {
     });
 }
 
-/// Сколько раз человеку сказано об обмене.
-async fn calls(core: &Core) -> usize {
-    let log = core.inner.deps.journal.list(1000, None).await.unwrap();
-    log.iter().filter(|r| r.kind == "core.usdt_swap" && r.message.contains(" ждёт — ")).count()
+/// Обмен 100 USDC на бирже с такой паузой после лимита.
+async fn paused(name: &str, pause_ms: u64, acts: &[Act], next: &[&'static str]) -> (Core, Bank) {
+    let (core, bank) = stand(name).await;
+    set(&core, "venue.rate_limit_pause_ms", Scope::Venue("mexc".into()), json!(pause_ms)).await;
+    bank.put("USDC", "100");
+    bank.act(acts);
+    bank.st().next_bids = next.iter().copied().collect();
+    keep(&core, &[sold("a1", change("USDC", "USDT", "100", "bingx", ready()))]).await;
+    cash_swap::start(&core, "a1", &mexc());
+    (core, bank)
 }
 
-/// Ноль исполнения — не отказ: следующий ордер — по следующему кадру, без настроек повтора возврата. Второй ноль подряд при той же лучшей цене — уже не на каждый кадр: до
-/// другой цены или конца паузы биржи, и человеку сказано один раз.
+/// Ноль исполнения — не отказ: следующий ордер — по следующему кадру, без настроек повтора возврата. Со второго нуля подряд — не чаще ордера на цену за паузу биржи, и
+/// человеку сказано один раз.
 #[test]
 fn zero_fill_tries_again_without_settings() {
     big(async {
-        let (core, bank) = stand("770-fail-zero").await;
-        set(&core, "venue.rate_limit_pause_ms", Scope::Venue("mexc".into()), json!(1_500)).await;
-        bank.put("USDC", "100");
-        bank.act(&vec![Act::Part("0"); 5]);
-        keep(&core, &[sold("a1", change("USDC", "USDT", "100", "bingx", ready()))]).await;
-        cash_swap::start(&core, "a1", &mexc());
+        let (core, bank) = paused("770-fail-zero", 1_500, &vec![Act::Part("0"); 4], &[]).await;
         until("второй ноль", &core, || bank.sent().len() == 2).await;
         tokio::time::sleep(Duration::from_millis(700)).await;
-        assert_eq!((bank.sent().len(), calls(&core).await), (2, 1), "цена та же — кадры новых ордеров не ставят");
+        assert_eq!((bank.sent().len(), calls(&core).await.0), (2, 1), "цена та же — кадры новых ордеров не ставят");
         assert!(matches!(step(&core, "a1"), Swap::Ready { why: Some(w) } if w.contains("без исполнения")));
-        // Другая лучшая цена: снова два ордера, и опять стоим.
+        // Другая лучшая цена — сразу, но один раз: нули идут подряд.
         bank.st().bids = vec![("0.9998", "1000")];
-        until("другая цена", &core, || bank.sent().len() == 4).await;
+        until("другая цена", &core, || bank.sent().len() == 3).await;
         tokio::time::sleep(Duration::from_millis(700)).await;
-        assert_eq!((bank.sent().len(), calls(&core).await), (4, 1), "человеку — один раз");
+        assert_eq!((bank.sent().len(), calls(&core).await.0), (3, 1), "человеку — один раз");
         // Цена стоит, а пауза кончилась: ещё ордер, потом следующая пауза.
-        until("конец паузы", &core, || bank.sent().len() == 5).await;
+        until("конец паузы", &core, || bank.sent().len() == 4).await;
         over(&core).await;
-        assert_eq!(bank.sent(), [d("100"); 6]);
+        assert_eq!(bank.sent(), [d("100"); 5]);
+    });
+}
+
+/// Лучшая цена скачет между двумя, и каждый ордер исполняет ноль: предел действует так же, человек знает.
+#[test]
+fn jumping_price_does_not_pass_the_limit() {
+    big(async {
+        let jumps = ["0.9998", "0.9999", "0.9998", "0.9999", "0.9998", "0.9999"];
+        let (core, bank) = paused("770-fail-jump", 1_500, &vec![Act::Part("0"); 3], &jumps).await;
+        until("второй ноль", &core, || bank.sent().len() == 2).await;
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        assert_eq!((bank.sent().len(), calls(&core).await.0), (2, 1), "обе цены закрыты");
+        until("конец паузы", &core, || bank.sent().len() == 3).await;
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        assert_eq!((bank.sent().len(), calls(&core).await.0), (3, 1), "и дальше — один ордер за паузу");
+        over(&core).await;
+    });
+}
+
+/// Исполнение начинает счёт с начала: следующий ноль — снова первый, а о новых нулях подряд человеку скажут снова.
+#[test]
+fn fill_starts_the_count_again() {
+    big(async {
+        let acts = ["0", "0", "10", "0", "0"].map(Act::Part);
+        let (core, bank) = paused("770-fail-count", 700, &acts, &[]).await;
+        until("исполнение и два нуля", &core, || bank.sent().len() == 5).await;
+        let at = |i: usize| bank.st().orders[i].0;
+        assert!(at(2) - at(1) >= chrono::TimeDelta::milliseconds(650), "пауза биржи");
+        assert!(at(4) - at(2) < chrono::TimeDelta::milliseconds(650), "цена открыта сразу: {}", at(4) - at(2));
+        over(&core).await;
+        assert_eq!((bank.sent().len(), calls(&core).await.0), (6, 2));
+    });
+}
+
+/// Цену биржа отвергла: она закрыта до исполнения, сколько бы ни прошло и какие бы цены ни были потом.
+#[test]
+fn refused_price_stays_closed() {
+    big(async {
+        let acts = [Act::No { code: ErrorCode::PriceOutOfRange, unsent: false }, Act::Part("0")];
+        let (core, bank) = paused("770-fail-back", 20, &acts, &["0.9998", "0.9999"]).await;
+        until("ноль по другой цене", &core, || bank.sent().len() == 2).await;
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_eq!(bank.sent().len(), 2, "вернулась отвергнутая цена");
+        bank.st().bids = vec![("0.9998", "1000")];
+        over(&core).await;
+        assert_eq!(bank.sent().len(), 3);
+    });
+}
+
+/// Перезапуск посреди нулей: счёт — с начала, но предел тот же; деньги сделки целы, обмен доходит до конца.
+#[test]
+fn restart_among_zeros_keeps_the_limit() {
+    big(async {
+        let (core, bank) = paused("770-fail-zero-restart", 1_500, &vec![Act::Part("0"); 4], &[]).await;
+        until("второй ноль", &core, || bank.sent().len() == 2).await;
+        until("записано", &core, || matches!(step(&core, "a1"), Swap::Ready { why: Some(w) } if w.contains("без исполнения"))).await;
+        a_while().await;
+        core.inner.deals.lock().unwrap().clear();
+        let next = Core::start(core.inner.deps.clone()).await;
+        *next.inner.kinds.write().unwrap() = core.inner.kinds.read().unwrap().clone();
+        pairs(&next, "mexc", vec![rules("0.1", "5")]);
+        until("ещё два", &next, || bank.sent().len() == 4).await;
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        assert_eq!(bank.sent().len(), 4);
+        over(&next).await;
+        assert_eq!((bank.sent(), back(&next, "a1").amount()), (vec![d("100"); 5], d("99.99")));
+    });
+}
+
+/// Отвечает защита сайта (HTTP 403 без кода): повтор — после паузы биржи, а на втором подряд — человеку, один раз. Другой ответ биржи между ними — счёт с начала.
+#[test]
+fn site_wall_is_told_to_the_person() {
+    big(async {
+        let limit = Act::No { code: ErrorCode::RateLimited, unsent: false };
+        for (name, acts, told) in [("row", [Act::Wall, Act::Wall, Act::Wall], 1), ("apart", [Act::Wall, limit, Act::Wall], 0)] {
+            let (core, bank) = paused(&format!("770-fail-wall-{name}"), 20, &acts, &[]).await;
+            over(&core).await;
+            let (n, text) = calls(&core).await;
+            assert_eq!((bank.sent().len(), n), (4, told), "{name}: {text}");
+            assert_eq!(text.contains("проверьте ключ и доступ с IP сервера"), told == 1, "{text}");
+        }
+    });
+}
+
+/// Правила сменились, пока исход ордера искали: отказ «не подходит под правила» — уже по прежним, новый ордер — сразу.
+#[test]
+fn rules_changed_during_the_search_are_not_missed() {
+    big(async {
+        let (core, bank) = hundred("770-fail-rules-between", &[Act::Told(ErrorCode::OrderRejected)]).await;
+        until("поиск", &core, || bank.st().asked[1] > 1).await;
+        core.inner.swaps.pairs();
+        let seen = bank.st().asked[1];
+        until("ещё вопросы", &core, || bank.st().asked[1] > seen + 1).await;
+        bank.st().verdict = Some(ErrorCode::OrderRejected);
+        over(&core).await;
+        assert_eq!(bank.sent().len(), 2);
+    });
+}
+
+/// Кадр в памяти снят до ответа биржи — ордера нет; пришёл новый — ордер. Опрос здесь редкий: будит только кадр.
+#[test]
+fn old_frame_does_not_place_an_order() {
+    big(async {
+        let (core, bank) = stand("770-fail-frame").await;
+        set(&core, "venue.order_poll_ms", Scope::Venue("mexc".into()), json!(60_000)).await;
+        bank.put("USDC", "100");
+        bank.act(&[Act::Part("40")]);
+        bank.st().stream = Stream::Since(chrono::Utc::now());
+        keep(&core, &[sold("a1", change("USDC", "USDT", "100", "bingx", ready()))]).await;
+        cash_swap::start(&core, "a1", &mexc());
+        until("первый", &core, || back(&core, "a1").swap().is_some_and(|c| c.given == d("40"))).await;
+        for _ in 0..3 {
+            core.inner.swaps.frame(&v("mexc"));
+            a_while().await;
+        }
+        assert_eq!((bank.sent().len(), bank.st().rests), (1, 0), "кадр прежний");
+        bank.st().stream = Stream::Live;
+        core.inner.swaps.frame(&v("mexc"));
+        over(&core).await;
+        assert_eq!((bank.sent(), bank.st().rests), (vec![d("100"), d("60")], 0));
+    });
+}
+
+/// Нового кадра нет и нет: стакан спрашивают запросом, раньше паузы опроса — нет. Поток устарел — запросом каждый раз, и снимок до ответа биржи второй раз не берут.
+#[test]
+fn quiet_pair_is_asked_by_request() {
+    big(async {
+        for stale in [false, true] {
+            let (core, bank) = stand(&format!("770-fail-rest-{stale}")).await;
+            set(&core, "venue.order_poll_ms", Scope::Venue("mexc".into()), json!(400)).await;
+            bank.put("USDC", "100");
+            bank.act(&[Act::Part("40")]);
+            bank.st().stream = if stale { Stream::Stale } else { Stream::Since(chrono::Utc::now()) };
+            keep(&core, &[sold("a1", change("USDC", "USDT", "100", "bingx", ready()))]).await;
+            cash_swap::start(&core, "a1", &mexc());
+            over(&core).await;
+            let (at, rests) = { let s = bank.st(); (s.orders.iter().map(|x| x.0).collect::<Vec<_>>(), s.rests) };
+            assert_eq!((at.len(), rests), (2, if stale { 2 } else { 1 }), "{stale}");
+            assert_eq!(at[1] - at[0] >= chrono::TimeDelta::milliseconds(400), !stale, "{stale}: {}", at[1] - at[0]);
+        }
     });
 }
 
@@ -266,6 +407,40 @@ fn silent_exchange_is_asked_again() {
         until("ждёт", &core, || matches!(step(&core, "a1"), Swap::Ready { why: Some(w) } if w.contains("свободно"))).await;
         bank.put("USDC", "100");
         over(&core).await;
+    });
+}
+
+/// Настройка «события есть» включена, а поток аккаунта адаптер не ведёт: остаток смотрим сами.
+#[test]
+fn adapter_without_stream_is_asked_again() {
+    big(async {
+        let (core, bank) = stand("770-fail-no-stream").await;
+        bank.st().silent = true;
+        keep(&core, &[sold("a1", change("USDC", "USDT", "100", "bingx", ready()))]).await;
+        cash_swap::start(&core, "a1", &mexc());
+        until("ждёт", &core, || matches!(step(&core, "a1"), Swap::Ready { why: Some(w) } if w.contains("свободно"))).await;
+        bank.put("USDC", "100");
+        over(&core).await;
+    });
+}
+
+/// Событие о деньгах потерялось: после круга сверки остатков обмен смотрит счёт снова — и когда список валют у биржи уже убрали.
+#[test]
+fn reconcile_round_wakes_the_swap() {
+    big(async {
+        let (core, bank) = stand("770-fail-round").await;
+        set(&core, "ledger.reconcile_interval_s", Scope::Global, json!(1)).await;
+        keep(&core, &[sold("a1", change("USDC", "USDT", "100", "bingx", ready()))]).await;
+        cash_swap::start(&core, "a1", &mexc());
+        until("ждёт", &core, || matches!(step(&core, "a1"), Swap::Ready { why: Some(w) } if w.contains("свободно"))).await;
+        core.inner.deps.settings.set("venue.quote_list", Scope::Venue("mexc".into()), None, "тест").await.unwrap();
+        a_while().await;
+        bank.put("USDC", "100");
+        a_while().await;
+        assert!(bank.sent().is_empty(), "события не было");
+        let task = tokio::spawn(arb::core::reconcile::run(core.clone()));
+        over(&core).await;
+        task.abort();
     });
 }
 

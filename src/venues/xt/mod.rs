@@ -187,6 +187,11 @@ impl Venue for Xt {
         VenueKind::Cex
     }
 
+    /// Решение 770: потока аккаунта у адаптера нет — изменений баланса он не присылает.
+    fn silent_balance(&self) -> bool {
+        true
+    }
+
     async fn check_connection(&self) -> GatewayResult<ConnectionCheck> {
         Ok(key_check::check(&self.ctx).await)
     }

@@ -151,6 +151,31 @@ fn two_swaps_do_not_share_money() {
     });
 }
 
+/// Три обмена сразу: два — одной валюты, третий встречный. Каждый меняет своё, чужих денег никто не берёт.
+#[test]
+fn three_swaps_at_once() {
+    big(async {
+        let (core, bank) = stand("770-swap-three").await;
+        bank.put("USDC", "200");
+        bank.put("USDT", "50");
+        let deals = [("1a", "USDC", "USDT", "100"), ("2b", "USDC", "USDT", "100"), ("3c", "USDT", "USDC", "50")];
+        keep(&core, &deals.map(|(id, give, take, sum)| sold(id, change(give, take, sum, "bingx", ready())))).await;
+        for (id, ..) in deals {
+            cash_swap::start(&core, id, &mexc());
+        }
+        for (id, ..) in deals {
+            until(id, &core, || !going(&core, id)).await;
+        }
+        assert_eq!(bank.sent().len(), 3, "{:?}", bank.sent());
+        let got = |id: &str| back(&core, id).amount();
+        assert_eq!((got("1a"), got("2b")), (d("99.99"), d("99.99")));
+        assert!(got("3c") > d("49") && got("3c") < d("50"), "{}", got("3c"));
+        let free = |cur: &str| bank.st().free[cur];
+        let (usdt, usdc) = (free("USDT"), free("USDC"));
+        assert!(usdt >= got("1a") + got("2b") && usdc == got("3c"), "{usdt} {usdc}");
+    });
+}
+
 /// На счёте на копейку меньше, чем у обеих: никто никого не ждёт.
 #[test]
 fn short_balance_does_not_deadlock() {
@@ -231,12 +256,14 @@ fn order_id_saved_at_once() {
     });
 }
 
-/// Один обмен — одна задача: сколько раз ни начинай, ордер один. Части нет или она не меняется — ничего.
+/// Один обмен — одна задача: сколько раз ни начинай, ордер и ID одни, а пока ордер идёт, его никто не ищет. Части нет или она не меняется — ничего. Обмен закончен —
+/// место свободно: следующий обмен той же части начинается.
 #[test]
 fn one_part_has_one_task() {
     big(async {
         let (core, bank) = stand("770-swap-once").await;
         bank.put("USDC", "1000");
+        bank.act(&[Act::Hang]);
         keep(&core, &[sold("a1", change("USDC", "USDT", "100", "bingx", ready())), sold("a2", lost("mexc", "5", None))]).await;
         for _ in 0..5 {
             cash_swap::start(&core, "a1", &mexc());
@@ -244,8 +271,15 @@ fn one_part_has_one_task() {
         cash_swap::start(&core, "a2", &mexc());
         cash_swap::start(&core, "нет", &mexc());
         cash_swap::start(&core, "a1", &Spot { at: v("mexc"), no: Some(2) });
+        until("ордер", &core, || bank.sent().len() == 1).await;
+        a_while().await;
+        assert_eq!((bank.sent().len(), bank.st().ids, bank.st().asked[1]), (1, 1, 0), "вторая задача спросила бы биржу об ордере");
+        bank.open();
         until("обмен", &core, || !going(&core, "a1")).await;
         a_while().await;
-        assert_eq!(bank.sent(), [d("100")]);
+        assert_eq!((bank.sent(), bank.st().ids), (vec![d("100")], 1));
+        run(&core, "a1", change("USDC", "USDT", "30", "bingx", ready())).await;
+        until("следующий обмен", &core, || !going(&core, "a1")).await;
+        assert_eq!((bank.sent(), bank.st().ids), (vec![d("100"), d("30")], 2));
     });
 }

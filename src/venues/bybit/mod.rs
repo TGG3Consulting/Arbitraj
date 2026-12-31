@@ -227,6 +227,11 @@ impl Venue for Bybit {
         VenueKind::Cex
     }
 
+    /// Решение 770: потока аккаунта у адаптера нет — изменений баланса он не присылает.
+    fn silent_balance(&self) -> bool {
+        true
+    }
+
     async fn check_connection(&self) -> GatewayResult<ConnectionCheck> {
         Ok(account::check(&self.ctx).await)
     }

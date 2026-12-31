@@ -47,6 +47,19 @@ pub enum Act {
     Told(ErrorCode),
     /// Ордер исполнится, а программа упадёт на его ответе.
     Panic,
+    /// Ответила защита сайта: HTTP 403 без кода биржи.
+    Wall,
+}
+
+/// Стакан потока.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Stream {
+    /// Кадр получен только что.
+    Live,
+    /// Последний кадр — этого времени.
+    Since(chrono::DateTime<Utc>),
+    /// Устарел: стакан — запросом.
+    Stale,
 }
 
 /// Что биржа отвечает на вопрос «есть ли такой ордер».
@@ -54,6 +67,7 @@ pub enum Act {
 pub enum Ask {
     /// Как есть.
     Truth,
+    Absent,
     Fails,
     NotKnown,
 }
@@ -62,6 +76,15 @@ pub struct State {
     pub free: HashMap<String, Decimal>,
     pub bids: Vec<(&'static str, &'static str)>,
     pub asks: Vec<(&'static str, &'static str)>,
+    /// Лучшие цены покупателей после каждого следующего ордера.
+    pub next_bids: VecDeque<&'static str>,
+    pub stream: Stream,
+    /// Сколько раз стакан спросили запросом.
+    pub rests: usize,
+    /// Биржа изменений баланса не присылает, что бы ни стояло в настройке.
+    pub silent: bool,
+    /// До этого времени ордера «нет», а потом — эти ответы по одному; кончились — как есть.
+    pub told_absent: Option<(chrono::DateTime<Utc>, VecDeque<Ask>)>,
     /// Ставка комиссии и монета (None — получаемая).
     pub fee: (Decimal, Option<&'static str>),
     pub acts: VecDeque<Act>,
@@ -97,6 +120,11 @@ impl Bank {
             free: HashMap::new(),
             bids: vec![("0.9999", "1000000")],
             asks: vec![("1.0001", "1000000")],
+            next_bids: VecDeque::new(),
+            stream: Stream::Live,
+            rests: 0,
+            silent: false,
+            told_absent: None,
             fee: (Decimal::ZERO, None),
             acts: VecDeque::new(),
             orders: vec![],
@@ -180,6 +208,25 @@ impl Bank {
         s.known.insert(req.client_id.clone().unwrap(), (r.venue_ref.clone(), r.clone()));
         r
     }
+
+    /// Стакан с кадром этого времени.
+    fn snap(&self, side: Side, received_at: chrono::DateTime<Utc>) -> QuoteSnapshot {
+        let s = self.st();
+        let rows = |all: &[(&str, &str)]| all.iter().map(|(p, q)| PriceLevel { price: d(p), qty: d(q) }).collect::<Vec<_>>();
+        let coin = s.fee.1.unwrap_or(if side == Side::Buy { "USDC" } else { "USDT" });
+        let fee = BookFee { rate: s.fee.0, per_coin: coin == "USDC", asset: coin.into(), paid_in: None };
+        let book = OrderBook { venue: v(self.id), asset: base(), bids: rows(&s.bids), asks: rows(&s.asks), exchange_time: None, received_at, cash: Cash::Base };
+        Arc::new(FrozenBook { venue: v(self.id), asset: base(), side, book, fee, taken_at: Utc::now() })
+    }
+
+    /// Ордер дошёл: записан, а за ним — следующая лучшая цена.
+    fn came(&self, req: TradeRequest) {
+        let mut s = self.st();
+        s.orders.push((Utc::now(), req));
+        if let Some(px) = s.next_bids.pop_front() {
+            s.bids = vec![(px, "1000000")];
+        }
+    }
 }
 
 fn unused<T>() -> GatewayResult<T> {
@@ -201,13 +248,18 @@ impl Venue for Bank {
     fn order_proof(&self) -> Option<OrderProof> { self.st().proof }
     async fn quote_snapshot(&self, on: &Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
         assert_eq!((on.asset().ticker.as_str(), on.cash()), ("USDC", &Cash::Base), "пара обмена");
-        let s = self.st();
-        let rows = |all: &[(&str, &str)]| all.iter().map(|(p, q)| PriceLevel { price: d(p), qty: d(q) }).collect::<Vec<_>>();
-        let coin = s.fee.1.unwrap_or(if side == Side::Buy { "USDC" } else { "USDT" });
-        let fee = BookFee { rate: s.fee.0, per_coin: coin == "USDC", asset: coin.into(), paid_in: None };
-        let book = OrderBook { venue: self.id(), asset: base(), bids: rows(&s.bids), asks: rows(&s.asks), exchange_time: None, received_at: Utc::now(), cash: Cash::Base };
-        Ok(Arc::new(FrozenBook { venue: self.id(), asset: base(), side, book, fee, taken_at: Utc::now() }))
+        let stream = self.st().stream;
+        match stream {
+            Stream::Live => Ok(self.snap(side, Utc::now())),
+            Stream::Since(at) => Ok(self.snap(side, at)),
+            Stream::Stale => Err(self.fail(ErrorCode::StaleData, "стакан устарел")),
+        }
     }
+    async fn quote_rest(&self, _: &Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
+        self.st().rests += 1;
+        Ok(self.snap(side, Utc::now()))
+    }
+    fn silent_balance(&self) -> bool { self.st().silent }
     async fn balances(&self) -> GatewayResult<Vec<Balance>> {
         let mut s = self.st();
         s.asked[2] += 1;
@@ -223,39 +275,50 @@ impl Venue for Bank {
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         let act = self.st().acts.pop_front();
         if let Some(Act::No { code, unsent }) = act {
-            if !unsent { self.st().orders.push((Utc::now(), req)); }
+            if !unsent { self.came(req); }
             let e = self.fail(code, "отказ");
             return Err(if unsent { e.before_send() } else { e.with_raw("{}") });
         }
-        self.st().orders.push((Utc::now(), req.clone()));
+        // Исполнит по стакану, который был до ордера.
+        let filled = |most: Option<Decimal>| {
+            let r = self.fill(&req, most);
+            self.came(req.clone());
+            r
+        };
         let found = PendingRef::order("USDCUSDT", req.client_id.as_deref().unwrap(), req.qty, &req.cash);
         let lost = || self.fail(ErrorCode::OutcomeUnknown, "ответ потерян").pending(found.clone());
         match act {
             Some(Act::Lost { placed }) => {
-                if placed { self.fill(&req, None); }
+                if placed { filled(None); } else { self.came(req.clone()); }
                 Err(lost())
             }
             Some(Act::Hang) => {
-                let r = self.fill(&req, None);
+                let r = filled(None);
                 arb::gateway::order_mark::placed(&r.venue_ref);
                 self.open.notified().await;
                 Ok(r)
             }
             Some(Act::HangNo(code)) => {
+                self.came(req.clone());
                 self.open.notified().await;
                 Err(self.fail(code, "отказ").with_raw("{}"))
             }
+            Some(Act::Wall) => {
+                self.came(req.clone());
+                Err(self.fail(ErrorCode::RateLimited, "HTTP 403").with_raw("<html>"))
+            }
             Some(Act::Told(code)) => {
+                self.came(req.clone());
                 arb::gateway::order_mark::placed("n-отказ");
                 Err(self.fail(code, "отказ").with_raw("{}"))
             }
             Some(Act::Panic) => {
-                self.fill(&req, None);
+                filled(None);
                 panic!("составлено: ошибка программы на ответе биржи");
             }
-            Some(Act::Part(most)) => Ok(self.fill(&req, Some(d(most)))),
+            Some(Act::Part(most)) => Ok(filled(Some(d(most)))),
             Some(Act::No { .. }) | None => {
-                let r = self.fill(&req, None);
+                let r = filled(None);
                 arb::gateway::order_mark::placed(&r.venue_ref);
                 Ok(r)
             }
@@ -264,7 +327,13 @@ impl Venue for Bank {
     async fn find_order(&self, p: &PendingRef, _: chrono::DateTime<Utc>) -> GatewayResult<OrderFound> {
         let mut s = self.st();
         s.asked[0] += 1;
-        match s.ask {
+        let told = match &mut s.told_absent {
+            Some((from, _)) if Utc::now() < *from => Some(Ask::Absent),
+            Some((_, all)) => all.pop_front(),
+            None => None,
+        };
+        match told.unwrap_or(s.ask) {
+            Ask::Absent => Ok(OrderFound::Absent),
             Ask::Fails => Err(self.fail(ErrorCode::BadResponse, "не прочитали")),
             Ask::NotKnown => Err(self.fail(ErrorCode::NotApplicable, "ответ «ордера нет» не подтверждён")),
             Ask::Truth => Ok(match s.known.get(p.client_id.as_deref().unwrap()).filter(|_| s.finds) {
@@ -359,6 +428,13 @@ pub fn sold(id: &str, back: UsdtReturn) -> Deal {
         steps: vec![],
     }));
     x
+}
+
+/// Сколько раз человеку сказано об обмене и последний текст.
+pub async fn calls(core: &Core) -> (usize, String) {
+    let log = core.inner.deps.journal.list(1000, None).await.unwrap();
+    let all: Vec<_> = log.into_iter().filter(|r| r.kind == "core.usdt_swap" && r.message.contains(" ждёт — ")).map(|r| r.message).collect();
+    (all.len(), all.first().cloned().unwrap_or_default())
 }
 
 pub fn ready() -> Swap {

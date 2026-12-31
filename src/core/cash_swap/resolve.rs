@@ -48,6 +48,8 @@ struct Hunt {
 /// Ошибок нет.
 pub(super) async fn follow(core: &Core, key: &Key, sent: &Change, past: bool, local: &mut Local) -> bool {
     let mut hunt = Hunt { started: Instant::now(), provable: past, hopeless: None, absent: 0, missed: 0, last: String::new() };
+    // Отметка — до ордера (её взяла попытка), а после перезапуска — до первого вопроса: смена правил, пока ордер искали, не теряется.
+    let ticket = local.ticket.take().unwrap_or_else(|| send::ticket(core, sent));
     // Ордер этого процесса адаптер только что искал сам: первый вопрос — после паузы.
     let mut now = past;
     loop {
@@ -115,8 +117,6 @@ pub(super) async fn follow(core: &Core, key: &Key, sent: &Change, past: bool, lo
                 (Ok(OrderFound::Absent), None) => {}
             }
         }
-        // Отметка — до вопроса: событие, пришедшее за время ответа, разбудит.
-        let ticket = send::ticket(core, &c);
         let by = order_id.as_ref().map_or_else(|| (**pending).clone(), |id| pending.with_ref(id));
         match x.resolve_trade((**req).clone(), &by).await {
             Ok(Some(r)) => {
@@ -128,7 +128,7 @@ pub(super) async fn follow(core: &Core, key: &Key, sent: &Change, past: bool, lo
             Ok(None) => hunt.missed += 1,
             Err(e) if crate::core::outcome_resolve::definitive(&e) => {
                 let stop = send::rejected(core, key, &c, &e, local).await;
-                local.after = Some(Utc::now());
+                local.answered();
                 send::rest(core, key, &ticket, stop).await;
                 return true;
             }

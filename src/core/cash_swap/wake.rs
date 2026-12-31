@@ -38,8 +38,26 @@ pub enum Event {
 
 /// Биржа и валюта.
 type Place = (VenueId, String);
+/// Сколько держит сделка на одном месте.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct Held {
+    /// Как в резерве для покупок: вместе с ожидаемым от ордера обмена.
+    all: Decimal,
+    /// Что лежит на счёте: ожидаемое — ещё не деньги.
+    lying: Decimal,
+}
+
 /// Сколько держит сделка по местам.
-type Sums = HashMap<Place, Decimal>;
+type Sums = HashMap<Place, Held>;
+
+/// Что сделка отпустила.
+#[derive(Debug, Default, PartialEq)]
+struct Freed {
+    /// Резерв уменьшился: покупке свободного стало больше.
+    reserve: Vec<Place>,
+    /// Деньги на счёте больше не заняты: есть что менять другому обмену.
+    money: Vec<Place>,
+}
 
 /// Обмены ядра (Inner.swaps).
 pub struct Swaps {
@@ -70,6 +88,7 @@ impl Default for Swaps {
 }
 
 /// Отметка: сколько раз каждое событие уже было.
+#[derive(Debug)]
 pub(super) struct Ticket(Vec<(Event, u64)>);
 
 impl Swaps {
@@ -85,6 +104,14 @@ impl Swaps {
     /// Валюты на бирже стало больше или её отпустили. Ошибок нет.
     pub fn money(&self, venue: &VenueId, cur: &str) {
         self.happened(Event::Money(venue.clone(), cur.to_string()));
+    }
+
+    /// Остатки биржи прочитаны сверкой: ждущие её денег проверяют их. Обмен, начатый позже, остаток спросит сам. Ошибок нет.
+    pub fn checked(&self, venue: &VenueId) {
+        let all: Vec<String> = lk(&self.turns).keys().filter(|(v, _)| v == venue).map(|(_, cur)| cur.clone()).collect();
+        for cur in all {
+            self.money(venue, &cur);
+        }
     }
 
     /// Кадр пары, похожей на пару обмена. Ошибок нет.
@@ -153,11 +180,19 @@ impl Swaps {
         lk(&self.turns).entry((venue.clone(), cur.to_string())).or_default().clone()
     }
 
-    /// Запоминает, что держит сделка. Возвращает: места, где стала держать меньше. Ошибок нет.
-    fn swap_held(&self, deal: &str, now: Sums) -> Vec<Place> {
+    /// Запоминает, что держит сделка. Возвращает: где стала держать меньше. Ошибок нет.
+    fn swap_held(&self, deal: &str, now: Sums) -> Freed {
         let mut held = lk(&self.held);
-        let less = |was: Sums| was.into_iter().filter(|(k, sum)| now.get(k).copied().unwrap_or_default() < *sum).map(|(k, _)| k).collect();
-        let freed = held.remove(deal).map(less).unwrap_or_default();
+        let mut freed = Freed::default();
+        for (place, was) in held.remove(deal).unwrap_or_default() {
+            let now = now.get(&place).copied().unwrap_or_default();
+            if now.lying < was.lying {
+                freed.money.push(place.clone());
+            }
+            if now.all < was.all {
+                freed.reserve.push(place);
+            }
+        }
         if !now.is_empty() {
             held.insert(deal.to_string(), now);
         }
@@ -181,14 +216,14 @@ fn sums(core: &Core, d: &Deal) -> Sums {
     if d.cash.as_ref().is_some_and(|c| c.closing.is_some()) {
         places.extend(d.cash_parts.iter().map(|p| (p.venue.clone(), p.quote.clone())));
     }
-    // Ожидаемое от ордера обмена — ещё не деньги: не пришло — никому ничего не освободилось.
     let coming = |v: &VenueId, cur: &str| -> Decimal {
         let all = parts::all(d).into_iter().flat_map(|p| p.holding());
         all.filter(|m| m.at == v && m.cur == Some(cur)).map(|m| m.coming).sum()
     };
     let sum = |(v, cur): Place| {
-        let x = saved_returns(d, &v, Of { cur: &cur, main: &main(&v) }).ok()? - coming(&v, &cur);
-        (x > Decimal::ZERO).then_some(((v, cur), x))
+        let all = saved_returns(d, &v, Of { cur: &cur, main: &main(&v) }).ok()?;
+        let lying = all - coming(&v, &cur);
+        (all > Decimal::ZERO).then_some(((v, cur), Held { all, lying }))
     };
     places.into_iter().filter_map(sum).collect()
 }
@@ -199,9 +234,13 @@ pub(in crate::core) fn tracked(core: &Core, d: &Deal) {
     if !core.inner.cash_rates.any() && lk(&swaps.held).is_empty() {
         return;
     }
-    for (venue, cur) in swaps.swap_held(&d.id, sums(core, d)) {
-        swaps.money(&venue, &cur);
-        crate::core::free_cash::released(core, &venue, &cur);
+    let freed = swaps.swap_held(&d.id, sums(core, d));
+    for (venue, cur) in &freed.reserve {
+        crate::core::free_cash::released(core, venue, cur);
+    }
+    // Ордер обмена отклонён — ожидаемого не будет: покупке это «свободно больше», а другому обмену денег не прибавилось.
+    for (venue, cur) in &freed.money {
+        swaps.money(venue, cur);
     }
 }
 
@@ -257,11 +296,16 @@ mod tests {
     #[test]
     fn less_is_released() {
         let s = Swaps::default();
-        let sums = |a: i64, b: i64| Sums::from([((gate(), "USDC".to_string()), a.into()), ((gate(), "USDT".to_string()), b.into())]);
-        assert!(s.swap_held("д", sums(100, 50)).is_empty());
-        assert!(s.swap_held("д", sums(100, 60)).is_empty());
-        assert_eq!(s.swap_held("д", sums(40, 70)), [(gate(), "USDC".to_string())]);
-        assert_eq!(s.swap_held("д", Sums::new()).len(), 2);
+        let (c, t) = ((gate(), "USDC".to_string()), (gate(), "USDT".to_string()));
+        let held = |all: i64, coming: i64| Held { all: all.into(), lying: (all - coming).into() };
+        let sums = |a: i64, b: Held| Sums::from([(c.clone(), held(a, 0)), (t.clone(), b)]);
+        assert_eq!(s.swap_held("д", sums(100, held(50, 0))), Freed::default());
+        assert_eq!(s.swap_held("д", sums(100, held(160, 100))), Freed::default());
+        // Ожидаемого не будет: резерв меньше, а денег на счёте не прибавилось.
+        assert_eq!(s.swap_held("д", sums(100, held(60, 0))), Freed { reserve: vec![t.clone()], money: vec![] });
+        assert_eq!(s.swap_held("д", sums(40, held(70, 0))), Freed { reserve: vec![c.clone()], money: vec![c.clone()] });
+        let last = s.swap_held("д", Sums::new());
+        assert_eq!((last.reserve.len(), last.money.len()), (2, 2));
         assert!(lk(&s.held).is_empty());
     }
 }

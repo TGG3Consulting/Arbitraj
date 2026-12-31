@@ -28,7 +28,7 @@ use crate::settings::venue_quotes::{KEY, base, drift, fixed, is_set};
 use super::cash_return_parts::{self as parts, Spot};
 use super::cash_return_state as st;
 use super::cash_return_twin as twin;
-use super::cash_swap::wake::Event;
+use super::cash_swap::wake::{Event, Ticket};
 use super::deal::Deal;
 use super::engine::{Core, lk};
 
@@ -199,6 +199,15 @@ fn unaddressed(core: &Core, deal: &str, spot: &Spot) -> Option<String> {
     super::cash_return_unasked::address(core, &d, (&spot.at, to), part.cur()).err()
 }
 
+/// Человеку: адреса так и нет. Одно уведомление на часть и причину — правило общее с ждущими маршрута (cash_return_unasked.rs tell). Ошибок нет.
+async fn call(core: &Core, deal: &str, spot: &Spot, why: &str) {
+    let found = lk(&core.inner.deals).get(deal).cloned();
+    let Some(d) = found else { return };
+    let Some(part) = parts::part(&d, spot) else { return };
+    let to = part.way().map_or(&d.direction.buy_on, |(_, to)| to);
+    Box::pin(super::cash_return_unasked::tell(core, &d, (spot, to), part.amount(), why, true)).await;
+}
+
 /// Ждёт, пока часть «ждёт повтора» можно отправлять: просыпается от изменения настроек, а у сделки со снимком валют — и от записи сделок и пересборки справочника. Причина — в состояние части (экран) и хронологию,
 /// один раз на смену текста. Возвращает: false — отправлять нельзя: часть стала «не вернулись» или программа закрывается. Ошибок нет.
 pub(super) async fn settled(core: &Core, deal: &str, spot: &Spot) -> bool {
@@ -209,21 +218,27 @@ pub(super) async fn settled(core: &Core, deal: &str, spot: &Spot) -> bool {
     let listed = lk(&core.inner.deals).get(deal).is_some_and(|d| d.cash.is_some());
     let swaps = &core.inner.swaps;
     let _here = listed.then(|| swaps.here());
-    let mut rebuilt = false;
+    // Отметка перед просьбой о пересборке: адреса нет и после неё — сам он не появится.
+    let mut asked: Option<Ticket> = None;
     loop {
         let ticket = listed.then(|| swaps.ticket(&REBUILT));
         let moved = core.inner.cash_twins.moved.notified();
         tokio::pin!(moved);
         moved.as_mut().enable();
         let mut now = verdict(core, deal, spot).await;
-        // Решение 770: адресов валют после перезапуска ещё нет — попытка сгорела бы зря. Их ставит пересборка справочника: просим её один раз и ждём.
+        // Решение 770: адресов валют после перезапуска ещё нет — попытка сгорела бы зря. Их ставит пересборка справочника: просим её один раз и ждём; нет и после неё — человеку одно уведомление.
         if listed
             && now == Verdict::Go
             && let Some(why) = unaddressed(core, deal, spot)
         {
             now = Verdict::Wait(format!("{why}; деньги не отправлены"));
-            if !std::mem::replace(&mut rebuilt, true) {
-                core.request_rebuild();
+            match &asked {
+                None => {
+                    asked = Some(swaps.ticket(&REBUILT));
+                    core.request_rebuild();
+                }
+                Some(before) if swaps.passed(before, &REBUILT) => call(core, deal, spot, &why).await,
+                Some(_) => {}
             }
         }
         match now {

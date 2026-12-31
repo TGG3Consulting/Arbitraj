@@ -7,7 +7,7 @@
 //!   (find_order), полученные, пока биржа ещё помнит такие ID. Тогда обмен идёт заново. Хоть одного нет — человек, а поиск продолжается.
 //!
 //! Сбой чтения, лимит и неясный ответ — не «нет»: счёт ответов начинается сначала. Ключ сменён — на другом счёте ничего не спрашиваем.
-//! Кто вызывает: run.rs. От чего зависит: gateway/contract.rs (find_order, resolve_trade, order_proof, swap_account), outcome_resolve.rs (definitive), send.rs.
+//! Кто вызывает: run.rs; Hunt и ask — ещё wallet.rs. От чего зависит: gateway/contract.rs (find_order, resolve_trade, order_proof, swap_account), outcome_resolve.rs (definitive), send.rs.
 //! Настройки: risk.outcome_poll_s, risk.outcome_max_s, venue.order_poll_ms (по бирже).
 
 use std::time::{Duration, Instant};
@@ -28,10 +28,10 @@ use super::wake::Event;
 use super::send;
 
 /// Что бот делает, пока человек не решил.
-const SEARCH: &str = "бот ищет ордер дальше, нового не ставит";
+pub(super) const SEARCH: &str = "бот ищет ордер дальше, нового не ставит";
 
 /// Поиск одного ордера.
-struct Hunt {
+pub(super) struct Hunt {
     started: Instant,
     /// Ордер прежнего процесса, и пока можно доказать, что его не было.
     provable: bool,
@@ -40,14 +40,14 @@ struct Hunt {
     /// Ответов «нет» подряд после срока.
     absent: u32,
     /// Сколько раз не нашли.
-    missed: u32,
+    pub(super) missed: u32,
     last: String,
 }
 
 /// Ищет ордер `sent`, пока шаг не сменится. `past` — его отправил прежний процесс. Возвращает: true — обмен идёт дальше; false — искать нечем, решает человек.
 /// Ошибок нет.
 pub(super) async fn follow(core: &Core, key: &Key, sent: &Change, past: bool, local: &mut Local) -> bool {
-    let mut hunt = Hunt { started: Instant::now(), provable: past, hopeless: None, absent: 0, missed: 0, last: String::new() };
+    let mut hunt = Hunt { provable: past, ..Hunt::new() };
     // Отметка — до ордера (её взяла попытка), а после перезапуска — до первого вопроса: смена правил, пока ордер искали, не теряется.
     let ticket = local.ticket.take().unwrap_or_else(|| send::ticket(core, sent));
     // Ордер этого процесса адаптер только что искал сам: первый вопрос — после паузы.
@@ -61,7 +61,7 @@ pub(super) async fn follow(core: &Core, key: &Key, sent: &Change, past: bool, lo
         let x = match core.inner.deps.gw.get(&c.at).await {
             Ok(x) => x,
             Err(e) => {
-                hunt.failed(core, key, &c, &e).await;
+                hunt.lost(core, key, &c, &e).await;
                 continue;
             }
         };
@@ -176,6 +176,11 @@ enum Absent {
 }
 
 impl Hunt {
+    /// Поиск ордера, о котором доказывать нечего. Ошибок нет.
+    pub(super) fn new() -> Hunt {
+        Hunt { started: Instant::now(), provable: false, hopeless: None, absent: 0, missed: 0, last: String::new() }
+    }
+
     /// Доказать нельзя: дальше обычный поиск, человека — после первого «не найден». Ошибок нет.
     fn give_up(&mut self, why: &str) {
         self.provable = false;
@@ -200,7 +205,7 @@ impl Hunt {
     }
 
     /// Сбой запроса: в журнал — один раз на причину. Вопрос до биржи не дошёл — не попытка. Ошибок нет.
-    async fn failed(&mut self, core: &Core, key: &Key, c: &Change, e: &GatewayError) {
+    pub(super) async fn failed(&mut self, core: &Core, key: &Key, c: &Change, e: &GatewayError) {
         if !matches!(e.code, ErrorCode::SecretsLocked | ErrorCode::Unreachable | ErrorCode::RateLimited | ErrorCode::VenueNotConnected) {
             self.missed += 1;
         }
@@ -210,15 +215,24 @@ impl Hunt {
         }
     }
 
+    /// Спросить об ордере не вышло: как failed, а вышел срок — человек. Площадки нет — тоже попытка: сама она может и не появиться. Ошибок нет.
+    pub(super) async fn lost(&mut self, core: &Core, key: &Key, c: &Change, e: &GatewayError) {
+        self.failed(core, key, c, e).await;
+        self.missed += u32::from(e.code == ErrorCode::VenueNotConnected);
+        if self.over(core, &c.at) {
+            ask(core, key, c, &format!("об ордере не спросить: {}", e.message), SEARCH).await;
+        }
+    }
+
     /// Пора звать человека: вышел risk.outcome_max_s, а без него — не нашли дважды. Ошибок нет.
-    fn over(&self, core: &Core, v: &VenueId) -> bool {
+    pub(super) fn over(&self, core: &Core, v: &VenueId) -> bool {
         let max = core.inner.deps.settings.integer("risk.outcome_max_s", At { venue: Some(&v.0), coin: None });
         max.map_or(self.missed >= 2, |max| self.started.elapsed() >= Duration::from_secs(max))
     }
 }
 
 /// Зовёт человека — один раз на ордер; поиск идёт дальше. Ошибок нет.
-async fn ask(core: &Core, key: &Key, c: &Change, why: &str, next: &str) {
+pub(super) async fn ask(core: &Core, key: &Key, c: &Change, why: &str, next: &str) {
     if !matches!(&c.step, Swap::Sent { ask: None, .. }) {
         return;
     }

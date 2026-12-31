@@ -374,7 +374,7 @@ fn on_wallet(core: &Core, dex: &VenueId, asset: &Asset, d: &str) -> Result<Swap,
 }
 
 /// Валюта — в промежуточных монетах сети: её пулы читаются, налог проверен. Ошибки: что настроить.
-fn known_mid(core: &Core, dex: &VenueId, asset: &Asset) -> Result<(), String> {
+pub(super) fn known_mid(core: &Core, dex: &VenueId, asset: &Asset) -> Result<(), String> {
     use super::intermediate::Intermediate as I;
     let known = matches!(super::intermediate::read(&core.inner.deps.settings, dex), I::On(list) if asset.contract.is_some_and(|a| list.contains(&a)));
     if !known {

@@ -25,8 +25,9 @@ use crate::core::types::{Cost, VenueId};
 use crate::storage::journal::Level;
 
 use super::cash_return_parts::Spot;
-use super::cash_return_state::UsdtReturn;
+use super::cash_return_state::{SwapDone, UsdtReturn};
 use super::deal::Deal;
+use super::deal_cash::ReturnStep;
 use super::engine::Core;
 
 pub mod past;
@@ -130,14 +131,39 @@ pub(super) fn value(d: &Deal, p: &UsdtReturn) -> Option<Decimal> {
     Some(out - got + fee.unwrap_or_default())
 }
 
+/// Решение 770: шаг части закончен, а сама часть — нет. Снимка валют у сделки нет — шагов у неё не бывает. Ошибок нет.
+pub(super) fn step(d: &mut Deal, spot: &Spot, cost: Decimal, swap: Option<SwapDone>) {
+    if let Some(cash) = d.cash.as_mut() {
+        cash.steps.push(ReturnStep { at: spot.at.clone(), no: spot.no, cost, swap });
+    }
+}
+
+/// Решение 770: часть вернулась — её завершённые шаги переходят в неё: затраты в Done.cost, обмены в Done.swaps. Затраты самой части неизвестны (нет K) — шаги
+/// остаются списком и считаются из него. Принимает: сделку, новое состояние части (ещё не записанное). Ошибок нет.
+pub(super) fn fold(d: &mut Deal, state: &mut UsdtReturn) {
+    let (spot, own) = (state.spot(), value(d, state));
+    let (UsdtReturn::Done { cost, swaps, .. }, Some(own), Some(cash)) = (state, own, d.cash.as_mut()) else {
+        return;
+    };
+    let (mine, others): (Vec<ReturnStep>, Vec<ReturnStep>) = std::mem::take(&mut cash.steps).into_iter().partition(|x| x.at == spot.at && x.no == spot.no);
+    cash.steps = others;
+    if mine.is_empty() {
+        return;
+    }
+    *cost = Some(own + mine.iter().map(|x| x.cost).sum::<Decimal>());
+    swaps.splice(0..0, mine.into_iter().filter_map(|x| x.swap));
+}
+
 /// Что делает: известные затраты возврата сделки — сумма по частям «вернулись»; решение 394 (ревью 3, Б1) — плюс
 /// затраты уже дошедших кусков общего возврата группы (DealGroup.pieces: остаток ещё идёт или не вернулся; без группы —
-/// как раньше). Принимает: сделку. Ошибок нет.
+/// как раньше); решение 770 — плюс завершённые шаги незаконченных частей (DealCash.steps). Принимает: сделку. Ошибок нет.
 pub fn known(d: &Deal) -> Decimal {
     let parts: Decimal = super::cash_return_parts::all(d)
         .into_iter()
         .filter_map(|p| value(d, p))
         .sum();
+    let steps: Decimal = d.cash.iter().flat_map(|c| &c.steps).map(|x| x.cost).sum();
+    let parts = parts + steps;
     match d.group.as_ref().and_then(|g| g.pieces.as_ref()) {
         Some(p) => parts + p.cost(),
         None => parts,

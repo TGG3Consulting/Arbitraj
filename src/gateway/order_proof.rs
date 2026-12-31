@@ -17,6 +17,8 @@ pub struct OrderProof {
     pub lead_ms: u64,
     /// Сколько биржа находит ордер по своему ID, считая от отправки. Второе чтение «не найден» — не позже.
     pub memory_ms: u64,
+    /// Второй ордер с тем же ID биржа отклонит, даже если прежний уже закрыт: новую попытку ставят с прежним ID. Иначе — с новым.
+    pub same_id: bool,
 }
 
 /// Ответ биржи на вопрос об ордере со своим ID. Оба — прочитанные: сбой, таймаут, лимит, пустой или чужой ответ — ошибка, а не «нет».
@@ -53,6 +55,11 @@ const H: u64 = 3600 * S;
 impl OrderProof {
     /// Принимает: окно и опережение в секундах, память в часах. Ошибок нет.
     pub const fn new(window_s: u64, lead_s: u64, memory_h: u64) -> OrderProof {
-        OrderProof { window_ms: window_s * S, lead_ms: lead_s * S, memory_ms: memory_h * H }
+        OrderProof { window_ms: window_s * S, lead_ms: lead_s * S, memory_ms: memory_h * H, same_id: false }
+    }
+
+    /// Биржа отклоняет повтор ID. Ошибок нет.
+    pub const fn with_same_id(self) -> OrderProof {
+        OrderProof { same_id: true, ..self }
     }
 }

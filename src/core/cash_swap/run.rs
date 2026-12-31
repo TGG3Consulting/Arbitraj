@@ -1,0 +1,172 @@
+//! Файл: core/cash_swap/run.rs
+//! Что делает: решение 770, проект 6.3 — задача одного обмена. Каждый круг читает записанный шаг и делает следующий: ордера нет — send.rs, ордер ушёл — resolve.rs;
+//! обмен закончен или часть забрал человек — задача кончается. На одну часть — одна задача. Упала — поднимается снова после паузы опроса: шаг записан, а ордер этого
+//! процесса она только ищет.
+//! После перезапуска (resume) продолжаются все обмены из базы; ордер, записанный прежним процессом, помечен — только у него «ордера не было» можно доказать.
+//! Кто вызывает: ledger_load.rs (resume); start — закрытие и возврат (П6.2, часть 3, П6.4). От чего зависит: cash_return_state (Change), ledger.rs (save_now), wake.rs.
+//! Настройки: risk.outcome_poll_s, venue.order_poll_ms — пауза опроса биржи.
+
+use std::time::Duration;
+
+use chrono::{DateTime, Utc};
+
+use crate::core::cash_return_parts::{self as parts, Spot};
+use crate::core::cash_return_state::{Change, Swap};
+use crate::core::deal::Deal;
+use crate::core::engine::{Core, lk};
+use crate::core::ledger;
+use crate::core::types::{OwnPx, VenueId};
+use crate::gateway::urgency::{self, Urgency};
+use crate::notify::human as h;
+use crate::settings::read::At;
+use crate::storage::journal::Level;
+
+use super::wake::Event;
+
+/// Код журнала обмена.
+pub(super) const LOG: &str = "core.usdt_swap";
+
+/// Чья часть меняется.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(super) struct Key {
+    pub deal: String,
+    pub spot: Spot,
+}
+
+/// Что задача помнит между ордерами; в базе этого нет.
+#[derive(Debug, Default)]
+pub(super) struct Local {
+    /// Когда биржа ответила о прошлом ордере: следующему нужен стакан новее — в прежнем лежат уровни, которые он съел.
+    pub after: Option<DateTime<Utc>>,
+    /// Лучшая цена, при которой биржа отказала из-за цены: ждём другую.
+    pub refused_at: Option<OwnPx>,
+    /// Прежний ID для новой попытки: биржа повтор отклонит сама (OrderProof.same_id).
+    pub same_id: Option<String>,
+}
+
+/// Начинает обмен части, если его ещё никто не ведёт. Часть не меняется — ничего. Принимает: ядро, ID сделки, место части. Ошибок нет.
+pub fn start(core: &Core, deal: &str, spot: &Spot) {
+    spawn(core, Key { deal: deal.to_string(), spot: spot.clone() }, None);
+}
+
+/// После перезапуска: все обмены из учёта и память о том, что держат сделки (wake.rs). Ошибок нет.
+pub fn resume(core: &Core) {
+    super::wake::remember(core);
+    let all: Vec<(Key, Change)> = {
+        let deals = lk(&core.inner.deals);
+        let swaps = |d: &Deal| parts::all(d).into_iter().filter_map(|p| p.swap()).map(|c| (Key { deal: d.id.clone(), spot: c.spot() }, c)).collect::<Vec<_>>();
+        deals.values().flat_map(swaps).collect()
+    };
+    for (key, c) in all {
+        let old = client(&c.step).map(str::to_string);
+        spawn(core, key, old);
+    }
+}
+
+/// ID отправленного ордера. Ошибок нет.
+pub(super) fn client(step: &Swap) -> Option<&str> {
+    match step {
+        Swap::Sent { req, .. } => req.client_id.as_deref(),
+        Swap::Ready { .. } | Swap::Refused { .. } | Swap::Human { .. } => None,
+    }
+}
+
+/// Задача обмена; `old` — ID ордера, который отправил прежний процесс.
+fn spawn(core: &Core, key: Key, mut old: Option<String>) {
+    if !core.inner.swaps.take(&key.deal, &key.spot) {
+        return;
+    }
+    let core = core.clone();
+    tokio::spawn(async move {
+        loop {
+            let (c, k, was) = (core.clone(), key.clone(), old.take());
+            // Своей задачей: паника внутри не уносит обмен с собой.
+            let done = tokio::spawn(urgency::scope(Urgency::Trade, async move { drive(&c, &k, was).await })).await;
+            if done.is_err_and(|e| e.is_panic()) {
+                let text = format!("Обмен сделки {} прерван ошибкой программы — продолжаем с записанного шага", key.deal);
+                core.inner.deps.log(Level::Error, LOG, Some(&key.spot.at.0), text, None).await;
+                rest(&core, &key.spot.at).await;
+                continue;
+            }
+            core.inner.swaps.free(&key.deal, &key.spot);
+            // Новый обмен этой части мог начаться, пока место было занято.
+            let again = read(&core, &key).is_some_and(|c| !for_human(&c.step));
+            if !again || !core.inner.swaps.take(&key.deal, &key.spot) {
+                return;
+            }
+        }
+    });
+}
+
+/// Дальше решает только человек: автомату делать нечего.
+fn for_human(step: &Swap) -> bool {
+    match step {
+        Swap::Human { maybe_sent, .. } => *maybe_sent,
+        Swap::Sent { ask, .. } => ask.is_some(),
+        Swap::Ready { .. } | Swap::Refused { .. } => false,
+    }
+}
+
+/// Круги обмена до его конца. Ошибок нет.
+async fn drive(core: &Core, key: &Key, mut old: Option<String>) {
+    let mut local = Local::default();
+    while let Some(c) = read(core, key) {
+        match &c.step {
+            Swap::Ready { .. } | Swap::Refused { .. } | Swap::Human { maybe_sent: false, .. } => super::send::attempt(core, key, &c, &mut local).await,
+            Swap::Human { maybe_sent: true, .. } => return,
+            Swap::Sent { .. } => {
+                let past = old.take().is_some_and(|id| client(&c.step) == Some(&id));
+                if !super::resolve::follow(core, key, &c, past, &mut local).await {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+/// Обмен части по учёту. None — части нет или она уже не меняется. Ошибок нет.
+pub(super) fn read(core: &Core, key: &Key) -> Option<Change> {
+    lk(&core.inner.deals).get(&key.deal).and_then(|d| parts::part(d, &key.spot)?.swap())
+}
+
+/// Тот же ли это шаг: у отправленного — ордер с тем же ID (номер и пометка могли дописаться), у прочих — всё. Ошибок нет.
+pub(super) fn same(now: &Change, was: &Change) -> bool {
+    match (client(&now.step), client(&was.step)) {
+        (Some(a), Some(b)) => a == b && now.n == was.n,
+        _ => now == was,
+    }
+}
+
+/// Меняет шаг обмена под замком учёта, если он всё ещё `was`, и сохраняет. Возвращает: None — шаг уже другой, ничего не сделано; Some(ошибка базы). Ошибок нет.
+pub(super) async fn edit(core: &Core, key: &Key, was: &Change, f: impl FnOnce(&mut Deal, &mut Change)) -> Option<Option<String>> {
+    {
+        let mut deals = lk(&core.inner.deals);
+        let d = deals.get_mut(&key.deal)?;
+        let mut c = parts::part(d, &key.spot)?.swap().filter(|c| same(c, was))?;
+        f(d, &mut c);
+        parts::put(d, c.into());
+    }
+    Some(ledger::save_now(core, &key.deal).await)
+}
+
+/// Как часто спрашивать биржу: risk.outcome_poll_s, иначе venue.order_poll_ms. None — не задано ни то ни другое. Ошибок нет.
+pub(super) fn poll(core: &Core, v: &VenueId) -> Option<Duration> {
+    let (s, at) = (&core.inner.deps.settings, At { venue: Some(&v.0), coin: None });
+    let every = s.integer("risk.outcome_poll_s", at).map(Duration::from_secs);
+    every.or_else(|_| s.integer("venue.order_poll_ms", at).map(Duration::from_millis)).ok()
+}
+
+/// Пауза опроса; не задана — до смены справочника или ключей. Ошибок нет.
+pub(super) async fn rest(core: &Core, v: &VenueId) {
+    let (s, on) = (&core.inner.swaps, [Event::Pairs, Event::Secrets]);
+    s.until(&s.ticket(&on), &on, poll(core, v)).await;
+}
+
+/// Человеку: обмен сам не закончится или бот не знает исхода. Принимает: обмен, что случилось, что бот делает дальше. Ошибок нет.
+pub(super) async fn call(core: &Core, key: &Key, c: &Change, why: &str, next: &str) {
+    let what = format!("{} → {} на {}", h::amount(c.left(), &c.give), c.take, h::venue(&c.at.0));
+    let text = format!("Сделка {}: обмен выручки {what} ждёт — {why}; {next}", key.deal);
+    core.inner.deps.log(Level::Warn, LOG, Some(&c.at.0), text, None).await;
+    let tg = h::Msg::event("usdt.swap_waits").line(format!("Обмен {what}")).reason(why).line(next).id(&key.deal).render();
+    core.inner.deps.notify("usdt.swap_waits", Some(&c.at.0), &tg).await;
+}

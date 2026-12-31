@@ -57,7 +57,7 @@ fn steps() -> Vec<Swap> {
     vec![
         Swap::Ready { why: None },
         Swap::Ready { why: Some("мало денег".into()) },
-        Swap::Sent { req: Box::new(req), pending: Box::new(find), order_id: Some("77".into()), expect: d("198"), at, window_ms: Some(60_000) },
+        Swap::Sent { req: Box::new(req), pending: Box::new(find), order_id: Some("77".into()), expect: d("198"), at, window_ms: Some(60_000), account: None, ask: None },
         Swap::Refused { why: "меньше минимума".into(), wait: WaitFor::Rules },
         Swap::Human { why: "исход неизвестен".into(), maybe_sent: true },
     ]

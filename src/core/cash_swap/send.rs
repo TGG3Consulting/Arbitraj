@@ -1,0 +1,367 @@
+//! Файл: core/cash_swap/send.rs
+//! Что делает: решение 770, проект 6.3 и 6.5 — ордер обмена. По порядку: пара у биржи, стакан новее прошлого ответа, хватает ли суммы на ордер, свободные деньги на
+//! торговом счёте минус чужие резервы (visible.rs), объём и лимит (qty.rs), правила биржи и свой ID (prepare_order), запись ID в базу и только потом отправка.
+//! База записи не приняла — ордера нет. Обмены одной валюты на одной бирже проходят это по одному: иначе двое взяли бы одни деньги.
+//! Чего не хватает — причина в записи (на экране) и событие, которое разбудит (wake.rs); отметка событий берётся до проверки.
+//! Отказ биржи названным кодом — новый ордер после события; ответа нет или он неясен — ордер ищет resolve.rs, нового этот процесс не поставит.
+//! Кто вызывает: run.rs. От чего зависит: cash_route.rs (пара), exec_book.rs (стакан), limits.rs (остаток), gateway/{contract, order_mark}.rs, settle.rs.
+//! Настройки: venue.rate_limit_pause_ms; через них — venue.book_stale_ms, venue.quote_asset.
+
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+use chrono::Utc;
+use rust_decimal::Decimal;
+
+use crate::core::cash_return_parts as parts;
+use crate::core::cash_return_state::converting::WaitFor;
+use crate::core::cash_return_state::{Account, Change, Swap};
+use crate::core::cash_route::{self, NoPair};
+use crate::core::cash_route_cost::fee_in;
+use crate::core::engine::{Core, lk};
+use crate::core::exec_book::{self, Book};
+use crate::core::limits;
+use crate::core::types::{Asset, Cash, OwnPx, Side, TradeRequest};
+use crate::gateway::contract::Venue;
+use crate::gateway::errors::{ErrorCode, GatewayError};
+use crate::gateway::events::SpotPairState;
+use crate::gateway::order_mark;
+use crate::gateway::pending::PendingRef;
+use crate::settings::read::At;
+use crate::settings::venue_quotes;
+use crate::storage::journal::Level;
+
+use super::qty::{self, Small};
+use super::run::{Key, LOG, Local, call, client, edit, poll, read, same};
+use super::settle;
+use super::visible;
+use super::wake::Event;
+
+/// Почему ордера сейчас нет.
+enum Stop {
+    /// Остаток меньше ордера, а часть уже обменяна: обмен закончен.
+    Finish,
+    /// Ждём: что записать, какое событие разбудит, не дольше какого срока.
+    Wait(Box<Swap>, Vec<Event>, Option<Duration>),
+}
+
+/// Пара обмена, снятая со справочника.
+struct Pair {
+    base: Asset,
+    cash: Cash,
+    buy: bool,
+    rules: Box<SpotPairState>,
+}
+
+impl Pair {
+    fn side(&self) -> Side {
+        if self.buy { Side::Buy } else { Side::Sell }
+    }
+}
+
+/// Готовый ордер.
+struct Order {
+    x: Arc<dyn Venue>,
+    pair: Pair,
+    req: TradeRequest,
+    found: PendingRef,
+    /// Сколько получаемой валюты ждём.
+    expect: Decimal,
+    /// Лучшая цена стакана, по которому он посчитан.
+    best: OwnPx,
+}
+
+/// Одна попытка: ордер с разбором ответа или ожидание. Ошибок нет: следующий шаг записан в сделке.
+pub(super) async fn attempt(core: &Core, key: &Key, c: &Change, local: &mut Local) {
+    let s = &core.inner.swaps;
+    let ticket = s.ticket(&[money(c), Event::Frame(c.at.clone()), Event::Pairs, Event::Secrets]);
+    let ready = {
+        let turn = s.turn(&c.at, &c.give);
+        let _turn = turn.lock().await;
+        match order(core, key, c, local).await {
+            // Запись ID — под той же очередью: следующий обмен уже видит этот ордер и его деньги не возьмёт.
+            Ok(o) => record(core, key, c, &o).await.map(|sent| (o, sent)),
+            Err(stop) => Err(Some(stop)),
+        }
+    };
+    let stop = match ready {
+        Ok((o, sent)) => place(core, key, o, &sent, local).await,
+        Err(stop) => stop,
+    };
+    match stop {
+        None => {}
+        Some(Stop::Finish) => settle::finish(core, key, c).await,
+        Some(Stop::Wait(step, on, pause)) => {
+            if let Some(now) = read(core, key).filter(|x| client(&x.step).is_none()) {
+                set(core, key, &now, *step).await;
+            }
+            s.until(&ticket, &on, pause).await;
+        }
+    }
+}
+
+/// Новый шаг — в запись; тот же самый базу не трогает. Без человека не решится — ещё и уведомление. Ошибок нет.
+async fn set(core: &Core, key: &Key, was: &Change, step: Swap) {
+    if was.step == step {
+        return;
+    }
+    let ask = match &step {
+        Swap::Human { why, .. } => Some((why.clone(), "бот продолжит, когда пара появится")),
+        Swap::Refused { why, wait: WaitFor::Secrets } => Some((why.clone(), "бот повторит, когда ключ сменят")),
+        Swap::Refused { .. } | Swap::Ready { .. } | Swap::Sent { .. } => None,
+    };
+    if edit(core, key, was, |_, c| c.step = step).await.is_some()
+        && let Some((why, next)) = ask
+    {
+        call(core, key, was, &why, next).await;
+    }
+}
+
+/// Деньги, которые меняем.
+fn money(c: &Change) -> Event {
+    Event::Money(c.at.clone(), c.give.clone())
+}
+
+/// Ожидание с причиной `why`: повтор через паузу опроса — события у такого сбоя нет.
+fn later(core: &Core, c: &Change, why: impl Into<String>) -> Stop {
+    Stop::Wait(Box::new(Swap::Ready { why: Some(why.into()) }), vec![Event::Pairs, Event::Secrets], poll(core, &c.at))
+}
+
+/// Ожидание события `on`; справочник пар и ключи будят всегда.
+fn wait(step: Swap, on: Event, pause: Option<Duration>) -> Stop {
+    Stop::Wait(Box::new(step), vec![on, Event::Pairs, Event::Secrets], pause)
+}
+
+/// Ожидание кадра пары; поток молчит — смотрим снова через паузу опроса: стакан тогда берётся по REST.
+fn frame(core: &Core, c: &Change, step: Swap) -> Stop {
+    wait(step, Event::Frame(c.at.clone()), poll(core, &c.at))
+}
+
+/// Пара обмена сейчас. Ошибки: чего ждать.
+fn pair(core: &Core, c: &Change) -> Result<Pair, Stop> {
+    let at = At { venue: Some(&c.at.0), coin: None };
+    let main = venue_quotes::base(&core.inner.deps.settings, at).map_err(|e| later(core, c, e.message))?;
+    let m = crate::market_rd!(core.inner.market);
+    let step = match cash_route::traded(&m, &c.at, &main, (&c.give, &c.take)) {
+        Ok(p) => {
+            let base = Asset { ticker: p.base.to_string(), chain: None, contract: None };
+            return Ok(Pair { base, cash: p.cash, buy: p.buy, rules: Box::new(p.rules.clone()) });
+        }
+        Err(NoPair::Unread) => Swap::Ready { why: Some("справочник пар биржи ещё не прочитан".into()) },
+        Err(NoPair::Gone) => Swap::Human { why: format!("пары {}/{} у биржи нет", c.give, c.take), maybe_sent: false },
+        Err(NoPair::Closed(why)) => Swap::Refused { why, wait: WaitFor::Pair },
+    };
+    Err(wait(step, Event::Pairs, None))
+}
+
+/// Стакан пары для ордера: новее прошлого ответа биржи и с другой ценой, чем та, которую она отвергла. Возвращает: стакан, лучшую цену. Ошибки: чего ждать.
+async fn book(core: &Core, c: &Change, p: &Pair, local: &Local) -> Result<(Book, OwnPx), Stop> {
+    let b = exec_book::book_on(core, &c.at, p.base.clone(), &p.cash, p.side()).await;
+    let b = b.map_err(|e| frame(core, c, Swap::Ready { why: Some(e.message) }))?;
+    if local.after.is_some_and(|t| b.snap.taken_at() <= t) {
+        return Err(frame(core, c, Swap::Ready { why: None }));
+    }
+    let Some(best) = b.snap.own().and_then(|x| x.best(p.side())) else {
+        return Err(frame(core, c, Swap::Ready { why: Some("стакан пары обмена пуст".into()) }));
+    };
+    if local.refused_at == Some(best) {
+        return Err(frame(core, c, c.step.clone()));
+    }
+    Ok((b, best))
+}
+
+/// Почему нет объёма: мало денег или глубины, либо площадка не ответила.
+enum NoLot {
+    Small(Small),
+    Stop(Stop),
+}
+
+/// Объём на `sum` по стакану. Ставка комиссии в отдаваемой валюте — из котировки площадки. Ошибки: NoLot.
+async fn lot(core: &Core, c: &Change, p: &Pair, b: &Book, sum: Decimal) -> Result<qty::Lot, NoLot> {
+    let fit = |rate: Decimal| {
+        let own = b.snap.own().ok_or_else(|| NoLot::Stop(later(core, c, "стакана пары обмена нет")))?;
+        qty::fit(own, p.buy, sum, rate, &p.rules).map_err(NoLot::Small)
+    };
+    let plain = fit(Decimal::ZERO)?;
+    let q = b.snap.price_own(plain.qty).await.map_err(|e| NoLot::Stop(later(core, c, e.message)))?;
+    let paid = if p.buy { q.fillable_qty * q.avg_price } else { q.fillable_qty };
+    fit(fee_in(&q, &c.give).checked_div(paid).unwrap_or_default())
+}
+
+/// Всё до записи ID. Ошибки: чего ждать.
+async fn order(core: &Core, key: &Key, c: &Change, local: &Local) -> Result<Order, Stop> {
+    let p = pair(core, c)?;
+    let x = core.inner.deps.gw.get(&c.at).await.map_err(|e| later(core, c, e.message))?;
+    let thin = || frame(core, c, Swap::Ready { why: Some("в стакане пары обмена мало глубины".into()) });
+    // Сначала — хватает ли на ордер самой суммы: не хватает — биржу об остатке не спрашиваем.
+    let (b, _) = book(core, c, &p, local).await?;
+    match lot(core, c, &p, &b, c.left()).await {
+        Ok(_) => {}
+        Err(NoLot::Stop(stop)) => return Err(stop),
+        Err(NoLot::Small(Small::Depth)) => return Err(thin()),
+        Err(NoLot::Small(Small::Money)) if !c.given.is_zero() => return Err(Stop::Finish),
+        Err(NoLot::Small(Small::Money)) => {
+            let why = format!("{} {} меньше минимума ордера", c.left().normalize(), c.give);
+            return Err(wait(Swap::Refused { why, wait: WaitFor::Rules }, Event::Pairs, None));
+        }
+    }
+    let free = limits::free_now(core, &c.at, None, &c.give).await.map_err(|why| later(core, c, why))?;
+    let seen = visible::of(core, &key.deal, c, free);
+    // Остаток читали у биржи — стакан берём заново: ордер идёт по самому свежему.
+    let (b, best) = book(core, c, &p, local).await?;
+    let lot = match lot(core, c, &p, &b, c.left().min(seen)).await {
+        Ok(lot) => lot,
+        Err(NoLot::Stop(stop)) => return Err(stop),
+        Err(NoLot::Small(Small::Depth)) => return Err(thin()),
+        Err(NoLot::Small(Small::Money)) => {
+            let why = format!("на торговом счёте свободно {} {} из {}", seen.normalize(), c.give, c.left().normalize());
+            return Err(wait(Swap::Ready { why: Some(why) }, money(c), None));
+        }
+    };
+    let req = TradeRequest {
+        venue: c.at.clone(),
+        asset: p.base.clone(),
+        side: p.side(),
+        qty: lot.qty,
+        worst_price: lot.px,
+        deal_id: key.deal.clone(),
+        route: None,
+        exit_position: false,
+        remeasure: None,
+        cash: p.cash.clone(),
+        client_id: local.same_id.clone(),
+    };
+    let (req, found) = x.prepare_order(req).await.map_err(|e| refusal(core, c, &e).unwrap_or_else(|| later(core, c, e.message)))?;
+    if req.client_id.is_none() {
+        return Err(later(core, c, "биржа не дала ID ордера обмена"));
+    }
+    let expect = if p.buy { req.qty } else { req.qty * req.worst_price.get() };
+    Ok(Order { x, pair: p, req, found, expect, best })
+}
+
+/// Записывает ордер в сделку и базу до отправки. Возвращает: обмен с этим ордером. Ошибки: Err(None) — шаг уже другой или такой ID занят: читать заново;
+/// Err(Some) — база не приняла запись, ордера не будет.
+async fn record(core: &Core, key: &Key, was: &Change, o: &Order) -> Result<Change, Option<Stop>> {
+    let id = o.req.client_id.clone().unwrap_or_default();
+    let ids = crate::core::unsettled::ids(core);
+    let taken = {
+        let deals = lk(&core.inner.deals);
+        let steps = ids.iter().filter_map(|x| deals.get(x)).flat_map(parts::all).filter_map(|p| p.swap());
+        steps.into_iter().any(|c| client(&c.step) == Some(&id))
+    };
+    if taken {
+        return Err(None);
+    }
+    let step = Swap::Sent {
+        req: Box::new(o.req.clone()),
+        pending: Box::new(o.found.clone()),
+        order_id: None,
+        expect: o.expect,
+        at: Utc::now(),
+        window_ms: o.x.order_proof().map(|p| p.window_ms),
+        account: o.x.swap_account().ok().map(|print| Account::of(&print, &id)),
+        ask: None,
+    };
+    let sent = Change { n: was.n + 1, step: step.clone(), ..was.clone() };
+    match edit(core, key, was, |_, c| (c.n, c.step) = (was.n + 1, step)).await {
+        None => Err(None),
+        Some(None) => Ok(sent),
+        Some(Some(e)) => {
+            let why = format!("ID ордера не записан в базу: {e}");
+            edit(core, key, &sent, |_, c| c.step = Swap::Ready { why: Some(why.clone()) }).await;
+            Err(Some(later(core, was, why)))
+        }
+    }
+}
+
+/// Кому биржа скажет номер ордера: запись номера — своей задачей, её сбой итога ордера не меняет. `told` — номер назван.
+fn teller(core: &Core, key: &Key, sent: &Change, told: &Arc<OnceLock<()>>) -> order_mark::Tell {
+    let (core, key, sent, told) = (core.clone(), key.clone(), sent.clone(), told.clone());
+    Arc::new(move |id: &str| {
+        if told.set(()).is_ok()
+            && let Ok(rt) = tokio::runtime::Handle::try_current()
+        {
+            let (core, key, sent, id) = (core.clone(), key.clone(), sent.clone(), id.to_string());
+            rt.spawn(async move { named(&core, &key, &sent, &id).await });
+        }
+    })
+}
+
+/// Отправка и разбор ответа. Возвращает: чего ждать; None — итог записан или ордер надо искать. Ошибок нет.
+async fn place(core: &Core, key: &Key, o: Order, sent: &Change, local: &mut Local) -> Option<Stop> {
+    let repeated = local.same_id.take().is_some();
+    let told = Arc::new(OnceLock::new());
+    let tell = teller(core, key, sent, &told);
+    let answer = order_mark::scope(tell, o.x.trade(o.req.clone())).await;
+    // Ордер мог съесть уровни снимка — следующему нужен новый.
+    exec_book::forget(core, &sent.at, &o.pair.base, &o.pair.cash, o.pair.side());
+    local.after = Some(Utc::now());
+    let e = match answer {
+        Ok(r) => {
+            settle::apply(core, key, sent, &r).await;
+            return None;
+        }
+        Err(e) => e,
+    };
+    let text = format!("Сделка {}: ордер обмена {} на {} — {}", key.deal, o.req.client_id.as_deref().unwrap_or_default(), sent.at.0, e.message);
+    core.inner.deps.log(Level::Warn, LOG, Some(&sent.at.0), text, None).await;
+    let stop = match refusal(core, sent, &e) {
+        // Не отправлялся: правила могли смениться после записи — новый ордер их уже учтёт.
+        stop if e.unsent => stop.filter(|_| e.code != ErrorCode::OrderRejected).or_else(|| Some(later(core, sent, e.message.clone()))),
+        // Номер назван или ID прежний: отказ не доказывает, что ордера нет.
+        stop => stop.filter(|_| told.get().is_none() && !repeated),
+    };
+    let Some(Stop::Wait(step, on, pause)) = stop else {
+        if let Some(id) = e.pending.as_ref().and_then(|p| p.venue_ref.as_deref()) {
+            named(core, key, sent, id).await;
+        }
+        return None;
+    };
+    if e.code == ErrorCode::PriceOutOfRange {
+        local.refused_at = Some(o.best);
+    }
+    // Ордера нет: деньги получаемой валюты больше не ждём.
+    set(core, key, sent, Swap::clone(&step)).await;
+    Some(Stop::Wait(step, on, pause))
+}
+
+/// Номер ордера биржи — в запись. Уже есть или шаг другой — ничего. Ошибок нет.
+pub(super) async fn named(core: &Core, key: &Key, sent: &Change, id: &str) {
+    let new = |c: &Change| same(c, sent) && matches!(&c.step, Swap::Sent { order_id: None, .. });
+    if read(core, key).is_some_and(|c| new(&c)) {
+        edit(core, key, sent, |_, c| {
+            if let Swap::Sent { order_id, .. } = &mut c.step {
+                order_id.get_or_insert_with(|| id.to_string());
+            }
+        })
+        .await;
+    }
+}
+
+/// Чего ждать после отказа биржи этим кодом. None — код не отказ ордера: исход неизвестен. Ошибок нет.
+fn refusal(core: &Core, c: &Change, e: &GatewayError) -> Option<Stop> {
+    let step = |wait: WaitFor| Swap::Refused { why: e.message.clone(), wait };
+    match e.code {
+        ErrorCode::InsufficientBalance => Some(wait(step(WaitFor::Money), money(c), None)),
+        ErrorCode::PriceOutOfRange => Some(frame(core, c, step(WaitFor::Frame))),
+        ErrorCode::OrderRejected => Some(wait(step(WaitFor::Rules), Event::Pairs, None)),
+        ErrorCode::RateLimited => {
+            let at = At { venue: Some(&c.at.0), coin: None };
+            let pause = core.inner.deps.settings.integer("venue.rate_limit_pause_ms", at).map(Duration::from_millis).ok();
+            Some(Stop::Wait(Box::new(step(WaitFor::Limit)), vec![Event::Secrets], pause.or_else(|| poll(core, &c.at))))
+        }
+        ErrorCode::InvalidCredentials | ErrorCode::InsufficientPermissions | ErrorCode::IpNotAllowed | ErrorCode::SecretsLocked => {
+            Some(Stop::Wait(Box::new(step(WaitFor::Secrets)), vec![Event::Secrets], None))
+        }
+        _ => None,
+    }
+}
+
+/// Найденный ордер биржа отклонила — он точно не исполнился: шаг снова свободен. Ошибок нет.
+pub(super) async fn rejected(core: &Core, key: &Key, sent: &Change, e: &GatewayError) {
+    let step = match refusal(core, sent, e) {
+        Some(Stop::Wait(step, ..)) => *step,
+        Some(Stop::Finish) | None => Swap::Ready { why: Some(e.message.clone()) },
+    };
+    set(core, key, sent, step).await;
+}

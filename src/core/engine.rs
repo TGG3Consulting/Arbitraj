@@ -191,6 +191,8 @@ impl Core {
         super::deposit_min_ask::forget();
         // Решение 695: сверка после отказа вывода при закрытых ключах не прошла — ещё раз (withdraw_recovery.rs).
         super::withdraw_recovery::resume(self);
+        // Решение 770: обмен валют, которому биржа отказала из-за ключа, пробует снова.
+        self.inner.swaps.secrets();
         self.request_rebuild();
     }
 }

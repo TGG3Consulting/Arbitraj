@@ -287,6 +287,30 @@ fn kraken_believes_a_refusal_only_when_every_line_is_one() {
     assert_eq!(ask(&["EAPI:Rate limit exceeded"], true), ErrorCode::RateLimited);
 }
 
+/// HTTP 403: без кода биржи в теле — защита сайта, ведём как лимит; с кодом — отказ ключу. У обычного ордера коды прежние.
+#[test]
+fn bare_403_is_not_about_the_key() {
+    let usual = TradeRequest { client_id: None, ..swap() };
+    for (v, e) in [
+        ("binance", binance::errors::from_http(403, "<html>", None, "пауза")),
+        ("mexc", mexc::errors::from_http(403, "<html>", None)),
+        ("okx", okx::errors::from_http(403, "{}")),
+        ("kucoin", kucoin::errors::from_http(403, "")),
+        ("bingx", bingx::errors::from_http(403, "<html>")),
+    ] {
+        assert_eq!(told(v, e.clone(), &usual), ErrorCode::InsufficientPermissions, "{v}");
+        assert_eq!(told(v, e, &swap()), ErrorCode::RateLimited, "{v}");
+    }
+    let named = [
+        ("phemex", phemex::errors::from_code(403, "10500", "HTTP 403: no access", phemex::errors::Op::Trade, "{}")),
+        ("bitget", bitget::errors::from_code(403, "40014", "Incorrect permissions", bitget::errors::Op::Trade, "{}")),
+        ("binance", binance::errors::from_code(-2015, "Invalid API-key, IP, or permissions for action.", binance::errors::Op::Trade, r#"{"code":-2015}"#)),
+    ];
+    for (v, e) in named {
+        assert_eq!(told(v, e, &swap()), ErrorCode::InsufficientPermissions, "{v}");
+    }
+}
+
 /// Обычный ордер: единый код тех же ответов прежний.
 #[test]
 fn usual_order_keeps_its_codes() {

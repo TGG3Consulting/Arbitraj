@@ -132,6 +132,21 @@ fn break_after_id_places_one_order() {
     });
 }
 
+/// Повтор с прежним ID биржа отклонила: отказ не доказывает, что ордера нет, — его ищут, нового не ставят.
+#[test]
+fn refusal_of_the_repeated_id_is_not_believed() {
+    big(async {
+        let (core, bank) = stopped("770-break-repeat", sent(Utc::now(), Some("счёт-1"), None)).await;
+        bank.st().proof = Some(OrderProof { same_id: true, ..proof() });
+        bank.act(&[Act::No { code: arb::gateway::errors::ErrorCode::OrderRejected, unsent: false }]);
+        restart(&core).await;
+        until("человек", &core, || bank.sent().len() == 1 && asked_person(&core)).await;
+        core.inner.swaps.pairs();
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        assert_eq!(bank.sent().len(), 1);
+    });
+}
+
 /// Срок — от более позднего: ордер записан час назад, а процесс запущен сейчас. До конца окна нового ордера нет. Записанное окно больше нынешнего — действует оно.
 #[test]
 fn proof_starts_from_latest() {
@@ -199,6 +214,62 @@ fn unproven_break_is_human() {
             over(&core).await;
             assert_eq!(bank.sent().len(), 1, "{what}: ордер нашёлся сам");
         }
+    });
+}
+
+/// База не принимает записи сделки a1, в которых есть `body`; None — снова принимает.
+async fn base_refuses(core: &Core, body: Option<&str>) {
+    let mut sql = "DROP TRIGGER IF EXISTS stop_770;".to_string();
+    if let Some(body) = body {
+        sql += &format!(
+            "CREATE TRIGGER stop_770 BEFORE INSERT ON core_state WHEN NEW.id = 'a1' AND NEW.body LIKE '%{body}%' BEGIN SELECT RAISE(ABORT, 'диск не пишет'); END;"
+        );
+    }
+    core.inner.deps.db.ledger().write(move |c| c.execute_batch(&sql)).await.unwrap();
+}
+
+/// ID ордера в базу не записался — ордера нет. Записалась — обмен идёт.
+#[test]
+fn unsaved_id_is_not_sent() {
+    big(async {
+        let (core, bank) = stand("770-break-base").await;
+        bank.put("USDC", "100");
+        keep(&core, &[sold("a1", change("USDC", "USDT", "100", "bingx", ready()))]).await;
+        base_refuses(&core, Some("\"is\":\"sent\"")).await;
+        cash_swap::start(&core, "a1", &mexc());
+        until("причина", &core, || matches!(step(&core, "a1"), Swap::Ready { why: Some(w) } if w.contains("не записан в базу"))).await;
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        assert!(bank.sent().is_empty(), "без записи ордер потерялся бы после обрыва");
+        base_refuses(&core, None).await;
+        over(&core).await;
+        assert_eq!(bank.sent(), [d("100")]);
+    });
+}
+
+/// Ордер исполнился на 40 из 100, а итог база не приняла: в памяти он верный, следующий ордер без записи ID не уходит. После перезапуска ордер найден по
+/// записанному ID, его 40 засчитаны один раз, и обмен дошёл до конца.
+#[test]
+fn unsaved_result_is_found_after_restart() {
+    big(async {
+        let (core, bank) = stand("770-break-result").await;
+        bank.put("USDC", "100");
+        bank.st().proof = Some(proof());
+        bank.act(&[Act::Part("40")]);
+        keep(&core, &[sold("a1", change("USDC", "USDT", "100", "bingx", ready()))]).await;
+        base_refuses(&core, Some("\"given\":\"40")).await;
+        cash_swap::start(&core, "a1", &mexc());
+        until("итог", &core, || back(&core, "a1").swap().is_some_and(|c| c.given == d("40") && c.got == d("39.996"))).await;
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        assert_eq!(bank.sent().len(), 1, "второй ордер — только с записанным ID");
+        // Процесс умер: его задача больше ничего не меняет, в базе — ордер без итога.
+        core.inner.deals.lock().unwrap().clear();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        base_refuses(&core, None).await;
+        let next = Core::start(core.inner.deps.clone()).await;
+        *next.inner.kinds.write().unwrap() = core.inner.kinds.read().unwrap().clone();
+        pairs(&next, "mexc", vec![rules("0.1", "5")]);
+        until("обмен", &next, || back(&next, "a1").swap().is_none()).await;
+        assert_eq!((bank.sent(), back(&next, "a1").amount()), (vec![d("100"), d("60")], d("99.99")));
     });
 }
 

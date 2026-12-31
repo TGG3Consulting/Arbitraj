@@ -143,7 +143,7 @@ pub async fn unmark(core: &Core, relay: &str) {
 pub(super) async fn persist(core: &Core, id: &str) {
     match super::ledger::write(core, id).await {
         Ok(Some(rec)) => {
-            if let Ok(v) = serde_json::to_value(&rec) {
+            if let Ok(v) = serde_json::to_value(super::cash_return_state::shown(&rec)) {
                 core.inner.live.send(super::view::CoreEvent::Deal(v));
             }
         }

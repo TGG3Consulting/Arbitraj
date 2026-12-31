@@ -7,7 +7,7 @@
 //!   (find_order), полученные, пока биржа ещё помнит такие ID. Тогда обмен идёт заново. Хоть одного нет — человек, а поиск продолжается.
 //!
 //! Сбой чтения, лимит и неясный ответ — не «нет»: счёт ответов начинается сначала. Ключ сменён — на другом счёте ничего не спрашиваем.
-//! Кто вызывает: run.rs. От чего зависит: gateway/contract.rs (find_order, resolve_trade, order_proof, swap_account), outcome_resolve.rs (definitive), settle.rs, send.rs.
+//! Кто вызывает: run.rs. От чего зависит: gateway/contract.rs (find_order, resolve_trade, order_proof, swap_account), outcome_resolve.rs (definitive), send.rs.
 //! Настройки: risk.outcome_poll_s, risk.outcome_max_s, venue.order_poll_ms (по бирже).
 
 use std::time::{Duration, Instant};
@@ -25,7 +25,7 @@ use crate::storage::journal::Level;
 
 use super::run::{Key, LOG, Local, call, client, edit, read, rest, same};
 use super::wake::Event;
-use super::{send, settle};
+use super::send;
 
 /// Что бот делает, пока человек не решил.
 const SEARCH: &str = "бот ищет ордер дальше, нового не ставит";
@@ -115,17 +115,21 @@ pub(super) async fn follow(core: &Core, key: &Key, sent: &Change, past: bool, lo
                 (Ok(OrderFound::Absent), None) => {}
             }
         }
+        // Отметка — до вопроса: событие, пришедшее за время ответа, разбудит.
+        let ticket = send::ticket(core, &c);
         let by = order_id.as_ref().map_or_else(|| (**pending).clone(), |id| pending.with_ref(id));
         match x.resolve_trade((**req).clone(), &by).await {
             Ok(Some(r)) => {
-                settle::apply(core, key, &c, &r).await;
-                local.after = Some(Utc::now());
+                if let Some(stop) = send::settled(core, key, &c, &r, local).await {
+                    send::rest(core, key, &ticket, stop).await;
+                }
                 return true;
             }
             Ok(None) => hunt.missed += 1,
             Err(e) if crate::core::outcome_resolve::definitive(&e) => {
-                send::rejected(core, key, &c, &e).await;
+                let stop = send::rejected(core, key, &c, &e, local).await;
                 local.after = Some(Utc::now());
+                send::rest(core, key, &ticket, stop).await;
                 return true;
             }
             Err(e) if e.code == ErrorCode::NotApplicable => {
@@ -237,6 +241,7 @@ async fn again(core: &Core, key: &Key, c: &Change) {
         x.step = Swap::Ready { why: None };
     })
     .await;
+    send::idle(core, c);
     let text = format!("Сделка {}: ордера обмена {} на {} не было — биржа ответила «нет» дважды после срока запроса", key.deal, client(&c.step).unwrap_or_default(), c.at.0);
     core.inner.deps.log(Level::Info, LOG, Some(&c.at.0), text, None).await;
 }

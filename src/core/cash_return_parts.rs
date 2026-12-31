@@ -152,10 +152,56 @@ pub fn sold_at(d: &Deal, at: &VenueId) -> Decimal {
         .sum()
 }
 
+/// Выручка сделки на одной площадке в одной валюте, за вычетом комиссий, взятых ею (решение 770).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Money {
+    pub at: VenueId,
+    pub cur: String,
+    pub amount: Decimal,
+}
+
+/// Решение 770: где и в какой валюте лежит выручка сделки — по её снимку валют: учёт выручки (Deal.cash_parts — с ней и та, что перешла от прежней сделки кнопкой «Вернуть
+/// боту») и продажи до появления снимка, которых в учёте нет. Комиссия вычитается из той валюты, которой взята. Порядок: площадка закрытия первой, на площадке —
+/// основная валюта первой. None — снимка нет (валюта одна) или площадки в нём нет: сумма считается как раньше. Ошибок нет.
+pub fn money(d: &Deal) -> Option<Vec<Money>> {
+    use crate::core::types::Cash;
+    let cash = d.cash.as_ref()?;
+    let mut sold: Vec<Money> = vec![];
+    let mut add = |at: &VenueId, cur: &str, amount: Decimal| match sold.iter_mut().find(|m| m.at == *at && m.cur == cur) {
+        Some(m) => m.amount += amount,
+        None => sold.push(Money { at: at.clone(), cur: cur.to_string(), amount }),
+    };
+    for r in &d.sells {
+        add(&r.request.venue, cash.name(&r.request.venue, &r.request.cash).ok()?, r.filled_qty * r.avg_price);
+    }
+    // Ввод «Продано вручную» — в основной валюте площадки.
+    for h in d.human_sales.iter().filter(|h| h.amount > Decimal::ZERO) {
+        add(&h.venue, cash.name(&h.venue, &Cash::Base).ok()?, h.amount);
+    }
+    for p in &d.cash_parts {
+        match sold.iter_mut().find(|m| m.at == p.venue && m.cur == p.quote) {
+            // В учёте больше — перешло от прежней сделки; меньше — часть продаж была до снимка.
+            Some(m) => m.amount = m.amount.max(p.raw),
+            None => sold.push(Money { at: p.venue.clone(), cur: p.quote.clone(), amount: p.raw }),
+        }
+    }
+    for m in &mut sold {
+        m.amount -= d.sells.iter().filter(|r| r.request.venue == m.at).map(|r| r.fee_in(&m.cur)).sum::<Decimal>();
+    }
+    sold.retain(|m| m.amount > Decimal::ZERO);
+    let main = |m: &Money| cash.name(&m.at, &Cash::Base).is_ok_and(|c| c == m.cur);
+    sold.sort_by_key(|m| (m.at != d.at, !main(m)));
+    Some(sold)
+}
+
 /// Сумма части: выручка продаж на площадке минус их комиссия в котируемой монете этой площадки (решение 118: уходит
 /// то, что пришло). Принимает: сделку, площадку, тикер котируемой (None — не задан: без вычета). Может быть ≤ 0.
 /// Ошибок нет.
+/// Решение 770: у сделки со снимком валют — только деньги в валюте `quote`: разные валюты одной суммой не бывают.
 pub fn amount_at(d: &Deal, at: &VenueId, quote: Option<&str>) -> Decimal {
+    if let (Some(all), Some(q)) = (money(d), quote) {
+        return all.into_iter().filter(|m| m.at == *at && m.cur == q).map(|m| m.amount).sum();
+    }
     let fee: Decimal = match quote {
         Some(q) => d
             .sells

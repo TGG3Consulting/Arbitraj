@@ -12,6 +12,7 @@
 //! Решение 227: продажи на нескольких площадках (живой случай JCT: часть на Bitget, остаток на DEX) — возврат по
 //! частям: с каждой площадки выручки ровно её выручка минус комиссия, каждая часть — своим перегоном (Job), состояние —
 //! по частям (cash_return_parts.rs; части считает cash_return_split.rs). Одна площадка продаж — как раньше.
+//! Решение 770: у сделки со снимком валют часть — площадка и валюта (cash_return_split.rs by_currency); одной суммой разные валюты не едут.
 //! Решение 394 (t179): у сделки группы докупки части — через coin_group::hold_parts (общий возврат группы).
 //! Кто вызывает: core/ledger.rs (finish); start_parts — ещё coin_group.rs.
 //! От чего зависит: cash_return_job.rs (запуск перегона), cash_return_state.rs, cash_return_parts.rs,
@@ -28,6 +29,7 @@ use crate::settings::read::At;
 use crate::storage::journal::Level;
 
 use super::cash_return_parts::Spot;
+use super::cash_return_split::Share;
 use super::cash_return_state::{self as st, UsdtReturn};
 use super::deal::Deal;
 use super::engine::Core;
@@ -59,10 +61,14 @@ pub async fn prepare(core: &Core, deal: &mut Deal) -> Vec<Job> {
     {
         return vec![];
     }
-    let parts = if super::cash_return_parts::multi(deal) {
-        super::cash_return_split::parts(core, deal).await
+    // Решение 770: снимок валют у сделки есть — части по площадке и валюте. Старая запись «Продано вручную» (usdt_return_skip) — по-прежнему.
+    let money = super::cash_return_parts::money(deal).filter(|_| deal.usdt_return_skip.is_none());
+    let parts: Vec<Share> = if let Some(all) = money {
+        super::cash_return_split::by_currency(core, deal, all).await
+    } else if super::cash_return_parts::multi(deal) {
+        super::cash_return_split::parts(core, deal).await.into_iter().map(Share::from).collect()
     } else {
-        single(core, deal).await.into_iter().collect()
+        single(core, deal).await.into_iter().map(Share::from).collect()
     };
     if parts.is_empty() {
         return vec![];
@@ -74,14 +80,31 @@ pub async fn prepare(core: &Core, deal: &mut Deal) -> Vec<Job> {
     let parts = if deal.group.is_some() {
         // Ревью 4, Н7: пометка «была частью группы» — из записи учёта (копия задачи её может не нести).
         super::coin_group_left::sync(core, deal);
-        super::coin_group::hold_parts(deal, parts)
+        hold(deal, parts)
     } else {
         parts
     };
     if parts.is_empty() {
         return vec![];
     }
-    Box::pin(start_parts(core, deal, parts, &[])).await
+    Box::pin(start_shares(core, deal, parts, &[])).await
+}
+
+/// Части сделки группы докупки — ждать общего возврата или ехать сейчас (coin_group.rs hold_parts). Решение 770: ждущая сумма не в основной валюте площадки подписывается —
+/// иначе резерв держал бы не те деньги. Ошибок нет.
+fn hold(deal: &mut Deal, parts: Vec<Share>) -> Vec<Share> {
+    let plain = parts.iter().map(|x| (x.from.at.clone(), x.amount)).collect();
+    if !super::coin_group::hold_parts(deal, plain).is_empty() {
+        return parts;
+    }
+    let other = parts.into_iter().next().and_then(|x| {
+        let main = deal.cash.as_ref()?.name(&x.from.at, &crate::core::types::Cash::Base).ok()?.to_string();
+        x.cur.filter(|c| *c != main)
+    });
+    if let (Some(cur), Some(g)) = (other, deal.group.as_mut()) {
+        g.cur = Some(cur);
+    }
+    vec![]
 }
 
 /// Что делает: перегоны частей сделки (тело prepare после решения о частях; решение 394 — и общий возврат группы,
@@ -94,10 +117,18 @@ pub(super) async fn start_parts(
     parts: Vec<(VenueId, Decimal)>,
     with: &[String],
 ) -> Vec<Job> {
+    start_shares(core, deal, parts.into_iter().map(Share::from).collect(), with).await
+}
+
+/// То же для частей с местом и валютой (решение 770): названная валюта — из снимка сделки, её не переспрашивают. Ошибок нет.
+async fn start_shares(core: &Core, deal: &mut Deal, parts: Vec<Share>, with: &[String]) -> Vec<Job> {
     let to = deal.direction.buy_on.clone();
     let mut signed = Vec::with_capacity(parts.len());
-    for (from, amount) in parts {
-        let cur = super::cash_return_drift::sign(core, deal, &from, &to, with).await;
+    for Share { from, amount, cur } in parts {
+        let cur = match cur {
+            Some(cur) => Ok(Some(cur)),
+            None => super::cash_return_drift::sign(core, deal, &from.at, &to, with).await,
+        };
         signed.push((from, amount, cur));
     }
     let parts = signed;
@@ -124,10 +155,10 @@ pub(super) async fn start_parts(
                 continue;
             }
         };
-        let unit = cur.clone().unwrap_or_else(|| super::quote_unit::of(core, &from));
+        let unit = cur.clone().unwrap_or_else(|| super::quote_unit::of(core, &from.at));
         // Валюта части не важна: её сумма уже включает ввод человека (cash_return_parts.rs amount_at), и сомнение о нём ведёт к человеку, а не к отправке.
-        let doubt = || super::manual_own::human_sale::block(deal, &from, amount, &unit);
-        if let Some(why) = return_block(core, deal, &from, &to).or_else(doubt) {
+        let doubt = || super::manual_own::human_sale::block(deal, &from.at, amount, &unit);
+        if let Some(why) = return_block(core, deal, &from.at, &to).or_else(doubt) {
             not_returned_in(core, deal, (amount, cur), &from, st::Why::unsent(&why)).await;
             continue;
         }
@@ -139,20 +170,19 @@ pub(super) async fn start_parts(
         let text = format!(
             "Сделка {}: возврат {unit} {amount}: {} → {} начат{of}",
             deal.id,
-            from.0,
+            from.at.0,
             to.0
         );
         deal.note(text.clone());
         core.inner
             .deps
-            .log(Level::Info, "core.usdt_return", Some(&from.0), text, None)
+            .log(Level::Info, "core.usdt_return", Some(&from.at.0), text, None)
             .await;
-        let spot = Spot::from(&from);
-        super::cash_return_parts::put(deal, UsdtReturn::start(amount, &spot, to.clone(), cur));
+        super::cash_return_parts::put(deal, UsdtReturn::start(amount, &from, to.clone(), cur));
         jobs.push(Job {
             deal: deal.id.clone(),
             amount,
-            from: spot,
+            from,
             to: to.clone(),
             acc: acc.clone(),
             pieces: vec![],
@@ -252,7 +282,7 @@ pub(super) async fn not_returned(
     core: &Core,
     deal: &mut Deal,
     amount: Decimal,
-    from: &VenueId,
+    from: impl Into<Spot>,
     why: st::Why<'_>,
 ) {
     not_returned_in(core, deal, (amount, None), from, why).await;
@@ -263,18 +293,20 @@ pub(super) async fn not_returned_in(
     core: &Core,
     deal: &mut Deal,
     (amount, cur): (Decimal, Option<String>),
-    from: &VenueId,
+    from: impl Into<Spot>,
     why: st::Why<'_>,
 ) {
-    let u = cur.clone().unwrap_or_else(|| super::proceeds_ledger::unit_in(core, deal, from));
-    let (text, maybe) = st::settle(deal, from, why);
+    let from = from.into();
+    let at = &from.at;
+    let u = cur.clone().unwrap_or_else(|| super::proceeds_ledger::unit_in(core, deal, &from));
+    let (text, maybe) = st::settle(deal, &from, why);
     let why = st::Why { text: &text, maybe };
-    deal.note(st::not_returned_text(&deal.id, amount, from, why, &u));
-    super::cash_return_parts::put(deal, why.state(amount, from));
+    deal.note(st::not_returned_text(&deal.id, amount, at, why, &u));
+    super::cash_return_parts::put(deal, why.state(amount, &from));
     // Сделка в учёт ещё не записана: валюту извещению называет вызывающий.
-    let unit = if cur.is_some() { u } else { st::unit(core, &deal.id, from) };
-    super::cash_return_parts::sign(deal, from, cur);
-    st::alarm_in(core, &deal.id, amount, from, why, &unit).await;
+    let unit = if cur.is_some() { u } else { st::unit(core, &deal.id, &from) };
+    super::cash_return_parts::sign(deal, &from, cur);
+    st::alarm_in(core, &deal.id, amount, at, why, &unit).await;
 }
 
 /// Комиссия продаж сделки в котируемой монете (её нет в выручке). Принимает: сделку, тикер котируемой. Ошибок нет.
@@ -296,7 +328,14 @@ pub fn bot_part(deal: &Deal, quote: Option<&str>) -> Decimal {
 
 /// Решение 227: сумма части с площадки `v` — выручка бота там минус комиссия в котируемой монете площадки
 /// (venue.quote_asset) плюс ввод человека (решение 587). Принимает: ядро, сделку, площадку. Ошибок нет.
+/// Решение 770: у сделки со снимком валют — в её единственной валюте там; валют несколько — в основной.
 pub fn amount_of(core: &Core, deal: &Deal, v: &VenueId) -> Decimal {
+    if let Some(all) = super::cash_return_parts::money(deal) {
+        let here: Vec<_> = all.into_iter().filter(|m| m.at == *v).collect();
+        if let [one] = here.as_slice() {
+            return one.amount;
+        }
+    }
     let q = crate::settings::venue_quotes::base(&core.inner.deps.settings, at(v));
     super::cash_return_parts::amount_at(deal, v, q.ok().as_deref())
 }
@@ -304,15 +343,20 @@ pub fn amount_of(core: &Core, deal: &Deal, v: &VenueId) -> Decimal {
 /// Ревью 08.11: сумма отправки части не больше своей выручки (бота и человека) на площадке части, если она там есть. Старые
 /// сделки (до решения 227) хранят всю выручку одной суммой на площадке закрытия — без потолка «Перегнать» и повтор
 /// отправили бы и выручку другой части, и чужие USDT. Продаж бота на площадке нет — сумма как есть. Принимает: ядро,
-/// сделку, площадку части, сумму. Возвращает: сумму с потолком. Ошибок нет.
-pub fn own_cap(core: &Core, deal: &Deal, v: &VenueId, amount: Decimal) -> Decimal {
+/// сделку, место части, сумму. Возвращает: сумму с потолком. Решение 770: потолок — выручка в валюте этой части. Ошибок нет.
+pub fn own_cap(core: &Core, deal: &Deal, spot: impl Into<Spot>, amount: Decimal) -> Decimal {
+    let spot = spot.into();
     // Решение 394: у сделки с общим возвратом группы — и выручка отложенных сделок группы.
     let shared = deal
         .group
         .as_ref()
         .and_then(|g| g.sum.as_ref())
         .map_or(Decimal::ZERO, |s| s.usdt);
-    let own = amount_of(core, deal, v) + shared;
+    let cur = super::cash_return_parts::part(deal, &spot).and_then(|p| p.cur());
+    let own = match (super::cash_return_parts::money(deal), cur) {
+        (Some(all), Some(cur)) => all.into_iter().filter(|m| m.at == spot.at && m.cur == cur).map(|m| m.amount).sum::<Decimal>(),
+        _ => amount_of(core, deal, &spot.at),
+    } + shared;
     if own > Decimal::ZERO {
         amount.min(own)
     } else {

@@ -6,7 +6,7 @@
 //! Кто вызывает: ledger_load.rs (resume); start — закрытие и возврат (П6.2, часть 3, П6.4). От чего зависит: cash_return_state (Change), ledger.rs (save_now), wake.rs.
 //! Настройки: risk.outcome_poll_s, venue.order_poll_ms — пауза опроса биржи.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
 
@@ -38,8 +38,14 @@ pub(super) struct Key {
 pub(super) struct Local {
     /// Когда биржа ответила о прошлом ордере: следующему нужен стакан новее — в прежнем лежат уровни, которые он съел.
     pub after: Option<DateTime<Utc>>,
-    /// Лучшая цена, при которой биржа отказала из-за цены: ждём другую.
-    pub refused_at: Option<OwnPx>,
+    /// Лучшая цена, при которой ордер ставить незачем: ждём другую. Со сроком — не дольше него.
+    pub refused_at: Option<(OwnPx, Option<Instant>)>,
+    /// Лучшая цена стакана, по которому посчитан последний ордер.
+    pub best: Option<OwnPx>,
+    /// Лучшая цена, при которой последний ордер исполнил ноль; исполнение её снимает.
+    pub zero_at: Option<OwnPx>,
+    /// О нулях подряд человеку уже сказано.
+    pub told: bool,
     /// Прежний ID для новой попытки: биржа повтор отклонит сама (OrderProof.same_id).
     pub same_id: Option<String>,
 }

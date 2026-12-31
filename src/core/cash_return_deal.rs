@@ -35,7 +35,8 @@ use super::cash_return_state::{self as st, UsdtReturn};
 use super::deal::Deal;
 use super::engine::Core;
 
-pub use super::cash_return_job::{First, Job};
+use super::cash_return_job::First;
+pub use super::cash_return_job::Job;
 
 /// Нужен ли возврат этой закрытой сделке: per_trade или «Продать и перегнать». Ошибок нет: режим не задан — нет.
 pub fn wanted(core: &Core, deal: &Deal) -> bool {

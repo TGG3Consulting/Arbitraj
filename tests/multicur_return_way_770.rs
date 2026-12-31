@@ -131,13 +131,21 @@ fn removed_currency_still_goes_home() {
             }
             arb::core::rebuild::rebuild(&core).await;
             assert!(usdc(&core).contract.is_some(), "адрес USDC после пересборки");
+            if !known {
+                // K этой валюты у BingX больше не меряют: узнать его часть не может.
+                until("K снят", &core, || core.inner.cash_rates.all().get(&v("bingx")).is_none_or(|x| !x.contains_key("USDC"))).await;
+            }
             close(&core, x).await;
             if known {
                 until("вернулись", &core, || back(&state(&core, "a1", None))).await;
                 assert_eq!(tills.sent(), [row("USDC", "40")]);
             } else {
-                until("отказ", &core, || matches!(state(&core, "a1", None), UsdtReturn::NotReturned { .. })).await;
-                let why = why(&state(&core, "a1", None));
+                let told = || of(&core, "a1").timeline.into_iter().map(|(_, t)| t).find(|t| t.starts_with("Возврат "));
+                until("ждёт", &core, || told().is_some()).await;
+                a_while().await;
+                assert!(state(&core, "a1", None).unasked().is_some(), "деньги на месте, вывода не просили");
+                assert_eq!(held(&core, &v("mexc"), None, "USDC").amount, d("40"));
+                let why = told().unwrap();
                 // Сама USDC дома не нужна, а обменять её на MEXC не на чем.
                 assert!(why.contains("MEXC → BingX") && why.contains("USDT — обмен USDC → USDT на MEXC: пары у биржи нет"), "{why}");
                 assert_eq!(tills.sent(), []);
@@ -194,6 +202,37 @@ fn unclear_twin_is_waited_for() {
         st::set(&core, "a1", hand, "").await;
         until("поехал", &core, || back(&state(&core, "b1", None))).await;
         assert_eq!(tills.sent().len(), 3);
+    });
+}
+
+/// Списки валют сняли, бот перезапустили, а исход первого вывода неизвестен: такой же второй ждёт с причиной и едет, как только человек решил о первом.
+#[test]
+fn twin_wakes_without_the_lists() {
+    big(async {
+        let (old, tills) = stand("770-way-unlisted").await;
+        rich(&tills);
+        waiting(&old, "a1", &[(None, "USDC", "50")]).await;
+        let lost = UsdtReturn::NotReturned { result_at_failure: None, amount: d("50"), at: v("mexc"), why: "составлено".into(), maybe_sent: Some(true), cur: Some("USDC".into()), no: None };
+        st::set(&old, "a1", lost, "").await;
+        waiting(&old, "b1", &[(None, "USDC", "50")]).await;
+        for id in ["bingx", "mexc"] {
+            old.inner.deps.settings.set("venue.quote_list", Scope::Venue(id.into()), None, "тест").await.unwrap();
+        }
+        old.inner.deals.lock().unwrap().clear();
+        let core = Core::start(old.inner.deps.clone()).await;
+        *core.inner.networks.write().unwrap() = old.inner.networks.read().unwrap().clone();
+        *core.inner.cash_addr.write().unwrap() = old.inner.cash_addr.read().unwrap().clone();
+        *core.inner.usdt_other.write().unwrap() = old.inner.usdt_other.read().unwrap().clone();
+        *core.inner.kinds.write().unwrap() = old.inner.kinds.read().unwrap().clone();
+        assert!(arb::core::cash_rate::unit(&core, "USDT", false).is_none(), "списков нет");
+        cash_return_retry::resume(&core);
+        until("ждёт", &core, || why(&state(&core, "b1", None)).contains("не отличит")).await;
+        a_while().await;
+        assert_eq!(tills.sent(), []);
+        let hand = UsdtReturn::Manual { amount: d("50"), at: v("mexc"), to: v("bingx"), by: "тест".into(), credited: None, cur: None, no: None };
+        st::set(&core, "a1", hand, "").await;
+        until("поехал", &core, || back(&state(&core, "b1", None))).await;
+        assert_eq!(tills.sent(), [row("USDC", "50")]);
     });
 }
 

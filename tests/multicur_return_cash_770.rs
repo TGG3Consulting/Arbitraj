@@ -118,8 +118,8 @@ fn fee_is_taken_from_the_currency_of_the_sale() {
         let core = stand("770-cash-fee").await;
         let mut x = bought("a1", "bingx", "mexc");
         sale(&core, &mut x, ("mexc", "USDC", "100", &[("USDC", "0.1")])).await;
-        // Основная валюта биржи — USDT, а выручка одна, в USDC: сумма «Перегнать» и потолок — она, хотя часть ещё не подписана.
-        assert_eq!((amount_of(&core, &x, &v("mexc")), own_cap(&core, &x, &v("mexc"), d("500"))), (d("99.9"), d("99.9")));
+        // Основная валюта биржи — USDT, а выручка одна, в USDC: сумма площадки — она, хотя часть ещё не подписана.
+        assert_eq!(amount_of(&core, &x, &v("mexc")), d("99.9"));
         over(&core, x).await;
         stopped(&core, "a1").await;
         assert_eq!(rows(&core, "a1"), [row("mexc", None, "USDC", "99.9")]);
@@ -147,9 +147,9 @@ fn two_currencies_are_two_parts() {
         // Сумма площадки — в одной валюте: названной, а без имени — в основной; обе вместе не складываются.
         let at = |cur: &str| amount_at(&x, &v("mexc"), Some(cur));
         assert_eq!((at("USDC"), at("USDT"), amount_of(&core, &x, &v("mexc"))), (d("39.96"), d("59.94"), d("59.94")));
-        // Потолок повтора и «Перегнать» — деньги своей валюты, а не обеих.
+        // Потолка у повтора и «Перегнать» нет: после обмена сумма части больше выручки в её валюте.
         let two = Spot { at: v("mexc"), no: Some(2) };
-        assert_eq!((own_cap(&core, &x, &two, d("500")), own_cap(&core, &x, &v("mexc"), d("500"))), (d("39.96"), d("59.94")));
+        assert_eq!((own_cap(&core, &x, &two, d("500")), own_cap(&core, &x, &v("mexc"), d("500"))), (d("500"), d("500")));
     });
 }
 

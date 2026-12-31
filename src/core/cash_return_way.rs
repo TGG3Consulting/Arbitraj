@@ -130,11 +130,30 @@ async fn search(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (&str, Decim
     Ok((Back::of(&routes[i]), cost))
 }
 
+/// Затраты обмена на площадке покупки: продано не в валюте покупки. Ошибки: цены обмена нет — почему.
+async fn here(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (&str, Decimal)) -> Result<Decimal, String> {
+    let cash = d.cash.as_ref().ok_or("снимка валют у сделки нет")?;
+    let unit = super::cash_rate::unit_of_deal(core, d).ok_or("курсов валют сделки нет")?;
+    let x = if super::daily_venue::is_dex(core, &at.0) {
+        let chain = super::cash_chain::of_deal(core, d)?;
+        let contract = super::registry_chains::cash_of(core, chain.as_ref(), cur)?;
+        super::cash_route::on_wallet(core, at, &crate::core::types::Asset { chain, ticker: cur.to_string(), contract: Some(contract) }, &cash.buy)?
+    } else {
+        super::cash_route::on_pair(core, at, cur, &cash.buy)?
+    };
+    let cost = Box::pin(super::cash_route_cost::swap_cost(core, &d.direction, &unit, &x, amount)).await;
+    cost.map_err(|e| e.to_string())?.ok_or_else(|| format!("затраты обмена {cur} на {} сейчас не посчитать", h::venue(&at.0)))
+}
+
 /// Во что обойдётся вернуть `amount` основной валюты площадки — для оценки ручной продажи. None — снимка валют нет или это валюта сети: считается как раньше. Ошибки: затрат не
 /// посчитать — почему.
-pub(super) async fn estimate(core: &Core, d: &Deal, at: &VenueId, amount: Decimal, wallet: Option<&crate::core::types::DexAccountId>) -> Option<Result<Decimal, String>> {
+pub async fn estimate(core: &Core, d: &Deal, at: &VenueId, amount: Decimal, wallet: Option<&crate::core::types::DexAccountId>) -> Option<Result<Decimal, String>> {
     let cash = d.cash.as_ref()?;
-    let cur = cash.name(at, &crate::core::types::Cash::Base).ok().filter(|c| *c != cash.unit)?;
+    let cur = cash.name(at, &crate::core::types::Cash::Base).ok()?;
+    if at == &d.direction.buy_on {
+        return if home(d, at, cur) { None } else { Some(here(core, d, at, (cur, amount)).await) };
+    }
+    let cur = Some(cur).filter(|c| *c != cash.unit)?;
     let spot = Spot::from(at);
     if of(d, &spot, cur).is_none() && as_is(core, d, at, cur) {
         let cargo = super::cash_return::Cargo { own: super::cex_net::Own::Coin(super::cex_net::of_deal(&core.inner.deps.settings, d)), cur: Some(cur) };

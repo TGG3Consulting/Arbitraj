@@ -207,10 +207,14 @@ fn received_money_leaves_after_the_record() {
         mexc.put("USDC", "100");
         let mut x = sold(&core, "a1", &[("mexc", "USDC", "100")]).await;
         planned(&core, &mut x);
+        x.result_usd = Some(d("10"));
+        let day = || core.inner.risk.lock().unwrap().day.final_usd;
         refuse(&core, "\"state\":\"pending\"").await;
         close(&core, x).await;
+        let closed = day();
         until("обменяно", &core, || state(&core, "a1", "mexc").unasked().is_some()).await;
         a_while().await;
+        assert_eq!(day(), closed, "итог обмена не записан — в итог дня затраты не идут");
         assert_eq!(tills.sent(), [], "итог ещё не записан");
         assert!(state(&core, "a1", "mexc").unasked().is_some(), "вывода не просили");
         let told = of(&core, "a1").timeline.iter().filter(|(_, t)| t.contains("Возврат стоит: база не приняла")).count();
@@ -220,6 +224,10 @@ fn received_money_leaves_after_the_record() {
         assert_eq!((mexc.sent().len(), tills.sent().len(), tills.sent()[0].3), (1, 1, d("99.99")));
         let cash = of(&core, "a1").cash.unwrap();
         assert!(cash.steps.is_empty(), "шаги обмена ушли в часть: {:?}", cash.steps);
+        // K(USDC) стенда — 0,5: обмен отдал 50, получил 99,99; перевод ничего не стоил.
+        until("итог дня", &core, || day() == closed + d("49.99")).await;
+        a_while().await;
+        assert_eq!(day(), closed + d("49.99"), "затраты — один раз");
     });
 }
 
@@ -468,5 +476,44 @@ fn carried_revenue_is_what_lies_on_the_account() {
             assert_eq!((lies(&new), lies(&old)), (d(new_sum), d(old_sum)), "{share}");
         }
         assert!(!arb::core::proceeds_ledger::has_unpriced(&old));
+    });
+}
+
+/// Оценка ручной продажи: выручка в USDC, валюта сети — USDT. Едет как есть — комиссия вывода по K; домой её не берут — цена обмена и вывода USDT; не проедет ничего — причина,
+/// а не ноль. Продано на самой бирже покупки — цена обмена на месте. Основная валюта — валюта сети: оценка прежняя.
+#[test]
+fn estimate_of_a_manual_sale_knows_the_route() {
+    use arb::core::cash_return_way::estimate;
+    big(async {
+        let (core, _, _, _) = both("770-rs-estimate").await;
+        for id in ["mexc", "bingx"] {
+            set(&core, "venue.networks_stale_s", Scope::Venue(id.into()), json!(3600)).await;
+        }
+        let fee = |cur: &str| {
+            let all = core.inner.networks.read().unwrap();
+            all[&v("mexc")].iter().find(|i| i.asset.ticker == cur && i.network == "ETH").unwrap().withdraw_fee.unwrap()
+        };
+        for i in core.inner.networks.write().unwrap().values_mut().flat_map(|rows| std::sync::Arc::make_mut(rows).iter_mut()) {
+            (i.updated_at, i.deposit_min) = (chrono::Utc::now(), Some(d("1")));
+        }
+        let mut x = sold(&core, "a1", &[("mexc", "USDC", "100")]).await;
+        // У USDC здесь K = 1: видна цена самого обмена.
+        x.cash.as_mut().unwrap().k.iter_mut().for_each(|k| k.k = Decimal::ONE);
+        for at in ["mexc", "bingx"] {
+            assert!(estimate(&core, &x, &v(at), d("100"), None).await.is_none(), "{at}: основная валюта — валюта сети");
+        }
+        x.cash.as_mut().unwrap().main.iter_mut().for_each(|(_, m)| *m = "USDC".into());
+        let mexc = async || estimate(&core, &x, &v("mexc"), d("100"), None).await.unwrap();
+        assert_eq!(mexc().await.unwrap(), fee("USDC"), "как есть");
+        network(&core, "bingx", "USDC", false, false);
+        let e = mexc().await.unwrap_err();
+        assert!(e.contains("стакана"), "{e}");
+        book(&core, "mexc");
+        // 100 USDC по 0,9999 — потеря 0,01.
+        assert_eq!(mexc().await.unwrap(), fee("USDT") + d("0.01"), "обмен и вывод");
+        let bingx = async || estimate(&core, &x, &v("bingx"), d("100"), None).await.unwrap();
+        assert!(bingx().await.unwrap_err().contains("стакана"));
+        book(&core, "bingx");
+        assert_eq!(bingx().await.unwrap(), d("0.01"), "обмен на месте");
     });
 }

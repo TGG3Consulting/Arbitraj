@@ -102,6 +102,43 @@ pub(super) async fn cost(
     Ok(cost)
 }
 
+/// Решение 770: сумма, которую биржа не выведет, потому что она мала: меньше минимума вывода, не покрывает комиссию или придёт меньше минимума депозита. Нет —
+/// проходит, вывод не с биржи или правил сети в справочнике нет: тогда отказ cost — не из-за суммы. Только память. Ошибок нет.
+pub(super) fn too_small(core: &Core, from: &VenueId, to: &VenueId, budget: Decimal, cargo: super::cash_return::Cargo<'_>) -> bool {
+    small(core, from, to, budget, cargo).unwrap_or(false)
+}
+
+/// None — правил не прочитать. Ошибок нет.
+fn small(core: &Core, from: &VenueId, to: &VenueId, budget: Decimal, cargo: super::cash_return::Cargo<'_>) -> Option<bool> {
+    use super::size::Fail;
+    if super::trade_ops::kind(core, from) != Ok(VenueKind::Cex) {
+        return None;
+    }
+    let asset = super::cash_return::route_in(core, from, to, cargo.own, cargo.cur).ok()?;
+    let net = super::transfers::network(core, &asset, from).ok()?;
+    let info = quote_network(core, from, &asset.ticker, &net)?;
+    let arrives = match super::withdraw_amount::for_network(budget, Some(&info)) {
+        Ok(Some(x)) => x.wire,
+        Ok(None) => {
+            let amount = super::costs_withdraw::floor_precision(budget, Some(&info));
+            match super::costs_withdraw::cex_return_fee(&info, amount) {
+                Ok(fee) => amount - fee.amount,
+                Err(e) => return Some(matches!(e, Fail::TooSmall(_))),
+            }
+        }
+        Err(e) => return Some(matches!(e, Fail::TooSmall(_))),
+    };
+    if arrives <= Decimal::ZERO {
+        return Some(true);
+    }
+    if super::trade_ops::kind(core, to) != Ok(VenueKind::Cex) {
+        return None;
+    }
+    let target = super::precheck_deposit::target_on(core, &asset, to).ok()?;
+    let min = quote_network(core, to, &target.on.ticker, &target.net)?.deposit_min?;
+    Some(arrives < min)
+}
+
 fn projected_cex_receipt(info: &CoinNetworkInfo, budget: Decimal) -> Result<Decimal, String> {
     if let Some(amount) =
         super::withdraw_amount::for_network(budget, Some(info)).map_err(|e| e.to_string())?

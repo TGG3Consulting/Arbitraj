@@ -18,7 +18,7 @@ use std::pin::Pin;
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{OwnPx, PriceLevel, Quote, Side, Unit, UnitPx};
+use crate::core::types::{OwnPx, PriceLevel, Quote, Side, UnitPx};
 use crate::gateway::events::SpotPairState;
 
 use super::deal::Deal;
@@ -137,21 +137,18 @@ pub fn cut<'a>(
         if w * k >= border {
             return Cut::Whole;
         }
-        // Решение 770: часть — по курсам этой же котировки.
-        let unit = quote.1.raw.as_ref().and_then(|r| r.unit.clone()).or_else(|| super::cash_rate::unit_of_deal(core, deal));
-        let one = part(core, deal, book, (q, k, border), way, unit.as_ref()).await;
+        let one = part(core, deal, book, (q, k, border), way).await;
         one.unwrap_or(Cut::Kept)
     })
 }
 
-/// Тело cut, когда уровни ниже границы есть. Принимает: (количество, k, граница E × h), курсы котировки. None — отреза нет.
+/// Тело cut, когда уровни ниже границы есть. Принимает: (количество, k, граница E × h). None — отреза нет.
 async fn part(
     core: &Core,
     deal: &Deal,
     book: &Book,
     (q, k, border): (Decimal, Decimal, Decimal),
     way: Way,
-    unit: Option<&Unit>,
 ) -> Option<Cut> {
     let bids = book.snap.unit()?;
     let levels = bids.rows(Side::Sell);
@@ -187,16 +184,13 @@ async fn part(
     let mut one = deal.clone();
     one.qty = s;
     let (id, snap) = (Some(deal.id.as_str()), Some(book.clone()));
-    // Решение 770: стакан — пары сделки; нижняя цена заявки — его же уровень в валюте пары, а не переведённый обратно.
-    let cash = super::deal_cash::sold_at(deal);
-    let floor = book.snap.own()?.deepest(Side::Sell, s)?;
-    let raw = super::trade_ops::sell_quote_unit(core, acc.as_ref(), &deal.at, a, &cash, s, id, snap, unit);
-    let raw = Box::pin(raw).await.map(|(_, (net, q, book))| (net, q.by(unit), book));
+    let raw = super::trade_ops::sell_quote_source(core, acc.as_ref(), &deal.at, a, &crate::core::types::Cash::Base, s, id, snap);
+    let raw = Box::pin(raw).await.map(|x| x.1);
     let raw = Box::pin(super::sell_turn_fresh::settled(core, &one, raw));
     let (net, q, _) = raw.await.ok()?;
     Some(Cut::Part(Box::new(Lot {
         qty: s,
-        price: floor,
+        price: OwnPx::new(price),
         q,
         net,
         rest,

@@ -18,7 +18,7 @@ async fn confirm_without_slack_setting_sends_no_order_and_drops_ticket() {
     let s = &core.inner.deps.settings;
     s.set("notify.dialog_ttl_s", Scope::Global, Some(json!(60)), "тест").await.unwrap();
     let key = "htx:4STOCK:н7";
-    let t = Ticket { key: key.into(), loss_pct: Decimal::ONE, text: ASK.into(), born: Some(Instant::now()), cash: Cash::Base };
+    let t = Ticket { key: key.into(), loss_pct: Decimal::ONE, text: ASK.into(), born: Some(Instant::now()) };
     lock(&TICKETS).insert(key.into(), t);
     let a = ManualAction::SellBandConfirm { key: key.into() };
     let r = command(&core, &a, "тест").await.unwrap();

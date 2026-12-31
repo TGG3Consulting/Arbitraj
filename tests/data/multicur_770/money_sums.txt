@@ -66,10 +66,12 @@ src/core/ride_marginal.rs | marginal | 2 | 0 | котировка: часть к
 src/core/sell.rs | filled_as | 2 | 0 | текст: цена исполнения; порог пыли — в валюте пары продажи
 src/core/sell.rs | market_guarded | 1 | 0 | котировка: продажа здесь, от двери
 src/core/sell.rs | quote_note | 1 | 0 | текст: средняя котировки
-src/core/sell.rs | sell | 1 | 0 | котировка: чаевые
+src/core/sell.rs | sell | 2 | 0 | котировка: опорная цена ордера и чаевые
 src/core/sell.rs | sell_or_stuck_guarded | 1 | 0 | котировка: продажа здесь, от двери
+src/core/sell_fresh.rs | worst_now | 1 | 0 | котировка: отношение цен одной котировки
 src/core/sell_here_ok.rs | try_sell_if | 2 | 0 | котировка: продажа здесь, от двери
 src/core/sell_range_run.rs | branch_lot | 1 | 0 | текст: оценка выручки части
+src/core/sell_range_run.rs | market_order | 1 | 0 | котировка: опорная цена рыночного ордера
 src/core/sell_split.rs | share | 1 | 0 | котировка: доля продажи части, от двери
 src/core/sell_turn_fresh.rs | settled | 1 | 0 | котировка: продажа здесь, от двери
 src/core/size_rules.rs | quote | 1 | 0 | котировка: источник расчёта

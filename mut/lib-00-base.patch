@@ -1,0 +1,11 @@
+--- a/src/core/cash_return_twin.rs
++++ b/src/core/cash_return_twin.rs
+@@ -37,7 +37,7 @@
+     sum: Decimal,
+ }
+ 
+-/// Чья часть.
++/// Чья  часть.
+ pub(super) type Owner = (String, Spot);
+ 
+ /// Место одного вывода: чей он и какой.

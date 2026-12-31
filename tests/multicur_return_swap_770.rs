@@ -370,9 +370,12 @@ fn new_rate_wakes_the_waiting_part() {
         let mut x = sold(&core, "a1", &[("mexc", "USDC", "40")]).await;
         x.cash.as_mut().unwrap().k.retain(|k| k.venue != v("bingx") || k.cur != "USDC");
         close(&core, x).await;
-        until("человеку", &core, || !waits(&core, "a1").is_empty()).await;
+        until("человеку", &core, || waits(&core, "a1").iter().any(|t| t.starts_with("Возврат ждёт вас: "))).await;
         a_while().await;
-        assert_eq!(tills.sent(), []);
+        assert_eq!((waits(&core, "a1").len(), tills.sent()), (1, vec![]));
+        // Биржи стенда на подписку не отвечают, а при неудавшейся подписке любая настройка просит пересборку (rebuild_rule.rs retry_on): она разбудила бы часть вместо K.
+        assert!(core.inner.subs.lock().unwrap().any_failed(), "факт стенда");
+        *core.inner.subs.lock().unwrap() = Default::default();
         set(&core, "venue.quote_k", Scope::Venue("bingx".into()), json!(["USDC 0.5"])).await;
         until("вернулась", &core, || back(&core, "a1", "mexc")).await;
         assert_eq!((tills.sent().len(), tills.sent()[0].1.as_str()), (1, "USDC"));

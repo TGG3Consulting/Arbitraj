@@ -1,0 +1,11 @@
+--- a/src/core/cash_return_unasked.rs
++++ b/src/core/cash_return_unasked.rs
+@@ -126,7 +126,7 @@
+             continue;
+         }
+         // Кадр стакана вернёт только цену: пары, сети, адреса и K он не даст.
+-        let on = if human { &on[..4] } else { &on[..] };
++        let on = if human { &on[..2] } else { &on[..] };
+         swaps.until(&ticket, on, super::cash_swap::poll(core, &spot.at)).await;
+     }
+ }

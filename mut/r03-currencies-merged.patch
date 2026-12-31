@@ -1,0 +1,11 @@
+--- a/src/core/cash_return_parts.rs
++++ b/src/core/cash_return_parts.rs
+@@ -167,7 +167,7 @@
+     use crate::core::types::Cash;
+     let cash = d.cash.as_ref()?;
+     let mut sold: Vec<Money> = vec![];
+-    let mut add = |at: &VenueId, cur: &str, amount: Decimal| match sold.iter_mut().find(|m| m.at == *at && m.cur == cur) {
++    let mut add = |at: &VenueId, cur: &str, amount: Decimal| match sold.iter_mut().find(|m| m.at == *at && !cur.is_empty()) {
+         Some(m) => m.amount += amount,
+         None => sold.push(Money { at: at.clone(), cur: cur.to_string(), amount }),
+     };

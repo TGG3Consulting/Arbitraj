@@ -1,0 +1,11 @@
+--- a/src/core/cash_return_parts.rs
++++ b/src/core/cash_return_parts.rs
+@@ -190,7 +190,7 @@
+     }
+     sold.retain(|m| m.amount > Decimal::ZERO);
+     let main = |m: &Money| cash.name(&m.at, &Cash::Base).is_ok_and(|c| c == m.cur);
+-    sold.sort_by_key(|m| (m.at != d.at, !main(m)));
++    sold.sort_by_key(|m| (m.at != d.at, main(m)));
+     Some(sold)
+ }
+ 

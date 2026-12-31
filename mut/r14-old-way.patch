@@ -1,0 +1,11 @@
+--- a/src/core/cash_return_deal.rs
++++ b/src/core/cash_return_deal.rs
+@@ -62,7 +62,7 @@
+         return vec![];
+     }
+     // Решение 770: снимок валют у сделки есть — части по площадке и валюте. Старая запись «Продано вручную» (usdt_return_skip) — по-прежнему.
+-    let money = super::cash_return_parts::money(deal).filter(|_| deal.usdt_return_skip.is_none());
++    let money = super::cash_return_parts::money(deal).filter(|_| false);
+     let parts: Vec<Share> = if let Some(all) = money {
+         super::cash_return_split::by_currency(core, deal, all).await
+     } else if super::cash_return_parts::multi(deal) {

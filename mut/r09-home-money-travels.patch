@@ -1,0 +1,11 @@
+--- a/src/core/cash_return_split.rs
++++ b/src/core/cash_return_split.rs
+@@ -36,7 +36,7 @@
+ /// номером. Деньги на площадке покупки уже дома. Принимает: ядро, сделку, её выручку (cash_return_parts.rs money). Ошибок нет.
+ pub(super) async fn by_currency(core: &Core, deal: &Deal, all: Vec<parts::Money>) -> Vec<Share> {
+     let mut out: Vec<Share> = vec![];
+-    for m in all.into_iter().filter(|m| m.at != deal.direction.buy_on) {
++    for m in all.into_iter().filter(|m| m.at != deal.direction.buy_on || m.at == deal.direction.buy_on) {
+         let before = out.iter().filter(|x| x.from.at == m.at).count();
+         let no = u32::try_from(before + 1).ok().filter(|n| *n > 1);
+         out.push(Share { from: Spot { at: m.at, no }, amount: m.amount, cur: Some(m.cur) });

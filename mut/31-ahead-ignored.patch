@@ -1,9 +1,0 @@
---- a/src/core/cash_swap/visible.rs
-+++ b/src/core/cash_swap/visible.rs
-@@ -32,5 +32,5 @@
-     let deals = lk(&core.inner.deals);
-     let all = ids.iter().filter_map(|id| deals.get(id)).flat_map(|d| parts::all(d).into_iter().filter_map(|p| Some((d.id.clone(), p.swap()?))));
-     let waits = |x: &Change| x.at == c.at && x.give == c.give && matches!(x.step, Swap::Ready { .. } | Swap::Refused { .. });
--    all.filter(|(_, x)| waits(x)).map(|(id, x)| (id, x.spot())).filter(|who| place(who) > place(me)).collect()
-+    all.filter(|(_, x)| waits(x)).map(|(id, x)| (id, x.spot())).filter(|who| place(who) != place(me)).collect()
- }

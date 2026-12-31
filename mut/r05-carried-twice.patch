@@ -1,0 +1,11 @@
+--- a/src/core/cash_return_parts.rs
++++ b/src/core/cash_return_parts.rs
+@@ -181,7 +181,7 @@
+     for p in &d.cash_parts {
+         match sold.iter_mut().find(|m| m.at == p.venue && m.cur == p.quote) {
+             // В учёте больше — перешло от прежней сделки; меньше — часть продаж была до снимка.
+-            Some(m) => m.amount = m.amount.max(p.raw),
++            Some(m) => m.amount = m.amount + p.raw,
+             None => sold.push(Money { at: p.venue.clone(), cur: p.quote.clone(), amount: p.raw }),
+         }
+     }

@@ -2,9 +2,10 @@ src/core/ask.rs | quote_in | 2 | 0 | в D: сама дверь — здесь ц
 src/core/balance_sell_report.rs | sold_text | 3 | 0 | текст: сумма продажи в валюте её пары, с подписью
 src/core/buy_bound.rs | model | 1 | 0 | котировка: от двери, в валюте расчёта
 src/core/buy_replan.rs | accepted_note | 2 | 0 | текст: средняя цена плана до и после
-src/core/cash_return_deal.rs | sell_fee | 1 | 0 | сырое: комиссия продажи в основной валюте биржи; валюта пары — пакет П6.2
-src/core/cash_return_parts.rs | amount_at | 1 | 0 | сырое: комиссия продажи в валюте части; пара к другой валюте — пакет П6.2
-src/core/cash_return_parts.rs | sold_at | 1 | 0 | сырое: сколько денег лежит на бирже, в валюте части; комиссия — пакет П6.2
+src/core/cash_return_deal.rs | sell_fee | 1 | 0 | сырое: комиссия продажи в названной валюте; со снимком валют — cash_return_parts.rs money
+src/core/cash_return_parts.rs | amount_at | 1 | 0 | сырое: сделка без снимка валют: комиссия продажи в валюте части
+src/core/cash_return_parts.rs | money | 2 | 0 | сырое: выручка по площадке и валюте, комиссия — той же валютой
+src/core/cash_return_parts.rs | sold_at | 1 | 0 | сырое: сделка без снимка валют: сколько денег лежит на бирже, валюта одна
 src/core/cash_return_state/rounds.rs | next | 0 | 1 | не сумма: затраты кругов поиска вывода, не сделки
 src/core/cash_route_cost.rs | on_pair | 4 | 0 | сырое: сумма обмена в валюте пары; в D её переводит Purse.k
 src/core/cash_route_cost.rs | on_wallet | 1 | 0 | сырое: получено на кошельке в валюте сети; отданное — через Purse.k

@@ -87,8 +87,10 @@ pub struct State {
     pub rest_fails: bool,
     /// Подготовка ордера отказывает этим кодом: правила цены биржи.
     pub prepare_no: Option<ErrorCode>,
-    /// На чтение остатка отвечает защита сайта: HTTP 403.
-    pub balance_wall: bool,
+    /// На чтение остатка отвечает защита сайта: HTTP 403, этим единым кодом.
+    pub balance_wall: Option<ErrorCode>,
+    /// Своя пауза адаптера: остаток не читают, в тексте — сколько осталось.
+    pub balance_pause: bool,
     /// Биржа изменений баланса не присылает, что бы ни стояло в настройке.
     pub silent: bool,
     /// До этого времени ордера «нет», а потом — эти ответы по одному; кончились — как есть.
@@ -133,7 +135,8 @@ impl Bank {
             rests: 0,
             rest_fails: false,
             prepare_no: None,
-            balance_wall: false,
+            balance_wall: None,
+            balance_pause: false,
             silent: false,
             told_absent: None,
             fee: (Decimal::ZERO, None),
@@ -275,7 +278,8 @@ impl Venue for Bank {
     async fn balances(&self) -> GatewayResult<Vec<Balance>> {
         let mut s = self.st();
         s.asked[2] += 1;
-        if s.balance_wall { return Err(self.fail(ErrorCode::InsufficientPermissions, "HTTP 403").with_raw("<html>")); }
+        if let Some(code) = s.balance_wall { return Err(self.fail(code, "HTTP 403").with_raw("<html>")); }
+        if s.balance_pause { return Err(self.fail(ErrorCode::RateLimited, &format!("пауза — ещё {} мс", 9_000 - s.asked[2]))); }
         Ok(s.free.iter().map(|(t, free)| Balance { venue: v(self.id), asset: t.clone(), free: *free, locked: Decimal::ZERO }).collect())
     }
     async fn prepare_order(&self, mut req: TradeRequest) -> GatewayResult<(TradeRequest, PendingRef)> {

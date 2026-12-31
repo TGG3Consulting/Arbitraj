@@ -296,7 +296,7 @@ fn single_currency_relay_run() {
 fn single_currency_relay_currency() {
     alone(async {
         let mut t = vec![];
-        for mode in ["per_trade", "off"] {
+        for mode in ["per_trade", "separate"] {
             let s = both(&format!("770-relay-cur-{mode}"), "0.0070", "0.0100").await;
             s.set("usdt_return.mode", None, json!(mode)).await;
             s.set("venue.quote_asset", Some("bsc_dex"), json!("USDC")).await;

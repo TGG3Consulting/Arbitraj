@@ -107,7 +107,8 @@ pub fn network(core: &Core, asset: &Asset, venue: &VenueId) -> Result<String, St
                 "{}: нет имени сети {c} для {} — задайте {} площадки (имя сети по живому ответу её справочника сетей)",
                 venue.0,
                 asset.ticker,
-                crate::gateway::own_nets::setting_of(Some(c))
+                // Кошелёк DEX имя своей сети, какой бы она ни была, берёт из venue.bsc_network (own_name).
+                crate::gateway::own_nets::setting_of(Some(c).filter(|_| !super::daily_venue::is_dex(core, &venue.0)))
             ),
         })
 }

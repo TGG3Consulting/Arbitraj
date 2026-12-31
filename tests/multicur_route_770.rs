@@ -616,6 +616,12 @@ fn top_up_shares_fixed_fee() {
         ledger::save(&t.core, &first).await;
         coin_ride::board(&t.core, &way, "a", Some("a".into()));
         assert_eq!(fee("1000").await.unwrap(), d("1"));
+        // Возврат выключен: выручка первой остаётся на бирже — вывод у докупки свой.
+        first.cash.as_mut().unwrap().goes = Some(Goes::Off);
+        ledger::save(&t.core, &first).await;
+        assert_eq!(fee("1000").await.unwrap(), d("1.3"));
+        first.cash.as_mut().unwrap().goes = Some(Goes::Straight);
+        ledger::save(&t.core, &first).await;
         // Минимум вывода — на сумме группы.
         assert_eq!(fee("2").await.unwrap(), d("0.002"));
         set(&t.core, "exec.top_up_own_return", Scope::Venue("bingx".into()), json!(true)).await;

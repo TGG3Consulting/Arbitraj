@@ -438,18 +438,18 @@ fn time_of_the_new_steps() {
             let live = Live { core: &t.core, src: None };
             let spent = async || {
                 let mut all = vec![];
-                for _ in 0..200 {
+                for _ in 0..1000 {
                     let cx = t.cx(&way);
                     let at = std::time::Instant::now();
                     live.ret(&cx, d("700")).await.unwrap();
                     all.push(at.elapsed());
                 }
                 all.sort();
-                all[100]
+                (all[500], all[990])
             };
             let alone = spent().await;
             riding(&t, &first).await;
-            println!("@@ возврат, обмен на {}: отдельная сделка {alone:?}, докупка {:?}", if wallet_ { "кошельке" } else { "биржах" }, spent().await);
+            println!("@@ возврат, обмен на {}, середина и p99: отдельная сделка {alone:?}, докупка {:?}", if wallet_ { "кошельке" } else { "биржах" }, spent().await);
         }
     });
 }

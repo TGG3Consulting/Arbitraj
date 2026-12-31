@@ -117,12 +117,9 @@ impl Source for Exit<'_> {
     async fn ret(&self, cx: &DirCtx, amount: Decimal) -> Result<Vec<Cost>, Fail> {
         // Решение 770: возврат по маршруту плана (frozen.rs), с обменами валют.
         if let Some(routes) = &cx.cash {
-            if !self.shared_return {
-                return Box::pin(super::cash_route_cost::ret(self.core, cx, routes, amount, false)).await;
-            }
-            // Докупка: о деньгах группы отдельно не спрашиваем — как в окончательном расчёте.
+            // Как в окончательном расчёте: обмен на кошельке — одна котировка на свой объём, не на верхний, о деньгах группы отдельно не спрашиваем.
             let (wallet, amount) = (Wallet::last(), Amount { sum: amount, worst: Decimal::ONE });
-            return Box::pin(super::cash_route_cost::priced(self.core, cx, &routes.all, &wallet, amount, true)).await.map(|(_, costs)| costs);
+            return Box::pin(super::cash_route_cost::priced(self.core, cx, &routes.all, &wallet, amount, self.shared_return)).await.map(|(_, costs)| costs);
         }
         if self.shared_return {
             return super::costs_withdraw::top_up_return(&self.core.inner.deps, cx, amount);

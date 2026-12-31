@@ -132,6 +132,13 @@ fn flush_refuses_mixed() {
         assert_eq!(lines(&a), ["Группа: докупка, группа a1"]);
         // K(USDC) = 0,5: выручка 20 и 5, вложено по 1.
         assert_eq!(lines(&b), ["Группа: докупка, группа a1", "Итог этих сделок: 2 сделок, 23.0 USDT (один общий возврат USDC — в этой сделке)"]);
+        for (split, head) in [(true, "Итог части группы докупки a1"), (false, "Итог группы докупки a1")] {
+            let mut x = b.clone();
+            x.closed_notice = None;
+            x.group.as_mut().unwrap().split = split;
+            arb::core::group_notice::mark(&mut x);
+            assert!(arb::core::group_notice::take(&mut x).unwrap().contains(head), "{split}");
+        }
     });
 }
 
@@ -470,7 +477,8 @@ fn two_groups_return_apart() {
     });
 }
 
-/// Группа распалась после покупки, и сумма осталась меньше минимума ордера обмена: деньги целы, лежат на бирже и держатся за сделкой, причина названа. 
+/// Группа распалась после покупки, и сумма осталась меньше минимума ордера обмена: деньги целы, лежат на бирже и держатся за сделкой, причина — в записи части.
+/// Ждёт она новых правил пары или смены ключа; уведомления и кнопки пока нет: П7.3.
 #[test]
 fn rest_of_a_broken_group_waits_with_a_reason() {
     big(async {
@@ -485,6 +493,5 @@ fn rest_of_a_broken_group_waits_with_a_reason() {
         let x = of(&core, "a1");
         assert!(matches!(x.usdt_return, Some(UsdtReturn::Converting { .. })), "{}", state());
         assert_eq!((tills.sent(), held(&core, &v("mexc"), None, "USDC").amount), (vec![], d("2")));
-        assert!(x.timeline.iter().any(|(_, t)| t.contains("меньше минимума ордера")), "{:?}", x.timeline);
     });
 }

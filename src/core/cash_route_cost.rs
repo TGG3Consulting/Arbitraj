@@ -433,6 +433,8 @@ impl Purse<'_> {
             let group = async { if alone { Some(view.price_own(off).await.ok()) } else { None } };
             let (whole, group) = tokio::join!(whole, group);
             let rates = &self.core.inner.cash_rates;
+            // Оба ответа этого вызова — одного снимка пулов.
+            let together = group.is_some() && matches!(whole, Ok(Some(_)));
             if let Some(first) = group {
                 // Не ответили — тоже ответ: второй раз не спрашиваем, даже если не вышла котировка всего объёма. Наклон прежнего замера к нему не относится.
                 before.insert(asset.ticker.clone(), first);
@@ -441,11 +443,15 @@ impl Purse<'_> {
             whole?.into_iter().for_each(|q| drop(seen.insert(asset.ticker.clone(), q)));
             // По двум ответам виден наклон цены: он нужен расчётам без котировки денег группы. Средняя — за исполнимое, а не за спрошенное.
             if let (Some(q), Some(first)) = (seen.get(&asset.ticker), before.get(&asset.ticker)) {
-                let slope = |a: &Quote| {
-                    let more = q.fillable_qty - a.fillable_qty;
-                    (more > Decimal::ZERO).then(|| ((a.avg_price - q.avg_price) / more).max(Decimal::ZERO))
-                };
-                rates.sloped(&x.at, &x.give, first.as_ref().and_then(slope));
+                let more = |a: &Quote| q.fillable_qty - a.fillable_qty;
+                let slope = first.as_ref().filter(|a| more(a) > Decimal::ZERO).map(|a| (a.avg_price - q.avg_price) / more(a));
+                if together {
+                    // Меньше нуля — округление: пул ровный.
+                    rates.sloped(&x.at, &x.give, slope.map(|x| x.max(Decimal::ZERO)));
+                } else if slope.is_some_and(|x| x >= Decimal::ZERO) {
+                    // Меньше нуля — между вызовами сдвинулись сами пулы: это не наклон.
+                    rates.sloped(&x.at, &x.give, slope);
+                }
             }
         }
         let q = &seen[&asset.ticker];

@@ -83,6 +83,8 @@ pub struct Pairs {
     pub gate: Arc<Mutex<Gate>>,
     /// То же на снимке стакана.
     pub look: Arc<Mutex<Gate>>,
+    /// DEX: маршрут каждой котировки и квитанция каждой продажи.
+    pub mined: Arc<Mutex<Option<(DexRoute, ChainTx)>>>,
 }
 
 impl Pairs {
@@ -102,7 +104,7 @@ impl Pairs {
             withdrawals: Default::default(),
             deep: Default::default(),
         }));
-        Pairs { main: main.clone(), second, frame: Default::default(), floor: Default::default(), gate: Default::default(), look: Default::default() }
+        Pairs { main: main.clone(), second, frame: Default::default(), floor: Default::default(), gate: Default::default(), look: Default::default(), mined: Default::default() }
     }
 
     pub fn of(&self, c: &Cash) -> &Shop {
@@ -141,7 +143,15 @@ impl Venue for Pairs {
         Ok(Arc::new(self.clone()))
     }
     async fn quote(&self, a: &Pair, side: Side, qty: Decimal) -> GatewayResult<Quote> {
-        Ok(self.frozen(a, side).price(qty))
+        let route = self.mined.lock().unwrap().as_ref().map(|x| x.0.clone());
+        Ok(Quote { route, ..self.frozen(a, side).price(qty) })
+    }
+    fn deeper(&self, seen: usize, rest: bool) -> arb::gateway::deep_book::Deeper {
+        self.main.0.deep.deeper(seen, rest)
+    }
+    /// Знаков у USDC сети — 6, у остальных токенов — 18.
+    async fn settlement_profile(&self, a: Address) -> GatewayResult<(u64, u8, Option<Decimal>)> {
+        Ok((1, if Some(a) == token().contract { 6 } else { 18 }, None))
     }
     async fn quote_snapshot(&self, a: &Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
         held(&self.look).await;
@@ -156,7 +166,8 @@ impl Venue for Pairs {
     }
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         held(&self.gate).await;
-        self.order(req, false)
+        let tx = self.mined.lock().unwrap().as_ref().map(|x| x.1.clone());
+        self.order(req, false).map(|r| TradeResult { chain: tx.or(r.chain.clone()), ..r })
     }
     async fn trade_market_sell(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         self.order(req, true)

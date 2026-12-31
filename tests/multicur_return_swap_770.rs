@@ -970,6 +970,36 @@ fn own_return_pays_for_each_currency() {
     });
 }
 
+/// Прежние 3 USDT меньше минимума вывода 5: биржа их не выпустит, затрат у них нет — продажа за USDC не встаёт: 90,8 − 1 × 0,5 = 90,3, и одна строка о том, что осталось. Ровно 5 —
+/// обычный вывод: ещё минус 1. Правил вывода USDT в справочнике нет — оценка неизвестна.
+#[test]
+fn small_earlier_money_does_not_block_the_sale() {
+    big(async {
+        let (core, _, _, _) = both("770-rs-small").await;
+        let rows = |f: &dyn Fn(&mut Vec<CoinNetworkInfo>)| f(std::sync::Arc::make_mut(core.inner.networks.write().unwrap().get_mut(&v("mexc")).unwrap()));
+        for i in core.inner.networks.write().unwrap().values_mut().flat_map(|rows| std::sync::Arc::make_mut(rows).iter_mut()) {
+            i.deposit_min = Some(d("1"));
+        }
+        rows(&|all| all.iter_mut().filter(|i| i.network == "ETH").for_each(|i| (i.withdraw_fee, i.withdraw_min) = (Some(d("1")), Some(d("5")))));
+        let value = async |id: &str, before: &str| {
+            let mut x = sold(&core, id, &[("mexc", "USDT", before)]).await;
+            x.cash.as_mut().unwrap().k.iter_mut().filter(|k| k.cur == "USDC").for_each(|k| k.k = d("0.5"));
+            let mut q: Quote = serde_json::from_value(json!({"venue": "mexc", "asset": x.direction.asset, "side": "Sell", "qty": "50", "fillable_qty": "50", "avg_price": "1", "costs": [], "route": null, "at": chrono::Utc::now()})).unwrap();
+            q.raw = Some(Box::new(RawQuote { cash: Cash::Named("USDC".into()), avg_price: d("2"), cur: "USDC".into(), costs: vec![], unit: None }));
+            arb::core::manual_price::own_return(&core, &x, &q, d("50"), d("90.8")).await
+        };
+        assert_eq!(value("s1", "3").await, Ok(d("90.3")));
+        assert_eq!(value("s1", "3").await, Ok(d("90.3")));
+        assert_eq!(value("s2", "5").await, Ok(d("89.3")));
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let log = core.inner.deps.journal.list(1000, None).await.unwrap();
+        let told: Vec<_> = log.into_iter().filter(|r| r.message.contains("останется на")).map(|r| r.message).collect();
+        assert!(told.len() == 1 && told[0].contains("s1: прежняя выручка 3 USDT останется на MEXC"), "{told:?}");
+        rows(&|all| all.retain(|i| i.asset.ticker != "USDT"));
+        assert!(value("s3", "3").await.unwrap_err().starts_with("стоимость отдельного возврата выручки неизвестна"));
+    });
+}
+
 /// Продано за USDT, а домой едет USDC: пока сделка шла, USDC убрали из списков обеих бирж, справочник пересобран. Маршрут её держит: оба обмена и вывод прошли, деньги дома.
 #[test]
 fn removed_return_currency_is_kept_by_the_route() {

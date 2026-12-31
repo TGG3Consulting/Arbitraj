@@ -52,6 +52,7 @@ fn order_goes_to_own_pair() {
         let lines = t.s.lines("O1");
         assert_eq!(t.sent(&usdc()), [(false, d(QTY), d("0.0202"), usdc())], "{lines:#?}");
         assert!(t.sent(&BASE).is_empty());
+        assert!(lines.iter().any(|l| l.contains("средняя 0.0202 USDC, исполнимо") && l.contains("худшая цена ордера 0.0202 ")), "{lines:#?}");
         // 9000 × 0,0202 = 181,8 USDC × 0,5 = 90,9; комиссия 0,1 % = 0,0909 к прежним 18.
         let x = t.s.saved("O1");
         assert_eq!((x.proceeds, x.sells.len()), (d("90.9"), 1), "{lines:#?}");
@@ -140,6 +141,13 @@ fn part_is_limited_by_own_pair() {
         t.rules(Some(pair(Some("500"))));
         t.sell(&listed(deal("P3", Q, "960"), usdc(), "USDT", "0.5")).await;
         assert_eq!(t.sent(&usdc())[0], (false, d("20491.80"), d("0.0244"), usdc()), "{:#?}", t.s.lines("P3"));
+        // Выручка части и оценка остального — в валюте сети: 20491,80 × 0,0122 и 92993,55 × 0,0122 за вычетом 0,1 %, вместе 1383,15. По цене пары остальное вышло бы вдвое больше.
+        let x = listed(deal("P7", Q, "1500"), usdc(), "USDT", "0.5");
+        let t = two("limit-sum", level("0.0122", "500000"), levels(&[("0.0244", "113485.35"), ("0.000252", "500000")]), "0.5", Q).await;
+        t.rules(Some(pair(Some("500"))));
+        let quote = trade_ops::deal_quote(&t.s.core, &x).await.unwrap();
+        let sell_split::Cut::Part(lot) = sell_split::cut(&t.s.core, &x, &quote, sell_split::Way::Auto).await else { panic!("часть есть") };
+        assert_eq!((lot.net.round_dp(2), lot.rest.round_dp(2)), (d("249.75"), d("1133.40")));
     });
 }
 
@@ -390,6 +398,86 @@ fn dex_sells_for_the_return_currency() {
         let out = Cash::Token(Box::new(("USDC".into(), token().contract.unwrap())));
         assert_eq!((req.cash, req.worst_price.get(), req.remeasure.unwrap().floor), (out, d("0.019998"), d("176")));
         assert_eq!(t.s.saved("D1").proceeds, d("90.9"), "{:#?}", t.s.lines("D1"));
+    });
+}
+
+/// Остаток DEX после продажи за USDC: котировка даёт за него 0,0000005 USDC, а у токена 6 знаков — меньше единицы, пыль. У USDT 18 знаков — было бы не пылью.
+#[test]
+fn dex_dust_is_measured_in_the_paid_token() {
+    alone(async {
+        let t = desk("dex-dust", QTY).await;
+        *t.s.dex.0.coin.lock().unwrap() = d(QTY);
+        let hop = RouteHop { fee_mode: None, family: "pancakeswap_v2".into(), kind: PoolKind::V2, pool: PoolRef::Contract(asset().contract.unwrap()) };
+        let leg = RouteLeg { share: d("1"), expected_out: d("0.0000005"), hops: vec![hop] };
+        let route = DexRoute { mode: RouteMode::Direct, legs: vec![leg], block: 10, gas_units: 0, executable: true, exec_note: None };
+        let tx = ChainTx { hash: alloy_primitives::B256::repeat_byte(9), nonce: 1, channels: vec![], method: SendMethod::Single, outcome: TxOutcome::Included, block: Some(10),
+            gas_used: None, gas_bnb: None, tip_bnb: None, cancel_hash: None, cancel_gas_bnb: None, approve_gas_bnb: None, tip_hash: None, tip_gas_bnb: None };
+        *t.dex.mined.lock().unwrap() = Some((route, tx));
+        t.dex.second.0.replies.lock().unwrap().push_back(Reply::Upto("8999.5"));
+        t.sell(&on_dex(gain("D2", BASE))).await;
+        let lines = t.s.lines("D2");
+        assert_eq!((t.s.saved("D2").dust, t.dex.second.0.orders.lock().unwrap().len()), (d("0.5"), 1), "{lines:#?}");
+        assert!(lines.iter().any(|l| l.contains("меньше минимальной единицы выходного токена")), "{lines:#?}");
+    });
+}
+
+/// Биржа показывает две строки стакана USDC: алерт человеку — о стакане пары сделки, а не о стакане USDT (он виден весь).
+#[test]
+fn unseen_depth_is_of_own_pair() {
+    alone(async {
+        let t = two("unseen", level("0.0080", "500000"), levels(&[("0.0160", "10000"), ("0.0140", "5000"), ("0.0120", "100000")]), "0.5", LEFT).await;
+        t.at.main.0.deep.set(2, &[]);
+        t.at.second.0.deep.set(2, &[]);
+        let x = listed(deal("D3", LEFT, "250"), usdc(), "USDT", "0.5");
+        ledger::save(&t.s.core, &x).await;
+        arb::core::stuck::handle_as_is(&t.s.core, x, arb::core::stuck_reason::StuckReason::Unprofitable).await;
+        let why: Vec<String> = t.s.core.inner.alerts.lock().unwrap().values().filter_map(|(a, _)| a.reason.clone()).collect();
+        assert!(why.len() == 1 && why[0].contains("видно 15000 из 31345.47 DEOD, остальное неизвестно — убыток всей сделки не посчитать"), "{why:?}");
+    });
+}
+
+/// Сеть считает в USDC: оценка выручки в строке о рыночном ордере — с её именем. (1010 − 1,01) / 0,999 = 1010.
+#[test]
+fn estimate_text_names_the_net_currency() {
+    alone(async {
+        let t = two("estimate", level("1.0100", "500000"), level("1.0100", "500000"), "0.9990", "1000").await;
+        t.at.main.0.replies.lock().unwrap().push_back(Reply::Refuse("price"));
+        t.sell(&listed(deal("D4", "1000", "900"), BASE, "USDC", "0.9990")).await;
+        let lines = t.s.lines("D4");
+        assert!(lines.iter().any(|l| l.contains("оценка выручки 1010") && l.contains(" USDC (средняя 1.01101")), "{lines:#?}");
+    });
+}
+
+/// Прежняя продажа — на бирже, которой в снимке нет: она была до снимка, в основной валюте. Отдельная сделка продаёт здесь за основную валюту — возврат считается, как до снимка:
+/// вывод с bingx 1 и с poloniex 2. За USDC — отказ с причиной.
+#[test]
+fn sale_before_the_snapshot_does_not_block() {
+    alone(async {
+        let t = two("before", level("0.0100", "500000"), level("0.0202", "500000"), "0.5", LEFT).await;
+        t.s.set("usdt_return.mode", None, json!("per_trade")).await;
+        t.s.set("venue.bsc_network", Some("poloniex"), json!("BEP20")).await;
+        t.s.settled().await;
+        {
+            let mut all = t.s.core.inner.networks.write().unwrap();
+            for (x, fee) in [("bingx", "1"), ("poloniex", "2")] {
+                let rows = std::sync::Arc::make_mut(all.get_mut(&v(x)).unwrap());
+                let mut n = rows[0].clone();
+                (n.asset.ticker, n.asset.contract, n.network) = ("USDT".into(), None, "BEP20".into());
+                (n.withdraw_enabled, n.withdraw_fee, n.withdraw_fee_pct, n.withdraw_min, n.withdraw_max) = (true, Some(d(fee)), None, Some(d("5")), None);
+                rows.push(n);
+            }
+        }
+        let mut old = tail();
+        old.sells[0].request.venue = v("poloniex");
+        let value = async |sell: Cash, left: bool| {
+            let mut x = listed(old.clone(), sell, "USDT", "0.5");
+            let mut g = arb::core::deal_group::DealGroup::new("770-G0");
+            g.left = left;
+            x.group = Some(Box::new(g));
+            arb::core::sell_turn_fresh::value(&t.s.core, &x).await.map(|x| x.0)
+        };
+        assert_eq!(value(BASE, false).await.unwrap() - value(BASE, true).await.unwrap(), d("3"));
+        assert!(value(usdc(), true).await.unwrap_err().contains("валюта прежней продажи в сделке не записана"));
     });
 }
 

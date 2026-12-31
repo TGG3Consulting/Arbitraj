@@ -6,7 +6,8 @@ use std::collections::HashMap;
 use futures_util::future::join_all;
 use rust_decimal::Decimal;
 
-use super::{deal::Deal, engine::Core};
+use super::cash_return_way::Miss;
+use super::{deal::Deal, engine::{Core, lk}};
 use crate::core::types::{DexAccountId, Side, VenueId};
 use crate::gateway::contract::LocalSellRules;
 
@@ -327,15 +328,48 @@ pub(super) async fn individual_value(
 pub async fn own_return(core: &Core, deal: &Deal, q: &crate::core::types::Quote, qty: Decimal, net: Decimal) -> Result<Decimal, String> {
     let (cur, cash) = sold_cash(core, deal, q, qty)?;
     let Some(cur) = cur else { return individual_value(core, deal, &deal.at, net, cash).await };
-    let mut all = super::cash_return_parts::money(deal).ok_or("стоимость отдельного возврата неизвестна: валюта прежней продажи в сделке не записана")?;
+    let Some(mut all) = super::cash_return_parts::money(deal) else {
+        // Прежняя продажа — на площадке, которой нет в снимке: она была до него, в основной валюте. Эта — тоже в ней: считаем, как до снимка.
+        let main = super::deal_cash::name(deal, &deal.at, &crate::core::types::Cash::Base);
+        if main.is_some_and(|m| m == cur) {
+            return individual_value(core, deal, &deal.at, net, cash).await;
+        }
+        return Err("стоимость отдельного возврата неизвестна: валюта прежней продажи в сделке не записана".into());
+    };
+    let own = cur.clone();
     match all.iter_mut().find(|m| m.at == deal.at && m.cur == cur) {
         Some(m) => m.amount += cash,
         None => all.push(super::cash_return_parts::Money { at: deal.at.clone(), cur, amount: cash }),
     }
     let wallet = super::manual_price_exec::wallet(core, deal, &deal.at)?;
-    let parts = all.into_iter().map(|m| (m.at, Some(m.cur), m.amount)).collect();
-    let cost = returns(core, deal, wallet.as_ref(), parts).await.map_err(|e| format!("стоимость отдельного возврата выручки неизвестна: {e}"))?;
+    let no = |e: String| format!("стоимость отдельного возврата выручки неизвестна: {e}");
+    let mut cost = Decimal::ZERO;
+    for m in all {
+        // Прежняя выручка этой же биржи в другой валюте: мала — вывод не состоится, она останется на месте и затрат не даст.
+        let old = m.at == deal.at && m.cur != own;
+        match returns(core, deal, wallet.as_ref(), vec![(m.at.clone(), Some(m.cur.clone()), m.amount)]).await {
+            Ok(x) => cost += x,
+            Err(Miss::Small(why)) if old => stays(core, deal, &m, &why),
+            Err(e) => return Err(no(e.text())),
+        }
+    }
     Ok(net - cost)
+}
+
+/// О каких оставшихся суммах уже сказано: сделка и валюта. Котировка считается на каждый тик, строка нужна одна.
+static TOLD: std::sync::LazyLock<std::sync::Mutex<std::collections::HashSet<(String, String)>>> = std::sync::LazyLock::new(Default::default);
+
+/// Прежняя выручка мала для возврата: одна строка журнала на сделку и валюту; котировка записи не ждёт. Ошибок нет.
+fn stays(core: &Core, deal: &Deal, m: &super::cash_return_parts::Money, why: &str) {
+    if !lk(&TOLD).insert((deal.id.clone(), m.cur.clone())) {
+        return;
+    }
+    let text = format!(
+        "{}: прежняя выручка {} {} останется на {} — для возврата мала ({why}); затраты её возврата в оценку продажи не вошли",
+        deal.id, m.amount.normalize(), m.cur, crate::notify::human::venue(&m.at.0)
+    );
+    let (core, at) = (core.clone(), m.at.clone());
+    tokio::spawn(async move { core.inner.deps.log(crate::storage::journal::Level::Info, "core.usdt_return", Some(&at.0), text, None).await });
 }
 
 async fn settlement_cost(
@@ -347,11 +381,11 @@ async fn settlement_cost(
     cash: Decimal,
 ) -> Result<Decimal, String> {
     let parts = return_amounts(past, venue, cash).into_iter().map(|(v, x)| (v, None, x)).collect();
-    returns(core, deal, wallet, parts).await
+    returns(core, deal, wallet, parts).await.map_err(Miss::text)
 }
 
 /// Во что обойдётся вернуть выручку: (место, валюта, сумма). Валюта None — основная валюта площадки, как до решения 770.
-async fn returns(core: &Core, deal: &Deal, wallet: Option<&DexAccountId>, parts: Vec<(VenueId, Option<String>, Decimal)>) -> Result<Decimal, String> {
+async fn returns(core: &Core, deal: &Deal, wallet: Option<&DexAccountId>, parts: Vec<(VenueId, Option<String>, Decimal)>) -> Result<Decimal, Miss> {
     let mut total = Decimal::ZERO;
     let unit = super::cash_rate::unit_of_deal(core, deal);
     for (from, cur, budget) in parts {
@@ -361,7 +395,7 @@ async fn returns(core: &Core, deal: &Deal, wallet: Option<&DexAccountId>, parts:
         }
         if from == deal.direction.buy_on {
             // Решение 770: деньги дома, но не в валюте покупки — обмен на месте; прочее дома ничего не стоит.
-            if let Some(cost) = Box::pin(super::cash_return_way::estimate(core, deal, &from, (cur, budget), wallet)).await {
+            if let Some(cost) = Box::pin(super::cash_return_way::price(core, deal, &from, (cur, budget), wallet)).await {
                 total += cost?;
             }
             continue;
@@ -369,7 +403,7 @@ async fn returns(core: &Core, deal: &Deal, wallet: Option<&DexAccountId>, parts:
         if let Some(reason) =
             super::cash_return_deal::return_block(core, deal, &from, &deal.direction.buy_on)
         {
-            return Err(reason);
+            return Err(Miss::Other(reason));
         }
         // Automatic close of a detached deal creates one ordinary withdrawal.
         // Only a still-grouped close can split the aggregate before its first send.
@@ -386,7 +420,7 @@ async fn returns(core: &Core, deal: &Deal, wallet: Option<&DexAccountId>, parts:
         };
         for (from, amount) in parts {
             // Решение 770: выручка не в валюте сети — маршрут части, с обменами (cash_return_way.rs).
-            if let Some(cost) = Box::pin(super::cash_return_way::estimate(core, deal, &from, (cur, amount), wallet)).await {
+            if let Some(cost) = Box::pin(super::cash_return_way::price(core, deal, &from, (cur, amount), wallet)).await {
                 total += cost?;
                 continue;
             }
@@ -399,7 +433,9 @@ async fn returns(core: &Core, deal: &Deal, wallet: Option<&DexAccountId>, parts:
                 cargo,
                 unit.as_ref(),
             )
-            .await?;
+            .await
+            // Снимка валют нет — причина прежняя, мала ли сумма, не важно.
+            .map_err(|e| Miss::of(e, cur.is_some() && super::cash_return_quote::too_small(core, &from, &deal.direction.buy_on, amount, cargo)))?;
         }
     }
     Ok(total)

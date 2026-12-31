@@ -379,7 +379,8 @@ fn old_frame_does_not_place_an_order() {
         set(&core, "venue.order_poll_ms", Scope::Venue("mexc".into()), json!(60_000)).await;
         bank.put("USDC", "100");
         bank.act(&[Act::Part("40")]);
-        (bank.st().stream, bank.st().rest_fails) = (Stream::Since(chrono::Utc::now()), true);
+        bank.st().stream = Stream::Since(chrono::Utc::now());
+        bank.st().rest_fails = true;
         keep(&core, &[sold("a1", change("USDC", "USDT", "100", "bingx", ready()))]).await;
         cash_swap::start(&core, "a1", &mexc());
         until("первый", &core, || back(&core, "a1").swap().is_some_and(|c| c.given == d("40"))).await;

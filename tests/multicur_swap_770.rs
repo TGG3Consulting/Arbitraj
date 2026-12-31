@@ -273,7 +273,7 @@ fn one_part_has_one_task() {
         cash_swap::start(&core, "a1", &Spot { at: v("mexc"), no: Some(2) });
         until("ордер", &core, || bank.sent().len() == 1).await;
         a_while().await;
-        assert_eq!((bank.sent().len(), bank.st().ids, bank.st().asked[1]), (1, 1, 0), "вторая задача спросила бы биржу об ордере");
+        assert_eq!(bank.count(), (1, 1, 0), "вторая задача спросила бы биржу об ордере");
         bank.open();
         until("обмен", &core, || !going(&core, "a1")).await;
         a_while().await;

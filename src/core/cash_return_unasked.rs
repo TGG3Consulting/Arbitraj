@@ -194,7 +194,7 @@ fn job(core: &Core, d: &Deal, spot: &Spot, (amount, to): (Decimal, &VenueId)) ->
     let split = d.group.as_ref().map(|_| super::coin_group_flush::return_parts(core, &spot.at, to, amount, cargo).1).unwrap_or_default();
     let pieces: Vec<Decimal> = if split.len() > 1 { split.into_iter().map(|(_, a)| a).collect() } else { vec![] };
     let (to, coin) = (to.clone(), net.cloned());
-    Ok(Job { deal: d.id.clone(), amount, from: spot.clone(), to, acc, pieces, tag: String::new(), coin, cur, first: First::Nothing, lead: None })
+    Ok(Job { deal: d.id.clone(), amount, from: spot.clone(), to, acc, pieces, tag: String::new(), coin, cur, first: First::Nothing, lead: None, who: super::cash_return::Who::Bot })
 }
 
 /// Причина — в хронологию, один раз у этой части: строки части — и есть память о сказанном, она переживает и панику, и перезапуск; у соседней части свои строки. `human` — ещё и

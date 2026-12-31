@@ -970,6 +970,147 @@ fn own_return_pays_for_each_currency() {
     });
 }
 
+/// Правила вывода USDT и USDC: комиссия 1, минимум вывода 1; минимум депозита — `min`.
+fn deposit_from(core: &Core, min: Option<&str>) {
+    for i in core.inner.networks.write().unwrap().values_mut().flat_map(|rows| std::sync::Arc::make_mut(rows).iter_mut()) {
+        (i.withdraw_fee, i.withdraw_fee_pct, i.withdraw_min, i.deposit_min) = (Some(d("1")), None, Some(d("1")), min.map(d));
+    }
+}
+
+/// Страховки «не вернулись» в журнале.
+async fn alarms(core: &Core) -> Vec<String> {
+    let all = core.inner.deps.journal.list(1000, None).await.unwrap();
+    all.into_iter().filter(|r| r.kind == "core.usdt_not_returned").map(|r| r.message).collect()
+}
+
+/// Дойдёт меньше минимума депозита получателя — биржа вывод приняла бы, а зачислить могла бы и не зачислить: бот не шлёт, деньги на месте, человеку одно извещение и кнопка, и после
+/// перезапуска тоже. Кнопка шлёт. Дойдёт ровно минимум, минимум не известен или 0 — уходит, как раньше. Снимок валют у сделки ни при чём.
+#[test]
+fn money_below_the_deposit_minimum_is_not_sent() {
+    big(async {
+        for (n, listed, sum, min, goes) in [("m1", true, "5.5", Some("5"), false), ("m2", false, "5.5", Some("5"), false), ("m3", true, "6", Some("5"), true), ("m4", true, "5.5", None, true), ("m5", true, "5.5", Some("0"), true)] {
+            let (core, mexc, bingx, tills) = both(&format!("770-rs-{n}")).await;
+            deposit_from(&core, min);
+            mexc.put("USDT", sum);
+            let mut x = sold(&core, n, &[("mexc", "USDT", sum)]).await;
+            if !listed {
+                (x.cash, x.cash_parts) = (None, vec![]);
+            }
+            close(&core, x).await;
+            if goes {
+                until("вернулась", &core, || back(&core, n, "mexc")).await;
+                assert_eq!((tills.sent().len(), alarms(&core).await.len()), (1, 0), "{n}");
+                continue;
+            }
+            let lost = |core: &Core| matches!(state(core, n, "mexc"), UsdtReturn::NotReturned { maybe_sent: Some(false), .. });
+            until("не ушла", &core, || lost(&core)).await;
+            let told = alarms(&core).await;
+            assert!(told.len() == 1 && told[0].contains("из 5.5 USDT дойдёт 4.5, а BingX зачисляет от 5") && told[0].contains("вывод не запрошен, деньги на MEXC"), "{told:?}");
+            let core = restart(core, [&mexc, &bingx], &tills).await;
+            a_while().await;
+            assert_eq!((tills.sent().len(), alarms(&core).await.len(), lost(&core)), (0, 1, true), "{n}: после перезапуска");
+            manual_cash::command(&core, &ManualAction::UsdtRetry { deal_id: n.into(), not_sent: None }, "тест").await.expect("своё действие").unwrap();
+            until("кнопка шлёт", &core, || back(&core, n, "mexc")).await;
+            assert_eq!(tills.sent().len(), 1);
+        }
+    });
+}
+
+/// Повтор бота судит так же и второго повтора не ждёт; попытка человека — уходит.
+#[test]
+fn retry_does_not_send_it_either() {
+    use arb::core::cash_return::Who;
+    big(async {
+        let (core, mexc, _, tills) = both("770-rs-again").await;
+        deposit_from(&core, Some("5"));
+        for (key, x) in [("usdt.return_retry_s", json!(1)), ("usdt.return_retries_max", json!(3))] {
+            set(&core, key, Scope::Venue("mexc".into()), x).await;
+        }
+        mexc.put("USDT", "5.5");
+        let mut x = sold(&core, "a1", &[("mexc", "USDT", "5.5")]).await;
+        (x.step, x.usdt_return) = (Step::Closed, Some(UsdtReturn::Pending { amount: d("5.5"), from: v("mexc"), to: v("bingx"), cur: Some("USDT".into()), no: None, unasked: false }));
+        ledger::save(&core, &x).await;
+        let (from, to) = (v("mexc"), v("bingx"));
+        let ask = async |who: Who| arb::core::cash_return_attempt::attempt(&core, "a1", d("5.5"), (&from, &to), "u1", who).await;
+        let e = ask(Who::Bot).await.unwrap_err();
+        assert!(e.message.starts_with("меньше минимума депозита: из 5.5 USDT дойдёт 4.5"), "{}", e.message);
+        assert!(!arb::core::cash_return_retry::fail(&core, "a1", d("5.5"), (&from, &to), 1, &e).await, "повтора не будет");
+        assert!(matches!(state(&core, "a1", "mexc"), UsdtReturn::NotReturned { .. }));
+        assert_eq!((tills.sent().len(), alarms(&core).await.len()), (0, 1));
+        assert!(ask(Who::Human).await.is_ok());
+        assert_eq!(tills.sent().len(), 1);
+    });
+}
+
+/// После обмена судим по полученному: 10 USDC стали 9,999 USDT, дойдёт 8,999 при минимуме 9,5. С кошелька DEX доходит вся сумма: 4 при минимуме 5 — нет, при минимуме 4 — не наш отказ.
+#[test]
+fn swapped_and_wallet_money_are_judged_by_what_arrives() {
+    big(async {
+        let (core, mexc, _, tills) = both("770-rs-swapped").await;
+        deposit_from(&core, Some("9.5"));
+        mexc.put("USDC", "10");
+        let mut x = sold(&core, "a1", &[("mexc", "USDC", "10")]).await;
+        planned(&core, &mut x);
+        close(&core, x).await;
+        until("обмен прошёл, вывода нет", &core, || matches!(state(&core, "a1", "mexc"), UsdtReturn::NotReturned { .. })).await;
+        let told = alarms(&core).await;
+        assert!(told.len() == 1 && told[0].contains("дойдёт 8.999, а BingX зачисляет от 9.5"), "{told:?}");
+        assert_eq!(tills.sent().len(), 0);
+        for (id, min, ours) in [("b1", "5", true), ("b2", "4", false)] {
+            deposit_from(&core, Some(min));
+            let mut x = deal(id, way(Some(ETHEREUM.chain()), "bingx", "ethereum_dex"), vec![]);
+            (x.step, x.at, x.invested) = (Step::Closed, v("ethereum_dex"), d("1"));
+            sale(&core, &mut x, ("ethereum_dex", "USDT", "4")).await;
+            ledger::save(&core, &x).await;
+            let (from, to) = (v("ethereum_dex"), v("bingx"));
+            let e = arb::core::cash_return_attempt::attempt(&core, id, d("4"), (&from, &to), "u1", arb::core::cash_return::Who::Bot).await.unwrap_err();
+            assert_eq!(e.message.starts_with("меньше минимума депозита: из 4 USDT дойдёт 4, а BingX зачисляет от 5"), ours, "{}", e.message);
+        }
+    });
+}
+
+/// «Отдельно»: та же сумма не уходит, и сказано об этом один раз, а не каждой сверкой. Перевод человека судит прежняя проверка.
+#[test]
+fn separate_mode_does_not_send_it_and_a_person_can() {
+    big(async {
+        let (core, mexc, _, tills) = both("770-rs-separate").await;
+        deposit_from(&core, Some("5"));
+        mexc.put("USDT", "1000");
+        set(&core, "usdt_return.mode", Scope::Global, json!("separate")).await;
+        for (id, key, x) in [("mexc", "usdt_return.low_balance_usd", json!("10")), ("bingx", "usdt_return.low_balance_usd", json!("50")), ("bingx", "usdt_return.amount_usd", json!("5.5")),
+            ("mexc", "venue.cex_cex", json!(true)), ("bingx", "venue.cex_cex", json!(true))]
+        {
+            set(&core, key, Scope::Venue(id.into()), x).await;
+        }
+        let free = std::collections::HashMap::from([((v("mexc"), None), d("1000")), ((v("bingx"), None), d("1"))]);
+        for _ in 0..3 {
+            arb::core::cash_return::separate(&core, &free).await;
+        }
+        let all = core.inner.deps.journal.list(1000, None).await.unwrap();
+        let told: Vec<_> = all.into_iter().filter(|r| r.message.contains("меньше минимума депозита")).map(|r| r.message).collect();
+        assert_eq!(told.len(), 1, "{told:#?}");
+        assert_eq!(tills.sent().len(), 0);
+        // Известный минимум перевод человека сверяет сам, до запроса, — прежними словами.
+        let person = async |amount: &str| {
+            let a = ManualAction::TransferUsdt { from: "mexc".into(), from_wallet: None, to: "bingx".into(), to_wallet: None, amount: amount.into() };
+            arb::core::cash_transfer::command(&core, &a, "тест").await.expect("своё действие")
+        };
+        assert!(person("5.5").await.unwrap_err().starts_with("дойдёт 4.5 USDT — меньше минимума депозита"));
+        person("6").await.unwrap();
+        assert_eq!(tills.sent().len(), 1);
+    });
+}
+
+/// Куски общего возврата равны, поэтому мелкого хвоста нарезка не даёт: последний кусок — не меньше половины максимума вывода.
+#[test]
+fn pieces_have_no_small_tail() {
+    for total in ["100.00000001", "101", "199.99", "200.5", "250", "1000.1", "12345.678"] {
+        let all = arb::core::coin_group::pieces(&v("mexc"), d(total), Some(d("100")));
+        assert_eq!(all.iter().map(|x| x.1).sum::<Decimal>(), d(total));
+        assert!(all.len() > 1 && all.iter().all(|x| x.1 >= d("50") && x.1 <= d("100")), "{total}: {all:?}");
+    }
+}
+
 /// Прежняя выручка этой же биржи в другой валюте мала для возврата: биржа её не выпустит, затрат у неё нет — продажа не встаёт. Продаётся 100 USDC (K 0,5), комиссия вывода 1:
 /// 90,8 − 0,5 = 90,3. Мала — по минимуму вывода 5, по минимуму депозита 10, по комиссии, по сумме после комиссии, как у HTX, и по минимуму ордера обмена. Ноль — только прежней
 /// части здесь: сама эта продажа и деньги на другой бирже судятся, как раньше.

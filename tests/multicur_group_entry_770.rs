@@ -84,7 +84,7 @@ fn quote(on: &Direction, side: Side, at: DateTime<Utc>, raw: bool) -> Quote {
         raw: None,
     };
     if raw {
-        q.raw = Some(Box::new(RawQuote { cash: std::mem::take(&mut q.cash), avg_price: d("1"), cur: "USDC".into(), costs: vec![] }));
+        q.raw = Some(Box::new(RawQuote { cash: std::mem::take(&mut q.cash), avg_price: d("1"), cur: "USDC".into(), costs: vec![], unit: None }));
     }
     q
 }

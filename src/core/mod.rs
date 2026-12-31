@@ -330,7 +330,7 @@ pub mod manual_feed;
 pub mod manual_gas;
 pub mod manual_halted;
 pub mod manual_outcome;
-mod manual_price;
+pub mod manual_price;
 mod manual_price_exec;
 pub mod manual_relay;
 pub mod relay_probe;

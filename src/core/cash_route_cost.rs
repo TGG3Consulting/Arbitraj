@@ -432,19 +432,27 @@ impl Purse<'_> {
             };
             let group = async { if alone { Some(view.price_own(off).await.ok()) } else { None } };
             let (whole, group) = tokio::join!(whole, group);
+            let rates = &self.core.inner.cash_rates;
+            // Оба ответа этого вызова — одного снимка пулов.
+            let together = group.is_some() && matches!(whole, Ok(Some(_)));
             if let Some(first) = group {
-                // Обе — одного снимка пулов: по ним виден наклон цены, он нужен расчётам без второй котировки. Средняя — за исполнимое, а не за спрошенное.
-                let slope = |q: &Quote| {
-                    let (a, more) = (first.as_ref()?, q.fillable_qty - first.as_ref()?.fillable_qty);
-                    (more > Decimal::ZERO).then(|| ((a.avg_price - q.avg_price) / more).max(Decimal::ZERO))
-                };
-                if let Ok(Some(q)) = &whole {
-                    self.core.inner.cash_rates.sloped(&x.at, &x.give, slope(q));
-                }
-                // Не ответили — тоже ответ: второй раз не спрашиваем, даже если не вышла котировка всего объёма.
+                // Не ответили — тоже ответ: второй раз не спрашиваем, даже если не вышла котировка всего объёма. Наклон прежнего замера к нему не относится.
                 before.insert(asset.ticker.clone(), first);
+                rates.sloped(&x.at, &x.give, None);
             }
             whole?.into_iter().for_each(|q| drop(seen.insert(asset.ticker.clone(), q)));
+            // По двум ответам виден наклон цены: он нужен расчётам без котировки денег группы. Средняя — за исполнимое, а не за спрошенное.
+            if let (Some(q), Some(first)) = (seen.get(&asset.ticker), before.get(&asset.ticker)) {
+                let more = |a: &Quote| q.fillable_qty - a.fillable_qty;
+                let slope = first.as_ref().filter(|a| more(a) > Decimal::ZERO).map(|a| (a.avg_price - q.avg_price) / more(a));
+                if together {
+                    // Меньше нуля — округление: пул ровный.
+                    rates.sloped(&x.at, &x.give, slope.map(|x| x.max(Decimal::ZERO)));
+                } else if slope.is_some_and(|x| x >= Decimal::ZERO) {
+                    // Меньше нуля — между вызовами сдвинулись сами пулы: это не наклон.
+                    rates.sloped(&x.at, &x.give, slope);
+                }
+            }
         }
         let q = &seen[&asset.ticker];
         deep(x, q, all)?;

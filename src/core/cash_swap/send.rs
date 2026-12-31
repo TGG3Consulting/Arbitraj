@@ -42,7 +42,7 @@ enum Stop {
     /// Остаток меньше ордера, а часть уже обменяна: обмен закончен.
     Finish,
     /// Ждём: что записать, какое событие разбудит, не дольше какого срока.
-    Wait(Swap, Vec<Event>, Option<Duration>),
+    Wait(Box<Swap>, Vec<Event>, Option<Duration>),
 }
 
 /// Пара обмена, снятая со справочника.
@@ -93,7 +93,7 @@ pub(super) async fn attempt(core: &Core, key: &Key, c: &Change, local: &mut Loca
         Some(Stop::Finish) => settle::finish(core, key, c).await,
         Some(Stop::Wait(step, on, pause)) => {
             if let Some(now) = read(core, key).filter(|x| client(&x.step).is_none()) {
-                set(core, key, &now, step).await;
+                set(core, key, &now, *step).await;
             }
             s.until(&ticket, &on, pause).await;
         }
@@ -124,12 +124,12 @@ fn money(c: &Change) -> Event {
 
 /// Ожидание с причиной `why`: повтор через паузу опроса — события у такого сбоя нет.
 fn later(core: &Core, c: &Change, why: impl Into<String>) -> Stop {
-    Stop::Wait(Swap::Ready { why: Some(why.into()) }, vec![Event::Pairs, Event::Secrets], poll(core, &c.at))
+    Stop::Wait(Box::new(Swap::Ready { why: Some(why.into()) }), vec![Event::Pairs, Event::Secrets], poll(core, &c.at))
 }
 
 /// Ожидание события `on`; справочник пар и ключи будят всегда.
 fn wait(step: Swap, on: Event, pause: Option<Duration>) -> Stop {
-    Stop::Wait(step, vec![on, Event::Pairs, Event::Secrets], pause)
+    Stop::Wait(Box::new(step), vec![on, Event::Pairs, Event::Secrets], pause)
 }
 
 /// Ожидание кадра пары; поток молчит — смотрим снова через паузу опроса: стакан тогда берётся по REST.
@@ -321,7 +321,7 @@ async fn place(core: &Core, key: &Key, o: Order, sent: &Change, local: &mut Loca
         local.refused_at = Some(o.best);
     }
     // Ордера нет: деньги получаемой валюты больше не ждём.
-    set(core, key, sent, step.clone()).await;
+    set(core, key, sent, Swap::clone(&step)).await;
     Some(Stop::Wait(step, on, pause))
 }
 
@@ -348,10 +348,10 @@ fn refusal(core: &Core, c: &Change, e: &GatewayError) -> Option<Stop> {
         ErrorCode::RateLimited => {
             let at = At { venue: Some(&c.at.0), coin: None };
             let pause = core.inner.deps.settings.integer("venue.rate_limit_pause_ms", at).map(Duration::from_millis).ok();
-            Some(Stop::Wait(step(WaitFor::Limit), vec![Event::Secrets], pause.or_else(|| poll(core, &c.at))))
+            Some(Stop::Wait(Box::new(step(WaitFor::Limit)), vec![Event::Secrets], pause.or_else(|| poll(core, &c.at))))
         }
         ErrorCode::InvalidCredentials | ErrorCode::InsufficientPermissions | ErrorCode::IpNotAllowed | ErrorCode::SecretsLocked => {
-            Some(Stop::Wait(step(WaitFor::Secrets), vec![Event::Secrets], None))
+            Some(Stop::Wait(Box::new(step(WaitFor::Secrets)), vec![Event::Secrets], None))
         }
         _ => None,
     }
@@ -360,7 +360,7 @@ fn refusal(core: &Core, c: &Change, e: &GatewayError) -> Option<Stop> {
 /// Найденный ордер биржа отклонила — он точно не исполнился: шаг снова свободен. Ошибок нет.
 pub(super) async fn rejected(core: &Core, key: &Key, sent: &Change, e: &GatewayError) {
     let step = match refusal(core, sent, e) {
-        Some(Stop::Wait(step, ..)) => step,
+        Some(Stop::Wait(step, ..)) => *step,
         Some(Stop::Finish) | None => Swap::Ready { why: Some(e.message.clone()) },
     };
     set(core, key, sent, step).await;

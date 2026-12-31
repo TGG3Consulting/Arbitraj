@@ -480,9 +480,8 @@ fn group_that_came_later_is_measured() {
         live.ret(&cx, d("1000")).await.unwrap();
         riding(&t, &first).await;
         live.ret(&cx, d("1000")).await.unwrap();
-        // Тот же расчёт память группы не меняет — новый контекст её видит и мерит заново.
-        let plan = planned(&t, &way).await;
-        let Verdict::Accept(fast) = replan_sized(&t.core, &way, None, Some(&mut Want::new(plan.qty))).await else { panic!("пересчёт отказал") };
+        // Подбора после этого не было: быстрый пересчёт знает только наклон, снятый здесь.
+        let Verdict::Accept(fast) = replan_sized(&t.core, &way, None, Some(&mut Want::new(first.qty))).await else { panic!("пересчёт отказал") };
         let (group, own) = (first.proceeds / d("0.9990") - d("0.30"), fast.sell_qty * fast.sell_avg / d("0.9990") * d("0.999"));
         let (swap, need) = (cost(&fast, CostKind::SwapDex), lost("0.9988", group, own));
         assert!((swap - need).abs() < d("0.01"), "{swap} и {need}");

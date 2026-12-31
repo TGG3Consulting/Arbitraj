@@ -57,6 +57,22 @@ pub fn buy_price(deal: &Deal) -> Option<Decimal> {
     deal.buy.as_ref().map(|b| fill_price(deal, b))
 }
 
+/// Что делает: за что сделка продаёт монету там, где она лежит (deal.at), — одна пара у котировки, правил, ордера и отметки ордера. Снимка валют нет — основная; на DEX по плану
+/// возврата — монета сети R с адресом; иначе — пара сделки на этой площадке. Только запись сделки. Ошибок нет.
+pub fn sold_at(deal: &Deal) -> Cash {
+    let Some(cash) = deal.cash.as_ref() else { return Cash::Base };
+    let r = cash.dex_out.as_ref().filter(|_| deal.at == deal.direction.sell_on);
+    match r.and_then(|r| Some((r.ticker.as_str(), r.contract?))) {
+        Some((t, contract)) => Cash::Token(Box::new((t.into(), contract))),
+        None => pair_at(deal, &deal.at),
+    }
+}
+
+/// Что делает: сколько единиц валюты сети стоит единица валюты пары `cash` на площадке сделки, по курсам её входа. 1 — снимка нет или валюта та же. None — курса в снимке нет. Ошибок нет.
+pub fn rate_at(deal: &Deal, cash: &Cash) -> Option<Decimal> {
+    value(deal, &deal.at, cash, Decimal::ONE).ok().filter(|k| *k > Decimal::ZERO)
+}
+
 /// Пара сделки на этой площадке: на площадке покупки — валюта покупки, на площадке продажи — валюта продажи, на прочих — основная. Ошибок нет.
 pub fn pair_at(deal: &Deal, venue: &VenueId) -> Cash {
     let d = &deal.direction;

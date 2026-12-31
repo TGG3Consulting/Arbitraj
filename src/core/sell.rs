@@ -304,6 +304,8 @@ pub(super) async fn sell(
     lot: Option<Box<Lot>>,
 ) {
     let (v, a) = (deal.at.clone(), deal.held_asset().clone());
+    // Решение 770: ордер — в паре котировки (trade_ops.rs deal_quote).
+    let cash = super::deal_cash::sold_at(&deal);
     // Решение 528: количество ордера — под пределом доступной части (relay_part.rs; нет предела — deal.qty).
     let qty = super::relay_part::qty(&deal);
     let qty = lot.as_ref().map_or(qty, |l| l.qty.min(qty));
@@ -336,8 +338,9 @@ pub(super) async fn sell(
         &a,
         Side::Sell,
         qty,
+        &cash,
         q.route.clone(),
-        q.avg_price,
+        q.own_price().get(),
         // Решение 262: худший уровень плана — только у покупки; продажа — по текущему стакану, у части (решение 661) —
         // не дешевле её нижней цены.
         lot.as_ref().map(|l| l.price),

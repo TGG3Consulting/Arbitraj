@@ -118,24 +118,26 @@ pub(super) fn recorded(core: &Core, deal: &Deal) -> bool {
 /// - записана «в общем возврате сделки B», а в записанной B её нет: B не записалась в базу, и процесс упал (решение 587).
 ///
 /// Сумма группы у B включает сделку — деньги числит B, не трогаем; самой B в базе нет — судить не по чему, строка в лог.
-/// Общий возврат группы начинался, но не записан (`started`) — перевод мог уйти: у каждой её сделки просьба проверить.
-/// Принимает: ядро, сделку, «ID → носитель» по суммам групп, все загруженные ID, группы с незаписанным возвратом.
+/// Общий возврат группы начинался, но не записан (`started`) — перевод мог уйти: у каждой её сделки просьба проверить; решение 770 — у сделок с той же валютой
+/// выручки: в другой валюте возврат был бы другим переводом.
+/// Принимает: ядро, сделку, «ID → носитель» по суммам групп, все загруженные ID, группы (и валюта выручки) с незаписанным возвратом.
 /// Возвращает: площадку, сумму, причину, мог ли перевод уйти.
 pub(super) fn unsent(
     core: &Core,
     d: &Deal,
     shared: &HashMap<String, String>,
     known: &HashSet<String>,
-    started: &HashSet<String>,
+    started: &HashSet<(String, Option<String>)>,
 ) -> Option<(VenueId, Decimal, String, bool)> {
     let g = d.group.as_ref()?;
     if let Some((from, amount)) = g.wait.clone() {
-        let why = if started.contains(&g.id) {
+        let began = started.contains(&(g.id.clone(), g.cur.clone()));
+        let why = if began {
             format!("перезапуск: общий возврат группы начинался, но в базу не записался — {CHECK} (решение 587)")
         } else {
-            "перезапуск: общий возврат USDT группы докупки не состоялся (решение 394)".into()
+            format!("перезапуск: общий возврат {} группы докупки не состоялся (решение 394)", g.cur.as_deref().unwrap_or("USDT"))
         };
-        return Some((from, amount, why, started.contains(&g.id)));
+        return Some((from, amount, why, began));
     }
     let b = g.shared_in.as_ref().filter(|_| d.step == Step::Closed && !shared.contains_key(&d.id))?;
     if !known.contains(b) {

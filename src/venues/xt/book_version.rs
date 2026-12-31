@@ -30,7 +30,7 @@
 use rust_decimal::Decimal;
 use serde_json::Value;
 
-use crate::core::types::{Asset, OrderBook, PriceLevel};
+use crate::core::types::{OrderBook, Pair, PriceLevel};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::feed_health::{BookPrint, BookPrints, BookVersion};
 
@@ -48,8 +48,8 @@ const MAX_LIMIT: u64 = 500;
 /// Решение 751: самый полный стакан — тот же официальный предел «1~500».
 pub const DEEP_LEVELS: &[u32] = &[MAX_LIMIT as u32];
 
-/// Версия стакана пары для сторожа ядра. Принимает: окружение, справочник пар, стаканы в памяти, тикер XT (решение
-/// 211). Возвращает: BookVersion — id (depth_update) или print (depth); changed_ms, server_ms — None (timestamp ответа
+/// Версия стакана пары для сторожа ядра. Принимает: окружение, справочник пар, стаканы в памяти, пару (решения
+/// 211, 770). Возвращает: BookVersion — id (depth_update) или print (depth); changed_ms, server_ms — None (timestamp ответа
 /// — время ответа, времени изменения книги в ответе нет). Ошибки: NotConfigured — venue.book_stream /
 /// venue.depth_levels и прочие настройки соединения (ws.rs config), limit вне 1–500; BadResponse — пары нет в
 /// справочнике, вид ответа; связь, RateLimited, коды XT (rest.rs).
@@ -57,7 +57,7 @@ pub async fn book_version(
     ctx: &Ctx,
     symbols: &Symbols,
     books: &Books,
-    ticker: &str,
+    on: &Pair,
 ) -> GatewayResult<BookVersion> {
     let cfg = ws::config(ctx).map_err(|m| err(ctx, ErrorCode::NotConfigured, m))?;
     if cfg.levels > MAX_LIMIT {
@@ -67,8 +67,8 @@ pub async fn book_version(
         );
         return Err(err(ctx, ErrorCode::NotConfigured, m));
     }
-    let symbol = symbols.symbol_of(ticker).ok_or_else(|| {
-        let m = format!("XT {ticker}: пары нет в справочнике — стакан по REST не запросить");
+    let symbol = symbols.symbol_of(on).ok_or_else(|| {
+        let m = format!("XT {on}: пары нет в справочнике — стакан по REST не запросить");
         err(ctx, ErrorCode::BadResponse, m)
     })?;
     let n = cfg.levels as usize;
@@ -78,7 +78,7 @@ pub async fn book_version(
         err(
             ctx,
             ErrorCode::BadResponse,
-            format!("XT {PATH} {ticker}: {why}"),
+            format!("XT {PATH} {on}: {why}"),
         )
     };
     match cfg.stream {
@@ -89,7 +89,7 @@ pub async fn book_version(
         Stream::Depth => {
             let rest = parse(&v, n).map_err(bad)?;
             // Свой стакан — ПОСЛЕ ответа: кадр, пришедший во время запроса, ядро увидит в свежем снимке feed_health.
-            let ours = books.print(ticker, n);
+            let ours = books.print(on, n);
             Ok(BookVersion {
                 print: Some(BookPrints {
                     levels: n,
@@ -103,9 +103,9 @@ pub async fn book_version(
 }
 
 /// Решение 238: снимок стакана пары по REST для ордера — GET /v4/public/depth (symbol, limit = venue.depth_levels;
-/// раздел и лимит «10/s/ip» — в шапке). Принимает: окружение, справочник пар, монету (тикер XT). Возвращает: стакан
+/// раздел и лимит «10/s/ip» — в шапке). Принимает: окружение, справочник пар, пару. Возвращает: стакан
 /// (все уровни ответа, от лучшей цены; время биржи — timestamp ответа). Ошибки: как book_version.
-pub async fn snapshot(ctx: &Ctx, symbols: &Symbols, asset: &Asset) -> GatewayResult<OrderBook> {
+pub async fn snapshot(ctx: &Ctx, symbols: &Symbols, asset: &Pair) -> GatewayResult<OrderBook> {
     let cfg = ws::config(ctx).map_err(|m| err(ctx, ErrorCode::NotConfigured, m))?;
     if cfg.levels > MAX_LIMIT {
         let m = format!(
@@ -121,12 +121,11 @@ pub async fn snapshot(ctx: &Ctx, symbols: &Symbols, asset: &Asset) -> GatewayRes
 pub async fn snapshot_rows(
     ctx: &Ctx,
     symbols: &Symbols,
-    asset: &Asset,
+    asset: &Pair,
     n: u64,
 ) -> GatewayResult<OrderBook> {
-    let ticker = &asset.ticker;
-    let symbol = symbols.symbol_of(ticker).ok_or_else(|| {
-        let m = format!("XT {ticker}: пары нет в справочнике — стакан по REST не запросить");
+    let symbol = symbols.symbol_of(asset).ok_or_else(|| {
+        let m = format!("XT {asset}: пары нет в справочнике — стакан по REST не запросить");
         err(ctx, ErrorCode::BadResponse, m)
     })?;
     let q = vec![("symbol", symbol), ("limit", n.to_string())];
@@ -135,10 +134,10 @@ pub async fn snapshot_rows(
 }
 
 /// Решение 238: стакан из result ответа GET /v4/public/depth (уровни — depth.rs convert, время биржи — timestamp).
-/// Принимает: окружение, result, монету. Ошибки: BadResponse — вид ответа, не число.
-pub fn rest_book(ctx: &Ctx, v: &Value, asset: &Asset) -> GatewayResult<OrderBook> {
+/// Принимает: окружение, result, пару. Ошибки: BadResponse — вид ответа, не число.
+pub fn rest_book(ctx: &Ctx, v: &Value, asset: &Pair) -> GatewayResult<OrderBook> {
     let bad = |why: String| {
-        let m = format!("XT {PATH} {}: {why}", asset.ticker);
+        let m = format!("XT {PATH} {asset}: {why}");
         err(ctx, ErrorCode::BadResponse, m)
     };
     let d: RestDepth<'_> =
@@ -146,10 +145,7 @@ pub fn rest_book(ctx: &Ctx, v: &Value, asset: &Asset) -> GatewayResult<OrderBook
     let bids = convert(&d.bids, "bids").map_err(bad)?;
     let asks = convert(&d.asks, "asks").map_err(bad)?;
     let ts = crate::gateway::rest_book::ms(v.get("timestamp").and_then(Value::as_i64));
-    let (venue, asset) = (ctx.venue(), asset.clone());
-    Ok(crate::gateway::rest_book::book(
-        venue, asset, bids, asks, ts,
-    ))
+    Ok(crate::gateway::rest_book::pair_book(ctx.venue(), asset, bids, asks, ts))
 }
 
 /// lastUpdateId ответа (result). Принимает: result. Ошибка — текст причины.

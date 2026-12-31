@@ -28,7 +28,7 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 use yawc::{Frame, OpCode};
 
-use crate::core::types::Asset;
+use crate::core::types::Pair;
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
 
@@ -65,7 +65,7 @@ pub fn topics(symbol: &str, cfg: &Cfg) -> Vec<String> {
 pub async fn session(
     ctx: &Ctx,
     name: &str,
-    assets: &[(Asset, String)],
+    assets: &[(Pair, String)],
     books: &Books,
     out: &mpsc::Sender<MarketEvent>,
     cfg: Cfg,
@@ -108,8 +108,8 @@ pub async fn session(
             }
             Some(c) = w.cmd.recv() => match c {
                 Cmd::Reconnect => return End::Broken("сторож пар: переподключение соединения (решение 202)".into()),
-                Cmd::Resub(ticker) => {
-                    let Some((_, sym)) = assets.iter().find(|(a, _)| a.ticker == ticker) else { continue };
+                Cmd::Resub(on) => {
+                    let Some((_, sym)) = assets.iter().find(|(p, _)| *p == on) else { continue };
                     let t = topics(sym, &cfg);
                     for method in ["unsubscribe", "subscribe"] {
                         next_id += 1;
@@ -121,7 +121,7 @@ pub async fn session(
                     // Отказ подписки — стакан пары недостоверен (разбор Msg::Error ниже).
                     sent.insert(next_id.to_string(), t);
                     conn.resub(sym);
-                    w.feed.resubscribed(&ticker);
+                    w.feed.resubscribed(&on.ticker, on.cash());
                 }
             },
             Some(done) = snap_rx.recv() => {
@@ -133,7 +133,7 @@ pub async fn session(
                 // Снимок REST стал стаканом пары (решение 213): номер стакана — lastUpdateId снимка (depth_update);
                 // у канала depth номера нет (дополнение 10.11 — снимок при переподписке).
                 if let (true, Some(a)) = (fresh, conn.asset(&sym)) {
-                    w.feed.frame_ver(&a.ticker, conn.version(&sym), None);
+                    w.feed.frame_ver(&a.ticker, a.cash(), conn.version(&sym), None);
                 }
             }
             next = ws.next_frame() => {
@@ -163,7 +163,7 @@ pub async fn session(
                         // Решение 419 (дополнение): при depth_update — страховка (backup.rs); пара на быстром — не отмечается.
                         let (open, mark) = conn.on_depth_frame(&symbol, &data).await;
                         if let (true, Some(a)) = (mark, conn.asset(&symbol)) {
-                            w.feed.frame(&a.ticker);
+                            w.feed.frame(&a.ticker, a.cash());
                         }
                         if !open {
                             return End::Done;
@@ -174,7 +174,7 @@ pub async fn session(
                             return End::Done;
                         }
                         if let Some(a) = conn.asset(&symbol) {
-                            w.feed.frame_ver(&a.ticker, conn.version(&symbol), None);
+                            w.feed.frame_ver(&a.ticker, a.cash(), conn.version(&symbol), None);
                         }
                     }
                     Msg::Error { code, msg, id } => {
@@ -184,7 +184,7 @@ pub async fn session(
                             // Отказ страховки depth@ при depth_update быстрый стакан не снимает (только журнал).
                             let insurance = cfg.backup.is_some() && s.starts_with("depth@");
                             if let (false, Some(a)) = (insurance, conn.asset(sym)) {
-                                invalidate(ctx, books, out, &a.ticker);
+                                invalidate(ctx, books, out, a);
                             }
                         }
                         let m = format!("WebSocket {name}: отказ подписки id {id}, код {code}: {msg}");

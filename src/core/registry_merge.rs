@@ -67,9 +67,9 @@ fn pick(mut same: Vec<Presence>) -> Presence {
     }
 }
 
-/// Годна ли запись: причин нет, ввод и вывод открыты. Ошибок нет.
+/// Годна ли запись: причин нет, ввод и вывод открыты, хоть одна пара годна (решение 770). Ошибок нет.
 fn usable(p: &Presence) -> bool {
-    p.excluded.is_empty() && p.can_send && p.can_receive
+    p.open().next().is_some() && p.can_send && p.can_receive
 }
 
 /// Показное имя монеты: тикер большинства бирж, при равенстве — первый по алфавиту. Нет бирж — пусто. Ошибок нет.
@@ -107,6 +107,8 @@ mod tests {
             },
             info: None,
             via: None,
+            more: vec![],
+            base_off: vec![],
         }
     }
 

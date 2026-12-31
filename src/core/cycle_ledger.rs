@@ -43,6 +43,8 @@ mod tests {
             },
             buy_on: v.clone(),
             sell_on: v,
+            buy_cash: crate::core::types::Cash::Base,
+            sell_cash: crate::core::types::Cash::Base,
         };
         Deal::new("c1".into(), d, plan, Decimal::ZERO)
     }

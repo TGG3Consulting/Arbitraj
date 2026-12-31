@@ -54,18 +54,41 @@ pub fn parse_list(
     allowed: &HashSet<String>,
     now_s: i64,
 ) -> GatewayResult<HashMap<String, SymbolRules>> {
-    let list = data
-        .as_array()
-        .ok_or_else(|| super::errors::bad("currency_pairs не массив", &data.to_string()))?;
-    let mut map = HashMap::new();
-    for s in list {
-        if num::text_opt(s, "quote").as_deref() != Some(quote) {
-            continue;
+    of_quote(data, quote)?.map(|s| pair(s, allowed, now_s)).collect()
+}
+
+/// То же по другой валюте (решение 770): пара с неразборчивым полем не роняет справочник, а пропускается. Возвращает: пары и
+/// пропущенные — «символ: причина». Ошибка BadResponse — ответ не массив.
+pub fn parse_other(
+    data: &Value,
+    quote: &str,
+    allowed: &HashSet<String>,
+    now_s: i64,
+) -> GatewayResult<(HashMap<String, SymbolRules>, Vec<String>)> {
+    let (mut map, mut skipped) = (HashMap::new(), vec![]);
+    for s in of_quote(data, quote)? {
+        match pair(s, allowed, now_s) {
+            Ok((ticker, r)) => {
+                map.insert(ticker, r);
+            }
+            Err(e) => skipped.push(format!("{}: {}", num::text_opt(s, "id").unwrap_or_default(), e.message)),
         }
-        let ticker = num::text(s, "base")?;
-        map.insert(ticker, parse(s, allowed, now_s)?);
     }
-    Ok(map)
+    Ok((map, skipped))
+}
+
+/// Строки пар с котируемой монетой quote. Ошибка BadResponse — ответ не массив.
+fn of_quote<'a>(data: &'a Value, quote: &'a str) -> GatewayResult<impl Iterator<Item = &'a Value>> {
+    let rows = data
+        .as_array()
+        .ok_or_else(|| super::errors::bad("currency_pairs не массив", &data.to_string()))?
+        .iter();
+    Ok(rows.filter(move |s| num::text_opt(s, "quote").as_deref() == Some(quote)))
+}
+
+/// Пара справочника: тикер монеты и правила. Ошибка BadResponse — нет обязательных полей.
+fn pair(s: &Value, allowed: &HashSet<String>, now_s: i64) -> GatewayResult<(String, SymbolRules)> {
+    Ok((num::text(s, "base")?, parse(s, allowed, now_s)?))
 }
 
 /// Разбор одной пары. Ошибка BadResponse — нет обязательных полей.

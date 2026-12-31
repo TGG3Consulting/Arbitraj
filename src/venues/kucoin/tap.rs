@@ -11,7 +11,7 @@
 //! сообщению на каждое исполнение (data — одна сделка с tradeId); «/market/level2:{symbol}» — «increment change orderbook
 //! data (all depths)» (спецификация SDK spec/ws/openapi-spot-public.json).
 
-use crate::core::types::{Asset, TapDecoded};
+use crate::core::types::{Pair, TapDecoded};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::tap::{TapData, TapInfo, TapSink, TapStream};
 
@@ -21,8 +21,8 @@ use super::symbols::Symbols;
 
 /// Что делает: включает запись монеты, ленту сделок и (если задана глубина снимка) изменения стакана.
 /// Ошибки: NotConfigured (venue.depth_levels), BadResponse — пары нет в справочнике.
-pub fn start(ctx: &Ctx, symbols: &Symbols, asset: &Asset, sink: TapSink) -> GatewayResult<TapInfo> {
-    let symbol = symbols.get(ctx, &asset.ticker)?.symbol;
+pub fn start(ctx: &Ctx, symbols: &Symbols, asset: &Pair, sink: TapSink) -> GatewayResult<TapInfo> {
+    let symbol = symbols.rules(ctx, &asset.ticker, asset.cash())?.symbol;
     let levels = ctx.int("venue.depth_levels")?;
     let stop = ctx.taps.add(&asset.ticker, sink);
     let open = |topic: String, kind: TapStream| {
@@ -51,7 +51,7 @@ pub fn start(ctx: &Ctx, symbols: &Symbols, asset: &Asset, sink: TapSink) -> Gate
 }
 
 /// Что делает: выключает запись монеты (соединения окна отписываются и закрываются). Ошибок нет.
-pub fn stop(ctx: &Ctx, asset: &Asset) {
+pub fn stop(ctx: &Ctx, asset: &Pair) {
     ctx.taps.remove(&asset.ticker);
 }
 

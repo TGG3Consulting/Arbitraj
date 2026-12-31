@@ -34,8 +34,11 @@ pub async fn trade(
 ) -> GatewayResult<TradeResult> {
     let p = match prepared {
         Some(p) => p,
-        None => order_rules::ready(ctx, symbols, &req).await?,
+        None => order_rules::ready(ctx, symbols, &req).await.map_err(|e| crate::venues::own_id::unsent(e, &req))?,
     };
+    crate::venues::own_id::unchanged(&req, p.qty).map_err(|e| ctx.tag(e))?;
+    // Решение 231 (264): «чем найти» — к любому «итог неизвестен» ниже (ядро выяснит исход само, resolve.rs).
+    let pending = found(&p, &req);
     let placed = rest::post(ctx, "/api/v5/trade/order", p.body, Op::Trade).await;
     let placed = placed.and_then(|d| {
         let row = rest::first(&d, "trade/order").ok();
@@ -58,8 +61,6 @@ pub async fn trade(
             .with_raw(d.to_string())
         })
     });
-    // Решение 231 (264): «чем найти» — к любому «итог неизвестен» ниже (ядро выяснит исход само, resolve.rs).
-    let pending = PendingRef::order(&p.symbol, &p.cl_ord_id, p.qty);
     let order_id = match placed {
         Ok(id) => id,
         Err(e) if e.code == ErrorCode::OutcomeUnknown => {
@@ -68,11 +69,29 @@ pub async fn trade(
                 None => return Err(e.pending(pending)),
             }
         }
-        Err(e) => return Err(e),
+        Err(e) => return Err(crate::venues::own_id::refused(super::errors::exact(e, &req), &req, super::errors::firm).pending(pending)),
     };
+    crate::gateway::order_mark::placed(&order_id);
     let out = match order_state::settle(ctx, &p.symbol, &order_id).await {
         Ok(state) => order_result::result(ctx, req, &state, order_id.clone()),
         Err(e) => Err(e),
     };
     out.map_err(|e| e.pending(pending.with_ref(&order_id)))
+}
+
+/// «Чем найти» ордер, если исход окажется неизвестен (решение 231). Ошибок нет.
+fn found(p: &order_rules::Prepared, req: &TradeRequest) -> PendingRef {
+    PendingRef::order(&p.symbol, &p.cl_ord_id, p.qty, &req.cash)
+}
+
+/// Решение 770: ордер обмена до отправки — те же правила и округление, что у trade; ордера нет. Возвращает: запрос со своим ID для trade и «чем найти» для
+/// базы. Ошибки: как у проверки ордера — ордер не ставился.
+pub async fn prepare(
+    ctx: &Ctx,
+    symbols: &Symbols,
+    req: TradeRequest,
+) -> GatewayResult<(TradeRequest, PendingRef)> {
+    let p = order_rules::ready(ctx, symbols, &req).await?;
+    let found = found(&p, &req);
+    Ok(crate::venues::own_id::prepared(req, found))
 }

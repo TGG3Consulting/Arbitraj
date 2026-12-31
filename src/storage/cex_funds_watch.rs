@@ -89,7 +89,7 @@ impl Watch {
                 .known
                 .insert(Sha256::digest(action).into());
         }
-        let mut q=c.prepare(&format!("SELECT id,json_extract(body,'$.plan.settlement_cycle.market.cex'),json_extract(body,'$.step') FROM core_state INDEXED BY cex_funds_held_deals WHERE {} AND json_valid(body)",super::cex_funds::HOLD_FILTER))?;
+        let mut q=c.prepare(&format!("SELECT id,json_extract(body,'$.plan.settlement_cycle.market.cex'),json_extract(body,'$.step') FROM core_state INDEXED BY {} WHERE {} AND json_valid(body)",super::cex_funds::HOLD_INDEX,super::cex_funds::HOLD_FILTER))?;
         let mut rows = q.query([])?;
         while let Some(r) = rows.next()? {
             if let (Some(venue), Some(step)) = (

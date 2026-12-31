@@ -10,7 +10,7 @@
 //! Официально (web-socket-streams): Trade Streams «<symbol>@trade» — «Raw trade information; each trade has a unique
 //! buyer and seller» (по кадру на сделку); Diff. Depth Stream «<symbol>@depth» или «<symbol>@depth@100ms».
 
-use crate::core::types::{Asset, TapDecoded};
+use crate::core::types::{Pair, TapDecoded};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::tap::{TapData, TapInfo, TapSink, TapStream};
 
@@ -20,8 +20,8 @@ use super::symbols::Symbols;
 
 /// Что делает: включает запись монеты, ленту сделок и (если задан снимок) изменения стакана.
 /// Ошибки: NotConfigured (настройки потоков), BadResponse — пары нет в справочнике.
-pub fn start(ctx: &Ctx, symbols: &Symbols, asset: &Asset, sink: TapSink) -> GatewayResult<TapInfo> {
-    let symbol = symbols.get(ctx, &asset.ticker)?.symbol;
+pub fn start(ctx: &Ctx, symbols: &Symbols, asset: &Pair, sink: TapSink) -> GatewayResult<TapInfo> {
+    let symbol = symbols.rules(ctx, &asset.ticker, asset.cash())?.symbol;
     let cfg = super::ws::config(ctx)
         .map_err(|m| ctx.tag(GatewayError::new(ErrorCode::NotConfigured, None, m)))?;
     let lower = symbol.to_lowercase();
@@ -61,7 +61,7 @@ pub fn start(ctx: &Ctx, symbols: &Symbols, asset: &Asset, sink: TapSink) -> Gate
 }
 
 /// Что делает: выключает запись монеты (соединения окна закрываются). Ошибок нет.
-pub fn stop(ctx: &Ctx, asset: &Asset) {
+pub fn stop(ctx: &Ctx, asset: &Pair) {
     ctx.taps.remove(&asset.ticker);
 }
 

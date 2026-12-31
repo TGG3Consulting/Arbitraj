@@ -19,7 +19,7 @@
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{CoinNetworkInfo, Direction};
+use crate::core::types::{Cash, CoinNetworkInfo, Direction, Unit};
 use crate::gateway::errors::ErrorCode;
 use crate::gateway::events::SpotPairState;
 use crate::settings::read::At;
@@ -76,13 +76,14 @@ pub fn qty(
 }
 
 /// Что делает: минимумы площадок направления из памяти ядра (пары — справочник пар, сети — справочник сетей, иначе
-/// копия в справочнике монет). Принимает: ядро, направление, опорную цену (> 0). Возвращает: монет (floor_qty).
-/// Ошибок нет: чего нет в памяти — не учитывается (точный минимум — подбор объёма, size_bounds.rs).
+/// копия в справочнике монет). Принимает: ядро, направление, опорную цену (> 0), единицы, курсы прохода. Возвращает: монет (floor_qty).
+/// Чего нет в памяти — не учитывается (точный минимум — подбор объёма, size_bounds.rs). Ошибки: единицы не переводятся, нет K.
 pub(super) fn floor_of(
     core: &Core,
     dir: &Direction,
     ref_price: Decimal,
     units: UnitRatio,
+    unit: Option<&Unit>,
 ) -> Result<Decimal, String> {
     let (a, b) = {
         let coins = rd(&core.inner.coins);
@@ -90,8 +91,8 @@ pub(super) fn floor_of(
             return Ok(Decimal::ZERO);
         };
         (
-            entry.at(&dir.buy_on).cloned(),
-            entry.at(&dir.sell_on).cloned(),
+            entry.at_pair(&dir.buy_on, &dir.buy_cash).cloned(),
+            entry.at_pair(&dir.sell_on, &dir.sell_cash).cloned(),
         )
     };
     // Сеть стороны: последняя из справочника сетей ядра (как dirctx.rs), иначе копия в справочнике монет.
@@ -102,11 +103,17 @@ pub(super) fn floor_of(
     let withdraw_min = a.as_ref().and_then(info).and_then(|i| i.withdraw_min);
     let deposit_min = b.as_ref().and_then(info).and_then(|i| i.deposit_min);
     let market = crate::market_rd!(core.inner.market);
-    let pair = |p: &Option<super::registry::Presence>| {
-        p.as_ref()
-            .and_then(|p| market.pair(&p.venue, &p.ticker).cloned())
+    // Решение 770: опорная цена — в валюте сети, минимум суммы — в валюте пары: минимум переводится, один раз. Это лишь нижняя граница проверки
+    // сигнала; ордер сверяет с правилом сырую цену (costs.rs, costs_exit.rs).
+    let pair = |p: &Option<super::registry::Presence>, cash: &Cash| -> Result<Option<SpotPairState>, String> {
+        let Some(p) = p else { return Ok(None) };
+        let Some(mut rule) = market.pair(&p.venue, &p.ticker, cash).cloned() else { return Ok(None) };
+        if let Some(min) = rule.min_notional {
+            rule.min_notional = Some(super::ask::unit_sum(min, &p.venue, cash, unit)?);
+        }
+        Ok(Some(rule))
     };
-    let (pa, pb) = (pair(&a), pair(&b));
+    let (pa, pb) = (pair(&a, &dir.buy_cash)?, pair(&b, &dir.sell_cash)?);
     if units.is_identity() {
         return Ok(floor_qty(
             [pa.as_ref(), pb.as_ref()],

@@ -26,7 +26,7 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::core::types::Asset;
+use crate::core::types::Pair;
 use crate::gateway::core_out_book::BookOut;
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
@@ -40,12 +40,12 @@ use super::fast_ws::FastCfg;
 use super::mbp::{self, Feed};
 use super::ws::End;
 
-/// Сессия: работает до обрыва. Принимает: окружение, имя соединения, монеты (монета, символ HTX), стаканы, канал
+/// Сессия: работает до обрыва. Принимает: окружение, имя соединения, пары (пара, символ HTX), стаканы, канал
 /// ядра, настройки, канал пересинхронизации (book_mode.rs resync). Возвращает: причину окончания.
 pub async fn session(
     ctx: &Ctx,
     name: &str,
-    assets: &[(Asset, String)],
+    assets: &[(Pair, String)],
     books: &Books,
     out: &mpsc::Sender<MarketEvent>,
     cfg: &FastCfg,

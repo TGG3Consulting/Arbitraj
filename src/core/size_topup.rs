@@ -154,6 +154,7 @@ async fn rescue(
     );
     (ch.qty, ch.profit) = (f.qty, f.profit_usd);
     f.size = Some(ch);
+    super::cash_route::noted(&cx, &mut f);
     Ok(Ok(Box::new(f)))
 }
 

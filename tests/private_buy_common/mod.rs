@@ -171,7 +171,9 @@ pub async fn swap(env: &Env, nonces: &Nonces, side: Side) -> GatewayResult<Done>
 pub async fn swap_of(env: &Env, nonces: &Nonces, side: Side, tag: u8) -> GatewayResult<Done> {
     let req = TradeRequest {
         venue: env.ctx.venue(), asset: coin(tag),
-        side, qty: Decimal::ONE, worst_price: Decimal::ONE, deal_id: "д627".into(), route: None, exit_position: false, remeasure: None,
+        side, qty: Decimal::ONE, worst_price: arb::core::types::OwnPx::for_test(Decimal::ONE), deal_id: "д627".into(), route: None, exit_position: false, remeasure: None,
+        cash: arb::core::types::Cash::Base,
+        client_id: None,
     };
     let (parse, slot) = (Default::default(), nonces.acquire(&env.ctx).await?);
     let call = (Address::repeat_byte(0x42), vec![0xde, 0xad, 0xbe, tag].into(), U256::ZERO);

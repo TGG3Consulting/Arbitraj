@@ -11,7 +11,6 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 use tokio::sync::{Notify, broadcast::error::RecvError};
 
-use crate::core::cash_return_state::UsdtReturn;
 use crate::core::deal::Deal;
 use crate::core::engine::{Core, lk};
 use crate::core::manual_halted::needs_review;
@@ -50,11 +49,8 @@ impl Bus {
             self.offer(core, || Incident::halted(deal));
         }
         for part in deal.usdt_return.iter().chain(&deal.usdt_return_parts) {
-            if let UsdtReturn::NotReturned {
-                at, why, amount, ..
-            } = part
-            {
-                self.offer(core, || Incident::usdt(deal, at, why, *amount));
+            if part.human().is_some() {
+                self.offer(core, || Incident::usdt(deal, part));
             }
         }
     }
@@ -92,7 +88,7 @@ fn snapshot(core: &Core) -> Vec<Incident> {
                         || d.usdt_return
                             .iter()
                             .chain(&d.usdt_return_parts)
-                            .any(|p| matches!(p, UsdtReturn::NotReturned { .. }))
+                            .any(|p| p.human().is_some())
                 })
                 .cloned()
         };
@@ -101,11 +97,8 @@ fn snapshot(core: &Core) -> Vec<Incident> {
             open.push(Incident::halted(&d));
         }
         for part in d.usdt_return.iter().chain(&d.usdt_return_parts) {
-            if let UsdtReturn::NotReturned {
-                at, why, amount, ..
-            } = part
-            {
-                open.push(Incident::usdt(&d, at, why, *amount));
+            if part.human().is_some() {
+                open.push(Incident::usdt(&d, part));
             }
         }
     }

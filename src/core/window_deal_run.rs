@@ -157,7 +157,8 @@ async fn quote(
     let kyber = quote_stage::kyber_final(&core.inner.deps.settings, &e.venue);
     let fin = use_final(kyber, no_limit);
     // Решение 348: назначение «окно» (замер «кто вызвал котировку»).
-    let work = quote_stage::final_if(fin, v.quote(&on, e.side, qty));
+    let ask = super::ask::Ask::of(v.as_ref(), on, &deal.direction, e.side == Side::Sell);
+    let work = quote_stage::final_if(fin, ask.price(e.side, qty));
     let q =
         crate::gateway::quote_purpose::scope(crate::gateway::quote_purpose::Purpose::Window, work)
             .await

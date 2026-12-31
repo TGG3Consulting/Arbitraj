@@ -106,6 +106,7 @@ impl Rec {
             max_qty: num(&s["maxQty"]),
             order_block: None,
             price_band: None,
+            cash: arb::core::types::Cash::Base,
         };
         let cfg = json_file("tests/data/bingx_2026-10-24/config_getall.json");
         let coin = cfg["data"]

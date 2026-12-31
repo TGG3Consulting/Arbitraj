@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 
 use crate::core::market_state::MarketState;
 use crate::core::signal::{Params, Signals};
-use crate::core::types::{Direction, Side, VenueId};
+use crate::core::types::{Cash, Direction, Side, VenueId};
 use crate::core::vol::Volatility;
 use crate::settings::read::At;
 use crate::settings::store::Store;
@@ -128,6 +128,7 @@ impl Eval {
             self.vol.sample(
                 a.venue,
                 &d.dir.asset,
+                &d.dir.buy_cash,
                 Side::Buy,
                 b.venue,
                 p.buy,
@@ -137,6 +138,7 @@ impl Eval {
             self.vol.sample(
                 b.venue,
                 &d.dir.asset,
+                &d.dir.sell_cash,
                 Side::Sell,
                 a.venue,
                 p.sell,
@@ -161,17 +163,17 @@ impl Eval {
             return Ok(());
         }
         self.last.insert(d.id.clone(), kind.clone());
-        let sigma = |vol: &mut Volatility, v: &VenueId, side: Side, p: &VenueId| match window {
+        let sigma = |vol: &mut Volatility, v: &VenueId, cash: &Cash, side: Side, p: &VenueId| match window {
             Some(w) => vol
-                .sigma(v, &d.dir.asset, side, p, w, now)
+                .sigma(v, &d.dir.asset, cash, side, p, w, now)
                 .map(|x| x.to_string())
                 .unwrap_or_else(|e| e),
             None => "profit.sigma_window_min не задана".to_string(),
         };
         let (sa, sb) = if kind == "Candidate" {
             (
-                sigma(&mut self.vol, a.venue, Side::Buy, b.venue),
-                sigma(&mut self.vol, b.venue, Side::Sell, a.venue),
+                sigma(&mut self.vol, a.venue, &d.dir.buy_cash, Side::Buy, b.venue),
+                sigma(&mut self.vol, b.venue, &d.dir.sell_cash, Side::Sell, a.venue),
             )
         } else {
             (String::new(), String::new())

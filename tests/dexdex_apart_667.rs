@@ -71,7 +71,7 @@ fn cake() -> Asset {
 
 /// Допуск новой сделки направления.
 fn open(core: &Core, buy: &str, sell: &str) -> Result<(), String> {
-    can_open(core, &Direction { asset: cake(), buy_on: v(buy), sell_on: v(sell) })
+    can_open(core, &Direction { asset: cake(), buy_on: v(buy), sell_on: v(sell), buy_cash: arb::core::types::Cash::Base, sell_cash: arb::core::types::Cash::Base })
 }
 
 /// Допуск (сделка с биржей, круг): торгуется ли.
@@ -167,7 +167,7 @@ async fn coin_lock_is_shared_only_with_a_shared_wallet() {
     a.map_set("bingx", Some("w1"), "тест").await.unwrap();
     a.map_set(ROW_DEX_DEX, Some("w2"), "тест").await.unwrap();
     let key = || CoinKey::of(&cake());
-    let deal = Direction { asset: cake(), buy_on: v("bingx"), sell_on: v(DEX) };
+    let deal = Direction { asset: cake(), buy_on: v("bingx"), sell_on: v(DEX), buy_cash: arb::core::types::Cash::Base, sell_cash: arb::core::types::Cash::Base };
     let take = |w: &str| cycle_lock::take(&core, &v(DEX), w, key());
 
     // Кошелёк только у кругов: круг идёт — биржевая сделка той же монеты начинается, и наоборот.

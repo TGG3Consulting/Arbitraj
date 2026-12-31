@@ -112,7 +112,11 @@ pub async fn quote_fit(
         Some(a) => graph_reuse::refresh(v, &a, on),
         None => {
             let mut paths = stage(Stage::Paths, on, || {
-                route_cache::paths(ctx, &v.q.reg, &v.q.tokens, v.usdt_dec, &search)
+                {
+                // Решение 770: граф один на площадку, глубина рёбер — в её расчётной монете.
+                let dec = v.q.tokens.home_dec(ctx, v.usdt_dec).map_err(|why| ctx.err(ErrorCode::StaleData, why))?;
+                route_cache::paths(ctx, &v.q.reg, v.q.tokens.home(), dec, &search)
+            }
             })?;
             // Решение 62: нативную монету (BNB) не маршрутизируем через V4 / Infinity (CL, Bin) — путь не проверен
             // живой записью; как в классике (quote/mod.rs фильтрует пулы по native::pool_ok). Для ненативных — без фильтра.
@@ -146,7 +150,7 @@ pub async fn quote_fit(
     let gas_aware = route_gas::enabled(ctx);
     let conv = if gas_aware {
         Some(stage(Stage::GasUsdt, on, || {
-            GasUsdt::new(ctx, &v.q.reg, (v.usdt, v.usdt_dec), gas)
+            GasUsdt::new(ctx, &v.q.reg, (v.usdt, v.usdt_dec), gas).map(|g| g.through(v.q.tokens.home()).turned(v.q.any_side()))
         })?)
     } else {
         None

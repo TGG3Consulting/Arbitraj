@@ -1,0 +1,53 @@
+== покупка
+до ордера: GET /api/v2/symbols
+POST /api/v1/hf/orders/sync HTTP/1.1
+content-type: application/json
+kc-api-key: k
+kc-api-sign: <подпись 44>
+kc-api-timestamp: <время 13>
+kc-api-passphrase: Fr+atkKN4vodjmIrhOpQW7F6C5yZJvIOQGbqnlXUJzc=
+kc-api-key-version: 3
+accept: */*
+accept-encoding: gzip
+host: <адрес>
+content-length: 125
+тело: {"clientOid":"b<попытка>_d770","price":"1","side":"buy","size":"100","symbol":"LINK-USDT","timeInForce":"IOC","type":"limit"}
+== продажа
+POST /api/v1/hf/orders/sync HTTP/1.1
+content-type: application/json
+kc-api-key: k
+kc-api-sign: <подпись 44>
+kc-api-timestamp: <время 13>
+kc-api-passphrase: Fr+atkKN4vodjmIrhOpQW7F6C5yZJvIOQGbqnlXUJzc=
+kc-api-key-version: 3
+accept: */*
+accept-encoding: gzip
+host: <адрес>
+content-length: 126
+тело: {"clientOid":"s<попытка>_d770","price":"1","side":"sell","size":"100","symbol":"LINK-USDT","timeInForce":"IOC","type":"limit"}
+== продажа рыночным
+POST /api/v1/hf/orders/sync HTTP/1.1
+content-type: application/json
+kc-api-key: k
+kc-api-sign: <подпись 44>
+kc-api-timestamp: <время 13>
+kc-api-passphrase: Fr+atkKN4vodjmIrhOpQW7F6C5yZJvIOQGbqnlXUJzc=
+kc-api-key-version: 3
+accept: */*
+accept-encoding: gzip
+host: <адрес>
+content-length: 95
+тело: {"clientOid":"s<попытка>_d770","side":"sell","size":"100","symbol":"LINK-USDT","type":"market"}
+== покупка ещё раз
+POST /api/v1/hf/orders/sync HTTP/1.1
+content-type: application/json
+kc-api-key: k
+kc-api-sign: <подпись 44>
+kc-api-timestamp: <время 13>
+kc-api-passphrase: Fr+atkKN4vodjmIrhOpQW7F6C5yZJvIOQGbqnlXUJzc=
+kc-api-key-version: 3
+accept: */*
+accept-encoding: gzip
+host: <адрес>
+content-length: 125
+тело: {"clientOid":"b<попытка>_d770","price":"1","side":"buy","size":"100","symbol":"LINK-USDT","timeInForce":"IOC","type":"limit"}

@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 use rust_decimal::Decimal;
 use serde::Serialize;
 
-use crate::core::types::{DexRoute, PoolKind, RouteMode, Side, VenueId};
+use crate::core::types::{DexRoute, OwnBook, PoolKind, RouteMode, Side, VenueId};
 use crate::gateway::contract::VenueKind;
 use crate::settings::read::At;
 
@@ -152,11 +152,13 @@ pub async fn build(core: &Core, calc: &Calc, dry: bool) -> Card {
             Some(VenueKind::Cex) => {
                 // Решение 211: стакан и ссылка на пару — по тикеру площадки.
                 let t = super::venue_ticker::ticker_on(core, &d.asset, v);
-                let book = crate::market_rd!(core.inner.market).book(v, &t).cloned();
-                let levels = book.as_ref().map(|b| match side {
-                    Side::Buy => b.asks.as_slice(),
-                    Side::Sell => b.bids.as_slice(),
-                });
+                // Решение 770: показ — в валюте пары.
+                let cash = if side == Side::Buy { &d.buy_cash } else { &d.sell_cash };
+                let book = {
+                    let market = crate::market_rd!(core.inner.market);
+                    super::ask::own_book(&market, v, &t, cash).map(|b| b.raw().clone())
+                };
+                let levels = book.as_ref().map(|b| OwnBook::new(b).rows(side));
                 books.push(card_book::side(&v.0, side, levels, band()));
                 links.push(card_links::pair(s, &v.0, &t));
             }
@@ -213,7 +215,7 @@ pub async fn build(core: &Core, calc: &Calc, dry: bool) -> Card {
                     venue: Some(&v.0),
                     coin: None,
                 };
-                s.text("venue.quote_asset", at)
+                crate::settings::venue_quotes::base(s, at)
                     .ok()
                     .map(|q| (v.0.clone(), q))
             })

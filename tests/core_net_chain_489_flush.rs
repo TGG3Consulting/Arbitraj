@@ -62,6 +62,8 @@ async fn group_flush_keeps_holder_and_sum() {
         deal_id: "B".into(),
         buy_on: v("bingx"),
         sell_on: arb.clone(),
+        buy_cash: Default::default(),
+        sell_cash: Default::default(),
         group: Some("A".into()),
     };
     let key = CoinKey::of(&b.direction.asset);

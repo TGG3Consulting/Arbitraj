@@ -27,6 +27,8 @@ use super::order_state;
 use super::rest::{self, Params, p};
 use super::symbols::{SymbolRules, Symbols};
 
+/// Срок ордера обмена: предел биржи — 60 с, запас — на расхождение часов.
+const DEADLINE_S: i64 = 55;
 /// Предел длины cl_ord_id — официально «up to 18 characters» (свободный текст).
 const MAX_CL_ORD_ID: usize = 18;
 /// Сроки действия, при которых неисполненное снимает биржа (правило Тиграна).
@@ -94,14 +96,14 @@ pub fn check_rules(
 /// Принимает: окружение, справочник пар (свежесть — у вызывающего), запрос. Возвращает: Prepared.
 /// Ошибки: OrderRejected (правила), NotConfigured (настройки), BadResponse (пары нет).
 pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayResult<Prepared> {
-    let rules = symbols.get(ctx, &req.asset.ticker)?;
+    let rules = symbols.rules(ctx, &req.asset.ticker, &req.cash)?;
     let tif = ctx.text("venue.order_time_in_force")?;
-    let (qty, price) = check_rules(&rules, req.side, req.qty, req.worst_price, &tif)
+    let (qty, price) = check_rules(&rules, req.side, req.qty, req.worst_price.get(), &tif)
         .map_err(|m| ctx.tag(GatewayError::new(ErrorCode::OrderRejected, None, m)))?;
     order_state::times(ctx)?;
     let buy = req.side == Side::Buy;
-    let cl_ord_id = cl_ord_id(buy, &req.deal_id);
-    let form = vec![
+    let cl_ord_id = crate::venues::own_id::of(req, || cl_ord_id(buy, &req.deal_id));
+    let mut form = vec![
         p("ordertype", "limit"),
         p("type", if buy { "buy" } else { "sell" }),
         p("pair", rules.symbol.clone()),
@@ -111,6 +113,12 @@ pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayR
         p("oflags", FEE_IN_QUOTE),
         p("cl_ord_id", cl_ord_id.clone()),
     ];
+    // Решение 770: у подписи Kraken срока нет, поэтому у ордера обмена — свой: позже него движок ордер отклонит (AddOrder, deadline: RFC 3339, от 2 до 60 с,
+    // https://docs.kraken.com/api/docs/rest-api/add-order). Обычный ордер — без него, как раньше.
+    if crate::venues::own_id::fixed(req) {
+        let until = chrono::Utc::now() + chrono::Duration::seconds(DEADLINE_S);
+        form.push(p("deadline", until.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)));
+    }
     Ok(Prepared {
         symbol: rules.symbol,
         qty,

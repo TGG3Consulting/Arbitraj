@@ -3,7 +3,7 @@
 //! (partial_cmd.rs, решение 588): сделка — «Беру на себя», монеты списаны из учёта бота, запись «Монеты у вас» на экране и в
 //! Telegram, уведомление manual.taken. Вынесено из manual.rs дословно.
 //! Кто вызывает: manual.rs (take_over), partial_cmd.rs (take).
-//! От чего зависит: ledger.rs (finish), manual.rs (persist), ids.rs, notify/human.rs, engine.rs.
+//! От чего зависит: ledger.rs (finish), proceeds_wait.rs (wake), manual.rs (persist), ids.rs, notify/human.rs, engine.rs.
 //! Настройки: нет.
 
 use chrono::Utc;
@@ -32,7 +32,12 @@ pub async fn take(core: &Core, mut deal: Deal, reason: String, who: &str) -> Str
         "«Беру на себя» — монеты у человека",
     )
     .await;
+    // Решение 770: K мог прийти, пока записи ещё не было, — без неё оценка сделки в итог дня не идёт (proceeds_wait.rs revalue).
+    let waits = crate::core::proceeds_ledger::waits_k(&deal);
     lk(&core.inner.holdings).insert(h.id.clone(), (h.clone(), deal));
+    if waits {
+        crate::core::proceeds_wait::wake(core);
+    }
     crate::core::manual::persist(core).await;
     let text = format!(
         "{} {} на {} — у вас ({})",

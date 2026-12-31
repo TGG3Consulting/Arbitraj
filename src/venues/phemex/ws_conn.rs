@@ -42,7 +42,7 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::core::types::{Asset, OrderBook};
+use crate::core::types::{OrderBook, Pair as On};
 use crate::gateway::core_out_book::{BookOut, Fed};
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
@@ -63,9 +63,9 @@ pub struct Watch<'a> {
     pub cmd: &'a mut mpsc::UnboundedReceiver<Cmd>,
 }
 
-/// Пара соединения: монета и масштабы цены и количества.
+/// Пара соединения: монета, валюта и масштабы цены и количества.
 struct Pair<'a> {
-    asset: &'a Asset,
+    asset: &'a On,
     price_scale: u32,
     qty_scale: u32,
 }
@@ -95,7 +95,7 @@ pub fn unsub_message(id: u64) -> String {
 pub async fn session(
     ctx: &Ctx,
     name: &str,
-    assets: &[(Asset, String)],
+    assets: &[(On, String)],
     symbols: &Symbols,
     books: &Books,
     out: &mpsc::Sender<MarketEvent>,
@@ -106,7 +106,7 @@ pub async fn session(
     let rules = symbols.all();
     let mut pairs: HashMap<&str, Pair> = HashMap::new();
     for (a, s) in assets {
-        match rules.get(&a.ticker) {
+        match rules.get(&a.ticker, a.cash()) {
             Some(r) => {
                 let p = Pair {
                     asset: a,
@@ -170,7 +170,7 @@ pub async fn session(
                         pending.push((unsub_id, None));
                     }
                     for (a, _) in assets {
-                        w.feed.resubscribed(&a.ticker);
+                        w.feed.resubscribed(&a.ticker, a.cash());
                     }
                 }
             },
@@ -211,17 +211,17 @@ pub async fn session(
                     Msg::Book(f) => f,
                     Msg::Reply { id, ok: false, text } => {
                         if let Some(p) = id.and_then(|i| by_id.get(&i)).and_then(|s| pairs.get(s)) {
-                            lane.lose(ctx, books, out, &p.asset.ticker, &format!("{name}: отказ подписки")).await;
+                            lane.lose(ctx, books, out, p.asset, &format!("{name}: отказ подписки")).await;
                         }
                         ctx.log(Level::Error, "venue.ws", format!("WebSocket {name}: ошибка Phemex: {text}")).await;
                         continue;
                     }
                     Msg::Bad { symbol, reason } => {
                         if let Some((s, p)) = symbol.as_deref().and_then(|s| pairs.get(s).map(|p| (s, p))) {
-                            w.feed.frame(&p.asset.ticker);
+                            w.feed.frame(&p.asset.ticker, p.asset.cash());
                             // Решение 427: изменение потеряно — стакан пары этого потока ждёт снимок.
                             local.remove(s);
-                            lane.lose(ctx, books, out, &p.asset.ticker, &format!("{name}: кадр не разобран")).await;
+                            lane.lose(ctx, books, out, p.asset, &format!("{name}: кадр не разобран")).await;
                         }
                         ctx.log(Level::Error, "venue.ws", format!("WebSocket {name}: кадр не разобран: {reason}")).await;
                         continue;
@@ -229,15 +229,15 @@ pub async fn session(
                     _ => continue,
                 };
                 let Some(p) = pairs.get(f.symbol.as_str()) else { continue };
-                w.feed.frame(&p.asset.ticker);
+                w.feed.frame(&p.asset.ticker, p.asset.cash());
                 let lb = local.entry(f.symbol.clone()).or_default();
                 match lb.apply(&f, cfg.strict) {
                     Applied::Changed => {}
-                    Applied::Differs => book_lane::snap_differs(ctx, books, &p.asset.ticker, name).await,
+                    Applied::Differs => book_lane::snap_differs(ctx, books, p.asset, name).await,
                     Applied::Waiting => continue,
                     Applied::Gap(why) => {
                         let m = format!("{name}: {why}; поток ждёт снимок (≤ 60 с)");
-                        lane.lose(ctx, books, out, &p.asset.ticker, &m).await;
+                        lane.lose(ctx, books, out, p.asset, &m).await;
                         if !lane.pick.reserve() {
                             // Ревью 427: без запасного потока журнал как до решения 427 — каждый разрыв.
                             let m = format!("WebSocket {name}: {} — {why}; стакан недостоверен до снимка (≤ 60 с)", f.symbol);
@@ -249,18 +249,19 @@ pub async fn session(
                 let (bids, asks) = lb.top(cfg.levels, p.price_scale, p.qty_scale);
                 let book = OrderBook {
                     venue: ctx.venue(),
-                    asset: p.asset.clone(),
+                    asset: p.asset.asset().clone(),
                     bids,
                     asks,
                     exchange_time: f.ts_ns.map(|ns| Utc.timestamp_nanos(ns)),
                     received_at: Utc::now(),
+                    cash: p.asset.cash().clone(),
                 };
                 // Ревью 427: память и ядро — под замком пары (порядок двух соединений пары).
-                let (fed, ev) = lane.take(&p.asset.ticker, book, f.ts_ns, &alive, |b| {
+                let (fed, ev) = lane.take(p.asset, book, f.ts_ns, &alive, |b| {
                     books.put(b.clone(), alive.clone());
                     kept.book(out, b)
                 });
-                lane.events(ctx, books, &ev, &p.asset.ticker, "кадр стакана").await;
+                lane.events(ctx, books, &ev, p.asset, "кадр стакана").await;
                 let Some(fed) = fed else { continue };
                 match fed {
                     Fed::Sent | Fed::Kept => {}

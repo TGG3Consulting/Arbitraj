@@ -59,6 +59,12 @@ impl Registry {
     /// Что делает: снимок записей для котировки монеты на этот момент (см. шапку).
     /// Принимает: что снять. Возвращает: снимок (без копирования самих записей). Ошибок нет.
     pub fn freeze(&self, w: &Want) -> Snap {
+        self.freeze_for(w, None)
+    }
+
+    /// То же при продаже за валюту R (решение 770, w.usdt = R): `home` — расчётная монета площадки, её пулы с R, обёрткой и промежуточными нужны пути
+    /// «монета — расчётная — R» и газу. None — обычный снимок. Ошибок нет.
+    pub(in super::super) fn freeze_for(&self, w: &Want, home: Option<Address>) -> Snap {
         let mut seen: HashSet<PoolRef> = HashSet::new();
         let mut entries: Vec<Arc<Entry>> = Vec::new();
         {
@@ -71,6 +77,12 @@ impl Registry {
             m.coin(&w.coin).for_each(&mut add);
             for a in w.mids.iter().chain(w.wbnb.iter()) {
                 m.pair(*a, w.usdt).for_each(&mut add);
+            }
+            if let Some(d) = home {
+                m.pair(d, w.usdt).chain(m.pair(w.usdt, d)).for_each(&mut add);
+                for a in w.mids.iter().chain(w.wbnb.iter()) {
+                    m.pair(*a, d).chain(m.pair(w.usdt, *a)).for_each(&mut add);
+                }
             }
             for (r, _, _) in w.paths.iter().flatten() {
                 if let Some(e) = m.get(r) {

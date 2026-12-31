@@ -2,7 +2,8 @@
 //! Что делает: типы рыночных данных — площадка, монета, направление, стакан.
 //! Пулы DEX — в core/types/pool.rs.
 //! Кто вызывает: весь проект (ядро, шлюз, адаптеры через контракт).
-//! От чего зависит: rust_decimal (цены и объёмы), alloy-primitives (адрес контракта), chain.rs (сеть монеты, решение 416).
+//! От чего зависит: rust_decimal (цены и объёмы), alloy-primitives (адрес контракта), chain.rs (сеть монеты, решение 416),
+//! cash.rs (валюта пары, решение 770).
 //! Настройки: нет.
 
 use alloy_primitives::Address;
@@ -10,6 +11,7 @@ use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
+use super::cash::Cash;
 use super::chain::ChainId;
 
 /// Идентификатор площадки (биржа или DEX), например «bingx» или «pancakeswap».
@@ -92,14 +94,37 @@ impl std::fmt::Debug for Asset {
     }
 }
 
-/// Направление: монета, где покупаем (A) и где продаём (B).
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+/// Направление: монета, где покупаем (A) и где продаём (B). Решение 770: и в какой валюте каждая сторона — две пары
+/// одной монеты на бирже это два направления. Старая запись без валют равна направлению основной валюты (cash.rs).
+#[derive(Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Direction {
     pub asset: Asset,
     /// Площадка покупки (роль A).
     pub buy_on: VenueId,
     /// Площадка продажи (роль B).
     pub sell_on: VenueId,
+    /// Решение 770: валюта пары покупки; у стороны DEX — всегда Base.
+    #[serde(default, skip_serializing_if = "Cash::is_base")]
+    pub buy_cash: Cash,
+    /// Решение 770: валюта пары продажи; у стороны DEX — всегда Base.
+    #[serde(default, skip_serializing_if = "Cash::is_base")]
+    pub sell_cash: Cash,
+}
+
+impl std::fmt::Debug for Direction {
+    /// Решение 770: вид для журнала прежний — валюта стороны видна, только если она не основная.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self { asset, buy_on, sell_on, buy_cash, sell_cash } = self;
+        let mut d = f.debug_struct("Direction");
+        d.field("asset", asset).field("buy_on", buy_on).field("sell_on", sell_on);
+        if !buy_cash.is_base() {
+            d.field("buy_cash", buy_cash);
+        }
+        if !sell_cash.is_base() {
+            d.field("sell_cash", sell_cash);
+        }
+        d.finish()
+    }
 }
 
 /// Один уровень стакана: цена и количество монет на ней.
@@ -122,4 +147,7 @@ pub struct OrderBook {
     pub exchange_time: Option<DateTime<Utc>>,
     /// Время получения на нашем сервере.
     pub received_at: DateTime<Utc>,
+    /// Решение 770: валюта пары этого стакана.
+    #[serde(default, skip_serializing_if = "Cash::is_base")]
+    pub cash: Cash,
 }

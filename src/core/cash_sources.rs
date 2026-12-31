@@ -4,6 +4,7 @@
 //! панели «Балансы» (balances_cache.rs: запрос к площадке — только если ответ старше допустимого возраста).
 //! «Откуда» — только с USDT больше нуля; «Куда» — все, кроме «откуда»; от кошелька — только биржи (кошелёк ↔
 //! кошелёк ядро не переводит, cash_transfer_plan::account).
+//! Решение 770: у биржи со списком валют рядом — суммы по каждой валюте (sums); валюту перевода человек выбирает в пакете П7.4.
 //! Кто вызывает: api/cash_transfer.rs (интерфейс), notify/ctl/transfer*.rs (Telegram).
 //! От чего зависит: balances_cache.rs, cash_transfer_plan.rs (End), settings (accounts, venue.quote_asset),
 //! notify/human.rs (имя биржи).
@@ -29,6 +30,8 @@ pub struct Source {
     pub label: String,
     /// Свободно USDT; None — не прочитано (причина в error).
     pub usdt: Option<Decimal>,
+    /// Решение 770: у биржи со списком валют — свободно по каждой её валюте, основная первой. Без списка — пусто.
+    pub sums: Vec<(String, Decimal)>,
     pub accepts_usdt: bool,
     pub error: Option<String>,
 }
@@ -36,8 +39,12 @@ pub struct Source {
 impl Source {
     /// JSON для интерфейса. Ошибок нет.
     pub fn to_json(&self) -> Value {
-        json!({ "venue": self.end.venue.0, "wallet": self.end.wallet.as_ref().map(|w| w.0.clone()),
-            "accepts_usdt": self.accepts_usdt, "key": self.end.key(), "label": self.label, "usdt": self.usdt, "error": self.error })
+        let mut out = json!({ "venue": self.end.venue.0, "wallet": self.end.wallet.as_ref().map(|w| w.0.clone()),
+            "accepts_usdt": self.accepts_usdt, "key": self.end.key(), "label": self.label, "usdt": self.usdt, "error": self.error });
+        if !self.sums.is_empty() {
+            out["sums"] = json!(self.sums);
+        }
+        out
     }
 }
 
@@ -61,6 +68,18 @@ fn transfer_currency(core: &Core, v: &VenueId, ticker: &str) -> Result<String, S
         format!("Расчётная валюта площадки — {ticker}, валюта сети — {net}: ручной перевод — только в валюте сети.")
     })?;
     Ok(net)
+}
+
+/// Свободно по каждой валюте биржи со списком (решение 770) — из последнего снимка панели, нового запроса нет. Списка нет или торговый счёт не
+/// прочитан — пусто. Ошибок нет.
+fn sums(core: &Core, v: &VenueId) -> Vec<(String, Decimal)> {
+    let s = &core.inner.deps.settings;
+    if !crate::settings::venue_quotes::is_set(s, &v.0) {
+        return vec![];
+    }
+    let Some(b) = core.cached_venue_balances(v) else { return vec![] };
+    let all = crate::settings::venue_quotes::list(s, At { venue: Some(&v.0), coin: None }).unwrap_or_default();
+    all.into_iter().filter_map(|cur| b.trading_free(&cur).map(|x| (cur, x))).collect()
 }
 
 /// Возвращает: биржи по id, затем кошельки по имени. Ошибок нет: сбой — в Source::error.
@@ -92,6 +111,7 @@ pub async fn all(core: &Core, max_age: Option<Duration>) -> Vec<Source> {
         let accepts_usdt = accepts(core, &v);
         let label = crate::notify::human::venue(&v.0);
         out.push(Source {
+            sums: sums(core, &v),
             end: End {
                 venue: v,
                 wallet: None,
@@ -155,6 +175,7 @@ pub async fn all(core: &Core, max_age: Option<Duration>) -> Vec<Source> {
                 wallet: Some(DexAccountId(w.id.clone())),
             };
             out.push(Source {
+                sums: vec![],
                 end,
                 accepts_usdt,
                 label,

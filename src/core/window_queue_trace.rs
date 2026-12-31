@@ -203,6 +203,8 @@ mod tests {
             asset: asset.clone(),
             buy_on: VenueId("kucoin".into()),
             sell_on: VenueId("bsc_dex".into()),
+            buy_cash: crate::core::types::Cash::Base,
+            sell_cash: crate::core::types::Cash::Base,
         };
         let key = CoinKey::of(&asset);
         lk(&core.inner.windows).pass(
@@ -231,6 +233,7 @@ mod tests {
             asks: vec![],
             exchange_time: Some(before),
             received_at: now,
+            cash: crate::core::types::Cash::Base,
         };
         let Touched::Book {
             venue,

@@ -30,7 +30,7 @@
 
 use serde_json::Value;
 
-use crate::core::types::{Asset, OrderBook};
+use crate::core::types::{OrderBook, Pair};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::feed_health::{BookPrint, BookPrints, BookVersion};
 
@@ -46,11 +46,11 @@ const PATH: &str = "/api/v3/depth";
 /// выписка — sbe_snap.rs). Ступени — по весу: 1000 строк, и только если их мало — 5000.
 pub const DEEP_LEVELS: &[u32] = &[1000, 5000];
 
-/// Отпечатки стакана пары для сторожа ядра. Принимает: окружение, стаканы в памяти, тикер Binance (решение 211).
+/// Отпечатки стакана пары для сторожа ядра. Принимает: окружение, стаканы в памяти, пару (тикер Binance, решение 211; валюта, решение 770).
 /// Возвращает: BookVersion с print (id, changed_ms, server_ms — None). Ошибки: NotConfigured — venue.depth_levels не
 /// задана или не 5/10/20 (тот же предел, что у кадра, ws.rs), venue.quote_asset, адрес REST; связь, RateLimited, коды
 /// Binance (rest.rs); BadResponse — вид ответа.
-pub async fn book_version(ctx: &Ctx, books: &Books, ticker: &str) -> GatewayResult<BookVersion> {
+pub async fn book_version(ctx: &Ctx, books: &Books, on: &Pair) -> GatewayResult<BookVersion> {
     let n = ctx.int("venue.depth_levels")?;
     if !DEPTH_LEVELS.contains(&n) {
         return Err(ctx.tag(GatewayError::new(
@@ -59,17 +59,17 @@ pub async fn book_version(ctx: &Ctx, books: &Books, ticker: &str) -> GatewayResu
             format!("venue.depth_levels = {n}: частичный стакан Binance — только {DEPTH_LEVELS:?}"),
         )));
     }
-    let p = vec![("symbol", ctx.symbol(ticker)?), ("limit", n.to_string())];
+    let p = vec![("symbol", ctx.symbol(on)?), ("limit", n.to_string())];
     let v = rest::public(ctx, PATH, p).await?;
     let rest = parse(&v, n as usize).map_err(|why| {
         ctx.tag(GatewayError::new(
             ErrorCode::BadResponse,
             None,
-            format!("Binance {PATH} {ticker}: {why}"),
+            format!("Binance {PATH} {on}: {why}"),
         ))
     })?;
     // Свой стакан — ПОСЛЕ ответа: кадр, пришедший во время запроса, ядро увидит в свежем снимке feed_health.
-    let ours = books.print(ticker, n as usize);
+    let ours = books.print(on, n as usize);
     Ok(BookVersion {
         print: Some(BookPrints {
             levels: n as usize,
@@ -81,9 +81,9 @@ pub async fn book_version(ctx: &Ctx, books: &Books, ticker: &str) -> GatewayResu
 }
 
 /// Решение 238: снимок стакана пары по REST для ордера — GET /api/v3/depth (symbol, limit = venue.depth_levels; раздел,
-/// вес — в шапке файла). Принимает: окружение, монету (тикер Binance). Возвращает: стакан (все уровни ответа, от лучшей
+/// вес — в шапке файла). Принимает: окружение, пару (тикер Binance). Возвращает: стакан (все уровни ответа, от лучшей
 /// цены; времени биржи в ответе нет). Ошибки: как book_version.
-pub async fn snapshot(ctx: &Ctx, asset: &Asset) -> GatewayResult<OrderBook> {
+pub async fn snapshot(ctx: &Ctx, asset: &Pair) -> GatewayResult<OrderBook> {
     let n = ctx.int("venue.depth_levels")?;
     if !DEPTH_LEVELS.contains(&n) {
         return Err(ctx.tag(GatewayError::new(
@@ -96,9 +96,9 @@ pub async fn snapshot(ctx: &Ctx, asset: &Asset) -> GatewayResult<OrderBook> {
 }
 
 /// Решение 751: как snapshot, на `n` строк (limit). Ошибки: как snapshot, кроме venue.depth_levels.
-pub async fn snapshot_rows(ctx: &Ctx, asset: &Asset, n: u64) -> GatewayResult<OrderBook> {
+pub async fn snapshot_rows(ctx: &Ctx, asset: &Pair, n: u64) -> GatewayResult<OrderBook> {
     let p = vec![
-        ("symbol", ctx.symbol(&asset.ticker)?),
+        ("symbol", ctx.symbol(asset)?),
         ("limit", n.to_string()),
     ];
     let v = rest::public(ctx, PATH, p).await?;
@@ -106,16 +106,13 @@ pub async fn snapshot_rows(ctx: &Ctx, asset: &Asset, n: u64) -> GatewayResult<Or
         ctx.tag(GatewayError::new(
             ErrorCode::BadResponse,
             None,
-            format!("Binance {PATH} {}: {why}", asset.ticker),
+            format!("Binance {PATH} {asset}: {why}"),
         ))
     };
     let p: Partial<'_> =
         serde::Deserialize::deserialize(&v).map_err(|e| bad(format!("ответ не разобран: {e}")))?;
     let (bids, asks) = depth::levels(&p).map_err(bad)?;
-    let (venue, asset) = (ctx.venue(), asset.clone());
-    Ok(crate::gateway::rest_book::book(
-        venue, asset, bids, asks, None,
-    ))
+    Ok(crate::gateway::rest_book::pair_book(ctx.venue(), asset, bids, asks, None))
 }
 
 /// Разбор ответа GET /api/v3/depth: первые n уровней каждой стороны от лучшей цены. Ответ того же вида, что данные

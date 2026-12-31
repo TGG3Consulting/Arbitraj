@@ -96,6 +96,8 @@ pub fn from_code(code: i64, msg: &str, op: Op, raw: &str) -> GatewayError {
         // Решение 263 (Тигран 13.11): 170035 «Submitted to the system for processing!» (Error Codes → Spot Trade) — у
         // ордера не отказ: принят в обработку, итог неизвестен (Timeout → unsure; поиск по orderLinkId — order_state.rs).
         170035 if op == Op::Trade => ErrorCode::Timeout,
+        // Решение 770: 170141 «Duplicate clientOrderId», 110072 — ордер с этим своим ID уже есть (https://bybit-exchange.github.io/docs/v5/error).
+        170141 | 110072 if op == Op::Trade => ErrorCode::DuplicateOrderId,
         _ => rejected(op),
     };
     let msg = if msg.is_empty() {
@@ -118,6 +120,18 @@ pub fn low(e: &GatewayError) -> Low {
     let upper = ["код 170192", "код 170193", "код 170372"].iter().any(|c| coded(e, c));
     let ours = e.code == ErrorCode::PriceOutOfRange && !upper;
     if ours { after(e, "lower than") } else { Low::No }
+}
+
+/// Решение 770: отказ ордера обмена по существу: 10002 и −1 — время запроса (from_code). Минимум, шаг и статус пары подготовка проверяет сама, а кодов
+/// таблицы у них здесь не названо. Остальное — незнакомый код: ордер ищут. Ошибок нет.
+pub fn firm(e: &GatewayError) -> bool {
+    crate::venues::own_id::named(e, "Bybit, код ", &["10002", "-1"])
+}
+
+/// Решение 770: код 429 «high server load» у ордера обмена — не отказ: принят ли ордер, документы не говорят. Пауза и обычный ордер — как раньше. Ошибок нет.
+pub fn exact(e: GatewayError, req: &crate::core::types::TradeRequest) -> GatewayError {
+    let murky = crate::venues::own_id::named(&e, "Bybit, код ", &["429"]);
+    crate::venues::own_id::vague(e, req, murky)
 }
 
 /// Код отказа по операции: ордер — OrderRejected, вывод — WithdrawRejected, остальное — BadResponse. Ошибок нет.

@@ -18,7 +18,7 @@ use std::str::FromStr;
 use prost::Message as _;
 use rust_decimal::Decimal;
 
-use crate::core::types::{Asset, TapDecoded, TapView, TradeTick, VenueId};
+use crate::core::types::{Pair, TapDecoded, TapView, TradeTick, VenueId};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::tap::{TapData, TapInfo, TapSink, TapStream};
 
@@ -29,8 +29,8 @@ use super::proto::{Body, Wrapper};
 
 /// Что делает: включает запись монеты, её ленту сделок и изменения стакана (если заданы их настройки). Принимает: окружение, монету,
 /// приёмник. Возвращает: каналы и вид ленты. Ошибки: NotConfigured (venue.quote_asset, venue.depth_levels).
-pub fn start(ctx: &Ctx, asset: &Asset, sink: TapSink) -> GatewayResult<TapInfo> {
-    let symbol = ctx.symbol(&asset.ticker)?;
+pub fn start(ctx: &Ctx, asset: &Pair, sink: TapSink) -> GatewayResult<TapInfo> {
+    let symbol = ctx.symbol(asset)?;
     let levels = ctx.int("venue.depth_levels")?;
     let stop = ctx.taps.add(&asset.ticker, sink);
     // Канал по интервалу из настройки; не задана — канал не пишется (причина на странице окна).
@@ -56,7 +56,7 @@ pub fn start(ctx: &Ctx, asset: &Asset, sink: TapSink) -> GatewayResult<TapInfo> 
 }
 
 /// Что делает: выключает запись монеты (лента сделок отписывается и закрывается). Ошибок нет.
-pub fn stop(ctx: &Ctx, asset: &Asset) {
+pub fn stop(ctx: &Ctx, asset: &Pair) {
     ctx.taps.remove(&asset.ticker);
 }
 

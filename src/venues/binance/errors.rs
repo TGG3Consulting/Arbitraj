@@ -34,6 +34,9 @@ pub enum Op {
 /// Ошибка по полю code ответа. Принимает: код, msg, операцию, сырой ответ. Возвращает: GatewayError.
 pub fn from_code(code: i64, msg: &str, op: Op, raw: &str) -> GatewayError {
     let unified = match code {
+        // Решение 770: «Duplicate order sent.» — ордер с этим newClientOrderId открыт (https://github.com/binance/binance-spot-api-docs/blob/master/errors.md).
+        // Узнаём по тексту: у −2010 причина только в msg.
+        _ if op == Op::Trade && msg.contains("Duplicate order sent") => ErrorCode::DuplicateOrderId,
         -1022 | -2014 => ErrorCode::InvalidCredentials,
         // −2015 «Invalid API-key, IP, or permissions for action»: ключ, IP или права — точная причина в msg.
         -2015 | -1002 => ErrorCode::InsufficientPermissions,
@@ -118,6 +121,17 @@ pub fn probe_price_range(e: &GatewayError) -> bool {
 pub fn code_of(e: &GatewayError) -> Option<i64> {
     let v: serde_json::Value = serde_json::from_str(e.raw.as_deref()?).ok()?;
     v.get("code")?.as_i64()
+}
+
+/// Решение 770: на запрос ордера биржа ответила −2013 «Order does not exist» — не сбой чтения. −2011 (отмена отклонена) этого не говорит. Ошибок нет.
+pub fn no_order(e: &GatewayError) -> bool {
+    e.code == ErrorCode::BadResponse && !e.server_error && code_of(e) == Some(-2013)
+}
+
+/// Решение 770: отказ ордера обмена по существу (шапка файла): −2010 NEW_ORDER_REJECTED, −1013 фильтры пары, −1021 время запроса, −11xx параметры. Остальное —
+/// незнакомый код: ордер ищут. Ошибок нет.
+pub fn firm(e: &GatewayError) -> bool {
+    matches!(code_of(e), Some(-2010 | -1013 | -1021 | -1199..=-1100))
 }
 
 /// Код отказа по операции: ордер — OrderRejected, вывод — WithdrawRejected, остальное — BadResponse. Ошибок нет.

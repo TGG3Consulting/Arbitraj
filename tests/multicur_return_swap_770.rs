@@ -1,0 +1,973 @@
+//! Файл: tests/multicur_return_swap_770.rs
+//! Что проверяет: решение 770, П6.4, часть Б — возврат с обменом по снимку сделки: обмен до вывода и вывод полученного одной цепочкой; продано на площадке покупки в другой
+//! валюте — обмен на месте; база не приняла итог обмена — вывода нет, приняла — он один; вывод валюты плана закрылся — маршрут другой, пока денег не меняли; «Перегнать» без
+//! записи не отправляет.
+//! Проверка механизма, не запись: суммы, стаканы и ответы бирж составлены. До П7.5 такие сделки бот не открывает — проверяется с записи сделки.
+//! Кто вызывает: cargo test. От чего зависит: tests/{multicur_way,multicur_swap,multicur_ledger,multicur_money,multicur_net,t533}_common, arb::core.
+
+#[path = "multicur_way_common/both.rs"]
+mod both;
+mod multicur_ledger_common;
+mod multicur_money_common;
+mod multicur_net_common;
+mod multicur_swap_common;
+mod multicur_way_common;
+mod t533_common;
+
+use std::time::Duration;
+
+use arb::core::cash_return_hold::held;
+use arb::core::cash_return_parts::{Spot, part};
+use arb::core::cash_return_state::UsdtReturn;
+use arb::core::deal::{Deal, Step};
+use arb::core::deal_cash::{Back, Goes, SwapPlan};
+use arb::core::types::*;
+use arb::core::deal_group::{DealGroup, GroupSum};
+use arb::core::proceeds_ledger::CashPart;
+use arb::core::{Core, cash_return_parts as parts, cash_swap, ledger, manual_cash};
+use arb::settings::scope::Scope;
+use both::{book, both, network, process, restart};
+use multicur_ledger_common::fill;
+use multicur_money_common::{d, deal, usdc, way};
+use multicur_net_common::{ETHEREUM, big};
+use multicur_swap_common::Act;
+use multicur_way_common::{Say, of, until};
+use rust_decimal::Decimal;
+use serde_json::json;
+use t533_common::{set, v};
+
+/// Продажа за `cur` на `at`: в учёт выручки и в сделку.
+async fn sale(core: &Core, x: &mut Deal, (at, cur, sum): (&str, &str, &str)) {
+    let cash = if cur == "USDT" { Cash::Base } else { Cash::Named(cur.into()) };
+    arb::core::proceeds_ledger::add(core, x, &v(at), &cash, d(sum)).await;
+    x.sells.push(fill(at, &x.direction.asset, cash, Side::Sell, "1", sum, &[]));
+}
+
+/// Сделка BingX → MEXC, куплено за USDT, продано за `sums`; ещё не закрыта.
+async fn sold(core: &Core, id: &str, sums: &[(&str, &str, &str)]) -> Deal {
+    let mut x = deal(id, way(Some(ETHEREUM.chain()), "bingx", "mexc"), vec![]);
+    (x.step, x.at, x.invested) = (Step::Selling, v("mexc"), d("1"));
+    for one in sums {
+        sale(core, &mut x, *one).await;
+    }
+    x
+}
+
+fn swap(at: &str, give: &str, take: &str) -> SwapPlan {
+    SwapPlan { at: v(at), give: give.into(), take: take.into(), base: "USDC".into(), buy: take == "USDC" }
+}
+
+/// План: домой едет сама USDC, а на BingX меняется на USDT.
+fn swapped_at_home(core: &Core, x: &mut Deal) {
+    let cash = x.cash.as_mut().unwrap();
+    (cash.goes, cash.back) = (Some(Goes::Route), Some(Back { cur: "USDC".into(), asset: usdc(core), net: "ETH".into(), before: None, after: Some(swap("bingx", "USDC", "USDT")) }));
+}
+
+/// План: выручка в USDC меняется на MEXC, домой едет USDT.
+fn planned(core: &Core, x: &mut Deal) {
+    let main = arb::core::registry_chains::usdt_of(core, Some(&ETHEREUM.chain())).unwrap();
+    let asset = Asset { ticker: "USDT".into(), chain: Some(ETHEREUM.chain()), contract: Some(main) };
+    let cash = x.cash.as_mut().unwrap();
+    (cash.goes, cash.back) = (Some(Goes::Route), Some(Back { cur: "USDT".into(), asset, net: "ETH".into(), before: Some(swap("mexc", "USDC", "USDT")), after: None }));
+}
+
+async fn close(core: &Core, mut x: Deal) {
+    ledger::save(core, &x).await;
+    ledger::finish(core, &mut x, Step::Closed, "продано").await;
+}
+
+fn state(core: &Core, id: &str, at: &str) -> UsdtReturn {
+    part(&of(core, id), &Spot::from(&v(at))).unwrap_or_else(|| panic!("{id}: части на {at} нет")).clone()
+}
+
+fn back(core: &Core, id: &str, at: &str) -> bool {
+    matches!(state(core, id, at), UsdtReturn::Done { .. })
+}
+
+async fn a_while() {
+    tokio::time::sleep(Duration::from_millis(400)).await;
+}
+
+/// База не принимает записи сделки a1, в которых есть `body`; пусто — снова принимает.
+async fn refuse(core: &Core, body: &str) {
+    let mut sql = "DROP TRIGGER IF EXISTS stop_770;".to_string();
+    if !body.is_empty() {
+        sql += &format!("CREATE TRIGGER stop_770 BEFORE INSERT ON core_state WHEN NEW.id = 'a1' AND NEW.body LIKE '%{body}%' BEGIN SELECT RAISE(ABORT, 'диск не пишет'); END;");
+    }
+    core.inner.deps.db.ledger().write(move |c| c.execute_batch(&sql)).await.unwrap();
+}
+
+/// 100 USDC → 99,99 USDT на MEXC → вывод USDT: обмен один, вывод один и на полученное; часть вернулась с обменом и его затратами.
+#[test]
+fn revenue_is_swapped_and_goes_home() {
+    big(async {
+        let (core, mexc, _, tills) = both("770-rs-before").await;
+        mexc.put("USDC", "100");
+        let mut x = sold(&core, "a1", &[("mexc", "USDC", "100")]).await;
+        planned(&core, &mut x);
+        close(&core, x).await;
+        until("вернулась", &core, || back(&core, "a1", "mexc")).await;
+        assert_eq!(mexc.sent(), [d("100")]);
+        assert_eq!(tills.sent(), [("mexc".into(), "USDT".into(), "ETH".into(), d("99.99"))]);
+        assert_eq!(tills.ids(), ["a1u"]);
+        let UsdtReturn::Done { cur, credited, swaps, .. } = state(&core, "a1", "mexc") else { unreachable!() };
+        assert_eq!((cur.as_deref(), credited, swaps.len(), swaps[0].given, swaps[0].got), (Some("USDT"), d("99.99"), 1, d("100"), d("99.99")));
+        assert!(of(&core, "a1").timeline.iter().any(|(_, t)| t.contains("обмен выручки 100 USDC → USDT")));
+        for cur in ["USDC", "USDT"] {
+            assert_eq!(held(&core, &v("mexc"), None, cur).amount, d("0"), "{cur}");
+        }
+    });
+}
+
+/// Обмен идёт — обе суммы закреплены; вторая валюта той же биржи своего обмена не ждёт.
+#[test]
+fn other_currency_does_not_wait_for_the_swap() {
+    big(async {
+        let (core, mexc, _, tills) = both("770-rs-two").await;
+        mexc.put("USDC", "100");
+        mexc.put("USDT", "60");
+        mexc.act(&[Act::Hang]);
+        let mut x = sold(&core, "a1", &[("mexc", "USDC", "100"), ("mexc", "USDT", "60")]).await;
+        planned(&core, &mut x);
+        close(&core, x).await;
+        let ends = || arb::core::cash_return_parts::all(&of(&core, "a1")).iter().filter(|p| matches!(p, UsdtReturn::Done { .. })).count();
+        until("USDT дома", &core, || ends() == 1).await;
+        assert_eq!(tills.sent().iter().map(|x| (x.1.as_str(), x.3)).collect::<Vec<_>>(), [("USDT", d("60"))]);
+        assert_eq!(held(&core, &v("mexc"), None, "USDC").amount, d("100"));
+        mexc.open();
+        until("обе", &core, || ends() == 2).await;
+        assert_eq!(tills.sent().len(), 2);
+    });
+}
+
+/// Продано на бирже покупки за USDC, а куплено за USDT: обмен на месте, вывода нет. За USDT — уже дома, частей нет.
+#[test]
+fn money_at_home_is_swapped_in_place() {
+    big(async {
+        let (core, _, bingx, tills) = both("770-rs-home").await;
+        bingx.put("USDC", "50");
+        close(&core, sold(&core, "a1", &[("bingx", "USDC", "50")]).await).await;
+        until("обменяна", &core, || back(&core, "a1", "bingx")).await;
+        let UsdtReturn::Done { cur, credited, swaps, .. } = state(&core, "a1", "bingx") else { unreachable!() };
+        assert_eq!((cur.as_deref(), credited, swaps.len()), (Some("USDT"), d("49.995"), 1));
+        assert_eq!((bingx.sent(), tills.sent().len()), (vec![d("50")], 0));
+        close(&core, sold(&core, "a2", &[("bingx", "USDT", "50")]).await).await;
+        a_while().await;
+        assert!(of(&core, "a2").usdt_return.is_none());
+        assert_eq!(bingx.sent().len(), 1);
+    });
+}
+
+/// Продано не там, где по плану, и в другой валюте: биржа покупки её держит — едет как есть, без обмена и плана.
+#[test]
+fn money_out_of_the_plan_goes_as_it_is() {
+    big(async {
+        let (core, mexc, _, tills) = both("770-rs-as-is").await;
+        mexc.put("USDC", "40");
+        let mut x = sold(&core, "a1", &[("mexc", "USDC", "40")]).await;
+        planned(&core, &mut x);
+        // План — про продажу на DEX, а монету перегнали и продали на MEXC.
+        x.direction.sell_on = v("ethereum_dex");
+        close(&core, x).await;
+        until("вернулась", &core, || back(&core, "a1", "mexc")).await;
+        assert_eq!((mexc.sent().len(), tills.sent()[0].1.as_str(), tills.sent().len()), (0, "USDC", 1));
+    });
+}
+
+/// Строки хронологии о том, чего ждёт возврат.
+fn waits(core: &Core, id: &str) -> Vec<String> {
+    let all = of(core, id).timeline.into_iter().map(|(_, t)| t);
+    all.filter(|t| t.starts_with("Возврат стоит: ") || t.starts_with("Возврат ждёт вас: ")).collect()
+}
+
+/// Биржа покупки этой валюты не принимает: маршрут ищется от места, где лежат деньги, — обмен там же и вывод USDT. Стакана пары сейчас нет — деньги на месте и в резерве,
+/// человека не зовут; кадр пришёл — возврат идёт сам.
+#[test]
+fn route_is_found_from_where_the_money_is() {
+    big(async {
+        for works in [true, false] {
+            let (core, mexc, _, tills) = both(&format!("770-rs-find-{works}")).await;
+            mexc.put("USDC", "40");
+            network(&core, "bingx", "USDC", false, false);
+            if works {
+                book(&core, "mexc");
+            }
+            close(&core, sold(&core, "a1", &[("mexc", "USDC", "40")]).await).await;
+            if !works {
+                until("ждёт", &core, || !waits(&core, "a1").is_empty()).await;
+                a_while().await;
+                let told = waits(&core, "a1");
+                assert!(told.len() == 1 && told[0].starts_with("Возврат стоит: ") && told[0].contains("выручку не вернуть") && told[0].contains("стакана"), "{told:?}");
+                assert!(state(&core, "a1", "mexc").unasked().is_some(), "{:?}", state(&core, "a1", "mexc"));
+                assert_eq!((held(&core, &v("mexc"), None, "USDC").amount, mexc.sent().len(), tills.sent().len()), (d("40"), 0, 0));
+                book(&core, "mexc");
+                core.inner.swaps.frame(&v("mexc"));
+            }
+            until("вернулась", &core, || back(&core, "a1", "mexc")).await;
+            assert_eq!((mexc.sent(), tills.sent()[0].1.as_str(), tills.sent().len()), (vec![d("40")], "USDT", 1));
+            assert_eq!(of(&core, "a1").cash.unwrap().ways.len(), 1, "маршрут записан за частью");
+        }
+    });
+}
+
+/// Сети закрыты или пары обмена у биржи нет: человеку сообщают один раз, сколько бы раз справочник ни пересобрали и после перезапуска тоже; появилось — возврат идёт сам.
+#[test]
+fn closed_networks_call_the_person_once() {
+    big(async {
+        for pairless in [false, true] {
+            let (core, mexc, bingx, tills) = both(&format!("770-rs-nowhere-{pairless}")).await;
+            mexc.put("USDC", "40");
+            network(&core, "bingx", "USDC", false, false);
+            network(&core, "mexc", "USDT", true, pairless);
+            book(&core, "mexc");
+            if pairless {
+                multicur_swap_common::pairs(&core, "mexc", vec![]);
+            }
+            close(&core, sold(&core, "a1", &[("mexc", "USDC", "40")]).await).await;
+            until("человеку", &core, || !waits(&core, "a1").is_empty()).await;
+            let core = restart(core, [&mexc, &bingx], &tills).await;
+            if pairless {
+                multicur_swap_common::pairs(&core, "mexc", vec![]);
+            }
+            for _ in 0..3 {
+                core.inner.swaps.pairs();
+                a_while().await;
+            }
+            assert_eq!(called(&core).await, 1, "{pairless}");
+            let why = if pairless { "пары у биржи нет" } else { "USDT — mexc: вывод USDT" };
+            let told = waits(&core, "a1");
+            assert!(told.iter().any(|t| t.starts_with("Возврат ждёт вас: ") && t.contains(why)), "{told:?}");
+            assert_eq!((held(&core, &v("mexc"), None, "USDC").amount, mexc.sent().len(), tills.sent().len()), (d("40"), 0, 0));
+            if pairless {
+                book(&core, "mexc");
+                multicur_swap_common::pairs(&core, "mexc", vec![multicur_swap_common::rules("0.1", "5")]);
+            } else {
+                network(&core, "bingx", "USDC", false, true);
+            }
+            until("вернулась", &core, || back(&core, "a1", "mexc")).await;
+            let (swapped, cur) = if pairless { (1, "USDT") } else { (0, "USDC") };
+            assert_eq!((mexc.sent().len(), tills.sent()[0].1.as_str(), tills.sent().len()), (swapped, cur, 1));
+        }
+    });
+}
+
+/// Сколько раз человеку сообщили, что возврат ждёт.
+async fn called(core: &Core) -> usize {
+    let log = core.inner.deps.journal.list(1000, None).await.unwrap();
+    log.iter().filter(|r| r.message.contains("человеку сообщено, что возврат ждёт")).count()
+}
+
+/// Две части с одной суммой, валютой и путём: о каждой сказано отдельно.
+#[test]
+fn equal_parts_are_told_apart() {
+    big(async {
+        let (core, _, _, _) = both("770-rs-equal").await;
+        network(&core, "bingx", "USDC", false, false);
+        network(&core, "mexc", "USDT", true, false);
+        let mut x = sold(&core, "a1", &[("mexc", "USDC", "80")]).await;
+        x.step = Step::Closed;
+        let part = |no| UsdtReturn::later(d("40"), "USDC", &Spot { at: v("mexc"), no }, v("bingx"));
+        (x.usdt_return, x.usdt_return_parts) = (Some(part(None)), vec![part(Some(2))]);
+        ledger::save(&core, &x).await;
+        cash_swap::resume(&core);
+        until("обе", &core, || waits(&core, "a1").len() == 2).await;
+        for _ in 0..3 {
+            core.inner.swaps.pairs();
+            a_while().await;
+        }
+        let told = waits(&core, "a1");
+        assert!(told.len() == 2 && told.iter().filter(|t| t.contains("(часть 2)")).count() == 1, "{told:?}");
+        assert_eq!(called(&core).await, 2);
+    });
+}
+
+/// Срок справочника сетей не задан: свежим он сам не станет — человека зовут. Задали — возврат идёт.
+#[test]
+fn missing_setting_calls_the_person() {
+    big(async {
+        let (core, mexc, _, tills) = both("770-rs-unset").await;
+        mexc.put("USDC", "40");
+        network(&core, "bingx", "USDC", false, false);
+        book(&core, "mexc");
+        core.inner.deps.settings.set("venue.networks_stale_s", Scope::Venue("mexc".into()), None, "тест").await.unwrap();
+        close(&core, sold(&core, "a1", &[("mexc", "USDC", "40")]).await).await;
+        until("человеку", &core, || !waits(&core, "a1").is_empty()).await;
+        let told = waits(&core, "a1");
+        assert!(told[0].starts_with("Возврат ждёт вас: ") && told[0].contains("venue.networks_stale_s"), "{told:?}");
+        assert_eq!(tills.sent(), []);
+        set(&core, "venue.networks_stale_s", Scope::Venue("mexc".into()), json!(3600)).await;
+        until("вернулась", &core, || back(&core, "a1", "mexc")).await;
+        assert_eq!((mexc.sent().len(), tills.sent()[0].1.as_str()), (1, "USDT"));
+    });
+}
+
+/// Две причины сменяют друг друга: каждая названа один раз.
+#[test]
+fn changing_reasons_do_not_pile_up() {
+    big(async {
+        let (core, mexc, _, _) = both("770-rs-reasons").await;
+        mexc.put("USDC", "40");
+        network(&core, "bingx", "USDC", false, false);
+        close(&core, sold(&core, "a1", &[("mexc", "USDC", "40")]).await).await;
+        for _ in 0..5 {
+            for open in [false, true] {
+                network(&core, "mexc", "USDT", true, open);
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        }
+        let told = waits(&core, "a1");
+        let of = |what: &str| told.iter().filter(|t| t.contains(what)).count();
+        assert_eq!((told.len(), of("не подтверждён; "), of("стакана")), (2, 2, 1), "{told:?}");
+    });
+}
+
+/// K у биржи покупки пока нет, но пара для него есть: человека не зовут. Пара пропала, пока часть ждёт, — сам K не появится: зовут один раз. K задали — часть его узнаёт и едет.
+#[test]
+fn rate_without_a_pair_calls_the_person() {
+    big(async {
+        let (core, mexc, _, tills) = both("770-rs-no-rate").await;
+        mexc.put("USDC", "40");
+        multicur_swap_common::pairs(&core, "mexc", vec![]);
+        set(&core, "venue.quote_k_manual", Scope::Venue("bingx".into()), json!(false)).await;
+        let no_rate = |why: &str| core.inner.cash_rates.whys().get(&("bingx".to_string(), "USDC".to_string())).is_some_and(|x| x.contains(why));
+        until("стакана нет", &core, || no_rate("стакана USDC/USDT")).await;
+        let mut x = sold(&core, "a1", &[("mexc", "USDC", "40")]).await;
+        x.cash.as_mut().unwrap().k.retain(|k| k.venue != v("bingx") || k.cur != "USDC");
+        close(&core, x).await;
+        until("ждёт", &core, || !waits(&core, "a1").is_empty()).await;
+        a_while().await;
+        let told = waits(&core, "a1");
+        assert!(told.len() == 1 && told[0].starts_with("Возврат стоит: ") && told[0].contains("нет K для USDC на BingX"), "{told:?}");
+        assert_eq!(called(&core).await, 0);
+        multicur_swap_common::pairs(&core, "bingx", vec![]);
+        core.request_rebuild();
+        until("пары нет", &core, || no_rate("задайте K вручную")).await;
+        until("человеку", &core, || waits(&core, "a1").len() == 2).await;
+        for _ in 0..3 {
+            core.inner.swaps.pairs();
+            a_while().await;
+        }
+        let told = waits(&core, "a1");
+        assert!(told.len() == 2 && told[1].starts_with("Возврат ждёт вас: ") && told[1].contains("нет K для USDC на BingX"), "{told:?}");
+        assert_eq!(called(&core).await, 1);
+        assert_eq!(tills.sent(), []);
+        set(&core, "venue.quote_k_manual", Scope::Venue("bingx".into()), json!(true)).await;
+        until("вернулась", &core, || back(&core, "a1", "mexc")).await;
+        assert_eq!((mexc.sent().len(), tills.sent()[0].1.as_str(), tills.sent().len()), (0, "USDC", 1));
+    });
+}
+
+/// Пауза опроса длиннее теста, пересборки нет: часть, которой не хватало K, будит само его появление.
+#[test]
+fn new_rate_wakes_the_waiting_part() {
+    big(async {
+        let (core, mexc, _, tills) = both("770-rs-rate-wakes").await;
+        mexc.put("USDC", "40");
+        multicur_swap_common::pairs(&core, "mexc", vec![]);
+        set(&core, "venue.order_poll_ms", Scope::Venue("mexc".into()), json!(600_000)).await;
+        core.inner.deps.settings.set("venue.quote_k", Scope::Venue("bingx".into()), None, "тест").await.unwrap();
+        until("K нет", &core, || core.inner.cash_rates.whys().contains_key(&("bingx".to_string(), "USDC".to_string()))).await;
+        let mut x = sold(&core, "a1", &[("mexc", "USDC", "40")]).await;
+        x.cash.as_mut().unwrap().k.retain(|k| k.venue != v("bingx") || k.cur != "USDC");
+        close(&core, x).await;
+        until("человеку", &core, || waits(&core, "a1").iter().any(|t| t.starts_with("Возврат ждёт вас: "))).await;
+        a_while().await;
+        assert_eq!((waits(&core, "a1").len(), tills.sent()), (1, vec![]));
+        // Биржи стенда на подписку не отвечают, а при неудавшейся подписке любая настройка просит пересборку (rebuild_rule.rs retry_on): она разбудила бы часть вместо K.
+        assert!(core.inner.subs.lock().unwrap().any_failed(), "факт стенда");
+        *core.inner.subs.lock().unwrap() = Default::default();
+        set(&core, "venue.quote_k", Scope::Venue("bingx".into()), json!(["USDC 0.5"])).await;
+        until("вернулась", &core, || back(&core, "a1", "mexc")).await;
+        assert_eq!((tills.sent().len(), tills.sent()[0].1.as_str()), (1, "USDC"));
+    });
+}
+
+/// Пока часть ждала, она уже меняется, а обмена никто не ведёт (так бывает после паники сразу за записью обмена): ожидание кончается и начинает его.
+#[test]
+fn recorded_swap_is_started_by_the_waiting_task() {
+    big(async {
+        let (core, mexc, _, tills) = both("770-rs-panic").await;
+        mexc.put("USDC", "40");
+        network(&core, "bingx", "USDC", false, false);
+        close(&core, sold(&core, "a1", &[("mexc", "USDC", "40")]).await).await;
+        until("ждёт", &core, || !waits(&core, "a1").is_empty()).await;
+        let mut x = of(&core, "a1");
+        x.usdt_return = Some(UsdtReturn::change(d("40"), ("USDC", "USDT"), &Spot::from(&v("mexc")), v("bingx")));
+        ledger::save(&core, &x).await;
+        core.inner.swaps.pairs();
+        until("вернулась", &core, || back(&core, "a1", "mexc")).await;
+        assert_eq!((mexc.sent(), tills.sent().len()), (vec![d("40")], 1));
+    });
+}
+
+/// Продано за 40 USDT и 150 USDC, USDC обменяны на MEXC, оба вывода биржа отклонила. Повтор и «Перегнать» везут каждую часть целиком: обменянная больше выручки в USDT. То же
+/// у носителя общего возврата группы: чужая выручка — не потолок.
+#[test]
+fn swapped_part_goes_whole_after_a_refusal() {
+    big(async {
+        for (retry, group) in [(true, false), (false, false), (false, true), (true, true)] {
+            let (core, mexc, _, tills) = both(&format!("770-rs-whole-{retry}-{group}")).await;
+            if retry {
+                set(&core, "usdt.return_retry_s", Scope::Global, json!(1)).await;
+                set(&core, "usdt.return_retries_max", Scope::Global, json!(3)).await;
+            }
+            let want = if group { vec![d("99.99")] } else { vec![d("40"), d("149.985")] };
+            tills.say(&vec![Say::Poor; want.len()]);
+            if group {
+                mexc.put("USDT", "99.99");
+                unasked(&core).await;
+                let mut x = of(&core, "a1");
+                let sum = GroupSum { deals: vec!["b1".into()], usdt: d("10"), ..GroupSum::default() };
+                x.group = Some(Box::new(DealGroup { sum: Some(sum), ..DealGroup::new("a1") }));
+                ledger::save(&core, &x).await;
+                cash_swap::resume(&core);
+            } else {
+                mexc.put("USDC", "150");
+                mexc.put("USDT", "40");
+                let mut x = sold(&core, "a1", &[("mexc", "USDC", "150"), ("mexc", "USDT", "40")]).await;
+                planned(&core, &mut x);
+                close(&core, x).await;
+            }
+            let all = || parts::all(&of(&core, "a1")).into_iter().cloned().collect::<Vec<_>>();
+            if !retry {
+                until("отказ", &core, || all().len() == want.len() && all().iter().all(|p| matches!(p, UsdtReturn::NotReturned { .. }))).await;
+                for p in all() {
+                    let deal_id = parts::key(&of(&core, "a1"), p.spot());
+                    manual_cash::command(&core, &ManualAction::UsdtRetry { deal_id, not_sent: None }, "тест").await.expect("своё действие").unwrap();
+                }
+            }
+            until("вернулись", &core, || all().len() == want.len() && all().iter().all(|p| matches!(p, UsdtReturn::Done { .. }))).await;
+            let mut went: Vec<Decimal> = tills.st().taken.values().map(|r| r.amount).collect();
+            went.sort();
+            assert_eq!(went, want, "повтор {retry}, группа {group}");
+            let mut done: Vec<Decimal> = all().iter().map(UsdtReturn::amount).collect();
+            done.sort();
+            assert_eq!(done, want);
+        }
+    });
+}
+
+/// База не приняла итог обмена: вывода нет. Приняла — один вывод на всё полученное, затраты обмена не удвоены.
+#[test]
+fn received_money_leaves_after_the_record() {
+    big(async {
+        let (core, mexc, _, tills) = both("770-rs-base").await;
+        mexc.put("USDC", "100");
+        let mut x = sold(&core, "a1", &[("mexc", "USDC", "100")]).await;
+        planned(&core, &mut x);
+        x.result_usd = Some(d("10"));
+        let day = || core.inner.risk.lock().unwrap().day.final_usd;
+        refuse(&core, "\"state\":\"pending\"").await;
+        close(&core, x).await;
+        let closed = day();
+        until("обменяно", &core, || state(&core, "a1", "mexc").unasked().is_some()).await;
+        a_while().await;
+        assert_eq!(day(), closed, "итог обмена не записан — в итог дня затраты не идут");
+        assert_eq!(tills.sent(), [], "итог ещё не записан");
+        assert!(state(&core, "a1", "mexc").unasked().is_some(), "вывода не просили");
+        let told = of(&core, "a1").timeline.iter().filter(|(_, t)| t.contains("Возврат стоит: база не приняла")).count();
+        assert_eq!(told, 1, "человек видит причину, и один раз");
+        refuse(&core, "").await;
+        until("вернулась", &core, || back(&core, "a1", "mexc")).await;
+        assert_eq!((mexc.sent().len(), tills.sent().len(), tills.sent()[0].3), (1, 1, d("99.99")));
+        let cash = of(&core, "a1").cash.unwrap();
+        assert!(cash.steps.is_empty(), "шаги обмена ушли в часть: {:?}", cash.steps);
+        // K(USDC) стенда — 0,5: обмен отдал 50, получил 99,99; перевод ничего не стоил.
+        until("итог дня", &core, || day() == closed + d("49.99")).await;
+        a_while().await;
+        assert_eq!(day(), closed + d("49.99"), "затраты — один раз");
+    });
+}
+
+/// Вывод USDT на MEXC закрыли до обмена: домой едет сама USDC, обмена нет; смена маршрута с причиной и затратами — одной строкой.
+#[test]
+fn closed_withdrawal_changes_the_route() {
+    big(async {
+        let (core, mexc, _, tills) = both("770-rs-closed").await;
+        mexc.put("USDC", "100");
+        let mut x = sold(&core, "a1", &[("mexc", "USDC", "100")]).await;
+        planned(&core, &mut x);
+        network(&core, "mexc", "USDT", true, false);
+        close(&core, x).await;
+        until("вернулась", &core, || back(&core, "a1", "mexc")).await;
+        assert_eq!((mexc.sent().len(), tills.sent().len(), tills.sent()[0].1.as_str(), tills.sent()[0].3), (0, 1, "USDC", d("100")));
+        let told: Vec<String> = of(&core, "a1").timeline.into_iter().map(|(_, t)| t).filter(|t| t.starts_with("Маршрут возврата сменён")).collect();
+        assert!(told.len() == 1 && told[0].contains("затраты по плану") && told[0].contains("вывод USDC без обмена"), "{told:?}");
+    });
+}
+
+/// Биржа сама закрыла вывод до срока, а в справочнике сеть открыта: обмена нет, причина названа; срок вышел — обмен и вывод по плану.
+#[test]
+fn shut_exchange_is_waited_for_before_the_swap() {
+    big(async {
+        let (core, mexc, _, tills) = both("770-rs-shut").await;
+        mexc.put("USDC", "100");
+        let mut x = sold(&core, "a1", &[("mexc", "USDC", "100")]).await;
+        planned(&core, &mut x);
+        tills.st().shut = Some(std::time::Instant::now() + Duration::from_millis(1500));
+        close(&core, x).await;
+        let step = || state(&core, "a1", "mexc").swap().map(|c| c.step.words()).unwrap_or_default();
+        until("ждёт", &core, || step().contains("закрыла вывод по частоте")).await;
+        a_while().await;
+        assert_eq!(mexc.sent().len(), 0);
+        until("вернулась", &core, || back(&core, "a1", "mexc")).await;
+        assert_eq!((mexc.sent().len(), tills.sent().len(), tills.sent()[0].1.as_str()), (1, 1, "USDT"));
+        assert!(of(&core, "a1").timeline.iter().all(|(_, t)| !t.contains("Маршрут возврата сменён")));
+    });
+}
+
+/// Не проедет ничего: обмен ждёт справочник с причиной, денег не меняет; вывод открыли — идёт по плану. Обмен уже начат — маршрут прежний.
+#[test]
+fn no_route_waits_and_started_swap_keeps_its_own() {
+    big(async {
+        let (core, mexc, _, tills) = both("770-rs-wait").await;
+        mexc.put("USDC", "100");
+        let mut x = sold(&core, "a1", &[("mexc", "USDC", "100")]).await;
+        planned(&core, &mut x);
+        for cur in ["USDT", "USDC"] {
+            network(&core, "mexc", cur, true, false);
+        }
+        close(&core, x).await;
+        let step = || state(&core, "a1", "mexc").swap().map(|c| c.step.words()).unwrap_or_default();
+        until("ждёт", &core, || step().contains("не проедет")).await;
+        a_while().await;
+        assert_eq!((mexc.sent().len(), tills.sent().len()), (0, 0));
+        // Первый ордер исполнится на 40, и вывод снова закроют: остаток меняется по прежнему маршруту.
+        mexc.act(&[Act::Part("40"), Act::Hang]);
+        network(&core, "mexc", "USDT", true, true);
+        until("второй ордер", &core, || mexc.sent().len() == 2).await;
+        network(&core, "mexc", "USDT", true, false);
+        mexc.open();
+        until("обменяно всё", &core, || state(&core, "a1", "mexc").swap().is_none()).await;
+        network(&core, "mexc", "USDT", true, true);
+        until("вернулась", &core, || back(&core, "a1", "mexc")).await;
+        assert_eq!((tills.sent().len(), tills.sent()[0].1.as_str(), tills.sent()[0].3), (1, "USDT", d("99.99")));
+    });
+}
+
+/// Обмен идёт, отдано 40 из 100, и вывод USDT закрыли, а USDC ещё проезжает: маршрут посреди обмена не меняется — иначе домой поехала бы вся сумма, часть которой уже отдана.
+#[test]
+fn started_swap_keeps_the_route_when_another_currency_could_go() {
+    big(async {
+        let (core, mexc, _, tills) = both("770-rs-middle").await;
+        set(&core, "usdt.return_retry_s", Scope::Global, json!(1)).await;
+        set(&core, "usdt.return_retries_max", Scope::Global, json!(30)).await;
+        mexc.put("USDC", "100");
+        // Второй ордер биржа отклоняет: обмен ждёт денег, ордера нет.
+        mexc.act(&[Act::Part("40"), Act::No { code: arb::gateway::errors::ErrorCode::InsufficientBalance, unsent: true }]);
+        let mut x = sold(&core, "a1", &[("mexc", "USDC", "100")]).await;
+        planned(&core, &mut x);
+        close(&core, x).await;
+        let change = || state(&core, "a1", "mexc").swap();
+        until("ждёт денег", &core, || change().is_some_and(|c| c.given == d("40") && matches!(c.step, arb::core::cash_return_state::Swap::Refused { .. }))).await;
+        network(&core, "mexc", "USDT", true, false);
+        core.inner.swaps.money(&v("mexc"), "USDC");
+        until("обменяно всё", &core, || change().is_none()).await;
+        network(&core, "mexc", "USDT", true, true);
+        until("вернулась", &core, || back(&core, "a1", "mexc")).await;
+        assert_eq!((tills.sent().len(), tills.sent()[0].1.as_str(), tills.sent()[0].3), (1, "USDT", d("99.99")));
+        assert!(of(&core, "a1").timeline.iter().all(|(_, t)| !t.contains("Маршрут возврата сменён")));
+    });
+}
+
+/// База отказывает ровно на снятии пометки «вывода не просили» — после обмена и у части, которая дождалась маршрута и едет как есть: вывода нет, пометка на месте, причина
+/// названа. Приняла — вывод один; бот перезапущен, пока она отказывала, — тоже один.
+#[test]
+fn unsaved_mark_sends_nothing() {
+    big(async {
+        for (swapped, again) in [(true, false), (true, true), (false, false), (false, true)] {
+            let (mut core, mexc, bingx, tills) = both(&format!("770-rs-mark-{swapped}-{again}")).await;
+            mexc.put("USDC", "100");
+            let sql = "CREATE TRIGGER mark_770 BEFORE INSERT ON core_state WHEN NEW.id = 'a1' AND NEW.body LIKE '%\"state\":\"pending\"%' AND NEW.body NOT LIKE '%\"unasked\":true%' \
+                       BEGIN SELECT RAISE(ABORT, 'диск не пишет'); END;";
+            core.inner.deps.db.ledger().write(move |c| c.execute_batch(sql)).await.unwrap();
+            let mut x = sold(&core, "a1", &[("mexc", "USDC", "100")]).await;
+            if swapped {
+                planned(&core, &mut x);
+            } else {
+                network(&core, "bingx", "USDC", false, false);
+            }
+            close(&core, x).await;
+            if !swapped {
+                until("ждёт маршрута", &core, || !waits(&core, "a1").is_empty()).await;
+                network(&core, "bingx", "USDC", false, true);
+            }
+            let refused = |core: &Core| of(core, "a1").timeline.iter().filter(|(_, t)| t.starts_with("Возврат стоит: база не приняла")).count();
+            until("база отказала", &core, || refused(&core) == 1).await;
+            a_while().await;
+            assert_eq!((tills.sent(), refused(&core)), (vec![], 1), "{swapped} {again}");
+            // Бот повторяет запись раз в паузу опроса, и на время самой записи пометка в памяти снята (cash_return_job.rs asking).
+            until("пометка на месте", &core, || state(&core, "a1", "mexc").unasked().is_some()).await;
+            if again {
+                core = restart(core, [&mexc, &bingx], &tills).await;
+                a_while().await;
+                assert_eq!(tills.sent(), []);
+            }
+            core.inner.deps.db.ledger().write(|c| c.execute_batch("DROP TRIGGER mark_770;")).await.unwrap();
+            until("вернулась", &core, || back(&core, "a1", "mexc")).await;
+            a_while().await;
+            let (cur, sum) = if swapped { ("USDT", "99.99") } else { ("USDC", "100") };
+            assert_eq!((tills.sent().len(), tills.sent()[0].1.as_str(), tills.sent()[0].3), (1, cur, d(sum)), "{swapped} {again}");
+        }
+    });
+}
+
+/// «Перегнать»: база не приняла запись — вывода нет, человеку причина, часть снова «не вернулись». Приняла — вывод один.
+#[test]
+fn pressed_return_needs_the_record() {
+    big(async {
+        let (core, mexc, _, tills) = both("770-rs-press").await;
+        mexc.put("USDC", "50");
+        let mut x = sold(&core, "a1", &[("mexc", "USDC", "50")]).await;
+        x.step = Step::Closed;
+        x.usdt_return = Some(UsdtReturn::NotReturned { result_at_failure: None, amount: d("50"), at: v("mexc"), why: "составлено".into(), maybe_sent: Some(false), cur: Some("USDC".into()), no: None });
+        ledger::save(&core, &x).await;
+        let press = async || manual_cash::command(&core, &ManualAction::UsdtRetry { deal_id: "a1".into(), not_sent: None }, "тест").await.expect("своё действие");
+        refuse(&core, "\"state\":\"pending\"").await;
+        let e = press().await.unwrap_err();
+        assert!(e.contains("база не приняла"), "{e}");
+        a_while().await;
+        assert_eq!(tills.sent(), []);
+        assert!(matches!(state(&core, "a1", "mexc"), UsdtReturn::NotReturned { maybe_sent: Some(false), .. }), "{:?}", state(&core, "a1", "mexc"));
+        refuse(&core, "").await;
+        press().await.unwrap();
+        until("вернулась", &core, || back(&core, "a1", "mexc")).await;
+        assert_eq!(tills.sent().len(), 1);
+        assert_eq!(usdc(&core).contract, tills.st().sent[0].1.asset.contract);
+    });
+}
+
+/// Непроверенный ввод «Продано вручную» останавливает часть основной валюты, в которой он лежит; выручка бота в USDC едет без него.
+#[test]
+fn unproven_input_stops_only_its_own_currency() {
+    big(async {
+        let (core, mexc, _, tills) = both("770-rs-input").await;
+        mexc.put("USDC", "40");
+        mexc.put("USDT", "500");
+        let mut x = sold(&core, "a1", &[("mexc", "USDC", "40"), ("mexc", "USDT", "10")]).await;
+        arb::core::proceeds_ledger::add(&core, &mut x, &v("mexc"), &Cash::Base, d("30")).await;
+        x.human_sales.push(arb::core::manual_own::human_sale::HumanSale {
+            venue: v("mexc"), qty: Decimal::ONE, amount: d("30"), share: d("1"), hold: false, seen: false, saved: true, by: "тест".into(), at: chrono::Utc::now(),
+        });
+        close(&core, x).await;
+        let at = |cur: &str| arb::core::cash_return_parts::all(&of(&core, "a1")).into_iter().find(|p| p.cur() == Some(cur)).cloned().unwrap();
+        until("USDC дома", &core, || matches!(at("USDC"), UsdtReturn::Done { .. })).await;
+        assert!(matches!(at("USDT"), UsdtReturn::NotReturned { amount, .. } if amount == d("40")), "{:?}", at("USDT"));
+        assert_eq!(tills.sent().iter().map(|x| x.1.clone()).collect::<Vec<_>>(), ["USDC"]);
+    });
+}
+
+/// Домой приехала USDC, а куплено за USDT: часть не «вернулась», а меняется на BingX; вернулась — после обмена, с затратами перевода и обмена. Пока меняется, деньги закреплены.
+#[test]
+fn arrived_money_is_swapped_at_home() {
+    big(async {
+        let (core, mexc, bingx, tills) = both("770-rs-after").await;
+        mexc.put("USDC", "100");
+        bingx.act(&[Act::Hang]);
+        tills.st().fee = d("1");
+        let mut x = sold(&core, "a1", &[("mexc", "USDC", "100")]).await;
+        swapped_at_home(&core, &mut x);
+        close(&core, x).await;
+        until("ордер", &core, || bingx.sent().len() == 1).await;
+        let c = state(&core, "a1", "mexc").swap().unwrap();
+        assert_eq!((c.at.0.as_str(), c.after, c.amount), ("bingx", true, d("99")));
+        assert_eq!((held(&core, &v("bingx"), None, "USDC").amount, held(&core, &v("mexc"), None, "USDC").amount), (d("99"), d("0")));
+        assert!(of(&core, "a1").usdt_accepted.is_empty(), "вывод закончен");
+        bingx.open();
+        until("вернулась", &core, || back(&core, "a1", "mexc")).await;
+        let UsdtReturn::Done { cur, credited, swaps, cost, .. } = state(&core, "a1", "mexc") else { unreachable!() };
+        // K(USDC) стенда — 0,5: перевод стоил 0,5, обмен отдал 49,5 и получил 98,9901.
+        assert_eq!((cur.as_deref(), credited, swaps.len(), cost), (Some("USDT"), d("98.9901"), 1, Some(d("-48.9901"))));
+        assert_eq!((mexc.sent().len(), tills.sent().len(), tills.sent()[0].1.as_str()), (0, 1, "USDC"));
+        assert!(of(&core, "a1").cash.unwrap().steps.is_empty());
+    });
+}
+
+/// Два обмена: USDC → USDT на MEXC, вывод USDT, USDT → USDC на BingX — куплено было за USDC.
+#[test]
+fn both_ends_are_swapped() {
+    big(async {
+        let (core, mexc, bingx, tills) = both("770-rs-ends").await;
+        mexc.put("USDC", "100");
+        let mut x = sold(&core, "a1", &[("mexc", "USDC", "100")]).await;
+        planned(&core, &mut x);
+        let cash = x.cash.as_mut().unwrap();
+        cash.buy = "USDC".into();
+        cash.back.as_mut().unwrap().after = Some(swap("bingx", "USDT", "USDC"));
+        close(&core, x).await;
+        until("вернулась", &core, || back(&core, "a1", "mexc")).await;
+        let UsdtReturn::Done { cur, swaps, .. } = state(&core, "a1", "mexc") else { unreachable!() };
+        assert_eq!((cur.as_deref(), swaps.iter().map(|x| x.at.0.as_str()).collect::<Vec<_>>()), (Some("USDC"), vec!["mexc", "bingx"]));
+        assert_eq!((mexc.sent().len(), bingx.sent().len(), tills.sent().len()), (1, 1, 1));
+    });
+}
+
+/// Общий возврат выше максимума вывода: каждый пришедший кусок — своя часть и меняется сам; вернулись все.
+#[test]
+fn every_piece_is_swapped_by_itself() {
+    big(async {
+        let (core, mexc, bingx, tills) = both("770-rs-pieces").await;
+        mexc.put("USDC", "100");
+        for i in core.inner.networks.write().unwrap().get_mut(&v("mexc")).map(std::sync::Arc::make_mut).unwrap().iter_mut().filter(|i| i.asset.ticker == "USDC") {
+            i.withdraw_max = Some(d("60"));
+        }
+        let mut x = sold(&core, "a1", &[("mexc", "USDC", "100")]).await;
+        swapped_at_home(&core, &mut x);
+        x.group = Some(Box::new(DealGroup::new("a1")));
+        close(&core, x).await;
+        let parts = || arb::core::cash_return_parts::all(&of(&core, "a1")).into_iter().cloned().collect::<Vec<_>>();
+        until("обе части", &core, || parts().len() == 2 && arb::core::cash_return_parts::all_done(&of(&core, "a1"))).await;
+        assert_eq!(tills.sent().iter().map(|x| (x.1.as_str(), x.3)).collect::<Vec<_>>(), [("USDC", d("50")), ("USDC", d("50"))]);
+        assert_eq!(tills.ids(), ["a1up1", "a1up2"]);
+        assert_eq!(bingx.sent(), [d("50"), d("50")]);
+        let mut spots: Vec<_> = parts().iter().map(|p| (p.spot().no, p.cur().unwrap().to_string())).collect();
+        spots.sort();
+        assert_eq!(spots, [(None, "USDT".to_string()), (Some(2), "USDT".to_string())]);
+        assert!(of(&core, "a1").group.unwrap().pieces.is_none());
+    });
+}
+
+/// Пришедшее ложится на счёт зачисления (BingX — Fund): его перекладывают на торговый, и обмен идёт. То же, если бота перезапустили в пути: приход найден поиском.
+#[test]
+fn money_on_the_fund_account_is_moved_first() {
+    big(async {
+        for broken in [false, true] {
+            let (mut core, mexc, bingx, tills) = both(&format!("770-rs-fund-{broken}")).await;
+            set(&core, "risk.outcome_poll_s", Scope::Global, json!(1)).await;
+            set(&core, "transfer.max_time_s", Scope::Venue("bingx".into()), json!(60)).await;
+            mexc.put("USDC", "100");
+            tills.st().fund = true;
+            tills.st().hidden = broken;
+            let mut x = sold(&core, "a1", &[("mexc", "USDC", "100")]).await;
+            swapped_at_home(&core, &mut x);
+            close(&core, x).await;
+            if broken {
+                until("вывод принят", &core, || of(&core, "a1").usdt_accepted.iter().any(|a| a.clue.known())).await;
+                a_while().await;
+                core = restart(core, [&mexc, &bingx], &tills).await;
+                tills.st().hidden = false;
+            }
+            until("вернулась", &core, || back(&core, "a1", "mexc")).await;
+            let moved = tills.st().moved;
+            assert_eq!((tills.sent().len(), moved, bingx.sent()), (1, 1, vec![d("100")]), "{broken}");
+            let UsdtReturn::Done { cur, credited, .. } = state(&core, "a1", "mexc") else { unreachable!() };
+            assert_eq!((cur.as_deref(), credited), (Some("USDT"), d("99.99")));
+        }
+    });
+}
+
+/// Обмен закончен и записан, а вывода ещё не просили — и бот перезапущен: вывод уходит сам, один раз, хотя повторы не заданы, а справочник сетей прочитан позже.
+#[test]
+fn unasked_withdrawal_goes_after_the_restart() {
+    big(async {
+        let (core, mexc, bingx, tills) = both("770-rs-unasked").await;
+        mexc.put("USDT", "99.99");
+        let mut x = sold(&core, "a1", &[("mexc", "USDC", "100")]).await;
+        planned(&core, &mut x);
+        x.step = Step::Closed;
+        x.usdt_return = Some(UsdtReturn::Pending { amount: d("99.99"), from: v("mexc"), to: v("bingx"), cur: Some("USDT".into()), no: None, unasked: true });
+        ledger::save(&core, &x).await;
+        assert_eq!(tills.sent(), []);
+        let core = restart(core, [&mexc, &bingx], &tills).await;
+        until("вернулась", &core, || back(&core, "a1", "mexc")).await;
+        assert_eq!((tills.ids(), tills.sent()[0].3), (vec!["a1u".to_string()], d("99.99")));
+    });
+}
+
+/// Обменяно, вывода не просили, а сделка в базе: часть Pending с пометкой.
+async fn unasked(core: &Core) {
+    let mut x = sold(core, "a1", &[("mexc", "USDC", "100")]).await;
+    planned(core, &mut x);
+    x.step = Step::Closed;
+    let cost = arb::core::deal_cash::ReturnStep {
+        at: v("mexc"),
+        no: None,
+        cost: d("0.01"),
+        swap: Some(arb::core::cash_return_state::SwapDone { at: v("mexc"), give: "USDC".into(), take: "USDT".into(), given: d("100"), got: d("99.99"), fee: d("0"), rest: None }),
+    };
+    x.cash.as_mut().unwrap().steps.push(cost);
+    x.usdt_return = Some(UsdtReturn::Pending { amount: d("99.99"), from: v("mexc"), to: v("bingx"), cur: Some("USDT".into()), no: None, unasked: true });
+    ledger::save(core, &x).await;
+}
+
+/// После перезапуска биржи покупки в реестре нет: ждать нечего — сразу «не вернулись, вывода не просили», причина и кнопка.
+#[test]
+fn unasked_part_of_a_switched_off_exchange_goes_to_the_person() {
+    big(async {
+        let (core, mexc, bingx, tills) = both("770-rs-off").await;
+        mexc.put("USDT", "99.99");
+        unasked(&core).await;
+        core.inner.deps.settings.set("venue.enabled", Scope::Venue("bingx".into()), Some(json!(false)), "тест").await.unwrap();
+        let core = restart(core, [&mexc, &bingx], &tills).await;
+        until("отказ", &core, || matches!(state(&core, "a1", "mexc"), UsdtReturn::NotReturned { .. })).await;
+        let UsdtReturn::NotReturned { why, maybe_sent, amount, .. } = state(&core, "a1", "mexc") else { unreachable!() };
+        assert!(why.contains("BingX выключена") && maybe_sent == Some(false) && amount == d("99.99"), "{why}");
+        assert!(state(&core, "a1", "mexc").can_press(arb::core::cash_return_state::Button::Return));
+        assert_eq!(tills.sent(), []);
+    });
+}
+
+/// После перезапуска биржи ещё не ответили, потом строки сетей пришли раньше адресов: вывод ждёт с причиной, человека не зовут; адреса есть — уходит один раз.
+#[test]
+fn unasked_withdrawal_waits_for_the_addresses() {
+    big(async {
+        let (old, mexc, bingx, tills) = both("770-rs-late").await;
+        mexc.put("USDT", "99.99");
+        unasked(&old).await;
+        let core = process(&old, [&mexc, &bingx], &tills).await;
+        until("ждёт", &core, || !waits(&core, "a1").is_empty()).await;
+        assert!(waits(&core, "a1")[0].contains("справочник сетей") && waits(&core, "a1")[0].contains("ещё не прочитан"), "{:?}", waits(&core, "a1"));
+        *core.inner.networks.write().unwrap() = old.inner.networks.read().unwrap().clone();
+        until("вернулась", &core, || back(&core, "a1", "mexc")).await;
+        assert_eq!((tills.ids(), tills.sent().len()), (vec!["a1u".to_string()], 1));
+        assert!(waits(&core, "a1").iter().all(|t| t.starts_with("Возврат стоит: ")), "{:?}", waits(&core, "a1"));
+    });
+}
+
+/// Страховка, а не проверка правки (прошёл бы и до неё): пометка снята, а запроса не было, бот перезапущен — для базы вывод мог уйти, второго нет, решает человек.
+#[test]
+fn restart_between_the_mark_and_the_request_sends_nothing() {
+    big(async {
+        let (core, mexc, bingx, tills) = both("770-rs-between").await;
+        mexc.put("USDT", "99.99");
+        unasked(&core).await;
+        let mut x = of(&core, "a1");
+        assert!(x.usdt_return.as_mut().unwrap().mark_unasked(false));
+        ledger::save(&core, &x).await;
+        let core = restart(core, [&mexc, &bingx], &tills).await;
+        until("человеку", &core, || matches!(state(&core, "a1", "mexc"), UsdtReturn::NotReturned { maybe_sent: Some(true), .. })).await;
+        a_while().await;
+        assert_eq!(tills.sent(), []);
+    });
+}
+
+/// Часть повели дважды: вывод один.
+#[test]
+fn one_part_has_one_task() {
+    big(async {
+        let (core, mexc, _, tills) = both("770-rs-once").await;
+        mexc.put("USDT", "300");
+        unasked(&core).await;
+        tills.say(&[Say::Hold]);
+        for _ in 0..3 {
+            cash_swap::resume(&core);
+        }
+        until("вывод", &core, || !tills.sent().is_empty()).await;
+        a_while().await;
+        assert_eq!(tills.sent().len(), 1);
+        tills.open();
+        until("вернулась", &core, || back(&core, "a1", "mexc")).await;
+        assert_eq!(tills.ids(), ["a1u"]);
+    });
+}
+
+/// Приход в памяти, а база записи не приняла, и бот перезапущен: приход найден снова, обмен один, затраты перевода — один раз.
+#[test]
+fn unsaved_arrival_is_counted_once() {
+    big(async {
+        let (core, mexc, bingx, tills) = both("770-rs-came").await;
+        set(&core, "risk.outcome_poll_s", Scope::Global, json!(1)).await;
+        set(&core, "transfer.max_time_s", Scope::Venue("bingx".into()), json!(60)).await;
+        mexc.put("USDC", "100");
+        tills.st().fee = d("1");
+        let mut x = sold(&core, "a1", &[("mexc", "USDC", "100")]).await;
+        swapped_at_home(&core, &mut x);
+        refuse(&core, "\"after\":true").await;
+        close(&core, x).await;
+        until("пришло", &core, || state(&core, "a1", "mexc").swap().is_some()).await;
+        a_while().await;
+        assert_eq!(bingx.sent().len(), 0, "без записи ордера нет");
+        // Процесс упал раньше, чем база снова пишет: живой записал бы приход сам.
+        core.inner.deals.lock().unwrap().clear();
+        refuse(&core, "").await;
+        let core = restart(core, [&mexc, &bingx], &tills).await;
+        until("вернулась", &core, || back(&core, "a1", "mexc")).await;
+        assert_eq!((bingx.sent(), tills.sent().len()), (vec![d("99")], 1));
+        let UsdtReturn::Done { cost, .. } = state(&core, "a1", "mexc") else { unreachable!() };
+        // K(USDC) стенда — 0,5: перевод стоил 0,5, обмен отдал 49,5 и получил 98,9901. Итог: выручка 50 − вложено 1 − затраты.
+        assert_eq!((cost, of(&core, "a1").result_usd), (Some(d("-48.9901")), Some(d("97.9901"))));
+    });
+}
+
+/// «Вернуть боту», а K не было: новая сделка везёт то, что лежит на счёте, — выручку без своей доли комиссии, которую биржа удержала у прежней. Перенос дважды и остаток
+/// прежней — вместе ровно то, что на счёте: 99.
+#[test]
+fn carried_revenue_is_what_lies_on_the_account() {
+    big(async {
+        let (core, _, _, _) = both("770-rs-carry").await;
+        let mut old = sold(&core, "a1", &[]).await;
+        arb::core::deal_cash::learn(&core, &mut old, &v("mexc"));
+        old.sells.push(fill("mexc", &old.direction.asset, Cash::Named("USDC".into()), Side::Sell, "1", "100", &[("USDC", "1")]));
+        old.cash_parts.push(CashPart { venue: v("mexc"), quote: "USDC".into(), raw: d("100"), ledger: Decimal::ZERO, unpriced: d("100"), gone: Decimal::ZERO });
+        let lies = |x: &Deal| arb::core::cash_return_parts::money(x).unwrap().into_iter().map(|m| m.amount).sum::<Decimal>();
+        assert_eq!(lies(&old), d("99"));
+        for (share, new_sum, old_sum) in [("0.5", "49.5", "49.5"), ("0.5", "24.75", "24.75"), ("1", "24.75", "0")] {
+            let mut new = sold(&core, "a2", &[]).await;
+            new.cash = old.cash.clone();
+            arb::core::proceeds_ledger::carry(&mut old, &mut new, d(share));
+            assert_eq!((lies(&new), lies(&old)), (d(new_sum), d(old_sum)), "{share}");
+        }
+        assert!(!arb::core::proceeds_ledger::has_unpriced(&old));
+    });
+}
+
+/// Оценка ручной продажи: выручка в USDC, валюта сети — USDT. Едет как есть — комиссия вывода по K; домой её не берут — цена обмена и вывода USDT; не проедет ничего — причина,
+/// а не ноль. Продано на самой бирже покупки — цена обмена на месте. Основная валюта — валюта сети: оценка прежняя.
+#[test]
+fn estimate_of_a_manual_sale_knows_the_route() {
+    use arb::core::cash_return_way::estimate;
+    big(async {
+        let (core, _, _, _) = both("770-rs-estimate").await;
+        let fee = |cur: &str| {
+            let all = core.inner.networks.read().unwrap();
+            all[&v("mexc")].iter().find(|i| i.asset.ticker == cur && i.network == "ETH").unwrap().withdraw_fee.unwrap()
+        };
+        for i in core.inner.networks.write().unwrap().values_mut().flat_map(|rows| std::sync::Arc::make_mut(rows).iter_mut()) {
+            i.deposit_min = Some(d("1"));
+        }
+        let mut x = sold(&core, "a1", &[("mexc", "USDC", "100")]).await;
+        // У USDC здесь K = 1: видна цена самого обмена.
+        x.cash.as_mut().unwrap().k.iter_mut().for_each(|k| k.k = Decimal::ONE);
+        for at in ["mexc", "bingx"] {
+            assert!(estimate(&core, &x, &v(at), d("100"), None).await.is_none(), "{at}: основная валюта — валюта сети");
+        }
+        x.cash.as_mut().unwrap().main.iter_mut().for_each(|(_, m)| *m = "USDC".into());
+        let mexc = async || estimate(&core, &x, &v("mexc"), d("100"), None).await.unwrap();
+        assert_eq!(mexc().await.unwrap(), fee("USDC"), "как есть");
+        network(&core, "bingx", "USDC", false, false);
+        let e = mexc().await.unwrap_err();
+        assert!(e.contains("стакана"), "{e}");
+        book(&core, "mexc");
+        // 100 USDC по 0,9999 — потеря 0,01.
+        assert_eq!(mexc().await.unwrap(), fee("USDT") + d("0.01"), "обмен и вывод");
+        let bingx = async || estimate(&core, &x, &v("bingx"), d("100"), None).await.unwrap();
+        assert!(bingx().await.unwrap_err().contains("стакана"));
+        book(&core, "bingx");
+        assert_eq!(bingx().await.unwrap(), d("0.01"), "обмен на месте");
+    });
+}
+
+/// Продано за USDT, а домой едет USDC: пока сделка шла, USDC убрали из списков обеих бирж, справочник пересобран. Маршрут её держит: оба обмена и вывод прошли, деньги дома.
+#[test]
+fn removed_return_currency_is_kept_by_the_route() {
+    big(async {
+        let (core, mexc, bingx, tills) = both("770-rs-removed").await;
+        mexc.put("USDT", "100");
+        let mut x = sold(&core, "a1", &[("mexc", "USDT", "100")]).await;
+        swapped_at_home(&core, &mut x);
+        x.cash.as_mut().unwrap().back.as_mut().unwrap().before = Some(swap("mexc", "USDT", "USDC"));
+        ledger::save(&core, &x).await;
+        for id in ["bingx", "mexc"] {
+            set(&core, "venue.quote_list", Scope::Venue(id.into()), json!(["USDT"])).await;
+        }
+        arb::core::rebuild::rebuild(&core).await;
+        assert!(usdc(&core).contract.is_some(), "адрес USDC после пересборки");
+        close(&core, x).await;
+        until("вернулась", &core, || back(&core, "a1", "mexc")).await;
+        let UsdtReturn::Done { cur, swaps, .. } = state(&core, "a1", "mexc") else { unreachable!() };
+        assert_eq!((cur.as_deref(), swaps.len()), (Some("USDT"), 2));
+        assert_eq!((mexc.sent().len(), bingx.sent().len(), tills.sent().len(), tills.sent()[0].1.clone()), (1, 1, 1, "USDC".to_string()));
+        arb::core::rebuild::rebuild(&core).await;
+        assert!(usdc(&core).contract.is_none(), "сделка кончилась — валюта отпущена");
+    });
+}

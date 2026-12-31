@@ -1,0 +1,46 @@
+== покупка
+до ордера: GET /spot/currency_pairs
+до ордера: GET /account/detail
+POST /spot/orders HTTP/1.1
+accept: application/json
+content-type: application/json
+key: k
+timestamp: <время 10>
+sign: <подпись 128>
+accept-encoding: gzip
+host: <адрес>
+content-length: 150
+тело: {"account":"spot","amount":"100","currency_pair":"LINK_USDT","price":"1","side":"buy","text":"t-b<попытка>_d770","time_in_force":"ioc","type":"limit"}
+== продажа
+POST /spot/orders HTTP/1.1
+accept: application/json
+content-type: application/json
+key: k
+timestamp: <время 10>
+sign: <подпись 128>
+accept-encoding: gzip
+host: <адрес>
+content-length: 151
+тело: {"account":"spot","amount":"100","currency_pair":"LINK_USDT","price":"1","side":"sell","text":"t-s<попытка>_d770","time_in_force":"ioc","type":"limit"}
+== продажа рыночным
+POST /spot/orders HTTP/1.1
+accept: application/json
+content-type: application/json
+key: k
+timestamp: <время 10>
+sign: <подпись 128>
+accept-encoding: gzip
+host: <адрес>
+content-length: 140
+тело: {"account":"spot","amount":"100","currency_pair":"LINK_USDT","side":"sell","text":"t-s<попытка>_d770","time_in_force":"ioc","type":"market"}
+== покупка ещё раз
+POST /spot/orders HTTP/1.1
+accept: application/json
+content-type: application/json
+key: k
+timestamp: <время 10>
+sign: <подпись 128>
+accept-encoding: gzip
+host: <адрес>
+content-length: 150
+тело: {"account":"spot","amount":"100","currency_pair":"LINK_USDT","price":"1","side":"buy","text":"t-b<попытка>_d770","time_in_force":"ioc","type":"limit"}

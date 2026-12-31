@@ -57,7 +57,7 @@ async fn start(name: &str) -> Core {
 fn bill() -> Direction {
     let v = |id: &str| VenueId(id.into());
     let asset = Asset { chain: None, ticker: "BILL".into(), contract: None };
-    Direction { asset, buy_on: v("mexc"), sell_on: v("bsc_dex") }
+    Direction { asset, buy_on: v("mexc"), sell_on: v("bsc_dex"), buy_cash: arb::core::types::Cash::Base, sell_cash: arb::core::types::Cash::Base }
 }
 
 fn deal(id: &str) -> Deal {

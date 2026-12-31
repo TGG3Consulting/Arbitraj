@@ -1,0 +1,34 @@
+== покупка
+до ордера: GET /v1/settings/common/market-symbols
+до ордера: GET /v1/account/accounts
+POST /v1/order/orders/place?AccessKeyId=k&SignatureMethod=HmacSHA256&SignatureVersion=2&Timestamp=<день и время>&Signature=<подпись> HTTP/1.1
+content-type: application/json
+accept: */*
+accept-encoding: gzip
+host: <адрес>
+content-length: 139
+тело: {"account-id":"901","amount":"100","client-order-id":"b<попытка>_d770","price":"1","source":"spot-api","symbol":"ethusdt","type":"buy-ioc"}
+== продажа
+POST /v1/order/orders/place?AccessKeyId=k&SignatureMethod=HmacSHA256&SignatureVersion=2&Timestamp=<день и время>&Signature=<подпись> HTTP/1.1
+content-type: application/json
+accept: */*
+accept-encoding: gzip
+host: <адрес>
+content-length: 140
+тело: {"account-id":"901","amount":"100","client-order-id":"s<попытка>_d770","price":"1","source":"spot-api","symbol":"ethusdt","type":"sell-ioc"}
+== продажа рыночным
+POST /v1/order/orders/place?AccessKeyId=k&SignatureMethod=HmacSHA256&SignatureVersion=2&Timestamp=<день и время>&Signature=<подпись> HTTP/1.1
+content-type: application/json
+accept: */*
+accept-encoding: gzip
+host: <адрес>
+content-length: 131
+тело: {"account-id":"901","amount":"100","client-order-id":"s<попытка>_d770","source":"spot-api","symbol":"ethusdt","type":"sell-market"}
+== покупка ещё раз
+POST /v1/order/orders/place?AccessKeyId=k&SignatureMethod=HmacSHA256&SignatureVersion=2&Timestamp=<день и время>&Signature=<подпись> HTTP/1.1
+content-type: application/json
+accept: */*
+accept-encoding: gzip
+host: <адрес>
+content-length: 139
+тело: {"account-id":"901","amount":"100","client-order-id":"b<попытка>_d770","price":"1","source":"spot-api","symbol":"ethusdt","type":"buy-ioc"}

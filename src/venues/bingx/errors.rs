@@ -79,6 +79,11 @@ fn deposit_confirmation_pending(message: &str) -> bool {
         && message.contains("after the deposit is fully confirmed on the blockchain")
 }
 
+/// Решение 770: отказ ордера обмена по существу: 100441 — счёт ограничен (раздел Spot таблицы, from_code). Остальное — незнакомый код: ордер ищут. Ошибок нет.
+pub fn firm(e: &GatewayError) -> bool {
+    crate::venues::own_id::named(e, "BingX, код ", &["100441"])
+}
+
 /// Ордер или вывод: запрос мог дойти до BingX, а ясного итога нет (нет ответа, ответ не дочитан или непонятен,
 /// HTTP 504) — «результат неизвестен» (OutcomeUnknown, решение 64): ядро не повторяет такую операцию ни при каких
 /// правилах шлюза (core/rules_apply.rs) — стартовое правило Тиграна «отправлен и не исполнился — больше не пробуем».

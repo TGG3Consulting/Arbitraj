@@ -11,6 +11,7 @@
 //! самый высокий из продаж ключа.
 //! Ревью t238: пулы следа — объединение всех продаж; продажа DEX без блока — свежесть по первому блоку после её конца
 //! (sell_turn_last::first_after), а не отказ до перезапуска.
+//! Решение 770: след — ещё и по валюте пары: свежий стакан другой валюты его не снимает (pair).
 //! Кто вызывает: ledger.rs (save → note), credit_lock.rs (note_fill), ride_quote.rs (check).
 //! От чего зависит: coin_key.rs, deal.rs, trade_ops.rs (вид площадки), sell_turn_last.rs (first_after), engine.rs,
 //! core/types.
@@ -20,7 +21,7 @@ use std::sync::atomic::Ordering;
 
 use chrono::{DateTime, Utc};
 
-use crate::core::types::{PoolRef, Quote, TradeResult, VenueId};
+use crate::core::types::{Cash, PoolRef, Quote, TradeResult, VenueId};
 use crate::gateway::contract::VenueKind;
 
 use super::coin_key::CoinKey;
@@ -40,6 +41,14 @@ pub struct Trail {
     pub blind: Option<DateTime<Utc>>,
     /// DEX: пулы маршрута продажи (PoolRef::site); пусто — маршрут неизвестен (агрегатор).
     pub pools: Vec<PoolRef>,
+}
+
+/// Пара следа (решение 770): у биржи — валюта пары; монета сети бывает только на DEX, пулы там общие — пара одна. Ошибок нет.
+fn pair(cash: &Cash) -> Cash {
+    match cash {
+        Cash::Token(_) => Cash::Base,
+        x => x.clone(),
+    }
 }
 
 /// Пулы маршрута (пулы одного контракта — один). Ошибок нет.
@@ -90,7 +99,7 @@ fn put(core: &Core, deal: &Deal, s: &TradeResult) {
         blind: block.is_none().then_some(s.finished_at),
         pools: s.request.route.as_ref().map(sites).unwrap_or_default(),
     };
-    let key = (CoinKey::of(&deal.direction.asset), s.request.venue.clone());
+    let key = (CoinKey::of(&deal.direction.asset), s.request.venue.clone(), pair(&s.request.cash));
     let mut m = lk(&core.inner.trail);
     let Some(old) = m.get(&key) else {
         m.insert(key, t);
@@ -120,7 +129,8 @@ fn put(core: &Core, deal: &Deal, s: &TradeResult) {
 /// стакану или по пулам следа — след снят. Принимает: ядро, монету, площадку продажи, котировку.
 /// Ошибки: текст — данные не новее продажи (или не доказуемо новее).
 pub fn check(core: &Core, coin: &CoinKey, v: &VenueId, q: &Quote) -> Result<(), String> {
-    let key = (coin.clone(), v.clone());
+    // Котировка в валюте сети помнит свою пару в `raw`.
+    let key = (coin.clone(), v.clone(), pair(q.raw.as_ref().map_or(&q.cash, |r| &r.cash)));
     let Some(t) = lk(&core.inner.trail).get(&key).cloned() else {
         return Ok(());
     };

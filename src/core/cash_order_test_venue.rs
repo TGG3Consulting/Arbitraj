@@ -15,9 +15,13 @@ use std::sync::{
 use tokio::sync::{Notify, mpsc};
 pub(super) struct Spot {
     pub id: &'static str,
+    /// Валюта счёта и пары (решение 770, П0-К: у бота Base — USDC).
+    pub currency: &'static str,
     pub posts: AtomicUsize,
     pub reads: AtomicUsize,
     pub balance: Mutex<Decimal>,
+    /// Решение 770, П5.1: вторая валюта счёта (USDC) — свободно; None — счёт в одной валюте.
+    pub second: Mutex<Option<Decimal>>,
     pub fee_rate: Mutex<Decimal>,
     pub account: Mutex<String>,
     pub witnessed: Mutex<Vec<Booked>>,
@@ -30,9 +34,11 @@ impl Default for Spot {
     fn default() -> Self {
         Self {
             id: "bingx",
+            currency: "USDT",
             posts: 0.into(),
             reads: 0.into(),
             balance: Mutex::new(100.into()),
+            second: Mutex::new(None),
             fee_rate: Mutex::new(Decimal::ZERO),
             account: Mutex::new("original-uid".into()),
             witnessed: Default::default(),
@@ -48,7 +54,14 @@ impl Spot {
         Bucket {
             venue: self.id().0,
             account: self.account.lock().unwrap().clone(),
-            currency: "USDT".into(),
+            currency: self.currency.into(),
+        }
+    }
+    /// Счёт валюты `c`: вторая — если она есть, иначе — единственная, как спросили бы любую.
+    fn purse(&self, c: &str) -> (Bucket, Decimal) {
+        match *self.second.lock().unwrap() {
+            Some(free) if c == "USDC" => (Bucket { currency: c.into(), ..self.bucket() }, free),
+            _ => (self.bucket(), *self.balance.lock().unwrap()),
         }
     }
     fn fill(&self, req: TradeRequest) -> TradeResult {
@@ -59,7 +72,7 @@ impl Spot {
             status: TradeStatus::PartiallyFilled,
             filled_qty: 30.into(),
             avg_price: Decimal::ONE,
-            fees: Fee::single(2.into(), "USDT"),
+            fees: Fee::single(2.into(), self.currency),
             chain: None,
             finished_at: chrono::Utc::now(),
             executor: None,
@@ -91,35 +104,36 @@ impl Venue for Spot {
     }
     fn cash_order_cap(&self, r: &TradeRequest, p: &PendingRef, c: &str) -> GatewayResult<Decimal> {
         Ok(self
-            .cash_opening_cap(&r.asset.ticker, c, p.sent_qty.unwrap(), r.worst_price)
+            .cash_opening_cap(&r.asset.ticker, c, p.sent_qty.unwrap(), r.worst_price.get())
             .unwrap())
     }
-    async fn cash_identity(&self, _: &str) -> GatewayResult<Bucket> {
+    async fn cash_identity(&self, c: &str) -> GatewayResult<Bucket> {
         self.reads.fetch_add(1, Ordering::SeqCst);
-        Ok(self.bucket())
+        Ok(self.purse(c).0)
     }
     async fn cash_balance(
         &self,
         r: &TradeRequest,
         _: &PendingRef,
-        _: &str,
+        c: &str,
     ) -> GatewayResult<(Cut, Decimal)> {
         self.reads.fetch_add(1, Ordering::SeqCst);
+        let (bucket, free) = self.purse(c);
         Ok((
             Cut {
-                bucket: self.bucket(),
+                bucket,
                 epoch: 0,
-                free: *self.balance.lock().unwrap(),
+                free,
                 booked: self.witnessed.lock().unwrap().clone(),
             },
-            r.qty * r.worst_price,
+            r.qty * r.worst_price.get(),
         ))
     }
     async fn trade(&self, r: TradeRequest) -> GatewayResult<TradeResult> {
         let p = PendingRef::order(
-            &format!("{}-USDT", r.asset.ticker),
+            &format!("{}-{}", r.asset.ticker, self.currency),
             &format!("client-{}", r.deal_id),
-            r.qty,
+            r.qty, &r.cash,
         );
         intent::before_send(&p).await?;
         crate::gateway::cash_signer::send_order(async {
@@ -169,12 +183,13 @@ impl Venue for Spot {
     }
     async fn subscribe_market(
         &self,
-        _: Vec<Asset>,
+        _: Vec<crate::core::types::Pair>,
+        _loaded: Vec<String>,
         _: mpsc::Sender<MarketEvent>,
     ) -> GatewayResult<()> {
         unreachable!()
     }
-    async fn quote(&self, _: &Asset, _: Side, _: Decimal) -> GatewayResult<Quote> {
+    async fn quote(&self, _: &crate::core::types::Pair, _: Side, _: Decimal) -> GatewayResult<Quote> {
         unreachable!()
     }
     async fn withdraw(&self, _: WithdrawRequest) -> GatewayResult<Transfer> {

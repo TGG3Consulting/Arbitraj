@@ -48,7 +48,7 @@ fn lv(p: &str, q: &str) -> PriceLevel {
 /// Пара с номером последнего кадра (часы бота — условные: в сравнении по номеру не участвуют).
 fn pair(last_id: Option<i64>) -> PairHealth {
     PairHealth {
-        ticker: "BTC".into(),
+        pair: arb::core::types::Pair::for_test_coin("BTC"),
         last_ms: Some(1_000),
         since_ms: 0,
         last_id,
@@ -174,7 +174,7 @@ fn depth_update_quiet_after_resub() {
     let a = apply(
         &h(40_100, 123, 0),
         "market-1",
-        "BTC",
+        &arb::core::types::Pair::for_test_coin("BTC"),
         at(),
         40_000,
         40_100,
@@ -198,7 +198,7 @@ fn depth_update_quiet_after_resub() {
     let a = apply(
         &h(109_300, 123, 40_200),
         "market-1",
-        "BTC",
+        &arb::core::types::Pair::for_test_coin("BTC"),
         at(),
         109_200,
         109_300,
@@ -228,7 +228,7 @@ fn depth_update_quiet_after_resub() {
     let a = apply(
         &h(40_100, lb.version().unwrap(), 0),
         "market-1",
-        "BTC",
+        &arb::core::types::Pair::for_test_coin("BTC"),
         at(),
         40_000,
         40_100,

@@ -29,6 +29,8 @@ fn dir(t: &str, a: &str, b: &str) -> Direction {
         },
         buy_on: VenueId(a.into()),
         sell_on: VenueId(b.into()),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     }
 }
 
@@ -67,6 +69,8 @@ fn pick_one_per_coin_and_chain() {
         },
         buy_on: VenueId("bsc_dex".into()),
         sell_on: bingx.clone(),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     };
     let got = pick(
         vec![on(None), on(Some("base")), on(None)],

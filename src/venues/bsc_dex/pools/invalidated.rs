@@ -26,6 +26,7 @@ pub fn send(p: &Pools, coin: alloy_primitives::Address, fallback: String) {
         ticker: ticker.clone(),
         // Решение 211 (ревью В2): ядро находит монету по адресу, тикер — только для показа.
         address: Some(coin),
+        cash: crate::core::types::Cash::Base,
     };
     let feed = &p.kept.feed;
     let r = match feed.fast(&p.out) {

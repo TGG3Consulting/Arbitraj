@@ -23,6 +23,9 @@ use serde_json::{Value, json};
 
 use crate::core::types::{TradeRequest, TradeResult, TradeStatus};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
+use crate::gateway::order_proof::{OrderFound, asked};
+use crate::gateway::own_op::CLOCK_SLACK_MS;
+use crate::gateway::pending::PendingRef;
 
 use super::ctx::Ctx;
 use super::errors::Op;
@@ -181,6 +184,45 @@ async fn cancel(ctx: &Ctx, symbol: &str, id: Id<'_>) -> GatewayResult<Value> {
     body[k] = Value::String(v);
     let path = "/api/v2/spot/trade/cancel-order";
     rest::signed(ctx, Method::POST, path, vec![], Some(body), Op::Trade).await
+}
+
+/// Строк в ответе history-orders — предел страницы: https://www.bitget.com/docs/catalog/classic-spot-trade/classic-spot-trade#get-history-orders
+const HISTORY: usize = 100;
+
+/// Решение 770: есть ли ордер с этим своим ID — без отмены и ожидания (Venue::find_order). Два чтения:
+/// - orderInfo по clientOid. Находит ордер только за последние 2 часа (https://www.bitget.com/legacy-docs/classic/changelog), а что отвечает на неизвестный ID,
+///   страница не говорит: пустой data или код «ордера нет» (errors.rs no_order) — ещё не «нет», другой код — не прочитали;
+/// - история ордеров пары с момента отправки, 90 дней. По clientOid она не отбирает — сверяем сами. Доказывает она: отдаёт ли история открытые ордера, не сказано,
+///   но наш ордер открытым не остаётся — order_rules.rs пропускает только ioc и fok.
+///
+/// Принимает: окружение, «чем найти», когда отправлен. Возвращает: «нет» — оба прочитаны, и ордера нет ни там, ни там. Ошибки: не прочитали; страница
+/// истории полна — ордер мог остаться за ней.
+pub async fn find(ctx: &Ctx, p: &PendingRef, sent: chrono::DateTime<Utc>) -> GatewayResult<OrderFound> {
+    let (symbol, client) = asked(p)?;
+    let there = |s: &Value| OrderFound::there(client, num::text_opt(s, "clientOid"), num::text_opt(s, "orderId"));
+    let one = vec![Id::Client(client).param()];
+    match rest::signed(ctx, Method::GET, "/api/v2/spot/trade/orderInfo", one, None, Op::Other).await {
+        Ok(Value::Array(a)) if a.is_empty() => {}
+        Ok(Value::Array(a)) => return there(&a[0]),
+        Ok(other) => return Err(super::errors::bad("orderInfo: data не массив", &other.to_string())),
+        Err(e) if super::errors::no_order(&e) => {}
+        Err(e) => return Err(e),
+    }
+    let q = vec![
+        ("symbol", symbol.to_string()),
+        ("startTime", (sent.timestamp_millis() - CLOCK_SLACK_MS).to_string()),
+        ("endTime", Utc::now().timestamp_millis().to_string()),
+        ("limit", HISTORY.to_string()),
+    ];
+    let rows = match rest::signed(ctx, Method::GET, "/api/v2/spot/trade/history-orders", q, None, Op::Other).await? {
+        Value::Array(a) => a,
+        other => return Err(super::errors::bad("history-orders: data не массив", &other.to_string())),
+    };
+    match rows.iter().find(|s| num::text_opt(s, "clientOid").as_deref() == Some(client)) {
+        Some(s) => there(s),
+        None if rows.len() < HISTORY => Ok(OrderFound::Absent),
+        None => Err(super::errors::bad("history-orders: страница полна, ордер мог остаться за ней", &rows.len().to_string())),
+    }
 }
 
 /// Запрос ордера: первый элемент массива data. Ошибки: как у rest::signed; BadResponse — ордера нет в ответе.

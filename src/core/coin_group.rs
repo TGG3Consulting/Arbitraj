@@ -16,10 +16,13 @@
 //!   сделка группы — «была частью группы», свой возврат (п. 13); новые докупки в такую группу не входят (ревью 3, Н3 —
 //!   coin_ride.rs: новая группа, фиксированная часть возврата — в её плане).
 //!
+//! Решение 770: в пуле бывают части в разных валютах или с разными маршрутами возврата (Way) — общих возвратов тогда несколько, у каждого свой носитель
+//! (coin_group_flush.rs flush).
+//!
 //! Отложенные части живут в записях сделок (Deal.group.wait, база): перезапуск — «не вернулись» с точной суммой,
 //! решает человек (ledger_load.rs).
 //! Кто вызывает: cash_return_deal.rs (hold_parts), ledger.rs (finish → after_close; save → on_saved), coin_ride.rs
-//! (admit → join, flushed), executor.rs через ride_guard.rs (joined, dropped, released).
+//! (admit → join, flushed), cash_route_cost.rs (coming), executor.rs через ride_guard.rs (joined, dropped, released).
 //! От чего зависит: coin_key.rs, coin_ride.rs (идущие), deal.rs, coin_group_flush.rs (общий возврат), engine.rs.
 //! Настройки: нет (пределы вывода — coin_group_flush.rs; включатель — coin_ride.rs).
 
@@ -27,10 +30,12 @@ use std::collections::HashSet;
 
 use rust_decimal::Decimal;
 
-use crate::core::types::VenueId;
+use crate::core::types::{Cash, ChainId, VenueId};
 
+use super::cash_return_parts::Spot;
 use super::coin_key::CoinKey;
 use super::deal::{Deal, Step};
+use super::deal_cash::{Back, Goes};
 use super::engine::{Core, lk};
 
 pub use super::coin_group_flush::pieces;
@@ -42,6 +47,43 @@ pub struct Part {
     pub from: VenueId,
     pub amount: Decimal,
     pub result: Option<Decimal>,
+    /// Решение 770: одним выводом уходят только части с одинаковым путём.
+    pub way: Way,
+}
+
+/// Путь выручки сделки: площадка, сеть денег, а у сделки со снимком валют — ещё валюта, за что куплено и маршрут возврата. У ботов без списка валют различает части
+/// только площадка — направление у группы одно.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Way {
+    from: VenueId,
+    net: Option<ChainId>,
+    money: Option<Box<Money>>,
+}
+
+/// Деньги сделки со снимком валют.
+#[derive(Debug, Clone, PartialEq)]
+struct Money {
+    cur: String,
+    buy: String,
+    back: Option<Back>,
+}
+
+impl Way {
+    /// Путь отложенной выручки сделки. Ошибок нет: валюта площадки в снимке не названа — как без снимка.
+    fn of(core: &Core, d: &Deal, from: &VenueId) -> Way {
+        let money = d.cash.as_ref().and_then(|c| {
+            let signed = d.group.as_ref().and_then(|g| g.cur.as_deref());
+            let cur = signed.or_else(|| c.name(from, &Cash::Base).ok())?;
+            let back = super::cash_return_way::of(d, &Spot::from(from), cur).cloned();
+            Some(Box::new(Money { cur: cur.to_string(), buy: c.buy.clone(), back }))
+        });
+        Way { from: from.clone(), net: super::cex_net::of_deal(&core.inner.deps.settings, d).cloned(), money }
+    }
+
+    /// Валюта выручки. None — снимка валют нет. Ошибок нет.
+    pub(super) fn cur(&self) -> Option<&str> {
+        self.money.as_ref().map(|m| m.cur.as_str())
+    }
 }
 
 /// Состояние группы.
@@ -146,6 +188,30 @@ fn tidy(core: &Core, key: &CoinKey, g: &str, groups: &mut std::collections::Hash
     }
 }
 
+/// Что делает: решение 770 — сколько выручки группы вернётся раньше новой докупки и какими маршрутами: у отложенных частей — сколько пришло, у идущих сделок — сколько ждёт их план.
+/// Вышедшие из группы и сделки без снимка валют возвращаются сами — их нет. Зовёт расчёт докупки у бота со списком валют (cash_route_cost.rs). Принимает: ядро, монету, группу.
+/// Возвращает: (маршрут, None — прямо в валюте сети; сумма в валюте сети). Ошибок нет.
+pub(super) fn coming(core: &Core, key: &CoinKey, g: &str) -> Vec<(Option<Back>, Decimal)> {
+    let groups = lk(&core.inner.groups);
+    let rides = lk(&core.inner.rides);
+    let deals = lk(&core.inner.deals);
+    let pool = groups.get(g);
+    let mut all = vec![];
+    for p in pool.iter().flat_map(|x| &x.parts) {
+        let sum = |m: &Money| super::deal_cash::value_in(deals.get(&p.deal)?, &p.from, Some(&m.cur), p.amount).ok();
+        all.extend(p.way.money.as_ref().and_then(|m| Some((m.back.clone(), sum(m)?))));
+    }
+    let going = |id: &String| !pool.is_some_and(|x| x.closing.contains(id));
+    for r in rides.get(key).into_iter().flatten().filter(|r| r.group.as_deref() == Some(g) && going(&r.deal_id)) {
+        let Some(x) = deals.get(&r.deal_id) else { continue };
+        let on_path = matches!(x.step, Step::Transfer | Step::Selling | Step::Closed) && !x.group.as_ref().is_some_and(|y| y.left);
+        let Some(cash) = x.cash.as_ref().filter(|c| on_path && c.goes != Some(Goes::Off)) else { continue };
+        let sum = x.plan.get("proceeds").and_then(|p| p.as_str()?.parse().ok()).unwrap_or_default();
+        all.push((cash.back.clone(), sum));
+    }
+    all
+}
+
 /// Что делает: сделка группы закрыта и сохранена (ledger::finish, любой конечный шаг) — её отложенная часть в пул,
 /// она среди закрывшихся; последняя — общий возврат (flush). Запись сделки после общего возврата перечитывается.
 /// Принимает: ядро, сделку. Ошибок нет.
@@ -161,7 +227,8 @@ pub async fn after_close(core: &Core, deal: &mut Deal) {
         let pool = groups.entry(g.clone()).or_default();
         pool.closing.insert(deal.id.clone());
         if let Some((from, amount)) = wait {
-            let part = Part { deal: deal.id.clone(), from, amount, result: deal.result_usd };
+            let way = Way::of(core, deal, &from);
+            let part = Part { deal: deal.id.clone(), from, amount, result: deal.result_usd, way };
             free = super::deal_closed_group::push(&g, &mut pool.parts, part);
         }
         let t = take_if_last(core, &key, &g, pool);

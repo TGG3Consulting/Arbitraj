@@ -51,7 +51,7 @@ async fn bybit_market_sale_is_cut_to_the_market_maximum() {
     assert_eq!((map.len(), lower), (388, 386), "рыночный максимум ниже лимитного");
     let s = bybit::symbols::Symbols::default();
     s.load(map, Utc::now());
-    assert_eq!(s.state("CAKE").unwrap().max_qty, Some(d("8457")), "ядру — прежний предел");
+    assert_eq!(s.state(&arb::core::types::Pair::for_test_coin("CAKE")).unwrap().max_qty, Some(d("8457")), "ядру — прежний предел");
     let sell = |q: &str, t| bybit::market_sell::ready(&c, &s, &req("bybit", "CAKE", Side::Sell, q, "1.88"), t).unwrap();
     let live = top("1.8934", "1.8938");
     // Меньше предела — количество и тело прежние, с ценами из памяти и без них.
@@ -80,7 +80,7 @@ async fn htx_market_sale_is_cut_to_smmaxoa() {
     assert_eq!((on().count(), lower), (618, 370), "рыночный максимум ниже лимитного");
     let (s, spot) = (htx::symbols::Symbols::default(), htx::accounts::SpotId::default());
     s.load(map, Utc::now());
-    assert_eq!(s.state("ONE").unwrap().max_qty, Some(d("250000000")), "ядру — прежний предел");
+    assert_eq!(s.state(&arb::core::types::Pair::for_test_coin("ONE")).unwrap().max_qty, Some(d("250000000")), "ядру — прежний предел");
     for (ask, sent) in [("8000000", "8000000"), ("9000000.555", "8028323")] {
         let r = req("htx", "ONE", Side::Sell, ask, "0.002");
         let p = htx::market_sell::ready(&c, &s, &spot, &r, top("0.002", "0.0021")).await.unwrap();
@@ -97,7 +97,7 @@ async fn gate_market_sale_is_cut_to_max_stock() {
     assert_eq!(map["STRATO"].market_max_qty, None);
     let s = gate::symbols::Symbols::default();
     s.load(map, Utc::now());
-    assert_eq!(s.state("CAKE").unwrap().max_qty, None, "ядру предел не отдаётся");
+    assert_eq!(s.state(&arb::core::types::Pair::for_test_coin("CAKE")).unwrap().max_qty, None, "ядру предел не отдаётся");
     for (ask, sent) in [("133000", "133000"), ("200000.777", "133654")] {
         let r = req("gate", "CAKE", Side::Sell, ask, "1.9");
         let p = gate::market_sell::ready(&c, &s, &r, top("1.9", "1.91")).unwrap();

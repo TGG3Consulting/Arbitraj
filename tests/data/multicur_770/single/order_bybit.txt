@@ -1,0 +1,49 @@
+== покупка
+до ордера: GET /v5/market/instruments-info
+POST /v5/order/create HTTP/1.1
+x-bapi-api-key: k
+x-bapi-timestamp: <время 13>
+x-bapi-recv-window: 5000
+x-bapi-sign: <подпись 64>
+content-type: application/json
+accept: */*
+accept-encoding: gzip
+host: <адрес>
+content-length: 162
+тело: {"category":"spot","isLeverage":0,"orderLinkId":"b<попытка>_d770","orderType":"Limit","price":"1","qty":"100","side":"Buy","symbol":"ADAUSDT","timeInForce":"IOC"}
+== продажа
+POST /v5/order/create HTTP/1.1
+x-bapi-api-key: k
+x-bapi-timestamp: <время 13>
+x-bapi-recv-window: 5000
+x-bapi-sign: <подпись 64>
+content-type: application/json
+accept: */*
+accept-encoding: gzip
+host: <адрес>
+content-length: 163
+тело: {"category":"spot","isLeverage":0,"orderLinkId":"s<попытка>_d770","orderType":"Limit","price":"1","qty":"100","side":"Sell","symbol":"ADAUSDT","timeInForce":"IOC"}
+== продажа рыночным
+POST /v5/order/create HTTP/1.1
+x-bapi-api-key: k
+x-bapi-timestamp: <время 13>
+x-bapi-recv-window: 5000
+x-bapi-sign: <подпись 64>
+content-type: application/json
+accept: */*
+accept-encoding: gzip
+host: <адрес>
+content-length: 156
+тело: {"category":"spot","isLeverage":0,"marketUnit":"baseCoin","orderLinkId":"s<попытка>_d770","orderType":"Market","qty":"100","side":"Sell","symbol":"ADAUSDT"}
+== покупка ещё раз
+POST /v5/order/create HTTP/1.1
+x-bapi-api-key: k
+x-bapi-timestamp: <время 13>
+x-bapi-recv-window: 5000
+x-bapi-sign: <подпись 64>
+content-type: application/json
+accept: */*
+accept-encoding: gzip
+host: <адрес>
+content-length: 162
+тело: {"category":"spot","isLeverage":0,"orderLinkId":"b<попытка>_d770","orderType":"Limit","price":"1","qty":"100","side":"Buy","symbol":"ADAUSDT","timeInForce":"IOC"}

@@ -91,7 +91,12 @@ pub fn plan(q: &Quoting, route: &DexRoute, side: Side) -> GatewayResult<Vec<Unit
 /// Чем платит продажа доли (graph_legs.rs sold_token). None — пула нет в реестре или доля рваная. Ошибок нет.
 pub(super) fn sold(q: &Quoting, leg: &RouteLeg) -> Option<Address> {
     let entries: Option<Vec<_>> = leg.hops.iter().map(|h| q.reg.entry(&h.pool)).collect();
-    graph_legs::sold_token(entries?.iter().map(|e| &**e))
+    let entries = entries?;
+    let all = entries.iter().map(|e| &**e);
+    if q.any_side() {
+        return graph_legs::sold_for(all, q.tokens.usdt(&q.ctx).ok()?);
+    }
+    graph_legs::sold_token(all)
 }
 
 /// Сколько транзакций разрешений соберёт бандл, если у кошелька нет ни одного разрешения (exec/bundle.rs::build с
@@ -139,7 +144,7 @@ pub async fn details(
         let lacking = match u.permit2 {
             None => usize::from(q.allow.erc20(ctx, u.token, wallet, u.router).await? < amount),
             Some(permit2) => {
-                let (_, now) = q.heads.at(ctx).await?;
+                let now = super::approve_gas::block_time(q).await?;
                 let r = q
                     .allow
                     .read(ctx, u.token, wallet, permit2, u.router)

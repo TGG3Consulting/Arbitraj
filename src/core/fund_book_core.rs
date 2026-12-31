@@ -5,7 +5,7 @@
 //! Закрытие сделки или части снимает её записи (Done) — иначе «своё других» вечно занижает доступное (В16).
 //! Кто вызывает: core/transfers.rs (withdraw_scope), core/transfer_credit.rs (credit_scope, credit_step),
 //! core/fund_book_close.rs (close).
-//! От чего зависит: cash_return_hold.rs (owner_of, held_except), quote_unit.rs, gateway/fund_book*.rs.
+//! От чего зависит: cash_return_hold.rs (owner_of, held_except), gateway/fund_book*.rs.
 //! Настройки: нет.
 
 use rust_decimal::Decimal;
@@ -14,10 +14,11 @@ use crate::core::types::{DexAccountId, VenueId};
 use crate::gateway::fund_book::{self, Key, Step};
 use crate::gateway::fund_book_scope::Scope;
 
+use super::cash_return_parts::Spot;
 use super::engine::Core;
 
-/// Владелец вывода: сделка (у части возврата — сделка-владелец перегона) и резерв возвратов ДРУГИХ сделок (только если
-/// выводится монета площадки — резерв в ней). Принимает: ядро, ID перевода, площадку, кошелёк, тикер. Ошибок нет.
+/// Владелец вывода: сделка (у части возврата — сделка-владелец перегона) и резерв возвратов ДРУГИХ сделок в валюте вывода
+/// (решение 770; выводится монета сделки — резерва нет). Принимает: ядро, ID перевода, площадку, кошелёк, тикер. Ошибок нет.
 pub fn withdraw_scope(
     core: &Core,
     deal: &str,
@@ -25,13 +26,25 @@ pub fn withdraw_scope(
     acc: Option<&DexAccountId>,
     ticker: &str,
 ) -> Scope {
-    let relay = super::cash_return_hold::owner_of(core, deal).unwrap_or_else(|| deal.to_string());
-    let reserved = if super::quote_unit::of(core, from) == ticker {
-        super::cash_return_hold::held_except(core, from, acc, Some(&relay)).amount
-    } else {
-        Decimal::ZERO
+    let Some(owner) = super::cash_return_hold::owner_of(core, deal) else {
+        let reserved = super::cash_return_hold::held_except(core, from, acc, ticker, Some(deal)).amount;
+        return Scope { relay: deal.to_string(), reserved };
     };
-    Scope { relay, reserved }
+    let spot = super::relay_owner::spot(&owner, deal, from);
+    let reserved = super::cash_return_hold::held_beside(core, from, acc, ticker, Some((&owner, &spot))).amount;
+    Scope { relay: part_key(&owner, spot.no), reserved }
+}
+
+/// Решение 770: владелец денег части в книге: первая часть — сделка, как раньше; с номером — «<сделка>#2»: две части в одной валюте на одной бирже книга не путает.
+/// Ошибок нет.
+fn part_key(deal: &str, no: Option<u32>) -> String {
+    no.map_or_else(|| deal.to_string(), |n| format!("{deal}#{n}"))
+}
+
+/// Сделка и номер части по владельцу записи книги. Ошибок нет.
+pub(super) fn owner(relay: &str) -> (&str, Option<u32>) {
+    let numbered = relay.rsplit_once('#').and_then(|(deal, n)| Some((deal, Some(n.parse().ok()?))));
+    numbered.unwrap_or((relay, None))
 }
 
 /// Владелец зачисления на торговый: «<сделка>:in». Принимает: сделку. Ошибок нет.
@@ -52,16 +65,17 @@ pub fn credit_step(deal: &str, venue: &VenueId, ticker: &str, amount: Decimal) -
     }
 }
 
-/// Решение 577 (P6): шаг части возврата по книге. Принимает: сделку, площадку части, тикер, сумму части. Возвращает:
+/// Решение 577 (P6): шаг части возврата по книге. Принимает: сделку, место части, тикер, сумму части. Возвращает:
 /// Some(сумма) — деньги части на счёте вывода (не больше части): только вывод; None — записи нет (прежний путь).
 /// Ошибка OutcomeUnknown: перевод или вывод части в работе или итог неизвестен — денег не двигать до сверки.
 pub fn part_ready(
     deal: &str,
-    venue: &VenueId,
+    spot: impl Into<Spot>,
     ticker: &str,
     cap: Decimal,
 ) -> Result<Option<Decimal>, super::op_error::OpError> {
-    let key = Key { relay: deal.to_string(), venue: venue.0.clone(), ticker: ticker.into() };
+    let spot = spot.into();
+    let key = Key { relay: part_key(deal, spot.no), venue: spot.at.0.clone(), ticker: ticker.into() };
     let unknown = |why: String| super::op_error::OpError {
         code: Some(crate::gateway::errors::ErrorCode::OutcomeUnknown),
         ..super::op_error::OpError::from(why)
@@ -76,16 +90,15 @@ pub fn part_ready(
 /// Сохранение сделки (ledger::save): ушла из «идёт» — записи зачисления; часть вернулась или «Перегнано вручную» —
 /// запись части. Принимает: сделку. Ошибок нет.
 pub fn on_saved(d: &super::deal::Deal) {
-    use super::cash_return_state::UsdtReturn as R;
     if !d.is_open() {
-        close(&d.id, None);
+        close(&d.id, None, |_| true);
     }
-    for p in super::cash_return_parts::all(d) {
-        match p {
-            R::Done { from, .. } => close(&d.id, Some(from)),
-            R::Manual { at, .. } => close(&d.id, Some(at)),
-            _ => 0,
-        };
+    let parts = super::cash_return_parts::all(d);
+    for p in parts.iter().filter(|p| p.finished()) {
+        let spot = p.spot();
+        // Решение 770: часть снимает запись своей валюты; валюта в части не названа — всё, кроме валют других незаконченных частей там же.
+        let waits = |t: &str| parts.iter().any(|x| !x.finished() && x.venue() == &spot.at && x.cur() == Some(t));
+        close(&part_key(&d.id, spot.no), Some(&spot.at), |t| p.cur().map_or_else(|| !waits(t), |c| c == t));
     }
 }
 
@@ -93,8 +106,8 @@ pub fn on_saved(d: &super::deal::Deal) {
 /// деньги, Closed, Halted, TakenOver, «Продано вручную»): закрываются записи зачисления «<сделка>:in»; Some(площадка) —
 /// закрыта часть возврата на этой площадке (вернулась, «Перегнано вручную»): запись части. Часть «не вернулись»
 /// (деньги ещё на счёте вывода) закрытие сделки НЕ трогает. Unknown не трогаем (ждёт сверки).
-/// Принимает: ID сделки, площадку части. Возвращает: сколько закрыто. Ошибок нет.
-pub fn close(deal: &str, venue: Option<&VenueId>) -> usize {
+/// Принимает: ID сделки (у части с номером — part_key), площадку части, какие тикеры закрывать (решение 770). Возвращает: сколько закрыто. Ошибок нет.
+pub fn close(deal: &str, venue: Option<&VenueId>, money: impl Fn(&str) -> bool) -> usize {
     let Ok(rows) = fund_book::all() else {
         return 0;
     };
@@ -104,7 +117,7 @@ pub fn close(deal: &str, venue: Option<&VenueId>) -> usize {
         Some(v) => k.relay == deal && k.venue == v.0,
     };
     let mut n = 0;
-    for (k, s) in rows.into_iter().filter(|(k, _)| mine(k)) {
+    for (k, s) in rows.into_iter().filter(|(k, _)| mine(k) && money(&k.ticker)) {
         if matches!(s.step, Step::OnTradingAcc { .. } | Step::OnWithdrawAcc { .. }) {
             let done = fund_book::set(&k, |cur| match cur {
                 Some(Step::OnTradingAcc { .. } | Step::OnWithdrawAcc { .. }) => Some(Step::Done),

@@ -29,7 +29,7 @@ use std::str::FromStr;
 use rust_decimal::Decimal;
 use serde_json::Value;
 
-use crate::core::types::{Asset, OrderBook, PriceLevel};
+use crate::core::types::{OrderBook, Pair, PriceLevel};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::feed_health::{BookPrint, BookPrints, BookVersion};
 
@@ -45,22 +45,22 @@ pub const DEEP_LEVELS: &[u32] = &[5000];
 /// limit = 5000 дважды пришло ровно 2000 продавцов. В документации этого нет: 2000 строк и больше — не «стакан весь».
 pub const DEEP_SEEN: u32 = 2000;
 
-/// Отпечатки стакана пары для сторожа ядра. Принимает: окружение, стаканы в памяти, тикер MEXC (решение 211).
+/// Отпечатки стакана пары для сторожа ядра. Принимает: окружение, стаканы в памяти, пару (тикер MEXC, решение 211; валюта, решение 770).
 /// Возвращает: BookVersion с print (id, changed_ms, server_ms — None). Ошибки: NotConfigured (venue.depth_levels,
 /// venue.quote_asset, адрес REST), связь, RateLimited, коды MEXC (rest.rs), BadResponse — вид ответа.
-pub async fn book_version(ctx: &Ctx, books: &Books, ticker: &str) -> GatewayResult<BookVersion> {
+pub async fn book_version(ctx: &Ctx, books: &Books, on: &Pair) -> GatewayResult<BookVersion> {
     let n = ctx.int("venue.depth_levels")?;
-    let p = vec![("symbol", ctx.symbol(ticker)?), ("limit", n.to_string())];
+    let p = vec![("symbol", ctx.symbol(on)?), ("limit", n.to_string())];
     let v = rest::public(ctx, PATH, p).await?;
     let rest = parse(&v, n as usize).map_err(|why| {
         ctx.tag(GatewayError::new(
             ErrorCode::BadResponse,
             None,
-            format!("MEXC {PATH} {ticker}: {why}"),
+            format!("MEXC {PATH} {on}: {why}"),
         ))
     })?;
     // Свой стакан — ПОСЛЕ ответа: кадр, пришедший во время запроса, ядро увидит в свежем снимке feed_health.
-    let ours = books.print(ticker, n as usize);
+    let ours = books.print(on, n as usize);
     Ok(BookVersion {
         print: Some(BookPrints {
             levels: n as usize,
@@ -72,16 +72,16 @@ pub async fn book_version(ctx: &Ctx, books: &Books, ticker: &str) -> GatewayResu
 }
 
 /// Решение 238: снимок стакана пары по REST для ордера — GET /api/v3/depth (symbol, limit = venue.depth_levels;
-/// раздел и лимит — в шапке файла). Принимает: окружение, монету (тикер MEXC). Возвращает: стакан (все уровни ответа,
+/// раздел и лимит — в шапке файла). Принимает: окружение, пару (тикер MEXC). Возвращает: стакан (все уровни ответа,
 /// от лучшей цены; времени биржи в ответе нет). Ошибки: как book_version.
-pub async fn snapshot(ctx: &Ctx, asset: &Asset) -> GatewayResult<OrderBook> {
+pub async fn snapshot(ctx: &Ctx, asset: &Pair) -> GatewayResult<OrderBook> {
     snapshot_rows(ctx, asset, ctx.int("venue.depth_levels")?).await
 }
 
 /// Решение 751: как snapshot, на `n` строк (limit). Ошибки: как snapshot, кроме venue.depth_levels.
-pub async fn snapshot_rows(ctx: &Ctx, asset: &Asset, n: u64) -> GatewayResult<OrderBook> {
+pub async fn snapshot_rows(ctx: &Ctx, asset: &Pair, n: u64) -> GatewayResult<OrderBook> {
     let p = vec![
-        ("symbol", ctx.symbol(&asset.ticker)?),
+        ("symbol", ctx.symbol(asset)?),
         ("limit", n.to_string()),
     ];
     let v = rest::public(ctx, PATH, p).await?;
@@ -89,12 +89,12 @@ pub async fn snapshot_rows(ctx: &Ctx, asset: &Asset, n: u64) -> GatewayResult<Or
         ctx.tag(GatewayError::new(
             ErrorCode::BadResponse,
             None,
-            format!("MEXC {PATH} {}: {why}", asset.ticker),
+            format!("MEXC {PATH} {asset}: {why}"),
         ))
     })?;
-    Ok(crate::gateway::rest_book::book(
+    Ok(crate::gateway::rest_book::pair_book(
         ctx.venue(),
-        asset.clone(),
+        asset,
         bids,
         asks,
         None,

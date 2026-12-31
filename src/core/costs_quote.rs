@@ -14,16 +14,17 @@
 //! Решение 250: fillable — исполнимое количество через контракт quote_fills (проверка доли глубины h), enough_qty.
 //! Кто вызывает: core/costs.rs (enough, enough_qty, floor_step, order_limits), core/costs_source.rs (fetch, fillable, worst — источник Live),
 //! core/uncapped_replay.rs (пересчёт по окнам, решение 218: enough, floor_step).
-//! От чего зависит: core/types, core/size.rs (Fail), deps.rs (шлюз), trade_ops.rs, frozen.rs, gateway/events.rs (SpotPairState),
+//! От чего зависит: ask.rs (дверь к площадке, решение 770), core/types, core/size.rs (Fail), deps.rs (шлюз), trade_ops.rs, frozen.rs, gateway/events.rs (SpotPairState),
 //! gateway/frozen.rs (deepest).
 //! Настройки: через trade_ops.rs — exec.dex_slippage_pct (худшая цена DEX).
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Asset, Direction, Quote, Side, VenueId};
+use crate::core::types::{Asset, Cash, Direction, OwnPx, Quote, Side, VenueId};
 use crate::gateway::errors::{ErrorCode, GatewayError};
 use crate::gateway::events::SpotPairState;
 
+use super::ask::Ask;
 use super::engine::Core;
 use super::frozen::Frozen;
 use super::size::Fail;
@@ -45,7 +46,7 @@ pub async fn fetch(
     };
     let q = match src {
         // Решение 217: по снимку стороны (у биржи — её стакан, у DEX — пулы на момент решения).
-        Some(f) => f.side(sell).quote(qty).await,
+        Some(f) => f.side(sell).price_own(qty).await,
         None => {
             // Решение 132: DEX — кошелёк строки маппинга направления (его разрешения и исполнитель); нет строки — отказ.
             let v = super::dex_account::venue_dir(&core.inner.deps, d, venue)
@@ -53,7 +54,7 @@ pub async fn fetch(
                 .map_err(Fail::Stop)?;
             // Решение 211: площадке — её тикер монеты; ответ — обратно в монету ядра.
             let on = super::venue_ticker::on_venue(core, &d.asset, venue);
-            v.quote(&on, side, qty).await
+            Ask::of(v.as_ref(), on, d, sell).price_own(side, qty).await
         }
     }
     .map_err(|e| classify(&venue.0, &e))?;
@@ -97,7 +98,8 @@ pub async fn fillable(
         .await
         .map_err(Fail::Stop)?;
     let on = super::venue_ticker::on_venue(core, &d.asset, venue);
-    v.quote_fills(&on, side, qty)
+    Ask::of(v.as_ref(), on, d, sell)
+        .fillable(side, qty)
         .await
         .map_err(|e| classify(&venue.0, &e))
 }
@@ -114,26 +116,28 @@ pub fn classify(venue: &str, e: &GatewayError) -> Fail {
 }
 
 /// Худшая цена ордера, как её поставит исполнение (trade_ops::worst_price). Решение 217: со снимком у биржи — самый
-/// глубокий нужный уровень стакана снимка (у DEX — та же формула допуска). Принимает: ядро, площадку, монету, сторону,
-/// количество, среднюю цену, снимок (None — живой стакан ядра). Ошибки: Stop — нет стакана, глубины или допуска.
+/// глубокий нужный уровень стакана снимка (у DEX — та же формула допуска). Принимает: ядро, площадку, монету, валюту пары, сторону,
+/// количество, среднюю цену, снимок (None — живой стакан ядра). Возвращает цену в валюте пары (решение 770): в валюту сети её переводит costs.rs. Ошибки: Stop — нет стакана, глубины или допуска.
+#[allow(clippy::too_many_arguments)]
 pub fn worst(
     core: &Core,
     v: &VenueId,
     a: &Asset,
+    cash: &Cash,
     side: Side,
     qty: Decimal,
     avg: Decimal,
     src: Option<&Frozen>,
-) -> Result<Decimal, Fail> {
-    if let Some(book) = src.and_then(|f| f.book(side == Side::Sell)) {
-        return crate::gateway::frozen::deepest(book, side, qty).ok_or_else(|| {
+) -> Result<OwnPx, Fail> {
+    if let Some(book) = src.and_then(|f| f.side(side == Side::Sell).own()) {
+        return book.deepest(side, qty).ok_or_else(|| {
             Fail::Stop(format!(
                 "{}: глубины стакана снимка не хватает на {qty}",
                 v.0
             ))
         });
     }
-    super::trade_ops::worst_price(core, v, a, side, qty, avg).map_err(Fail::Stop)
+    super::trade_ops::worst_price(core, v, a, cash, side, qty, avg).map(|p| p.own).map_err(Fail::Stop)
 }
 
 /// Количество, округлённое вниз до шага пары биржи (у DEX пары нет — без изменений; шаг DEX — 10^-decimals

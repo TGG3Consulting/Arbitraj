@@ -11,9 +11,7 @@
 use std::future::Future;
 use std::pin::Pin;
 
-use rust_decimal::Decimal;
-
-use crate::core::types::Remeasure;
+use crate::core::types::{OwnPx, Remeasure};
 
 use super::exec_book::Book;
 use super::op_error::OpError;
@@ -46,11 +44,11 @@ pub(super) fn is_off() -> bool {
 /// Что делает: цена порога для лимитной продажи по самому полному стакану (шапка, guard). Принимает: стакан котировки, нижнюю
 /// цену части (решение 661), границу продажи (remeasure.rs), рыночный ли ордер. Возвращает: ниже какой цены лимит не ставить;
 /// None — стакан обычный, ордер рыночный или нажал человек без порога. Ошибка: порога нет, а продаёт автомат — ордера нет.
-pub(super) fn guard(book: Option<&Book>, part: Option<Decimal>, sale: Option<&Remeasure>, market: bool) -> Result<Option<Decimal>, OpError> {
+pub(super) fn guard(book: Option<&Book>, part: Option<OwnPx>, sale: Option<&Remeasure>, market: bool) -> Result<Option<OwnPx>, OpError> {
     if market || book.is_none_or(|b| b.snap.asked().is_none()) {
         return Ok(None);
     }
-    let limit = part.or(sale.and_then(|r| r.limit));
+    let limit = part.or(sale.and_then(|r| r.limit).map(OwnPx::new));
     if limit.is_none() && !super::risk_count::is_manual() {
         let text = "обычного стакана на всё не хватает, а порога убытка нет — по самому полному стакану бот сам не продаёт, решает человек (решение 751)";
         return Err(OpError::from(text.to_string()));

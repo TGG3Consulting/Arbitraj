@@ -161,6 +161,8 @@ fn dir() -> Direction {
         asset: cake(),
         buy_on: VenueId("bingx".into()),
         sell_on: VenueId("bsc_dex".into()),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     }
 }
 
@@ -203,11 +205,13 @@ fn trade(venue: &str, side: Side, qty: Decimal, price: Decimal, at: DateTime<Utc
             asset: cake(),
             side,
             qty,
-            worst_price: price,
+            worst_price: arb::core::types::OwnPx::for_test(price),
             deal_id: "d1".into(),
             route: None,
             exit_position: false,
             remeasure: None,
+            cash: arb::core::types::Cash::Base,
+            client_id: None,
         },
         status: TradeStatus::Filled,
         filled_qty: qty,

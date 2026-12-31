@@ -9,20 +9,20 @@
 //!   только статистика газа монеты (gas_stats.rs);
 //! - газ неудачного вывода из кошелька DEX (откат перевода, отмена, занявшая nonce) — раньше нигде (transfers.rs).
 //!
-//! BNB → USDT — живой ценой BNB, как остальной газ (fills::usdt → convert.rs); нет цены — в итог не входит, строка в
-//! хронологию и журнал (как fills.rs). Строка хронологии — что и сколько.
+//! BNB → USDT — живой ценой BNB, как остальной газ (fills::usdt_in → convert.rs); нет цены — в итог не входит, строка в
+//! хронологию и журнал, сделка помечена «итог неточный» (Deal.uncounted, как fills.rs). Строка хронологии — что и сколько.
 //! Открытая сделка (у вызывающего своя копия) — charge; закрытая (возврат USDT после закрытия) — charge_closed: итог
 //! сделки, итог дня (daily::settle с −затратой), итог монеты (gas_stats), журнал — как deal_return_cost::after.
 //! Кто вызывает: trade_ops.rs (собирает), transfers.rs (собирает), executor.rs, sell.rs, relay.rs, manual_relay.rs
 //! (charge), cash_relay_retry.rs (charge_closed; сделка по ID перегона — relay_owner.rs), cycle_deal.rs (лист approve и
 //! чаевых цикла).
-//! От чего зависит: deal.rs, fills.rs (usdt), convert.rs (GAS_TICKER), ledger.rs, daily.rs, daily_commit.rs,
+//! От чего зависит: deal.rs, fills.rs (usdt_in), convert.rs (GAS_TICKER), ledger.rs, daily.rs, daily_commit.rs,
 //! gas_stats.rs, core/types (ChainTx, TradeResult, Cost), deal_book.rs (статьи затрат и начисления дня, решение 257).
-//! Настройки: venue.quote_asset (подпись расчётной монеты; пересчёт — через fills::usdt), dex.gas_ticker (подпись газа).
+//! Настройки: venue.quote_asset (подпись расчётной монеты; пересчёт — через fills::usdt_in), dex.gas_ticker (подпись газа).
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{ChainId, ChainTx, Cost, CostKind, TradeResult, TxOutcome, VenueId};
+use crate::core::types::{ChainId, ChainTx, Cost, CostKind, TradeResult, TxOutcome, Unit, VenueId};
 use crate::gateway::errors::GatewayError;
 use crate::settings::read::At;
 use crate::storage::journal::Level;
@@ -116,29 +116,23 @@ pub fn of_err_approve(e: &GatewayError) -> Vec<Wasted> {
         .collect()
 }
 
-/// Что делает: сумма статей в USDT живой ценой BNB (fills::usdt; монета сделки не участвует — у сделки с BNB газ тоже по
+/// Что делает: сумма статей в USDT живой ценой BNB (fills::usdt_in; монета сделки не участвует — у сделки с BNB газ тоже по
 /// живой цене BNB). Принимает: ядро, площадку (котируемая монета venue.quote_asset), статьи. Возвращает: (BNB, USDT).
 /// Ошибки: текст — нет живой цены BNB или не задана venue.quote_asset. Аудит 28.11.2026: третьим — подписи
-/// (Units: тикер газа и расчётная монета площадки) для текстов хронологии и журнала.
+/// (Units: тикер газа и расчётная монета площадки) для текстов хронологии и журнала. Решение 770: `unit` — валюта сети сделки и её K; None — одна валюта.
 async fn usd(
     core: &Core,
     venue: &VenueId,
     chain: Option<&ChainId>,
     list: &[Wasted],
+    unit: Option<&Unit>,
 ) -> (Decimal, Result<Decimal, String>, Units) {
     let bnb: Decimal = list.iter().map(|w| w.bnb).sum();
-    let quote = core
-        .inner
-        .deps
-        .settings
-        .text(
-            "venue.quote_asset",
-            At {
-                venue: Some(&venue.0),
-                coin: None,
-            },
-        )
-        .unwrap_or_else(|_| "расчётную монету (venue.quote_asset не задана)".to_string());
+    let quote = match unit {
+        Some(u) => u.d().to_string(),
+        None => crate::settings::venue_quotes::base(&core.inner.deps.settings, At { venue: Some(&venue.0), coin: None })
+            .unwrap_or_else(|_| "расчётную монету (venue.quote_asset не задана)".to_string()),
+    };
     // Решение 416: тикер газа — dex.gas_ticker площадки (core/gas_ticker.rs); не задана — пересчёта нет, причина.
     // Решение 430: у биржи — газ сети сделки (chain; None — сеть по умолчанию).
     let gas = match super::gas_ticker::for_venue_in(core, venue, chain) {
@@ -152,7 +146,7 @@ async fn usd(
         }
     };
     let c = Cost::new(CostKind::Gas, bnb, &gas, false);
-    let r = super::fills::usdt(core, venue, "", Decimal::ONE, &c).await;
+    let r = super::fills::usdt_in(core, venue, "", Decimal::ONE, &c, unit).await;
     (bnb, r, Units { gas, quote })
 }
 
@@ -188,7 +182,8 @@ pub async fn charge(core: &Core, deal: &mut Deal, venue: &VenueId, list: &mut Ve
         return;
     }
     let chain = deal.direction.asset.chain.clone();
-    let (bnb, u, n) = usd(core, venue, chain.as_ref(), &list).await;
+    let unit = super::cash_rate::unit_of_deal(core, deal);
+    let (bnb, u, n) = usd(core, venue, chain.as_ref(), &list, unit.as_ref()).await;
     deal.note(line(&list, bnb, &u, &n));
     match u {
         Ok(u) => {
@@ -205,8 +200,16 @@ pub async fn charge(core: &Core, deal: &mut Deal, venue: &VenueId, list: &mut Ve
                 }
             }
         }
-        Err(e) => warn(core, venue, &deal.id, bnb, &e, &n).await,
+        Err(e) => {
+            deal.uncounted.push(unpriced(bnb, &n));
+            warn(core, venue, &deal.id, bnb, &e, &n).await;
+        }
     }
+}
+
+/// Газ, не вошедший в итог, — пометка сделки «итог неточный», как у комиссии (fills.rs charge; критик правок П8.1, Н3). Ошибок нет.
+fn unpriced(bnb: Decimal, n: &Units) -> String {
+    format!("{} {}: нет живой цены", bnb.normalize(), n.gas)
 }
 
 /// Что делает: как charge, но у сделки в памяти ядра (закрытой — возврат USDT идёт после закрытия): затраты, итог
@@ -226,7 +229,8 @@ pub async fn charge_closed(core: &Core, id: &str, venue: &VenueId, list: &mut Ve
             .and_then(|k| deals.get(&k))
             .and_then(|d| d.direction.asset.chain.clone())
     };
-    let (bnb, u, n) = usd(core, venue, chain.as_ref(), &list).await;
+    let unit = super::deal_cash::unit_of_relay(core, id);
+    let (bnb, u, n) = usd(core, venue, chain.as_ref(), &list, unit.as_ref()).await;
     let text = line(&list, bnb, &u, &n);
     let found = {
         let mut deals = lk(&core.inner.deals);
@@ -250,6 +254,8 @@ pub async fn charge_closed(core: &Core, id: &str, venue: &VenueId, list: &mut Ve
                 if let Some(r) = d.result_usd.as_mut() {
                     *r -= *u;
                 }
+            } else {
+                d.uncounted.push(unpriced(bnb, &n));
             }
             d.clone()
         })

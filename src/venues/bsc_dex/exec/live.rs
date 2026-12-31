@@ -75,6 +75,11 @@ pub async fn share(
             Ok(e)
         })
         .collect::<GatewayResult<Vec<Entry>>>()?;
+    // Решение 770: пул «монета — R» лежит в реестре стороной R (обе — промежуточные) — токены шага берутся цепочкой, как у длинных путей. То же у обмена
+    // выручки кругов: пул, записанный валютой обмена, иначе продал бы её, а не базу.
+    if let [e] = found.as_slice() && q.any_side() && v.side == Side::Sell && e.coin != v.coin {
+        return super::live_hops::path(v, hops, qty, th).await;
+    }
     // Родной MarSwap при положительной оплате ETH считает эту ногу без процента.
     // Для проверки кода и пары в плане остаётся исходная ставка LP по тому же реестру.
     if let ([h],[e])=(hops,found.as_slice())
@@ -244,12 +249,13 @@ fn not_a_path(v: &Via<'_>) -> GatewayError {
     v.q.ctx.err(ErrorCode::NoRoute, "пулы доли не образуют путь через промежуточную монету")
 }
 
-/// Промежуточная монета пары: P1 — «m — USDT», P2 — «монета — m» в любом виде записи (решение 750), m включена сейчас. Ошибки:
-/// NoRoute.
+/// Промежуточная монета пары: P1 — «m — USDT», P2 — «монета — m» в любом виде записи (решение 750), m включена сейчас. Решение 770: при продаже за валюту R
+/// пул «R — расчётная монета» записан стороной R (coin = R) — тогда m на его другой стороне. Ошибки: NoRoute.
 fn mid(v: &Via<'_>, p1: &Entry, p2: &Entry) -> GatewayResult<Mid> {
     let ctx = &v.q.ctx;
-    let m = p1.coin;
-    if p1.usdt != v.usdt || ![(v.coin, m), (m, v.coin)].contains(&(p2.coin, p2.usdt)) {
+    let turned = v.q.any_side() && p1.coin == v.usdt;
+    let (m, cash) = if turned { (p1.usdt, p1.coin) } else { (p1.coin, p1.usdt) };
+    if cash != v.usdt || ![(v.coin, m), (m, v.coin)].contains(&(p2.coin, p2.usdt)) {
         return Err(not_a_path(v));
     }
     v.q.mids

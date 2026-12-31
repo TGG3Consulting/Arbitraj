@@ -87,6 +87,7 @@ fn off_as_before() {
     );
     let go = Run {
         venues: set(&["bsc_dex"]),
+        only: Default::default(),
         first: HashSet::new(),
         pool: Some(m),
     };
@@ -109,6 +110,7 @@ fn pool_event_wakes_sleep() {
     ));
     let go = Run {
         venues: set(&["bsc_dex"]),
+        only: Default::default(),
         first: set(&["bsc_dex"]),
         pool: Some(m),
     };
@@ -145,6 +147,7 @@ fn running_is_not_interrupted() {
     // Пересчёт кончился в 300 мс — следующий сразу, не ждёт срока 500 мс.
     let go = Run {
         venues: set(&["bsc_dex"]),
+        only: Default::default(),
         first: set(&["bsc_dex"]),
         pool: Some(m),
     };
@@ -190,6 +193,7 @@ fn no_min_interval_as_before() {
     p.put(&coin(), set(&["mexc"]), None, false, t0);
     let go = Run {
         venues: set(&["mexc"]),
+        only: Default::default(),
         ..Default::default()
     };
     assert_eq!(p.next(&coin(), None, c, t0), Next::Go(go));
@@ -275,6 +279,8 @@ fn dir(a: &str, b: &str) -> Direction {
         asset: coin(),
         buy_on: v(a),
         sell_on: v(b),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     }
 }
 

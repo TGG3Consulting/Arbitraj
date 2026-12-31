@@ -5,7 +5,7 @@
 //! расходятся (их считает sold_back.rs). Решение 236 (живой случай 20261108142947740PIT): человек вводит только свою выручку — вопрос называет,
 //! сколько продал бот и какой остаток у человека.
 //! Кто вызывает: manual_rows.rs, manual_feed.rs (кнопка), manual_halted.rs (хронология, ответ).
-//! От чего зависит: sold_back.rs, claim.rs (coins), quote_unit.rs, net_cash.rs, notify/human.rs, types.
+//! От чего зависит: sold_back.rs, claim.rs (coins), proceeds_wait.rs (sums), quote_unit.rs, net_cash.rs, notify/human.rs, types.
 //! Настройки: нет (через sold_back.rs).
 
 use rust_decimal::Decimal;
@@ -34,6 +34,10 @@ pub struct Ask {
     unsure: Option<(Again, String)>,
     /// Решение 621: перевода не дождались — `at` это получатель, деньги бот сам не везёт.
     late: bool,
+    /// Решение 770: продано, а K валюты нет — записанная выручка (proceeds_wait.rs sums).
+    waits: Option<String>,
+    /// K сам не придёт: что сделать (proceeds_wait.rs advice).
+    pub(in crate::core) advice: Option<String>,
 }
 
 /// Спросит ли бот площадку перед закрытием (late_ask.rs).
@@ -55,7 +59,7 @@ impl Ask {
     pub fn plain(id: &str, ticker: &str, qty: Decimal, at: &VenueId, bot: Decimal, unit: &str) -> Self {
         let bot = (Decimal::ZERO, bot);
         let (deal_id, ticker, unit) = (id.into(), ticker.into(), unit.into());
-        Self { deal_id, ticker, qty, at: at.clone(), unit, bot, back: None, unsure: None, late: false }
+        Self { deal_id, ticker, qty, at: at.clone(), unit, bot, back: None, unsure: None, late: false, waits: None, advice: None }
     }
 
     /// Вопрос по сделке: числа — те же функции, что у перегона. Перевода не дождались (решение 621) — площадка вопроса та же, куда
@@ -74,6 +78,8 @@ impl Ask {
         let mut a = Self::plain(&d.id, &d.direction.asset.ticker, qty, &d.at, d.proceeds, &unit);
         a.bot.0 = d.sells.iter().map(|r| r.filled_qty).sum();
         a.back = Some(plan(core, d, qty, &unit));
+        a.waits = crate::core::proceeds_wait::sums(d);
+        a.advice = crate::core::proceeds_wait::advice(core, d);
         a.unsure = d.sale_unsure.then(|| {
             let q = d.unsure_ask.as_ref();
             let sold = q.map_or(&d.at, |q| &q.req.venue);
@@ -132,14 +138,21 @@ impl Ask {
             }
             None => Default::default(),
         };
+        let input = match &self.waits {
+            Some(sums) => {
+                let how = self.advice.as_ref().map(|a| format!(" Сам K не придёт: {a}.")).unwrap_or_default();
+                format!("Сделка {id}. Бот продал все монеты, выручка {sums} уже записана. Ждём K валюты — сделка закроется сама, когда он появится.{how}\nВводить нечего: принимается только 0.")
+            }
+            None => format!(
+                "Сделка {id}. {bot}.{unsure} Остаток {q} {t} на {v} — вам.\nВведите, сколько {u} вы получили на {v} только за эти {q} {t} (0 — ничего). Выручку бота не вводите.{tail}"
+            ),
+        };
         ManualButton {
             code: "sold_man".into(),
             title: "Продано вручную".into(),
             action: ManualAction::SoldManually { deal_id: id.clone(), usdt: String::new(), at: Some(self.at.clone()) },
             confirm: format!("Закрыть сделку {id}? Вы продали {q} {t} на {v} за {{usdt}} {u}.{warn}{done}"),
-            input: Some(format!(
-                "Сделка {id}. {bot}.{unsure} Остаток {q} {t} на {v} — вам.\nВведите, сколько {u} вы получили на {v} только за эти {q} {t} (0 — ничего). Выручку бота не вводите.{tail}"
-            )),
+            input: Some(input),
             disabled: None,
             quiet: true,
             second: None,
@@ -178,7 +191,7 @@ impl Ask {
 
     /// Ответ кнопке: числа сделки и что на деле с возвратом (части — из учёта). Принимает: ядро, закрытую сделку, ввод.
     pub fn answer(&self, core: &Core, d: &Deal, got: Decimal) -> String {
-        let (u, unit) = (&self.unit, crate::core::net_cash::label_dir(core, &d.direction));
+        let (u, unit) = (&self.unit, crate::core::net_cash::label_deal(core, d, &d.direction.buy_on));
         let parts = lk(&core.inner.deals).get(&d.id).map(|x| states(x, u)).unwrap_or_default();
         let money = match (parts.is_empty(), &self.back) {
             (false, _) => parts,

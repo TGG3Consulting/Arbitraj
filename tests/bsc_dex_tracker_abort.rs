@@ -384,11 +384,13 @@ async fn panic_outside_guard_and_cancel_halt_queue() {
         },
         side: Side::Sell,
         qty: Decimal::ONE,
-        worst_price: Decimal::ONE,
+        worst_price: arb::core::types::OwnPx::for_test(Decimal::ONE),
         deal_id: "20261108120000000USDT".into(),
         route: None,
         exit_position: false,
         remeasure: None,
+        cash: arb::core::types::Cash::Base,
+        client_id: None,
     };
     let mut sc = SwapCtx::swap(after.from, (USDT, USDT), (18, 18), &[], None, None);
     sc.bundle = Some(BundleRef::of(&sent, first));

@@ -68,7 +68,7 @@ pub async fn one(core: &Core, d: &Deal) -> Result<String, String> {
                 return Ok("покупка не вошла, монет нет — сделка закрыта".into());
             }
             Ok(Some(r)) => {
-                let why = format!("покупка вошла: {} по {} ({}) — монеты на кошельке", r.filled_qty, r.avg_price, r.venue_ref);
+                let why = format!("покупка вошла: {} по {} ({}) — монеты на кошельке", r.filled_qty, super::quote_unit::px(&r), r.venue_ref);
                 return human(core, &d.id, &why).await;
             }
             Err(e) if matches!(e.code, ErrorCode::NotApplicable | ErrorCode::SwapReverted | ErrorCode::TxNotIncluded) => {

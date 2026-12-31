@@ -53,19 +53,20 @@ pub async fn trade(
     prepared: Option<order_rules::Prepared>,
 ) -> GatewayResult<TradeResult> {
     // Решение 398: сроки ожидания итога — до постановки (и у рыночной продажи с готовым ордером): не задана — ордера нет.
-    let times = order_state::times(ctx)?;
+    let times = order_state::times(ctx).map_err(|e| crate::venues::own_id::unsent(e, &req))?;
     let ready = prepared.is_some();
     let p = match prepared {
         Some(p) => p,
-        None => order_rules::ready(ctx, symbols, &req)?,
+        None => order_rules::ready(ctx, symbols, &req).map_err(|e| crate::venues::own_id::unsent(e, &req))?,
     };
+    crate::venues::own_id::unchanged(&req, p.qty).map_err(|e| ctx.tag(e))?;
     // Нет ответа на постановку — OutcomeUnknown (rest.rs, решение 64): ядро не повторяет. Решение 231: свой ID у каждой
     // постановки свой (решение 114) — ошибка несёт «чем найти» (newClientOrderId), и ядро ищет ордер само
     // (resolve.rs, Query Order details по clientOrderID); сразу здесь не ищем.
-    let pending = PendingRef::order(&p.symbol, &p.client_id, p.qty);
+    let pending = found(&p, &req);
     // Расчётный круг (gateway/settlement_intent.rs): свой newClientOrderId сохраняется в журнале ДО POST — после потери
     // ответа ордер сверяется по нему (settle.rs). Вне круга — без записи и без запросов.
-    crate::gateway::settlement_intent::before_send(&pending).await?;
+    crate::gateway::settlement_intent::before_send(&pending).await.map_err(|e| crate::venues::own_id::unsent(e, &req))?;
     let post = Box::pin(rest::signed(
         ctx,
         Method::POST,
@@ -78,7 +79,7 @@ pub async fn trade(
     } else {
         post.await
     }
-    .map_err(|e| e.pending(pending.clone()))?;
+    .map_err(|e| crate::venues::own_id::refused(e, &req, super::errors::firm).pending(pending.clone()))?;
     // Решение 231 (Тигран, 08.11): HTTP успешен, а orderId нет — ордер мог быть принят, итог неизвестен (как у MEXC
     // trade.rs, решение 118): не BadResponse (по нему правила шлюза могли бы повторить — второй ордер), а OutcomeUnknown
     // с «чем найти» — ядро выяснит ордер по newClientOrderId (resolve.rs).
@@ -94,10 +95,28 @@ pub async fn trade(
         .with_raw(placed.to_string())
         .pending(pending.clone())
     })?;
+    crate::gateway::order_mark::placed(&order_id);
     let by_id = pending.with_ref(&order_id);
     let state = order_state::settle(ctx, &p.symbol, &order_id, times)
         .await
         .map_err(|e| e.pending(by_id.clone()))?;
     let unit = symbols.quote_unit(&p.symbol);
     order_state::result(ctx, req, &state, order_id, unit).map_err(|e| e.pending(by_id))
+}
+
+/// «Чем найти» ордер, если исход окажется неизвестен (решение 231). Ошибок нет.
+fn found(p: &order_rules::Prepared, req: &TradeRequest) -> PendingRef {
+    PendingRef::order(&p.symbol, &p.client_id, p.qty, &req.cash)
+}
+
+/// Решение 770: ордер обмена до отправки — те же правила и округление, что у trade; ордера нет. Возвращает: запрос со своим ID для trade и «чем найти» для
+/// базы. Ошибки: как у проверки ордера — ордер не ставился.
+pub fn prepare(
+    ctx: &Ctx,
+    symbols: &Symbols,
+    req: TradeRequest,
+) -> GatewayResult<(TradeRequest, PendingRef)> {
+    let p = order_rules::ready(ctx, symbols, &req)?;
+    let found = found(&p, &req);
+    Ok(crate::venues::own_id::prepared(req, found))
 }

@@ -10,7 +10,7 @@
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Side, VenueId};
+use crate::core::types::{Cash, Side, UnitPx, VenueId};
 
 use super::dirctx::DirCtx;
 use super::engine::Core;
@@ -34,7 +34,7 @@ pub fn price(core: &Core, cx: &DirCtx, dex: &VenueId) -> Decimal {
         return Decimal::ZERO;
     }
     let market = crate::market_rd!(core.inner.market);
-    let asks = cx.cex.iter().map(|v| market.best(v, &ticker, Side::Buy));
+    let asks = cx.cex.iter().map(|v| super::ask::unit_best(&market, v, &ticker, &Cash::Base, Side::Buy, cx.unit.as_ref()).map(UnitPx::get));
     low(asks).unwrap_or_default()
 }
 

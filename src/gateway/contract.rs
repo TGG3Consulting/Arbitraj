@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 
 use crate::core::types::{
-    AccountBalances, Asset, Balance, CoinNetworkInfo, Cost, DexRoute, PoolDirectory, PoolKind,
+    AccountBalances, Asset, Balance, CoinNetworkInfo, Cost, DexRoute, OwnPx, Pair, PoolDirectory, PoolKind,
     Quote, SendChannelInfo, Side, TradeRequest, TradeResult, Transfer, VenueId, WalletQueue,
     WithdrawRequest,
 };
@@ -44,10 +44,11 @@ pub enum LocalSellRules {
 
 /// Параметры первой лимитной продажи до округления адаптером, по одному снимку стакана.
 pub struct LocalSellOrder {
-    pub asset: Asset,
+    pub asset: Pair,
     pub qty: Decimal,
-    pub worst: Decimal,
-    pub best_bid: Decimal,
+    /// Решение 770: обе цены — в валюте пары, как в ордере.
+    pub worst: OwnPx,
+    pub best_bid: OwnPx,
 }
 
 /// Решение 174: роль счёта биржи из account_balances для кнопки «Продать» панели «Балансы».
@@ -101,6 +102,16 @@ pub trait Venue: Send + Sync {
             Some(self.id()),
             "Не определена привязка расчётного счёта",
         ))
+    }
+    /// Решение 770: отпечаток счёта, на котором стоит ордер обмена. Читает его только обмен (core/cash_swap): после перезапуска ответ «ордера нет» верен лишь на том
+    /// же счёте. По умолчанию — settlement_account; OKX отвечает здесь, а расчётный счёт по-прежнему не называет. Ошибки: счёт неизвестен.
+    fn swap_account(&self) -> GatewayResult<String> {
+        self.settlement_account()
+    }
+    /// Решение 770: биржа изменений баланса ядру не присылает, что бы ни стояло в venue.balance_events: потока аккаунта у адаптера нет. Обмен валют ждёт на ней деньги с
+    /// паузой опроса, а не только по событию. По умолчанию — присылает, если настройка включена. Ошибок нет.
+    fn silent_balance(&self) -> bool {
+        false
     }
     /// Сохраняет реальный ID ордера конверсии до отправки и умеет сверить его после потери ответа.
     /// Биржа выдаёт native ID торгового счёта вместе со снимком. Для остальных площадок охват прежний.
@@ -323,14 +334,21 @@ pub trait Venue: Send + Sync {
         ))
     }
 
-    /// Подписка на рыночные данные (стаканы или пулы) по списку монет.
-    /// Принимает: монеты и канал, куда адаптер шлёт события постоянно, пока жив канал.
+    /// Подписка на рыночные данные (стаканы или пулы) по списку пар (решение 770: монета и валюта пары).
+    /// Принимает: пары; валюты, пары к которым адаптер держит в справочнике (пусто — одна валюта биржи, как раньше; набор задаст
+    /// пакет П3.2); канал, куда адаптер шлёт события постоянно, пока жив канал.
     /// Возвращает: Ok после успешной подписки. Ошибки: связь, лимиты подписок.
     async fn subscribe_market(
         &self,
-        assets: Vec<Asset>,
+        assets: Vec<Pair>,
+        loaded: Vec<String>,
         out: mpsc::Sender<MarketEvent>,
     ) -> GatewayResult<()>;
+
+    /// Решение 770 (критик П3.2, О4): тот же набор пар подписки в новом порядке мест — адаптер применит его при следующей своей
+    /// пересподписке. Соединения и причина «нет места в каналах» не меняются: она — о той подписке, что идёт. Свой метод — только у биржи,
+    /// где каналов на всё не хватает (Phemex); у остальных порядок ни на что не влияет. Ошибок нет.
+    fn reorder(&self, _pairs: Vec<Pair>) {}
 
     /// Решение 579: прикрепить Площадку DEX — голова, канал ядра, кошельки, чаевые, книги RFQ без рыночной подписки
     /// (venues/bsc_dex/place.rs). Ядро зовёт у живой площадки DEX при смене пары (жива, cexless) — core/place_attach.rs;
@@ -350,20 +368,20 @@ pub trait Venue: Send + Sync {
     }
 
     /// Котировка на объём по текущим данным: монета, сторона, количество → Quote. Ошибки: нет данных, данные устарели.
-    async fn quote(&self, asset: &Asset, side: Side, qty: Decimal) -> GatewayResult<Quote>;
+    async fn quote(&self, asset: &Pair, side: Side, qty: Decimal) -> GatewayResult<Quote>;
 
     /// Решение 642: точка подбора объёма — цена и исполнимость те же, что у quote и quote_fills (DEX — с памятью). По умолчанию — они.
-    async fn quote_for_size(&self, asset: &Asset, side: Side, qty: Decimal) -> GatewayResult<Quote> {
+    async fn quote_for_size(&self, asset: &Pair, side: Side, qty: Decimal) -> GatewayResult<Quote> {
         self.quote(asset, side, qty).await
     }
-    async fn quote_fills_for_size(&self, asset: &Asset, side: Side, qty: Decimal) -> GatewayResult<Decimal> {
+    async fn quote_fills_for_size(&self, asset: &Pair, side: Side, qty: Decimal) -> GatewayResult<Decimal> {
         self.quote_fills(asset, side, qty).await
     }
 
     /// Решение 250: сколько из qty площадка исполнит целиком, без цены и затрат (доля глубины h, core/costs.rs). По умолчанию —
     /// fillable_qty полной котировки. Адаптер отвечает дешевле, только если ТОЧНО знает, что она дала бы fillable_qty ≥ qty
     /// (bsc_dex — quote/fills.rs). Принимает: монету, сторону, количество. Ошибки: как у quote.
-    async fn quote_fills(&self, asset: &Asset, side: Side, qty: Decimal) -> GatewayResult<Decimal> {
+    async fn quote_fills(&self, asset: &Pair, side: Side, qty: Decimal) -> GatewayResult<Decimal> {
         self.quote(asset, side, qty).await.map(|q| q.fillable_qty)
     }
 
@@ -377,7 +395,7 @@ pub trait Venue: Send + Sync {
     /// (RFQ, книги, агрегаторы) — ядро может вести две такие котировки одновременно (core/ride_pair.rs). Свой узел —
     /// не внешний источник. Принимает: монету, сторону. Возвращает: да / нет; по умолчанию — нет (котировки подряд).
     /// Только память. Ошибок нет.
-    fn quote_local(&self, _asset: &Asset, _side: Side) -> bool {
+    fn quote_local(&self, _asset: &Pair, _side: Side) -> bool {
         false
     }
 
@@ -389,7 +407,7 @@ pub trait Venue: Send + Sync {
     /// изломов. Возвращает: объёмы монеты по возрастанию. Ошибки: как у котировки до расчёта.
     async fn quote_breaks(
         &self,
-        _asset: &Asset,
+        _asset: &Pair,
         _side: Side,
         _route: &DexRoute,
         _max_qty: Decimal,
@@ -403,7 +421,7 @@ pub trait Venue: Send + Sync {
     /// фоном. Принимает: монету, сторону. Ошибки: как у котировки до расчёта; NotApplicable — снимка у площадки нет.
     async fn quote_snapshot(
         &self,
-        _asset: &Asset,
+        _asset: &Pair,
         _side: Side,
     ) -> GatewayResult<super::frozen::QuoteSnapshot> {
         Err(GatewayError::new(
@@ -417,7 +435,7 @@ pub trait Venue: Send + Sync {
     }
 
     /// Проверяет локальные данные для исполнимой REST-котировки (только память); у Gate — ставка комиссии конкретной пары.
-    fn rest_book_prerequisite(&self, _asset: &Asset) -> GatewayResult<()> {
+    fn rest_book_prerequisite(&self, _asset: &Pair) -> GatewayResult<()> {
         Ok(())
     }
 
@@ -432,7 +450,7 @@ pub trait Venue: Send + Sync {
     /// BadResponse — вид ответа; комиссия — как у quote_snapshot.
     async fn quote_rest(
         &self,
-        _asset: &Asset,
+        _asset: &Pair,
         _side: Side,
     ) -> GatewayResult<super::frozen::QuoteSnapshot> {
         Err(GatewayError::new(
@@ -457,7 +475,7 @@ pub trait Venue: Send + Sync {
     /// Ошибки: NotApplicable — глубже нечем (по умолчанию); прочие — как у quote_rest.
     async fn quote_deep(
         &self,
-        _asset: &Asset,
+        _asset: &Pair,
         _side: Side,
         _rows: u32,
     ) -> GatewayResult<super::frozen::QuoteSnapshot> {
@@ -496,6 +514,44 @@ pub trait Venue: Send + Sync {
         LocalSellRules::Unknown
     }
 
+    /// Решение 770, проект 6.3 (п. 5): ордер обмена валют до отправки — правила и округление настоящего ордера и свой ID. Ордера нет. Ядро пишет ответ в базу
+    /// и только потом зовёт trade с этим запросом: ID в ордере — тот же (TradeRequest.client_id). Возвращает: запрос для trade и «чем найти».
+    /// Ошибки: как у check_order — ордера не было; по умолчанию NotApplicable — обмена на этой площадке нет.
+    async fn prepare_order(
+        &self,
+        req: TradeRequest,
+    ) -> GatewayResult<(TradeRequest, super::pending::PendingRef)> {
+        let _ = req;
+        Err(GatewayError::new(
+            ErrorCode::NotApplicable,
+            Some(self.id()),
+            "площадка не готовит ордер обмена со своим ID",
+        ))
+    }
+
+    /// Решение 770, проект 6.6: чем доказать после перезапуска, что ордера обмена не было (gateway/order_proof.rs). None — биржа сроков не подтвердила:
+    /// решает человек. Ошибок нет.
+    fn order_proof(&self) -> Option<super::order_proof::OrderProof> {
+        None
+    }
+
+    /// Решение 770, проект 6.6 (условие 2): знает ли биржа ордер с этим своим ID — только чтение, без отмены и ожидания. resolve_trade для этого не годится: сбой
+    /// чтения и «ордера нет» у него неразличимы. Спрашивать, когда номер ордера неизвестен: названный номер уже значит, что ордер был. Принимает: «чем
+    /// найти», когда ордер отправлен (начало окна поиска в истории). Возвращает: прочитанный ответ. Ошибки: не прочитали; по умолчанию NotApplicable —
+    /// ответ «ордера нет» у этой биржи документами не назван: решает человек.
+    async fn find_order(
+        &self,
+        pending: &super::pending::PendingRef,
+        sent: chrono::DateTime<chrono::Utc>,
+    ) -> GatewayResult<super::order_proof::OrderFound> {
+        let _ = (pending, sent);
+        Err(GatewayError::new(
+            ErrorCode::NotApplicable,
+            Some(self.id()),
+            "ответ «ордера нет» у площадки не подтверждён — исход проверяет человек",
+        ))
+    }
+
     /// Проверка ордера без исполнения (решение 134): примет ли площадка ордер `req` (сторона, монета, количество,
     /// худшая цена) — по ТЕМ ЖЕ правилам, что адаптер применяет к настоящему ордеру (одна функция у обоих), и пробным
     /// ордером площадки, если он есть и включён настройкой. Ядро зовёт перед покупкой для стороны продажи биржи B.
@@ -518,7 +574,7 @@ pub trait Venue: Send + Sync {
     /// умолчанию NotApplicable — коридор у площадки не читается (ядро считает как раньше, без коридора).
     async fn price_band(
         &self,
-        asset: &Asset,
+        asset: &Pair,
     ) -> GatewayResult<Option<super::price_band::PriceBand>> {
         let _ = asset;
         Err(GatewayError::new(
@@ -536,7 +592,7 @@ pub trait Venue: Send + Sync {
     /// NotApplicable — коридор не читается: ядро продаёт как раньше).
     async fn sell_band(
         &self,
-        asset: &Asset,
+        asset: &Pair,
     ) -> GatewayResult<Option<super::sell_band::SellBand>> {
         Ok(self
             .price_band(asset)
@@ -546,7 +602,7 @@ pub trait Venue: Send + Sync {
 
     /// Фоновая read-only подготовка только на время предпроверки выбранного направления.
     /// Освобождение возвращённого объекта завершает интерес к этому кошельку и активу.
-    fn warm_presell(&self, _asset: &Asset) -> Option<Box<dyn Send + Sync>> {
+    fn warm_presell(&self, _asset: &Pair) -> Option<Box<dyn Send + Sync>> {
         None
     }
 
@@ -1402,7 +1458,7 @@ pub trait Venue: Send + Sync {
     /// каналы и вид ленты сделок. Ошибки: NotApplicable — у площадки нет стакана (DEX); NotConfigured.
     async fn window_tap(
         &self,
-        asset: &Asset,
+        asset: &Pair,
         sink: super::tap::TapSink,
     ) -> GatewayResult<super::tap::TapInfo> {
         let _ = (asset, sink);
@@ -1415,7 +1471,7 @@ pub trait Venue: Send + Sync {
 
     /// Запись окна закончена: перестать писать кадры монеты, отписаться от сделок и закрыть их соединение.
     /// Ошибки: NotApplicable — как window_tap.
-    async fn window_untap(&self, asset: &Asset) -> GatewayResult<()> {
+    async fn window_untap(&self, asset: &Pair) -> GatewayResult<()> {
         let _ = asset;
         Err(GatewayError::new(
             ErrorCode::NotApplicable,
@@ -1442,7 +1498,7 @@ pub trait Venue: Send + Sync {
     /// Решение 352: «эпоха» котировки монеты — всё, от чего котировка площадки зависит и о чём ядро не получает событий
     /// (у DEX: голова, цена газа головы, минимум каналов, реестр, проверки, граф и наборы путей монеты). Принимает: монету. Ядро переиспользует цену сигнала, только если эпоха та
     /// же (core/book_same.rs). None — эпохи нет или площадка её не даёт (биржи): ядро считает заново. Ошибок нет.
-    fn signal_epoch(&self, _asset: &Asset) -> Option<String> {
+    fn signal_epoch(&self, _asset: &Pair) -> Option<String> {
         None
     }
 
@@ -1450,7 +1506,7 @@ pub trait Venue: Send + Sync {
     /// кандидата по доказанной границе прибыли (core/sieve.rs). Только память адаптера. Принимает: монету, сторону
     /// (Buy — покупка монеты за USDT, Sell — продажа). Возвращает: RateBound; по умолчанию «метод не действует» (биржи —
     /// у них граница по стакану в ядре; площадки без своей математики). Ошибок нет.
-    fn rate_bound(&self, _asset: &Asset, _side: Side) -> super::rate_bound::RateBound {
+    fn rate_bound(&self, _asset: &Pair, _side: Side) -> super::rate_bound::RateBound {
         super::rate_bound::RateBound::na("venue", "площадка не даёт верх курса")
     }
 
@@ -1465,25 +1521,27 @@ pub trait Venue: Send + Sync {
     /// Если ни один метод не реализован, запрос полного снимка (None) сразу завершается.
     fn feed_health_for(
         &self,
-        pair: Option<(&str, &str)>,
+        pair: Option<(&str, &Pair)>,
     ) -> Option<super::feed_health::FeedHealth> {
-        let (conn, ticker) = pair?;
+        let (conn, on) = pair?;
         let mut health = self.feed_health()?;
         health.conns.retain_mut(|candidate| {
             if candidate.conn != conn {
                 return false;
             }
-            candidate.pairs.retain(|p| p.ticker == ticker);
+            candidate
+                .pairs
+                .retain(|p| p.pair.ticker == on.ticker && p.pair.cash() == on.cash());
             !candidate.pairs.is_empty()
         });
         Some(health)
     }
 
     /// Решение 202: переподписать одну пару соединения (отписка + подписка), соседей не трогая.
-    /// Принимает: имя соединения, тикер ядра. Ошибки: NotApplicable — не поддерживается; BadResponse — команда не
+    /// Принимает: имя соединения, пару (тикер площадки и валюта — решение 770). Ошибки: NotApplicable — не поддерживается; BadResponse — команда не
     /// доставлена (соединение остановлено).
-    async fn resubscribe_pair(&self, conn: &str, ticker: &str) -> GatewayResult<()> {
-        let _ = (conn, ticker);
+    async fn resubscribe_pair(&self, conn: &str, on: &Pair) -> GatewayResult<()> {
+        let _ = (conn, on);
         Err(GatewayError::new(
             ErrorCode::NotApplicable,
             Some(self.id()),
@@ -1528,11 +1586,11 @@ pub trait Venue: Send + Sync {
     /// сравнивает точно (core/feed_print.rs): равны — тихая, подтверждена; не равны или стакана нет — кадры потеряны.
     /// ConnHandle::frame без версии, feed_health с confirm = true, book_confirmed — как выше. MEXC, Bitget.
     ///
-    /// Принимает: тикер ПЛОЩАДКИ (решение 211 — тот, под которым пара подписана и стоит в PairHealth.ticker).
+    /// Принимает: пару — PairHealth.pair: тикер ПЛОЩАДКИ (решение 211 — тот, под которым пара подписана) и валюта.
     /// Возвращает: версию стакана. Ошибки: NotApplicable — адаптер не умеет (по умолчанию); NotConfigured — настройка
     /// адаптера не задана; связь, RateLimited, коды биржи — как у любого REST.
-    async fn book_version(&self, ticker: &str) -> GatewayResult<super::feed_health::BookVersion> {
-        let _ = ticker;
+    async fn book_version(&self, on: &Pair) -> GatewayResult<super::feed_health::BookVersion> {
+        let _ = on;
         Err(GatewayError::new(
             ErrorCode::NotApplicable,
             Some(self.id()),
@@ -1545,17 +1603,18 @@ pub trait Venue: Send + Sync {
     /// кадра нет дольше venue.book_stale_ms. Правило адаптера: кадр не старше venue.book_stale_ms ИЛИ сейчас не позже
     /// until_ms; проверку живости соединения (feed.stale_after_ms) подтверждение НЕ отменяет. Подтверждение относится к
     /// стакану, который сейчас в памяти: новый кадр с другой книгой или снятие стакана (сбой подписки) его снимает.
-    /// Принимает: тикер площадки, срок. Ошибок нет; по умолчанию ничего не делает (адаптер без confirm).
-    fn book_confirmed(&self, ticker: &str, until_ms: i64) {
-        let _ = (ticker, until_ms);
+    /// Решение 770: только этой пары — стакан той же монеты в другой валюте не освежается.
+    /// Принимает: пару, срок. Ошибок нет; по умолчанию ничего не делает (адаптер без confirm).
+    fn book_confirmed(&self, on: &Pair, until_ms: i64) {
+        let _ = (on, until_ms);
     }
 
     /// Решение 367 (повторное ревью t163, Б1; для всех 14 бирж): REST сказал «книга на бирже новее последнего кадра»
     /// (в том числе первое «новее» ранней проверки без переподписки) — подтверждение тихой пары снимается сразу: стакан
-    /// пары свеж только по venue.book_stale_ms от последнего кадра, как без подтверждения. Принимает: тикер площадки.
+    /// пары свеж только по venue.book_stale_ms от последнего кадра, как без подтверждения. Принимает: пару.
     /// Ошибок нет; по умолчанию ничего (адаптер без book_confirmed — подтверждений у него и нет).
-    fn book_unconfirmed(&self, ticker: &str) {
-        let _ = ticker;
+    fn book_unconfirmed(&self, on: &Pair) {
+        let _ = on;
     }
 
     /// t79 (Тигран 10.11: согласовано; дополнение к решениям 202/213): тихая пара биржи ПО СОДЕРЖИМОМУ признана «книга
@@ -1565,17 +1624,17 @@ pub trait Venue: Send + Sync {
     /// соединения обязательна, как всегда. Не ставится (ошибка с причиной), если кадр пары пришёл после sent_ms
     /// (отправка запроса) — стакан потока новее, или пара не подписана в живом соединении (стакан снят). Следующий кадр
     /// потока заменяет снимок как обычно. Только память, без запросов.
-    /// Принимает: тикер площадки, уровни ответа, время отправки и получения ответа (unix мс, часы бота).
+    /// Принимает: пару, уровни ответа, время отправки и получения ответа (unix мс, часы бота).
     /// Возвращает: поставленный стакан (ядро кладёт его и в своё состояние рынка). Ошибки: NotApplicable — адаптер не
     /// умеет (по умолчанию: пара не торгуется до кадра, как раньше); StaleData — не поставлен (причина в тексте).
     fn book_from_rest(
         &self,
-        ticker: &str,
+        on: &Pair,
         levels: &super::feed_health::BookPrint,
         sent_ms: i64,
         recv_ms: i64,
     ) -> GatewayResult<crate::core::types::OrderBook> {
-        let _ = (ticker, levels, sent_ms, recv_ms);
+        let _ = (on, levels, sent_ms, recv_ms);
         Err(GatewayError::new(
             ErrorCode::NotApplicable,
             Some(self.id()),

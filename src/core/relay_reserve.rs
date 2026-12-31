@@ -71,6 +71,8 @@ pub fn params_at(
         asset: a.clone(),
         buy_on: from.clone(),
         sell_on: to.clone(),
+        buy_cash: crate::core::types::Cash::Base,
+        sell_cash: crate::core::types::Cash::Base,
     };
     let s = &core.inner.deps.settings;
     let sigma = super::sigma_plan::entry_shared(&core.inner.vol, s, &dir, now)?;

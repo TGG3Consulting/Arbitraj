@@ -188,7 +188,7 @@ impl Venue for Buyer {
             n
         }).collect())
     }
-    async fn subscribe_market(&self, a: Vec<On>, _: mpsc::Sender<MarketEvent>) -> GatewayResult<()> {
+    async fn subscribe_market(&self, a: Vec<On>, _loaded: Vec<String>, _: mpsc::Sender<MarketEvent>) -> GatewayResult<()> {
         self.till.subs.lock().unwrap().push(a.iter().map(|x| coin(x).ticker.clone()).collect());
         Ok(())
     }

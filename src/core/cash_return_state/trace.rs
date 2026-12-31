@@ -4,7 +4,7 @@
 //! - guess — запись старше этого решения (ни ID, ни хеша): просьба площадке найти вывод по номеру перевода и времени сделки.
 //!
 //! Кто вызывает: cash_transfer/clue.rs (keep), search.rs (keep, guess), restart.rs (coin).
-//! От чего зависит: cash_accepted.rs (persist), cash_return_hold.rs (owner_of), cash_return.rs (route_asset),
+//! От чего зависит: cash_accepted.rs (persist), cash_return_hold.rs (owner_of), cash_return.rs (route_in),
 //! precheck_deposit.rs, transfers.rs (network), gateway/pending.rs. Настройки: нет.
 
 use crate::core::cash_transfer::clue::Clue;
@@ -32,7 +32,7 @@ pub fn keep(core: &Core, relay: &str, change: impl FnOnce(&mut Clue)) -> Option<
 
 /// Монета перевода. Ошибки: текст — сеть или монета ещё не известны.
 pub(super) fn coin(core: &Core, x: &Lost) -> Result<Asset, String> {
-    crate::core::cash_return::route_asset(core, &x.from, &x.to, Own::Coin(x.chain.as_ref()))
+    crate::core::cash_return::route_in(core, &x.from, &x.to, Own::Coin(x.chain.as_ref()), x.cur.as_deref())
 }
 
 /// След старой записи (см. шапку). Принимает: ядро, вывод. Ошибки: текст — сеть или монета ещё не известны.

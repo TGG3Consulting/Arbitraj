@@ -140,6 +140,8 @@ pub fn info(id: &str, pts: usize) -> arb::core::window::WindowInfo {
         asset: c::cake(),
         buy_on: VenueId("bingx".into()),
         sell_on: VenueId("bsc_dex".into()),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     };
     let t0 = chrono::DateTime::<chrono::Utc>::from_timestamp_nanos(1_792_770_724_000_000_000);
     c::wins::info(id, c::cake(), d, t0, pts)

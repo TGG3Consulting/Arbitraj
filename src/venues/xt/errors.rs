@@ -117,6 +117,19 @@ fn clock(mc: &str, ma: &str, op: Op, raw: &str) -> GatewayError {
     GatewayError::new(rejected(op), Some(venue()), text).with_raw(raw)
 }
 
+/// Решение 770: отказ ордера обмена по существу: AUTH_105 — время запроса, ORDER_001 — отказ площадки, ORDER_003 — пара остановлена, ORDER_008 — точность числа
+/// (https://doc.xt.com/docs/spot/Access%20Description/ResponseCode). ORDER_004 «No transaction» неясен — не отказ. Остальное — незнакомый код: ордер ищут. Ошибок нет.
+pub fn firm(e: &GatewayError) -> bool {
+    crate::venues::own_id::named(e, "XT, код ", &["AUTH_105", "ORDER_001", "ORDER_003", "ORDER_008"])
+}
+
+/// Решение 770: GATEWAY_… «Trigger risk control» у ордера обмена — не отказ: страница кодов не говорит, принят ли ордер. Пауза и обычный ордер — как раньше.
+/// Ошибок нет.
+pub fn exact(e: GatewayError, req: &crate::core::types::TradeRequest) -> GatewayError {
+    let murky = e.message.strip_prefix("XT, код ").is_some_and(is_risk_control);
+    crate::venues::own_id::vague(e, req, murky)
+}
+
 /// Ордер или вывод: запрос мог дойти, а ясного итога нет — «результат неизвестен» (OutcomeUnknown, решение 64):
 /// ядро такую операцию не повторяет. Остальное — как есть. Ошибок нет.
 pub fn unsure(e: GatewayError, op: Op) -> GatewayError {

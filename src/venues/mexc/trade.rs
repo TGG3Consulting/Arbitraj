@@ -47,9 +47,10 @@ pub async fn trade(
 ) -> GatewayResult<TradeResult> {
     let p = match prepared {
         Some(p) => p,
-        None => order_rules::ready(ctx, symbols, &req).await?,
+        None => order_rules::ready(ctx, symbols, &req).await.map_err(|e| crate::venues::own_id::unsent(e, &req))?,
     };
-    let pending = PendingRef::order(&p.symbol, &p.client_id, p.qty);
+    crate::venues::own_id::unchanged(&req, p.qty).map_err(|e| ctx.tag(e))?;
+    let pending = found(&p, &req);
     let placed = rest::signed(ctx, Method::POST, "/api/v3/order", p.params, Op::Trade).await;
     // Решение 118, А-🟠3: HTTP успешен, а orderId нет — итог неизвестен (не обычный сбой: повтор дал бы второй ордер).
     let placed = placed.and_then(|r| {
@@ -75,8 +76,9 @@ pub async fn trade(
                 None => return Err(e.pending(pending)),
             }
         }
-        Err(e) => return Err(e),
+        Err(e) => return Err(crate::venues::own_id::refused(e, &req, super::errors::firm).pending(pending)),
     };
+    crate::gateway::order_mark::placed(&order_id);
     let by_id = pending.with_ref(&order_id);
     let state = order_state::settle(ctx, &p.symbol, &order_id)
         .await
@@ -84,4 +86,21 @@ pub async fn trade(
     order_state::result(ctx, &p.symbol, req, &state, order_id, p.qty)
         .await
         .map_err(|e| e.pending(by_id))
+}
+
+/// «Чем найти» ордер, если исход окажется неизвестен (решение 231). Ошибок нет.
+fn found(p: &order_rules::Prepared, req: &TradeRequest) -> PendingRef {
+    PendingRef::order(&p.symbol, &p.client_id, p.qty, &req.cash)
+}
+
+/// Решение 770: ордер обмена до отправки — те же правила и округление, что у trade; ордера нет. Возвращает: запрос со своим ID для trade и «чем найти» для
+/// базы. Ошибки: как у проверки ордера — ордер не ставился.
+pub async fn prepare(
+    ctx: &Ctx,
+    symbols: &Symbols,
+    req: TradeRequest,
+) -> GatewayResult<(TradeRequest, PendingRef)> {
+    let p = order_rules::ready(ctx, symbols, &req).await?;
+    let found = found(&p, &req);
+    Ok(crate::venues::own_id::prepared(req, found))
 }

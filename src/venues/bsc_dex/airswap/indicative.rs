@@ -162,6 +162,8 @@ pub(super) async fn priced(
         signal_route: None,
         at: chrono::Utc::now(),
         pick: Some(super::LABEL.into()),
+        cash: crate::core::types::Cash::Base,
+        raw: None,
     };
     if let Some(baseline) = old
         && baseline.fillable_qty == qty

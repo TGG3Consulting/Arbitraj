@@ -20,14 +20,14 @@
 //! подтверждения, даже если кадра нет дольше venue.book_stale_ms. Живость соединения подтверждение не отменяет. Новый
 //! стакан из кадра (put) или снятие стакана — подтверждения нет (как у MEXC).
 
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, RwLock};
 
 use chrono::Utc;
 use rust_decimal::Decimal;
 
-use crate::core::types::{Asset, OrderBook, Quote, Side};
+use crate::core::types::{OrderBook, Pair, Quote, Side};
+use crate::gateway::by_pair::ByPair;
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::frozen::{BookFee, FrozenBook};
 
@@ -41,10 +41,10 @@ pub type Alive = Arc<AtomicI64>;
 /// (решение 213; 0 — нет) (unix мс).
 type Entry = (OrderBook, Alive, Alive, Alive);
 
-/// Стаканы по тикеру. Дешёво клонируется.
+/// Стаканы по паре (монета, валюта — решение 770). Дешёво клонируется.
 #[derive(Clone, Default)]
 pub struct Books {
-    map: Arc<RwLock<HashMap<String, Entry>>>,
+    map: Arc<RwLock<ByPair<Entry>>>,
     /// Решение 202 (для всех бирж, 08.11): свежесть соединений и пар для сторожа ядра (gateway/feed_health.rs).
     pub feed: crate::gateway::feed_reg::FeedReg,
 }
@@ -60,14 +60,15 @@ impl Books {
         let mut m = self.map.write().unwrap_or_else(|p| p.into_inner());
         let seen: Alive = Arc::new(AtomicI64::new(now_ms()));
         let until: Alive = Arc::new(AtomicI64::new(0));
-        m.insert(book.asset.ticker.clone(), (book, alive, seen, until));
+        let (ticker, cash) = (book.asset.ticker.clone(), book.cash.clone());
+        m.insert(&ticker, &cash, (book, alive, seen, until));
     }
 
     /// Решение 213: сторож ядра подтвердил по REST, что книга пары на бирже совпадает со стаканом в памяти, — стакан
     /// свежий до until_ms (unix мс). Стакана нет — ничего. Ошибок нет.
-    pub fn confirm(&self, ticker: &str, until_ms: i64) {
+    pub fn confirm(&self, on: &Pair, until_ms: i64) {
         let m = self.map.read().unwrap_or_else(|p| p.into_inner());
-        if let Some((_, _, _, until)) = m.get(ticker) {
+        if let Some((_, _, _, until)) = m.get(&on.ticker, on.cash()) {
             until.fetch_max(until_ms, Ordering::Relaxed);
         }
     }
@@ -75,25 +76,25 @@ impl Books {
     /// Решение 367 (повторное ревью t163, Б1): биржа сказала «книга новее последнего кадра» — подтверждение тихой пары
     /// снимается сразу (срок 0): стакан снова свеж только по venue.book_stale_ms от кадра. Стакана нет — ничего.
     /// Ошибок нет.
-    pub fn unconfirm(&self, ticker: &str) {
+    pub fn unconfirm(&self, on: &Pair) {
         let m = self.map.read().unwrap_or_else(|p| p.into_inner());
-        if let Some((_, _, _, until)) = m.get(ticker) {
+        if let Some((_, _, _, until)) = m.get(&on.ticker, on.cash()) {
             until.store(0, Ordering::Relaxed);
         }
     }
 
     /// Решение 213 (по содержимому): первые n уровней обеих сторон стакана пары в памяти — того, по которому считается
-    /// котировка. Принимает: тикер, n. Возвращает: отпечаток; None — стакана нет. Ошибок нет.
-    pub fn print(&self, ticker: &str, n: usize) -> Option<crate::gateway::feed_health::BookPrint> {
+    /// котировка. Принимает: пару, n. Возвращает: отпечаток; None — стакана нет. Ошибок нет.
+    pub fn print(&self, on: &Pair, n: usize) -> Option<crate::gateway::feed_health::BookPrint> {
         let m = self.map.read().unwrap_or_else(|p| p.into_inner());
-        m.get(ticker)
+        m.get(&on.ticker, on.cash())
             .map(|(b, ..)| crate::gateway::feed_health::BookPrint::top(&b.bids, &b.asks, n))
     }
 
     /// Кадр стакана пары пришёл, но снимок тот же (решение 109): только время кадра пары. Ошибок нет.
-    pub fn touch(&self, ticker: &str) {
+    pub fn touch(&self, on: &Pair) {
         let m = self.map.read().unwrap_or_else(|p| p.into_inner());
-        if let Some((_, _, seen, _)) = m.get(ticker) {
+        if let Some((_, _, seen, _)) = m.get(&on.ticker, on.cash()) {
             seen.store(now_ms(), Ordering::Relaxed);
         }
     }
@@ -101,30 +102,30 @@ impl Books {
     /// Решение 425: стакан пары совпал по содержимому с кадром другого соединения (страховка JSON, fast.rs) — живость
     /// стакана теперь по этому соединению, время кадра пары — сейчас (тихая пара без изменений SBE не устаревает).
     /// Стакана нет — ничего. Ошибок нет.
-    pub fn rebind(&self, ticker: &str, alive: Alive) {
+    pub fn rebind(&self, on: &Pair, alive: Alive) {
         let mut m = self.map.write().unwrap_or_else(|p| p.into_inner());
-        if let Some(e) = m.get_mut(ticker) {
+        if let Some(e) = m.get_mut(&on.ticker, on.cash()) {
             e.1 = alive;
             e.2.store(now_ms(), Ordering::Relaxed);
         }
     }
 
-    /// Убирает стакан (данные недостоверны — оборвалось соединение, кадр не разобран). Ошибок нет.
-    pub fn drop_ticker(&self, ticker: &str) {
+    /// Убирает стакан пары (данные недостоверны — оборвалось соединение, кадр не разобран). Ошибок нет.
+    pub fn drop_pair(&self, on: &Pair) {
         self.map
             .write()
             .unwrap_or_else(|p| p.into_inner())
-            .remove(ticker);
+            .remove(&on.ticker, on.cash());
     }
 
     /// Котировка на объём (снимок на один вызов — та же формула, что у снимка решения 217).
-    /// Принимает: окружение, данные комиссии, монету, сторону, количество монет.
+    /// Принимает: окружение, данные комиссии, пару, сторону, количество монет.
     /// Возвращает: Quote (fillable_qty меньше qty, если глубины не хватает). Ошибки: как у freeze.
     pub async fn quote(
         &self,
         ctx: &Ctx,
         fees: &Fees,
-        asset: &Asset,
+        asset: &Pair,
         side: Side,
         qty: Decimal,
     ) -> GatewayResult<Quote> {
@@ -140,7 +141,7 @@ impl Books {
         &self,
         ctx: &Ctx,
         fees: &Fees,
-        asset: &Asset,
+        asset: &Pair,
         side: Side,
     ) -> GatewayResult<FrozenBook> {
         let stale_ms = ctx.int("feed.stale_after_ms")? as i64;
@@ -149,14 +150,14 @@ impl Books {
             .map
             .read()
             .unwrap_or_else(|p| p.into_inner())
-            .get(&asset.ticker)
+            .get(&asset.ticker, asset.cash())
             .cloned();
         let (book, alive, seen, until) = entry
-            .ok_or_else(|| stale(ctx, &asset.ticker, &self.feed.missing_book(&asset.ticker)))?;
+            .ok_or_else(|| stale(ctx, asset, &self.feed.missing_book(&asset.ticker, asset.cash())))?;
         let silent = now_ms() - alive.load(Ordering::Relaxed);
         if silent > stale_ms {
             let why = format!("соединение молчит {silent} мс");
-            return Err(stale(ctx, &asset.ticker, &why));
+            return Err(stale(ctx, asset, &why));
         }
         let now = now_ms();
         let age = now - seen.load(Ordering::Relaxed);
@@ -169,24 +170,24 @@ impl Books {
             };
             let why =
                 format!("кадра стакана пары нет {age} мс (venue.book_stale_ms = {pair_ms}){tail}");
-            return Err(stale(ctx, &asset.ticker, &why));
+            return Err(stale(ctx, asset, &why));
         }
         frozen(ctx, fees, asset, side, book)
     }
 }
 
 /// Решение 217: снимок стакана и плана комиссии (та же формула у стакана потока — freeze — и у снимка REST для
-/// ордера — mod.rs quote_rest, решение 238). Принимает: окружение, данные комиссии, монету, сторону, стакан (во
+/// ордера — mod.rs quote_rest, решение 238). Принимает: окружение, данные комиссии, пару, сторону, стакан (во
 /// владение). Ошибки: комиссия (ставки нет — StaleData), настройка не задана — NotConfigured.
 pub fn frozen(
     ctx: &Ctx,
     fees: &Fees,
-    asset: &Asset,
+    asset: &Pair,
     side: Side,
     book: OrderBook,
 ) -> GatewayResult<FrozenBook> {
-    let quote_asset = ctx.text("venue.quote_asset")?;
-    let rates = fees.get(ctx, &ctx.symbol(&asset.ticker)?)?;
+    let quote_asset = ctx.quote_of(asset.cash())?;
+    let rates = fees.get(ctx, &ctx.symbol(asset)?)?;
     let mode = ctx.text("venue.fee_deduction")?;
     // Решение 158: скидка — только если монеты скидки хватает (память discount_balance.rs).
     let (discount_ok, _) = fees.discount.ok(ctx);
@@ -213,7 +214,7 @@ pub fn frozen(
     };
     Ok(FrozenBook {
         venue: ctx.venue(),
-        asset: asset.clone(),
+        asset: asset.asset().clone(),
         side,
         book,
         // Комиссия тейкера — не входит в avg_price.
@@ -226,10 +227,10 @@ pub fn frozen(
 pub use crate::gateway::frozen::walk;
 
 /// Ошибка «данные устарели». Ошибок нет.
-fn stale(ctx: &Ctx, ticker: &str, why: &str) -> GatewayError {
+fn stale(ctx: &Ctx, on: &Pair, why: &str) -> GatewayError {
     ctx.tag(GatewayError::new(
         ErrorCode::StaleData,
         None,
-        format!("Binance {ticker}: {why} — котировки нет"),
+        format!("Binance {on}: {why} — котировки нет"),
     ))
 }

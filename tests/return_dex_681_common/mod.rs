@@ -79,7 +79,7 @@ pub async fn home(name: &str, coin: &str, dex: &str, mexc: &str, relays: u32) ->
         s.set("profit.transit_manual_s", Some(from), json!(16)).await;
         calm(&s, from, to);
     }
-    let ev = MarketEvent::SpotPairs { venue: v("mexc"), tickers: vec![COIN.into()], pairs: vec![pair(None)], loaded_at: chrono::Utc::now() };
+    let ev = MarketEvent::SpotPairs { venue: v("mexc"), tickers: vec![COIN.into()], pairs: vec![pair(None)], loaded_at: chrono::Utc::now(), cut: vec![] };
     s.core.inner.market.write().unwrap().apply(ev);
     // Новые настройки площадки будят фоновую пересборку справочника (rebuild.rs), она стирает справочник стенда: ставим его,
     // когда пересборка отработала.
@@ -105,7 +105,7 @@ fn calm(s: &Stand, from: &str, to: &str) {
     for i in 0..60 {
         let p = if i % 2 == 0 { d("0.0078") } else { d("0.0078234") };
         let t = now - chrono::Duration::seconds(600 - i * 10);
-        vol.sample(&v(to), &asset(), Side::Sell, &v(from), p, t, Some(60));
+        vol.sample(&v(to), &asset(), &arb::core::types::Cash::Base, Side::Sell, &v(from), p, t, Some(60));
     }
 }
 
@@ -121,7 +121,7 @@ pub async fn relay(h: &Home) -> Vec<String> {
 /// Сделка, купленная на MEXC и зачисленная на DEX: LEFT монет, вложено 265 (с затратами 283) — в минусе на обеих площадках.
 fn arrived() -> Deal {
     let mut x = deal(REST, LEFT, "265");
-    x.direction = Direction { asset: asset(), buy_on: v("mexc"), sell_on: v("bsc_dex") };
+    x.direction = Direction { asset: asset(), buy_on: v("mexc"), sell_on: v("bsc_dex"), buy_cash: arb::core::types::Cash::Base, sell_cash: arb::core::types::Cash::Base };
     x.at = v("bsc_dex");
     let leg = |venue: &str, status| Transfer {
         venue: v(venue),

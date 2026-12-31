@@ -1,0 +1,184 @@
+пусто: bingx None резерв Held { amount: 0, deals: [], lines: [], free: None, place: None }
+пусто: без a2 0; свободно 100
+пусто: покупка Ok((1000, "USDT"))
+пусто: предел Ok((700, 1000, "USDT"))
+пусто: предпроверка Ok(Got { free: 1000, quote: "USDT" })
+пусто: вывод USDT — чей a1u чужое 0
+пусто: вывод XCOIN — чей a1u чужое 0
+пусто: mexc None резерв Held { amount: 0, deals: [], lines: [], free: None, place: None }
+пусто: без a2 0; свободно 100
+пусто: покупка Ok((500.5, "USDT"))
+пусто: предел Ok((500.5, 500.5, "USDT"))
+пусто: предпроверка Ok(Got { free: 500.5, quote: "USDT" })
+пусто: вывод USDT — чей a1u чужое 0
+пусто: вывод XCOIN — чей a1u чужое 0
+пусто: bsc_dex Some(DexAccountId("w")) резерв Held { amount: 0, deals: [], lines: [], free: None, place: None }
+пусто: без a2 0; свободно 100
+пусто: покупка Ok((300, "USDT"))
+пусто: предел Ok((300, 300, "USDT"))
+пусто: предпроверка Ok(Got { free: 300, quote: "USDT" })
+пусто: вывод USDT — чей a1u чужое 0
+пусто: вывод XCOIN — чей a1u чужое 0
+пусто: bsc_dex None резерв Held { amount: 0, deals: [], lines: [], free: None, place: None }
+пусто: без a2 0; свободно 100
+пусто: покупка Ok((300, "USDT"))
+пусто: предел Ok((300, 300, "USDT"))
+пусто: предпроверка Ok(Got { free: 300, quote: "USDT" })
+пусто: вывод USDT — чей a1u чужое 0
+пусто: вывод XCOIN — чей a1u чужое 0
+пусто: бронь bingx USDT Ok((0, 0))
+пусто: бронь mexc USDT Ok((0, 0))
+пусто: бронь mexc EUR Ok((0, 0))
+возвраты: bingx None резерв Held { amount: 0, deals: [], lines: [], free: None, place: None }
+возвраты: без a2 0; свободно 100
+возвраты: покупка Ok((1000, "USDT"))
+возвраты: предел Ok((700, 1000, "USDT"))
+возвраты: предпроверка Ok(Got { free: 1000, quote: "USDT" })
+возвраты: вывод USDT — чей a1 чужое 0
+возвраты: вывод XCOIN — чей a1 чужое 0
+возвраты: mexc None резерв Held { amount: 67, deals: [("a1", "XCOIN BingX → MEXC: перегон выручки на BingX идёт"), ("a2", "XCOIN BingX → DEX: выручка не вернулась на BingX (составлено) — ждёт кнопки «Перегнать» или «Перегнано вручную»")], lines: [("a1", "XCOIN BingX → MEXC: перегон выручки на BingX идёт", 60), ("a2", "XCOIN BingX → DEX: выручка не вернулась на BingX (составлено) — ждёт кнопки «Перегнать» или «Перегнано вручную»", 7)], free: None, place: None }
+возвраты: без a2 60; свободно 33 — ещё 67.00 USDT в резерве возвратов USDT: сделка a1 (XCOIN BingX → MEXC: перегон выручки на BingX идёт) — 60.00 USDT; сделка a2 (XCOIN BingX → DEX: выручка не вернулась на BingX (составлено) — ждёт кнопки «Перегнать» или «Перегнано вручную») — 7.00 USDT; эти USDT ждут возврата, бот их не трогает (решение 405)
+возвраты: покупка Ok((433.5, "USDT"))
+возвраты: предел Ok((433.5, 433.5, "USDT"))
+возвраты: предпроверка Ok(Got { free: 433.5, quote: "USDT" })
+возвраты: вывод USDT — чей a1 чужое 7
+возвраты: вывод XCOIN — чей a1 чужое 0
+возвраты: bsc_dex Some(DexAccountId("w")) резерв Held { amount: 50.25, deals: [("a2", "XCOIN BingX → DEX: перегон выручки на BingX ждёт повтора (составлено)")], lines: [("a2", "XCOIN BingX → DEX: перегон выручки на BingX ждёт повтора (составлено)", 50.25)], free: None, place: None }
+возвраты: без a2 0; свободно 49.75 — ещё 50.25 USDT в резерве возвратов USDT: сделка a2 (XCOIN BingX → DEX: перегон выручки на BingX ждёт повтора (составлено)) — 50.25 USDT; эти USDT ждут возврата, бот их не трогает (решение 405)
+возвраты: покупка Ok((249.75, "USDT"))
+возвраты: предел Ok((249.75, 249.75, "USDT"))
+возвраты: предпроверка Ok(Got { free: 249.75, quote: "USDT" })
+возвраты: вывод USDT — чей a1 чужое 50.25
+возвраты: вывод XCOIN — чей a1 чужое 0
+возвраты: bsc_dex None резерв Held { amount: 50.25, deals: [("a2", "XCOIN BingX → DEX: перегон выручки на BingX ждёт повтора (составлено)")], lines: [("a2", "XCOIN BingX → DEX: перегон выручки на BingX ждёт повтора (составлено)", 50.25)], free: None, place: None }
+возвраты: без a2 0; свободно 49.75 — ещё 50.25 USDT в резерве возвратов USDT: сделка a2 (XCOIN BingX → DEX: перегон выручки на BingX ждёт повтора (составлено)) — 50.25 USDT; эти USDT ждут возврата, бот их не трогает (решение 405)
+возвраты: покупка Ok((249.75, "USDT"))
+возвраты: предел Ok((249.75, 249.75, "USDT"))
+возвраты: предпроверка Ok(Got { free: 249.75, quote: "USDT" })
+возвраты: вывод USDT — чей a1 чужое 50.25
+возвраты: вывод XCOIN — чей a1 чужое 0
+возвраты: экран {"venue":"bsc_dex","wallet":"w","deal":"a2","what":"XCOIN BingX → DEX: перегон выручки на BingX ждёт повтора (составлено)","amount":"50.25","key":null}
+возвраты: экран {"venue":"mexc","wallet":null,"deal":"a1","what":"XCOIN BingX → MEXC: перегон выручки на BingX идёт","amount":"60","key":null}
+возвраты: экран {"venue":"mexc","wallet":null,"deal":"a2","what":"XCOIN BingX → DEX: выручка не вернулась на BingX (составлено) — ждёт кнопки «Перегнать» или «Перегнано вручную»","amount":"7","key":"a2@mexc"}
+возвраты: бронь bingx USDT Ok((0, 0))
+возвраты: бронь mexc USDT Ok((67, 0))
+возвраты: бронь mexc EUR Ok((67, 0))
+группа и остановка: bingx None резерв Held { amount: 0, deals: [], lines: [], free: None, place: None }
+группа и остановка: без a2 0; свободно 100
+группа и остановка: покупка Ok((1000, "USDT"))
+группа и остановка: предел Ok((700, 1000, "USDT"))
+группа и остановка: предпроверка Ok(Got { free: 1000, quote: "USDT" })
+группа и остановка: вывод USDT — чей a1 чужое 0
+группа и остановка: вывод XCOIN — чей a1 чужое 0
+группа и остановка: mexc None резерв Held { amount: 987, deals: [("a1", "XCOIN BingX → MEXC: перегон выручки на BingX идёт"), ("a2", "XCOIN BingX → DEX: выручка не вернулась на BingX (составлено) — ждёт кнопки «Перегнать» или «Перегнано вручную»"), ("a4", "XCOIN BingX → MEXC: выручка ждёт общего возврата группы a4 на BingX"), ("a6", "XCOIN BingX → MEXC: выручка не вернулась на BingX (составлено) — ждёт кнопки «Перегнать» или «Перегнано вручную»")], lines: [("a1", "XCOIN BingX → MEXC: перегон выручки на BingX идёт", 60), ("a2", "XCOIN BingX → DEX: выручка не вернулась на BingX (составлено) — ждёт кнопки «Перегнать» или «Перегнано вручную»", 7), ("a4", "XCOIN BingX → MEXC: выручка ждёт общего возврата группы a4 на BingX", 20), ("a6", "XCOIN BingX → MEXC: выручка не вернулась на BingX (составлено) — ждёт кнопки «Перегнать» или «Перегнано вручную»", 900)], free: None, place: None }
+группа и остановка: без a2 980; свободно 0 — ещё 987.00 USDT в резерве возвратов USDT: сделка a1 (XCOIN BingX → MEXC: перегон выручки на BingX идёт) — 60.00 USDT; сделка a2 (XCOIN BingX → DEX: выручка не вернулась на BingX (составлено) — ждёт кнопки «Перегнать» или «Перегнано вручную») — 7.00 USDT; сделка a4 (XCOIN BingX → MEXC: выручка ждёт общего возврата группы a4 на BingX) — 20.00 USDT; сделка a6 (XCOIN BingX → MEXC: выручка не вернулась на BingX (составлено) — ждёт кнопки «Перегнать» или «Перегнано вручную») — 900.00 USDT; эти USDT ждут возврата, бот их не трогает (решение 405)
+группа и остановка: покупка Ok((0, "USDT"))
+группа и остановка: предел Err("на mexc свободно 0 USDT для покупки, хотели купить на 700.00 USDT; на MEXC сейчас 500.50 USDT — ещё 987.00 USDT в резерве возвратов USDT: сделка a1 (XCOIN BingX → MEXC: перегон выручки на BingX идёт) — 60.00 USDT; сделка a2 (XCOIN BingX → DEX: выручка не вернулась на BingX (составлено) — ждёт кнопки «Перегнать» или «Перегнано вручную») — 7.00 USDT; сделка a4 (XCOIN BingX → MEXC: выручка ждёт общего возврата группы a4 на BingX) — 20.00 USDT; сделка a6 (XCOIN BingX → MEXC: выручка не вернулась на BingX (составлено) — ждёт кнопки «Перегнать» или «Перегнано вручную») — 900.00 USDT; эти USDT ждут возврата, бот их не трогает (решение 405). Покупку не делаем. Что сделать: дождитесь этих возвратов или разберите «не вернулись» на экране «Ручное управление» → «Резерв USDT возвратов»")
+группа и остановка: предпроверка Err("на mexc свободно 0 USDT для покупки; на MEXC сейчас 500.50 USDT — ещё 987.00 USDT в резерве возвратов USDT: сделка a1 (XCOIN BingX → MEXC: перегон выручки на BingX идёт) — 60.00 USDT; сделка a2 (XCOIN BingX → DEX: выручка не вернулась на BingX (составлено) — ждёт кнопки «Перегнать» или «Перегнано вручную») — 7.00 USDT; сделка a4 (XCOIN BingX → MEXC: выручка ждёт общего возврата группы a4 на BingX) — 20.00 USDT; сделка a6 (XCOIN BingX → MEXC: выручка не вернулась на BingX (составлено) — ждёт кнопки «Перегнать» или «Перегнано вручную») — 900.00 USDT; эти USDT ждут возврата, бот их не трогает (решение 405). Покупку не делаем. Что сделать: дождитесь этих возвратов или разберите «не вернулись» на экране «Ручное управление» → «Резерв USDT возвратов»")
+группа и остановка: вывод USDT — чей a1 чужое 927
+группа и остановка: вывод XCOIN — чей a1 чужое 0
+группа и остановка: bsc_dex Some(DexAccountId("w")) резерв Held { amount: 50.25, deals: [("a2", "XCOIN BingX → DEX: перегон выручки на BingX ждёт повтора (составлено)")], lines: [("a2", "XCOIN BingX → DEX: перегон выручки на BingX ждёт повтора (составлено)", 50.25)], free: None, place: None }
+группа и остановка: без a2 0; свободно 49.75 — ещё 50.25 USDT в резерве возвратов USDT: сделка a2 (XCOIN BingX → DEX: перегон выручки на BingX ждёт повтора (составлено)) — 50.25 USDT; эти USDT ждут возврата, бот их не трогает (решение 405)
+группа и остановка: покупка Ok((249.75, "USDT"))
+группа и остановка: предел Ok((249.75, 249.75, "USDT"))
+группа и остановка: предпроверка Ok(Got { free: 249.75, quote: "USDT" })
+группа и остановка: вывод USDT — чей a1 чужое 50.25
+группа и остановка: вывод XCOIN — чей a1 чужое 0
+группа и остановка: bsc_dex None резерв Held { amount: 61.25, deals: [("a2", "XCOIN BingX → DEX: перегон выручки на BingX ждёт повтора (составлено)"), ("a5", "XCOIN BingX → DEX: перегон выручки на BingX идёт")], lines: [("a2", "XCOIN BingX → DEX: перегон выручки на BingX ждёт повтора (составлено)", 50.25), ("a5", "XCOIN BingX → DEX: перегон выручки на BingX идёт", 11)], free: None, place: None }
+группа и остановка: без a2 11; свободно 38.75 — ещё 61.25 USDT в резерве возвратов USDT: сделка a2 (XCOIN BingX → DEX: перегон выручки на BingX ждёт повтора (составлено)) — 50.25 USDT; сделка a5 (XCOIN BingX → DEX: перегон выручки на BingX идёт) — 11.00 USDT; эти USDT ждут возврата, бот их не трогает (решение 405)
+группа и остановка: покупка Ok((238.75, "USDT"))
+группа и остановка: предел Ok((238.75, 238.75, "USDT"))
+группа и остановка: предпроверка Ok(Got { free: 238.75, quote: "USDT" })
+группа и остановка: вывод USDT — чей a1 чужое 61.25
+группа и остановка: вывод XCOIN — чей a1 чужое 0
+группа и остановка: экран {"venue":"bsc_dex","wallet":"other","deal":"a5","what":"XCOIN BingX → DEX: перегон выручки на BingX идёт","amount":"11","key":null}
+группа и остановка: экран {"venue":"bsc_dex","wallet":"w","deal":"a2","what":"XCOIN BingX → DEX: перегон выручки на BingX ждёт повтора (составлено)","amount":"50.25","key":null}
+группа и остановка: экран {"venue":"mexc","wallet":null,"deal":"a1","what":"XCOIN BingX → MEXC: перегон выручки на BingX идёт","amount":"60","key":null}
+группа и остановка: экран {"venue":"mexc","wallet":null,"deal":"a2","what":"XCOIN BingX → DEX: выручка не вернулась на BingX (составлено) — ждёт кнопки «Перегнать» или «Перегнано вручную»","amount":"7","key":"a2@mexc"}
+группа и остановка: экран {"venue":"mexc","wallet":null,"deal":"a4","what":"XCOIN BingX → MEXC: выручка ждёт общего возврата группы a4 на BingX","amount":"20","key":null}
+группа и остановка: экран {"venue":"mexc","wallet":null,"deal":"a6","what":"XCOIN BingX → MEXC: выручка не вернулась на BingX (составлено) — ждёт кнопки «Перегнать» или «Перегнано вручную»","amount":"900","key":"a6"}
+группа и остановка: бронь bingx USDT Ok((0, 0))
+группа и остановка: бронь mexc USDT Ok((987, 0))
+группа и остановка: бронь mexc EUR Ok((987, 0))
+остановленная покупка: bingx None резерв Held { amount: 0, deals: [], lines: [], free: None, place: None }
+остановленная покупка: без a2 0; свободно 100
+остановленная покупка: покупка Ok((1000, "USDT"))
+остановленная покупка: предел Ok((700, 1000, "USDT"))
+остановленная покупка: предпроверка Ok(Got { free: 1000, quote: "USDT" })
+остановленная покупка: вывод USDT — чей a1 чужое 0
+остановленная покупка: вывод XCOIN — чей a1 чужое 0
+остановленная покупка: mexc None резерв Held { amount: 987, deals: [("a1", "XCOIN BingX → MEXC: перегон выручки на BingX идёт"), ("a2", "XCOIN BingX → DEX: выручка не вернулась на BingX (составлено) — ждёт кнопки «Перегнать» или «Перегнано вручную»"), ("a4", "XCOIN BingX → MEXC: выручка ждёт общего возврата группы a4 на BingX"), ("a6", "XCOIN BingX → MEXC: выручка не вернулась на BingX (составлено) — ждёт кнопки «Перегнать» или «Перегнано вручную»")], lines: [("a1", "XCOIN BingX → MEXC: перегон выручки на BingX идёт", 60), ("a2", "XCOIN BingX → DEX: выручка не вернулась на BingX (составлено) — ждёт кнопки «Перегнать» или «Перегнано вручную»", 7), ("a4", "XCOIN BingX → MEXC: выручка ждёт общего возврата группы a4 на BingX", 20), ("a6", "XCOIN BingX → MEXC: выручка не вернулась на BingX (составлено) — ждёт кнопки «Перегнать» или «Перегнано вручную»", 900)], free: None, place: None }
+остановленная покупка: без a2 980; свободно 0 — ещё 987.00 USDT в резерве возвратов USDT: сделка a1 (XCOIN BingX → MEXC: перегон выручки на BingX идёт) — 60.00 USDT; сделка a2 (XCOIN BingX → DEX: выручка не вернулась на BingX (составлено) — ждёт кнопки «Перегнать» или «Перегнано вручную») — 7.00 USDT; сделка a4 (XCOIN BingX → MEXC: выручка ждёт общего возврата группы a4 на BingX) — 20.00 USDT; сделка a6 (XCOIN BingX → MEXC: выручка не вернулась на BingX (составлено) — ждёт кнопки «Перегнать» или «Перегнано вручную») — 900.00 USDT; эти USDT ждут возврата, бот их не трогает (решение 405)
+остановленная покупка: покупка Ok((0, "USDT"))
+остановленная покупка: предел Err("на mexc свободно 0 USDT для покупки, хотели купить на 700.00 USDT; на MEXC сейчас 500.50 USDT — ещё 987.00 USDT в резерве возвратов USDT: сделка a1 (XCOIN BingX → MEXC: перегон выручки на BingX идёт) — 60.00 USDT; сделка a2 (XCOIN BingX → DEX: выручка не вернулась на BingX (составлено) — ждёт кнопки «Перегнать» или «Перегнано вручную») — 7.00 USDT; сделка a4 (XCOIN BingX → MEXC: выручка ждёт общего возврата группы a4 на BingX) — 20.00 USDT; сделка a6 (XCOIN BingX → MEXC: выручка не вернулась на BingX (составлено) — ждёт кнопки «Перегнать» или «Перегнано вручную») — 900.00 USDT; эти USDT ждут возврата, бот их не трогает (решение 405). Покупку не делаем. Что сделать: дождитесь этих возвратов или разберите «не вернулись» на экране «Ручное управление» → «Резерв USDT возвратов»")
+остановленная покупка: предпроверка Err("на mexc свободно 0 USDT для покупки; на MEXC сейчас 500.50 USDT — ещё 987.00 USDT в резерве возвратов USDT: сделка a1 (XCOIN BingX → MEXC: перегон выручки на BingX идёт) — 60.00 USDT; сделка a2 (XCOIN BingX → DEX: выручка не вернулась на BingX (составлено) — ждёт кнопки «Перегнать» или «Перегнано вручную») — 7.00 USDT; сделка a4 (XCOIN BingX → MEXC: выручка ждёт общего возврата группы a4 на BingX) — 20.00 USDT; сделка a6 (XCOIN BingX → MEXC: выручка не вернулась на BingX (составлено) — ждёт кнопки «Перегнать» или «Перегнано вручную») — 900.00 USDT; эти USDT ждут возврата, бот их не трогает (решение 405). Покупку не делаем. Что сделать: дождитесь этих возвратов или разберите «не вернулись» на экране «Ручное управление» → «Резерв USDT возвратов»")
+остановленная покупка: вывод USDT — чей a1 чужое 927
+остановленная покупка: вывод XCOIN — чей a1 чужое 0
+остановленная покупка: bsc_dex Some(DexAccountId("w")) резерв Held { amount: 50.25, deals: [("a2", "XCOIN BingX → DEX: перегон выручки на BingX ждёт повтора (составлено)")], lines: [("a2", "XCOIN BingX → DEX: перегон выручки на BingX ждёт повтора (составлено)", 50.25)], free: None, place: None }
+остановленная покупка: без a2 0; свободно 49.75 — ещё 50.25 USDT в резерве возвратов USDT: сделка a2 (XCOIN BingX → DEX: перегон выручки на BingX ждёт повтора (составлено)) — 50.25 USDT; эти USDT ждут возврата, бот их не трогает (решение 405)
+остановленная покупка: покупка Ok((249.75, "USDT"))
+остановленная покупка: предел Ok((249.75, 249.75, "USDT"))
+остановленная покупка: предпроверка Ok(Got { free: 249.75, quote: "USDT" })
+остановленная покупка: вывод USDT — чей a1 чужое 50.25
+остановленная покупка: вывод XCOIN — чей a1 чужое 0
+остановленная покупка: bsc_dex None резерв Held { amount: 61.25, deals: [("a2", "XCOIN BingX → DEX: перегон выручки на BingX ждёт повтора (составлено)"), ("a5", "XCOIN BingX → DEX: перегон выручки на BingX идёт")], lines: [("a2", "XCOIN BingX → DEX: перегон выручки на BingX ждёт повтора (составлено)", 50.25), ("a5", "XCOIN BingX → DEX: перегон выручки на BingX идёт", 11)], free: None, place: None }
+остановленная покупка: без a2 11; свободно 38.75 — ещё 61.25 USDT в резерве возвратов USDT: сделка a2 (XCOIN BingX → DEX: перегон выручки на BingX ждёт повтора (составлено)) — 50.25 USDT; сделка a5 (XCOIN BingX → DEX: перегон выручки на BingX идёт) — 11.00 USDT; эти USDT ждут возврата, бот их не трогает (решение 405)
+остановленная покупка: покупка Ok((238.75, "USDT"))
+остановленная покупка: предел Ok((238.75, 238.75, "USDT"))
+остановленная покупка: предпроверка Ok(Got { free: 238.75, quote: "USDT" })
+остановленная покупка: вывод USDT — чей a1 чужое 61.25
+остановленная покупка: вывод XCOIN — чей a1 чужое 0
+остановленная покупка: экран {"venue":"bsc_dex","wallet":"other","deal":"a5","what":"XCOIN BingX → DEX: перегон выручки на BingX идёт","amount":"11","key":null}
+остановленная покупка: экран {"venue":"bsc_dex","wallet":"w","deal":"a2","what":"XCOIN BingX → DEX: перегон выручки на BingX ждёт повтора (составлено)","amount":"50.25","key":null}
+остановленная покупка: экран {"venue":"mexc","wallet":null,"deal":"a1","what":"XCOIN BingX → MEXC: перегон выручки на BingX идёт","amount":"60","key":null}
+остановленная покупка: экран {"venue":"mexc","wallet":null,"deal":"a2","what":"XCOIN BingX → DEX: выручка не вернулась на BingX (составлено) — ждёт кнопки «Перегнать» или «Перегнано вручную»","amount":"7","key":"a2@mexc"}
+остановленная покупка: экран {"venue":"mexc","wallet":null,"deal":"a4","what":"XCOIN BingX → MEXC: выручка ждёт общего возврата группы a4 на BingX","amount":"20","key":null}
+остановленная покупка: экран {"venue":"mexc","wallet":null,"deal":"a6","what":"XCOIN BingX → MEXC: выручка не вернулась на BingX (составлено) — ждёт кнопки «Перегнать» или «Перегнано вручную»","amount":"900","key":"a6"}
+остановленная покупка: бронь bingx USDT Ok((0, 0))
+остановленная покупка: бронь mexc USDT Err("Не подтверждены владелец и верхний предел покупки a7")
+остановленная покупка: бронь mexc EUR Ok((987, 0))
+покупка без записи бюджета: bingx None резерв Held { amount: 0, deals: [], lines: [], free: None, place: None }
+покупка без записи бюджета: без a2 0; свободно 100
+покупка без записи бюджета: покупка Ok((1000, "USDT"))
+покупка без записи бюджета: предел Ok((700, 1000, "USDT"))
+покупка без записи бюджета: предпроверка Ok(Got { free: 1000, quote: "USDT" })
+покупка без записи бюджета: вывод USDT — чей a1 чужое 0
+покупка без записи бюджета: вывод XCOIN — чей a1 чужое 0
+покупка без записи бюджета: mexc None резерв Held { amount: 987, deals: [("a1", "XCOIN BingX → MEXC: перегон выручки на BingX идёт"), ("a2", "XCOIN BingX → DEX: выручка не вернулась на BingX (составлено) — ждёт кнопки «Перегнать» или «Перегнано вручную»"), ("a4", "XCOIN BingX → MEXC: выручка ждёт общего возврата группы a4 на BingX"), ("a6", "XCOIN BingX → MEXC: выручка не вернулась на BingX (составлено) — ждёт кнопки «Перегнать» или «Перегнано вручную»")], lines: [("a1", "XCOIN BingX → MEXC: перегон выручки на BingX идёт", 60), ("a2", "XCOIN BingX → DEX: выручка не вернулась на BingX (составлено) — ждёт кнопки «Перегнать» или «Перегнано вручную»", 7), ("a4", "XCOIN BingX → MEXC: выручка ждёт общего возврата группы a4 на BingX", 20), ("a6", "XCOIN BingX → MEXC: выручка не вернулась на BingX (составлено) — ждёт кнопки «Перегнать» или «Перегнано вручную»", 900)], free: None, place: None }
+покупка без записи бюджета: без a2 980; свободно 0 — ещё 987.00 USDT в резерве возвратов USDT: сделка a1 (XCOIN BingX → MEXC: перегон выручки на BingX идёт) — 60.00 USDT; сделка a2 (XCOIN BingX → DEX: выручка не вернулась на BingX (составлено) — ждёт кнопки «Перегнать» или «Перегнано вручную») — 7.00 USDT; сделка a4 (XCOIN BingX → MEXC: выручка ждёт общего возврата группы a4 на BingX) — 20.00 USDT; сделка a6 (XCOIN BingX → MEXC: выручка не вернулась на BingX (составлено) — ждёт кнопки «Перегнать» или «Перегнано вручную») — 900.00 USDT; эти USDT ждут возврата, бот их не трогает (решение 405)
+покупка без записи бюджета: покупка Ok((0, "USDT"))
+покупка без записи бюджета: предел Err("на mexc свободно 0 USDT для покупки, хотели купить на 700.00 USDT; на MEXC сейчас 500.50 USDT — ещё 987.00 USDT в резерве возвратов USDT: сделка a1 (XCOIN BingX → MEXC: перегон выручки на BingX идёт) — 60.00 USDT; сделка a2 (XCOIN BingX → DEX: выручка не вернулась на BingX (составлено) — ждёт кнопки «Перегнать» или «Перегнано вручную») — 7.00 USDT; сделка a4 (XCOIN BingX → MEXC: выручка ждёт общего возврата группы a4 на BingX) — 20.00 USDT; сделка a6 (XCOIN BingX → MEXC: выручка не вернулась на BingX (составлено) — ждёт кнопки «Перегнать» или «Перегнано вручную») — 900.00 USDT; эти USDT ждут возврата, бот их не трогает (решение 405). Покупку не делаем. Что сделать: дождитесь этих возвратов или разберите «не вернулись» на экране «Ручное управление» → «Резерв USDT возвратов»")
+покупка без записи бюджета: предпроверка Err("на mexc свободно 0 USDT для покупки; на MEXC сейчас 500.50 USDT — ещё 987.00 USDT в резерве возвратов USDT: сделка a1 (XCOIN BingX → MEXC: перегон выручки на BingX идёт) — 60.00 USDT; сделка a2 (XCOIN BingX → DEX: выручка не вернулась на BingX (составлено) — ждёт кнопки «Перегнать» или «Перегнано вручную») — 7.00 USDT; сделка a4 (XCOIN BingX → MEXC: выручка ждёт общего возврата группы a4 на BingX) — 20.00 USDT; сделка a6 (XCOIN BingX → MEXC: выручка не вернулась на BingX (составлено) — ждёт кнопки «Перегнать» или «Перегнано вручную») — 900.00 USDT; эти USDT ждут возврата, бот их не трогает (решение 405). Покупку не делаем. Что сделать: дождитесь этих возвратов или разберите «не вернулись» на экране «Ручное управление» → «Резерв USDT возвратов»")
+покупка без записи бюджета: вывод USDT — чей a1 чужое 927
+покупка без записи бюджета: вывод XCOIN — чей a1 чужое 0
+покупка без записи бюджета: bsc_dex Some(DexAccountId("w")) резерв Held { amount: 50.25, deals: [("a2", "XCOIN BingX → DEX: перегон выручки на BingX ждёт повтора (составлено)")], lines: [("a2", "XCOIN BingX → DEX: перегон выручки на BingX ждёт повтора (составлено)", 50.25)], free: None, place: None }
+покупка без записи бюджета: без a2 0; свободно 49.75 — ещё 50.25 USDT в резерве возвратов USDT: сделка a2 (XCOIN BingX → DEX: перегон выручки на BingX ждёт повтора (составлено)) — 50.25 USDT; эти USDT ждут возврата, бот их не трогает (решение 405)
+покупка без записи бюджета: покупка Ok((249.75, "USDT"))
+покупка без записи бюджета: предел Ok((249.75, 249.75, "USDT"))
+покупка без записи бюджета: предпроверка Ok(Got { free: 249.75, quote: "USDT" })
+покупка без записи бюджета: вывод USDT — чей a1 чужое 50.25
+покупка без записи бюджета: вывод XCOIN — чей a1 чужое 0
+покупка без записи бюджета: bsc_dex None резерв Held { amount: 61.25, deals: [("a2", "XCOIN BingX → DEX: перегон выручки на BingX ждёт повтора (составлено)"), ("a5", "XCOIN BingX → DEX: перегон выручки на BingX идёт")], lines: [("a2", "XCOIN BingX → DEX: перегон выручки на BingX ждёт повтора (составлено)", 50.25), ("a5", "XCOIN BingX → DEX: перегон выручки на BingX идёт", 11)], free: None, place: None }
+покупка без записи бюджета: без a2 11; свободно 38.75 — ещё 61.25 USDT в резерве возвратов USDT: сделка a2 (XCOIN BingX → DEX: перегон выручки на BingX ждёт повтора (составлено)) — 50.25 USDT; сделка a5 (XCOIN BingX → DEX: перегон выручки на BingX идёт) — 11.00 USDT; эти USDT ждут возврата, бот их не трогает (решение 405)
+покупка без записи бюджета: покупка Ok((238.75, "USDT"))
+покупка без записи бюджета: предел Ok((238.75, 238.75, "USDT"))
+покупка без записи бюджета: предпроверка Ok(Got { free: 238.75, quote: "USDT" })
+покупка без записи бюджета: вывод USDT — чей a1 чужое 61.25
+покупка без записи бюджета: вывод XCOIN — чей a1 чужое 0
+покупка без записи бюджета: экран {"venue":"bsc_dex","wallet":"other","deal":"a5","what":"XCOIN BingX → DEX: перегон выручки на BingX идёт","amount":"11","key":null}
+покупка без записи бюджета: экран {"venue":"bsc_dex","wallet":"w","deal":"a2","what":"XCOIN BingX → DEX: перегон выручки на BingX ждёт повтора (составлено)","amount":"50.25","key":null}
+покупка без записи бюджета: экран {"venue":"mexc","wallet":null,"deal":"a1","what":"XCOIN BingX → MEXC: перегон выручки на BingX идёт","amount":"60","key":null}
+покупка без записи бюджета: экран {"venue":"mexc","wallet":null,"deal":"a2","what":"XCOIN BingX → DEX: выручка не вернулась на BingX (составлено) — ждёт кнопки «Перегнать» или «Перегнано вручную»","amount":"7","key":"a2@mexc"}
+покупка без записи бюджета: экран {"venue":"mexc","wallet":null,"deal":"a4","what":"XCOIN BingX → MEXC: выручка ждёт общего возврата группы a4 на BingX","amount":"20","key":null}
+покупка без записи бюджета: экран {"venue":"mexc","wallet":null,"deal":"a6","what":"XCOIN BingX → MEXC: выручка не вернулась на BingX (составлено) — ждёт кнопки «Перегнать» или «Перегнано вручную»","amount":"900","key":"a6"}
+покупка без записи бюджета: бронь bingx USDT Ok((0, 0))
+покупка без записи бюджета: бронь mexc USDT Err("У покупки a7 неизвестна исходная валюта или принадлежность счёту")
+покупка без записи бюджета: бронь mexc EUR Err("У покупки a7 неизвестна исходная валюта или принадлежность счёту")
+запросов остатка 60
+запись: {"at":"bingx","buy":null,"dex_account":"w","direction":{"asset":{"bsc_contract":"0x00000000000000000000000000000000000077a0","ticker":"XCOIN"},"buy_on":"bingx","sell_on":"mexc"},"dust":"0","exit_misses":0,"id":"a1","invested":"0","plan":{},"plan_profit_usd":"0","proceeds":"0","provisional_usd":null,"qty":"0","relays":0,"result_usd":null,"return_usdt":false,"sells":[],"spent":"0","step":"Closed","transfers":[],"unsent_here":false,"unsent_retries":0,"usdt_accepted":[{"from":"mexc","part":"100","qty":"40","relay":"a1u"}],"usdt_return":{"amount":"100","from":"mexc","state":"pending","to":"bingx"},"usdt_return_skip":null}
+запись: {"at":"bingx","buy":null,"dex_account":"w","direction":{"asset":{"bsc_contract":"0x00000000000000000000000000000000000077a0","ticker":"XCOIN"},"buy_on":"bingx","sell_on":"bsc_dex"},"dust":"0","exit_misses":0,"id":"a2","invested":"0","plan":{},"plan_profit_usd":"0","proceeds":"0","provisional_usd":null,"qty":"0","relays":0,"result_usd":null,"return_usdt":false,"sells":[],"spent":"0","step":"Closed","transfers":[],"unsent_here":false,"unsent_retries":0,"usdt_return":{"amount":"50.25","from":"bsc_dex","state":"retrying","to":"bingx","tries":1,"why":"составлено"},"usdt_return_parts":[{"amount":"7","at":"mexc","state":"not_returned","why":"составлено"}],"usdt_return_skip":null}
+запись: {"at":"mexc","buy":null,"dex_account":"w","direction":{"asset":{"bsc_contract":"0x00000000000000000000000000000000000077a0","ticker":"XCOIN"},"buy_on":"mexc","sell_on":"bingx"},"dust":"0","exit_misses":0,"id":"a3","invested":"0","plan":{},"plan_profit_usd":"0","proceeds":"0","provisional_usd":null,"qty":"0","relays":0,"result_usd":null,"return_usdt":false,"sells":[],"spent":"0","step":"Closed","transfers":[],"unsent_here":false,"unsent_retries":0,"usdt_return":{"amount":"33","credited":"33","from":"bingx","state":"done","to":"mexc"},"usdt_return_skip":null}
+запись: {"at":"bingx","buy":null,"dex_account":"w","direction":{"asset":{"bsc_contract":"0x00000000000000000000000000000000000077a0","ticker":"XCOIN"},"buy_on":"bingx","sell_on":"mexc"},"dust":"0","exit_misses":0,"group":{"id":"a4","wait":["mexc","20"]},"id":"a4","invested":"0","plan":{},"plan_profit_usd":"0","proceeds":"0","provisional_usd":null,"qty":"0","relays":0,"result_usd":null,"return_usdt":false,"sells":[],"spent":"0","step":"Closed","transfers":[],"unsent_here":false,"unsent_retries":0,"usdt_return":null,"usdt_return_skip":null}
+запись: {"at":"bingx","buy":null,"dex_account":"other","direction":{"asset":{"bsc_contract":"0x00000000000000000000000000000000000077a0","ticker":"XCOIN"},"buy_on":"bingx","sell_on":"bsc_dex"},"dust":"0","exit_misses":0,"id":"a5","invested":"0","plan":{},"plan_profit_usd":"0","proceeds":"0","provisional_usd":null,"qty":"0","relays":0,"result_usd":null,"return_usdt":false,"sells":[],"spent":"0","step":"Closed","transfers":[],"unsent_here":false,"unsent_retries":0,"usdt_return":{"amount":"11","from":"bsc_dex","state":"pending","to":"bingx"},"usdt_return_skip":null}
+запись: {"at":"bingx","buy":null,"dex_account":"w","direction":{"asset":{"bsc_contract":"0x00000000000000000000000000000000000077a0","ticker":"XCOIN"},"buy_on":"bingx","sell_on":"mexc"},"dust":"0","exit_misses":0,"id":"a6","invested":"0","plan":{},"plan_profit_usd":"0","proceeds":"0","provisional_usd":null,"qty":"0","relays":0,"result_usd":null,"return_usdt":false,"sells":[],"spent":"0","step":"Halted","transfers":[],"unsent_here":false,"unsent_retries":0,"usdt_return":{"amount":"900","at":"mexc","state":"not_returned","why":"составлено"},"usdt_return_skip":null}
+запись: {"at":"mexc","buy":null,"dex_account":null,"direction":{"asset":{"bsc_contract":"0x00000000000000000000000000000000000077a0","ticker":"XCOIN"},"buy_on":"mexc","sell_on":"bingx"},"dust":"0","exit_misses":0,"id":"a7","invested":"0","plan":{"size":{"budget":"60"}},"plan_profit_usd":"0","proceeds":"0","provisional_usd":null,"qty":"0","relays":0,"result_usd":null,"return_usdt":false,"sells":[],"spent":"0","step":"Halted","transfers":[],"unsent_here":false,"unsent_retries":0,"usdt_return":null,"usdt_return_skip":null}

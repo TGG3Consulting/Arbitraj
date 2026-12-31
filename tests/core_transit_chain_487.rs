@@ -87,6 +87,8 @@ fn dir(a: Asset) -> Direction {
         asset: a,
         buy_on: VenueId("gate".into()),
         sell_on: VenueId("bsc_dex".into()),
+        buy_cash: arb::core::types::Cash::Base,
+        sell_cash: arb::core::types::Cash::Base,
     }
 }
 

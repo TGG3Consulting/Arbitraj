@@ -35,11 +35,13 @@ fn sell(q: &str) -> TradeRequest {
         asset: shopinx(),
         side: Side::Sell,
         qty: d(q),
-        worst_price: bid("SHOPINX-USDT"),
+        worst_price: arb::core::types::OwnPx::for_test(bid("SHOPINX-USDT")),
         deal_id: "t293".into(),
         route: None,
         exit_position: true,
         remeasure: None,
+        cash: arb::core::types::Cash::Base,
+        client_id: None,
     }
 }
 
@@ -48,22 +50,22 @@ async fn symbols_without_and_with_setting() {
     let c = ctx("sym").await;
     let a = shopinx();
     // Не задана — как раньше.
-    let r = load(&c).get_for(&c, &a).unwrap();
+    let r = load(&c).get_for(&c, &a, &arb::core::types::Cash::Base).unwrap();
     assert_eq!(r.min_qty, Some(d("57505")));
     assert_eq!(r.max_qty, Some(d("575043128.24")));
     // «Нет» — тоже как раньше.
     set(&c.settings, symbols_qty::SETTING, Some(json!(false))).await;
-    assert_eq!(load(&c).get_for(&c, &a).unwrap().min_qty, Some(d("57505")));
+    assert_eq!(load(&c).get_for(&c, &a, &arb::core::types::Cash::Base).unwrap().min_qty, Some(d("57505")));
     // «Да» у площадки — у пары пределов количества нет, сумма и шаги на месте; ядро видит то же.
     set(&c.settings, symbols_qty::SETTING, Some(json!(true))).await;
     let s = load(&c);
-    let r = s.get_for(&c, &a).unwrap();
+    let r = s.get_for(&c, &a, &arb::core::types::Cash::Base).unwrap();
     assert_eq!((r.min_qty, r.max_qty), (None, None));
     assert_eq!(r.min_notional, Some(d("1")));
     assert_eq!(r.max_notional, Some(d("1029")));
     assert_eq!(r.step_size, d("0.000001"));
     assert!(r.tradable(false) && r.tradable(true));
-    let p = s.state_for(&a).unwrap();
+    let p = s.state_for(&arb::core::types::Pair::for_test(&a, arb::core::types::Cash::Base)).unwrap();
     assert_eq!((p.min_qty, p.max_qty), (None, None));
     assert_eq!(p.min_notional, Some(d("1")));
     // Справочник хранится как ответил BingX: пределы снимаются только при чтении по монете.
@@ -82,7 +84,7 @@ async fn order_rules_sell_11000_shopinx() {
     let e = order_rules::ready(&c, &s, &req).unwrap_err();
     assert!(e.message.contains("minQty 57505"), "{}", e.message);
     let local =
-        |qty| order_rules::local_sell(&c, &s, &req.asset, qty, req.worst_price, req.worst_price);
+        |qty| order_rules::local_sell(&c, &s, &arb::core::types::Pair::for_test(&req.asset, arb::core::types::Cash::Base), qty, req.worst_price.get(), req.worst_price.get());
     assert_eq!(local(req.qty), LocalSellRules::Rejected(e.message.clone()));
     let e = market_sell::ready(&c, &s, &req, Default::default()).unwrap_err();
     assert!(e.message.contains("minQty"), "{}", e.message);
@@ -114,12 +116,12 @@ async fn signal_probe_volume_shopinx() {
     let (probe, cap) = (d("10"), d("1029"));
     // DEX → BingX: пара есть только у стороны B (BingX); минимумы вывода / депозита не записаны — None.
     let s = load(&c);
-    let before = s.state_for(&a).unwrap();
+    let before = s.state_for(&arb::core::types::Pair::for_test(&a, arb::core::types::Cash::Base)).unwrap();
     let f = floor_qty([None, Some(&before)], None, None, price);
     assert_eq!(f, d("57505"));
     assert_eq!(qty(cap, Some(probe), price, f), d("57505"));
     set(&c.settings, symbols_qty::SETTING, Some(json!(true))).await;
-    let after = s.state_for(&a).unwrap();
+    let after = s.state_for(&arb::core::types::Pair::for_test(&a, arb::core::types::Cash::Base)).unwrap();
     let f = floor_qty([None, Some(&after)], None, None, price);
     assert_eq!(f, d("1") / price);
     assert_eq!(qty(cap, Some(probe), price, f), probe / price);

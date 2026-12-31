@@ -19,7 +19,7 @@ use std::time::Duration;
 
 use tokio::sync::mpsc;
 
-use crate::core::types::Asset;
+use crate::core::types::Pair;
 use crate::gateway::events::MarketEvent;
 use crate::storage::journal::Level;
 
@@ -58,18 +58,18 @@ pub struct Cfg {
 }
 
 /// Работает, пока жив канал out: подключается заново после каждого обрыва.
-/// Принимает: окружение, имя соединения, монеты (монета, символ Binance), стаканы, канал ядра.
+/// Принимает: окружение, имя соединения, пары (пара, символ Binance), стаканы, канал ядра.
 pub async fn run(
     ctx: Ctx,
     name: String,
-    assets: Vec<(Asset, String)>,
+    assets: Vec<(Pair, String)>,
     books: Books,
     out: mpsc::Sender<MarketEvent>,
     fast: super::fast::Fast,
 ) {
     // Решение 202: свежесть пар соединения и команды сторожа ядра (переподписать пару, переподключить соединение).
-    let tickers: Vec<String> = assets.iter().map(|(a, _)| a.ticker.clone()).collect();
-    let (feed, mut cmd) = books.feed.register(&name, &tickers);
+    let pairs: Vec<Pair> = assets.iter().map(|(p, _)| p.clone()).collect();
+    let (feed, mut cmd) = books.feed.register(&name, &pairs);
     while !out.is_closed() {
         let end = match config(&ctx) {
             Ok(cfg) => {
@@ -90,7 +90,7 @@ pub async fn run(
         for (a, _) in &assets {
             // Решение 425: пара на быстром стакане SBE — её стакан не снимается (страховка пропала, быстрый жив);
             // снятие — под замком пары арбитра (ревью 425: не снять быстрый, отданный в этот момент).
-            fast.json_down(&a.ticker, || invalidate(&ctx, &books, &out, &a.ticker));
+            fast.json_down(a, || invalidate(&ctx, &books, &out, a));
         }
         let (level, text, pause) = match (end, ctx.int("venue.ws_reconnect_pause_ms")) {
             (End::Done, _) => return,
@@ -118,11 +118,11 @@ pub async fn run(
     }
 }
 
-/// Объявляет стакан монеты недостоверным: убирает из памяти и сообщает ядру (без ожидания). Ошибок нет.
-pub fn invalidate(ctx: &Ctx, books: &Books, out: &mpsc::Sender<MarketEvent>, ticker: &str) {
-    books.drop_ticker(ticker);
+/// Объявляет стакан пары недостоверным: убирает из памяти и сообщает ядру (без ожидания). Ошибок нет.
+pub fn invalidate(ctx: &Ctx, books: &Books, out: &mpsc::Sender<MarketEvent>, on: &Pair) {
+    books.drop_pair(on);
     // Решение 324: не теряется при полном канале ядра (в общий набор срочным, старый кадр пары снимается).
-    crate::gateway::core_out_book::invalidated(out, ctx.venue(), ticker);
+    crate::gateway::core_out_book::invalidated(out, ctx.venue(), &on.ticker, on.cash());
 }
 
 /// Читает настройки соединения (и соединений окна, feed.rs). Ошибка — текст причины.

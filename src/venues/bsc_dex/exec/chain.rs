@@ -15,7 +15,7 @@
 use alloy_primitives::{Address, Bytes};
 use rust_decimal::Decimal;
 
-use crate::core::types::{PoolKind, TradeRequest};
+use crate::core::types::{PoolKind, Side, TradeRequest};
 use crate::gateway::errors::{ErrorCode, GatewayResult};
 
 use super::super::ctx::Ctx;
@@ -56,9 +56,14 @@ pub fn steps(
         return Err(ctx.err(ErrorCode::NoRoute, "путь без пулов"));
     };
     if n == 1 {
+        let mut only = fin(&first_hop.entry)?;
+        // Решение 770: продажа за R по пулу, записанному стороной R, — токены шага, а не записи. За расчётную монету запись всегда «монета — она».
+        if req.side == Side::Sell && first_hop.token_in == first_hop.entry.usdt {
+            (only.token_in, only.token_out) = (first_hop.token_in, first_hop.token_out);
+        }
         return Ok(vec![Step {
             entry: first_hop.entry.clone(),
-            order: fin(&first_hop.entry)?,
+            order: only,
             from_wallet: true,
             to_wallet: true,
         }]);

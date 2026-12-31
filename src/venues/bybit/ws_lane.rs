@@ -17,7 +17,7 @@
 
 use serde_json::json;
 
-use crate::core::types::{Asset, OrderBook};
+use crate::core::types::{OrderBook, Pair};
 use crate::gateway::core_out_book::Fed;
 use crate::gateway::feed_health::Cmd;
 use crate::storage::journal::Level;
@@ -57,8 +57,8 @@ fn fed_step(st: &mut St<'_>, fed: Option<Fed>) -> Step {
     }
 }
 
-/// Кадр стакана пары. Принимает: состояние сессии, монету, кадр. Возвращает: Step. Ошибок нет.
-pub async fn on_book(st: &mut St<'_>, asset: &Asset, f: Frame<'_>) -> Step {
+/// Кадр стакана пары. Принимает: состояние сессии, пару, кадр. Возвращает: Step. Ошибок нет.
+pub async fn on_book(st: &mut St<'_>, on: &Pair, f: Frame<'_>) -> Step {
     // Без новой строки ключа на каждый кадр (урок 13): вставка — только у первого кадра пары.
     if !st.local.contains_key(f.symbol) {
         st.local.insert(f.symbol.to_string(), LocalBook::default());
@@ -69,7 +69,7 @@ pub async fn on_book(st: &mut St<'_>, asset: &Asset, f: Frame<'_>) -> Step {
     };
     let applied = lb.apply(f.snapshot, f.u, strict, f.bids, f.asks);
     let ins = st.ins;
-    let (hub, ticker) = (&ins.hub, asset.ticker.as_str());
+    let hub = &ins.hub;
     let top = matches!(applied, Applied::Changed).then(|| lb.top(st.cfg.depth));
     let u_ok = st.cfg.levels == U_LEVELS;
     match (applied, top) {
@@ -81,11 +81,12 @@ pub async fn on_book(st: &mut St<'_>, asset: &Asset, f: Frame<'_>) -> Step {
             };
             let book = OrderBook {
                 venue: st.venue.clone(),
-                asset: asset.clone(),
+                asset: on.asset().clone(),
                 bids,
                 asks,
                 exchange_time: f.ts.and_then(chrono::DateTime::from_timestamp_millis),
                 received_at: chrono::Utc::now(),
+                cash: on.cash().clone(),
             };
             let mut fed = None;
             let (books, kept, out, alive) = (st.books, &st.kept, st.out, st.alive.clone());
@@ -99,40 +100,40 @@ pub async fn on_book(st: &mut St<'_>, asset: &Asset, f: Frame<'_>) -> Step {
                     seq,
                     at: std::time::Instant::now(),
                 };
-                let act = hub.backup_frame(ticker, held, p, |h| {
+                let act = hub.backup_frame(on, held, p, |h| {
                     fed = Some(give(books, kept, out, h.book.clone(), h.alive.clone()))
                 });
                 if let BackupAct::Mismatch(conn) = act {
-                    mismatched(st, ticker, conn);
+                    mismatched(st, on, conn);
                 }
                 return fed_step(st, fed);
             }
-            let act = hub.main_frame(ticker, f.snapshot, f.seq, p, || {
+            let act = hub.main_frame(on, f.snapshot, f.seq, p, || {
                 fed = Some(give(books, kept, out, book, alive))
             });
             let from_main = matches!(act, MainAct::Give | MainAct::Back);
             if let Some(feed) = st.feed {
-                feed.frame_ver(ticker, (u_ok && from_main).then_some(f.u), None);
+                feed.frame_ver(&on.ticker, on.cash(), (u_ok && from_main).then_some(f.u), None);
             }
             match act {
                 MainAct::Back => {
                     let why = "основной синхронизирован (снимок)";
                     st.ins
                         .stats
-                        .hit(st.ctx, Ev::ToMain, ticker, why, hub.compares());
+                        .hit(st.ctx, Ev::ToMain, on, why, hub.compares());
                 }
                 MainAct::Mismatch => {
                     st.ins.stats.hit(
                         st.ctx,
                         Ev::Mismatch,
-                        ticker,
+                        on,
                         "первые уровни при равном seq",
                         hub.compares(),
                     );
                     return resync(
                         st,
                         f.symbol,
-                        ticker,
+                        on,
                         "расхождение со страховкой при равном seq",
                         false,
                     )
@@ -144,16 +145,16 @@ pub async fn on_book(st: &mut St<'_>, asset: &Asset, f: Frame<'_>) -> Step {
         }
         (Applied::Repeat, _) => {
             if st.backup {
-                if hub.backup_touch(ticker) {
-                    st.books.touch(ticker);
+                if hub.backup_touch(on) {
+                    st.books.touch(on);
                 }
             } else {
-                let src = hub.main_is_source(ticker);
+                let src = hub.main_is_source(on);
                 if let Some(feed) = st.feed {
-                    feed.frame_ver(ticker, (u_ok && src).then_some(f.u), None);
+                    feed.frame_ver(&on.ticker, on.cash(), (u_ok && src).then_some(f.u), None);
                 }
                 if src {
-                    st.books.touch(ticker);
+                    st.books.touch(on);
                 }
             }
             Step::default()
@@ -161,9 +162,9 @@ pub async fn on_book(st: &mut St<'_>, asset: &Asset, f: Frame<'_>) -> Step {
         (Applied::Gap(why), _) => {
             // Без страховки — как раньше (u кадра); со страховкой стакан ядра уже не из этого кадра.
             if let Some(feed) = st.feed {
-                feed.frame_ver(ticker, (u_ok && !hub.on()).then_some(f.u), None);
+                feed.frame_ver(&on.ticker, on.cash(), (u_ok && !hub.on()).then_some(f.u), None);
             }
-            resync(st, f.symbol, ticker, &why, true).await
+            resync(st, f.symbol, on, &why, true).await
         }
         (Applied::Changed, None) => Step::default(),
     }
@@ -171,36 +172,36 @@ pub async fn on_book(st: &mut St<'_>, asset: &Asset, f: Frame<'_>) -> Step {
 
 /// Сверка у страховки показала расхождение: счётчики и команда основному соединению «переподписать пару» (новый
 /// снимок; стакан ядра уже из страховки). Ошибок нет: соединения нет — запись журнала.
-fn mismatched(st: &St<'_>, ticker: &str, conn: Option<String>) {
+fn mismatched(st: &St<'_>, on: &Pair, conn: Option<String>) {
     let (c, why) = (
         st.ins.hub.compares(),
         "расхождение с основным при равном seq",
     );
-    st.ins.stats.hit(st.ctx, Ev::Mismatch, ticker, why, c);
-    st.ins.stats.hit(st.ctx, Ev::ToBackup, ticker, why, c);
-    st.ins.stats.hit(st.ctx, Ev::Resync, ticker, why, c);
-    match conn.map(|n| st.books.feed.send(&n, Cmd::Resub(ticker.to_string()))) {
+    st.ins.stats.hit(st.ctx, Ev::Mismatch, on, why, c);
+    st.ins.stats.hit(st.ctx, Ev::ToBackup, on, why, c);
+    st.ins.stats.hit(st.ctx, Ev::Resync, on, why, c);
+    match conn.map(|n| st.books.feed.send(&n, Cmd::Resub(on.clone()))) {
         Some(Ok(())) => {}
         Some(Err(e)) => tracing::warn!(
-            ticker,
+            pair = %on,
             "страховка Bybit: переподписка основного не отправлена: {e}"
         ),
         None => tracing::warn!(
-            ticker,
+            pair = %on,
             "страховка Bybit: соединение основного потока пары неизвестно"
         ),
     }
 }
 
-/// Пересподписка пары за новым снимком. Принимает: состояние, символ, тикер, причину, разрыв ли номера (да — второй
+/// Пересподписка пары за новым снимком. Принимает: состояние, символ, пару, причину, разрыв ли номера (да — второй
 /// разрыв раньше venue.ws_reconnect_pause_ms — переподключение; нет — расхождение: локальный стакан не сбрасывается,
 /// изменения до снимка ядру не идут). Возвращает: Step с unsubscribe + subscribe или концом сессии. Ошибок нет.
-async fn resync(st: &mut St<'_>, symbol: &str, ticker: &str, why: &str, gap: bool) -> Step {
+async fn resync(st: &mut St<'_>, symbol: &str, on: &Pair, why: &str, gap: bool) -> Step {
     let topic = channel(st.cfg.levels, symbol);
     if st.backup {
-        ws_give::backup_lost(st.ctx, st.books, st.out, st.ins, ticker, why);
+        ws_give::backup_lost(st.ctx, st.books, st.out, st.ins, on, why);
     } else {
-        ws_give::main_lost(st.ctx, st.books, st.out, st.ins, ticker, Main::Resync, why);
+        ws_give::main_lost(st.ctx, st.books, st.out, st.ins, on, Main::Resync, why);
     }
     if gap {
         if st

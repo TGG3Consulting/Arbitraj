@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use chrono::Utc;
 use tokio::sync::mpsc;
 
-use crate::core::types::OrderBook;
+use crate::core::types::{OrderBook, Pair};
 use crate::gateway::core_out_book::BookOut;
 use crate::gateway::errors::ErrorCode;
 use crate::gateway::events::MarketEvent;
@@ -94,27 +94,27 @@ fn kind(e: Event) -> (usize, Level, &'static str) {
 const SNAP_DIFF: usize = 8;
 
 /// Счёт и, на 1-м, 2-м, 4-м… событии вида, запись журнала. Принимает: окружение, стаканы (счёт), номер и уровень
-/// вида, текст, тикер, причину. Ошибок нет.
-async fn hit(ctx: &Ctx, books: &Books, k: (usize, Level, &str), ticker: &str, why: &str) {
+/// вида, текст, пару, причину. Ошибок нет.
+async fn hit(ctx: &Ctx, books: &Books, k: (usize, Level, &str), on: &Pair, why: &str) {
     let (i, level, text) = k;
     let total = books.lane_stats.n[i].fetch_add(1, Ordering::Relaxed) + 1;
     if total.is_power_of_two() {
         let m = format!(
-            "Phemex {ticker}: {text}; {why}. Всего с запуска {total} (запись на 1-й, 2-й, 4-й… раз)"
+            "Phemex {on}: {text}; {why}. Всего с запуска {total} (запись на 1-й, 2-й, 4-й… раз)"
         );
         ctx.log(level, CODE, m).await;
     }
 }
 
 /// События выбора — в счёт и журнал. Ошибок нет.
-async fn note(ctx: &Ctx, books: &Books, ev: &[Event], ticker: &str, why: &str) {
+async fn note(ctx: &Ctx, books: &Books, ev: &[Event], on: &Pair, why: &str) {
     for e in ev {
-        hit(ctx, books, kind(*e), ticker, why).await;
+        hit(ctx, books, kind(*e), on, why).await;
     }
 }
 
 /// Контрольный снимок разошёлся со стаканом в памяти (стакан уже заменён снимком). Ошибок нет.
-pub async fn snap_differs(ctx: &Ctx, books: &Books, ticker: &str, conn: &str) {
+pub async fn snap_differs(ctx: &Ctx, books: &Books, on: &Pair, conn: &str) {
     let k = (
         SNAP_DIFF,
         Level::Warn,
@@ -124,19 +124,19 @@ pub async fn snap_differs(ctx: &Ctx, books: &Books, ticker: &str, conn: &str) {
         ctx,
         books,
         k,
-        ticker,
+        on,
         &format!("соединение {conn}, стакан заменён снимком"),
     )
     .await;
 }
 
 impl Lane {
-    /// Кадр изменил синхронизированный стакан потока. Принимает: тикер, стакан, timestamp кадра (нс), живость
+    /// Кадр изменил синхронизированный стакан потока. Принимает: пару, стакан, timestamp кадра (нс), живость
     /// соединения, deliver — запись в память и отдача ядру (вызывается под замком пары, только если стакан отдаётся).
     /// Возвращает: итог deliver (None — не отдан) и события для events. Ошибок нет.
     pub fn take<R>(
         &self,
-        ticker: &str,
+        on: &Pair,
         book: OrderBook,
         ns: Option<i64>,
         alive: &Alive,
@@ -144,38 +144,38 @@ impl Lane {
     ) -> (Option<R>, Vec<Event>) {
         let now = Utc::now().timestamp_millis();
         self.pick
-            .frame_with(self.role, ticker, book, ns, alive, now, deliver)
+            .frame_with(self.role, on, book, ns, alive, now, deliver)
     }
 
-    /// События выбора — в счёт и журнал (только при запасном потоке). Принимает: окружение, стаканы, события, тикер,
+    /// События выбора — в счёт и журнал (только при запасном потоке). Принимает: окружение, стаканы, события, пару,
     /// причину. Ошибок нет.
-    pub async fn events(&self, ctx: &Ctx, books: &Books, ev: &[Event], ticker: &str, why: &str) {
+    pub async fn events(&self, ctx: &Ctx, books: &Books, ev: &[Event], on: &Pair, why: &str) {
         if self.pick.reserve() && !ev.is_empty() {
-            note(ctx, books, ev, ticker, why).await;
+            note(ctx, books, ev, on, why).await;
         }
     }
 
     /// Поток пары потерян: стакан другого потока ядру, стакан в памяти остаётся или «недостоверно» (book_pick.rs).
-    /// Принимает: окружение, стаканы, канал ядра, тикер, причину. Ошибок нет.
+    /// Принимает: окружение, стаканы, канал ядра, пару, причину. Ошибок нет.
     pub async fn lose(
         &self,
         ctx: &Ctx,
         books: &Books,
         out: &mpsc::Sender<MarketEvent>,
-        ticker: &str,
+        on: &Pair,
         why: &str,
     ) {
-        let ((), ev) = self.pick.lost_with(self.role, ticker, |act| match act {
+        let ((), ev) = self.pick.lost_with(self.role, on, |act| match act {
             Out::Give(t) => {
                 books.put_at(t.book.clone(), t.alive, t.seen_ms);
                 // Решение 324: стакан ядру тем же путём, что кадр соединения.
                 let kept = BookOut::new(out, ctx.venue(), &ctx.settings, &ctx.journal);
                 let _ = kept.book(out, t.book);
             }
-            Out::Keep(alive) => books.rebind(ticker, alive),
-            Out::Invalidate => invalidate(ctx, books, out, ticker),
+            Out::Keep(alive) => books.rebind(on, alive),
+            Out::Invalidate => invalidate(ctx, books, out, on),
             Out::Nothing => {}
         });
-        self.events(ctx, books, &ev, ticker, why).await;
+        self.events(ctx, books, &ev, on, why).await;
     }
 }

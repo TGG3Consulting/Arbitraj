@@ -15,7 +15,8 @@ use serde_json::Value;
 
 use arb::core::rebuild::retry_on;
 use arb::core::sub_state::{Note, SubState};
-use arb::core::types::{Asset, VenueId};
+use arb::core::types::{Asset, Cash, Pair, VenueId};
+use arb::gateway::contract::VenueKind;
 
 /// Монеты подписки DEX из живой записи (тикер и адрес в BSC) плюс USDT.
 fn assets() -> Vec<Asset> {
@@ -42,16 +43,16 @@ fn assets() -> Vec<Asset> {
 #[test]
 fn failed_subscription_is_logged_once_and_retried_on_any_setting() {
     let dex = VenueId("bsc_dex".into());
-    let want = assets();
+    let want: Vec<Pair> = assets().iter().map(|a| Pair::for_test(a, Cash::Base)).collect();
     let why = "Не задана настройка bsc.node_http_rps — задайте её в интерфейсе".to_string();
     let mut s = SubState::default();
     // Пустой список до первой подписки — подписываться не на что.
-    assert!(!s.begin(&dex, &[]));
+    assert!(!s.begin(&dex, VenueKind::Dex, &[], &[]));
     // 215 пересборок подряд с той же причиной — одна запись.
     let mut warns = 0;
     for _ in 0..215 {
-        assert!(s.begin(&dex, &want), "после сбоя — повтор по толчку");
-        if let Note::Failed(_) = s.done(&dex, want.clone(), Err(why.clone())) {
+        assert!(s.begin(&dex, VenueKind::Dex, &want, &[]), "после сбоя — повтор по толчку");
+        if let Note::Failed(_) = s.done(&dex, (want.clone(), vec![]), Err(why.clone())) {
             warns += 1;
         }
     }
@@ -71,21 +72,21 @@ fn failed_subscription_is_logged_once_and_retried_on_any_setting() {
         assert!(retry_on(name, false), "{name}");
     }
     // Подписка пошла (долго, поиск пулов) — пересборки в это время вторую не запускают.
-    assert!(s.begin(&dex, &want));
-    assert!(!s.begin(&dex, &want));
+    assert!(s.begin(&dex, VenueKind::Dex, &want, &[]));
+    assert!(!s.begin(&dex, VenueKind::Dex, &want, &[]));
     assert_eq!(
-        s.done(&dex, want.clone(), Ok(())),
+        s.done(&dex, (want.clone(), vec![]), Ok(())),
         Note::Subscribed(want.len())
     );
     assert!(!s.any_failed());
     // Тот же список — без новой подписки; другой — новая.
-    assert!(!s.begin(&dex, &want));
-    assert!(s.begin(&dex, &want[..2]));
+    assert!(!s.begin(&dex, VenueKind::Dex, &want, &[]));
+    assert!(s.begin(&dex, VenueKind::Dex, &want[..2], &[]));
     // Новая причина сбоя — новая запись.
     assert!(matches!(
         s.done(
             &dex,
-            want[..2].to_vec(),
+            (want[..2].to_vec(), vec![]),
             Err("узел BSC (HTTP): нет связи".into())
         ),
         Note::Failed(_)

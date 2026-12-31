@@ -95,7 +95,18 @@ pub fn check_rules(
 /// Принимает: окружение, справочник пар (свежесть — у вызывающего), запрос. Возвращает: Prepared.
 /// Ошибки: OrderRejected (правила, предел цены покупки), PriceOutOfRange (предел цены продажи), NotConfigured (настройки), BadResponse (пары нет), связь.
 pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayResult<Prepared> {
-    let rules = symbols.get(ctx, &req.asset.ticker)?;
+    // Решение 770: ордер со своим ID от ядра уже прошёл предел цены в prepare — до записи ID; второй запрос между записью и отправкой не нужен.
+    checked(ctx, symbols, req, !crate::venues::own_id::fixed(req)).await
+}
+
+/// То же до записи ID ордера обмена: предел цены проверяется всегда — и у повтора с прежним ID. Принимает и возвращает: как ready. Ошибки: те же.
+pub async fn prepare(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayResult<Prepared> {
+    checked(ctx, symbols, req, true).await
+}
+
+/// Тело ready и prepare; `limit` — спрашивать ли предел цены (если он включён настройкой). Ошибки: как у ready.
+async fn checked(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest, limit: bool) -> GatewayResult<Prepared> {
+    let rules = symbols.rules(ctx, &req.asset.ticker, &req.cash)?;
     let tif = ctx.text("venue.order_time_in_force")?;
     if !TIF_OK.contains(&tif.as_str()) {
         return Err(ctx.tag(GatewayError::not_set(
@@ -105,14 +116,14 @@ pub async fn ready(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayR
         )));
     }
     let (qty, price) =
-        check_rules(&rules, req.side, req.qty, req.worst_price).map_err(|m| reject(ctx, m))?;
+        check_rules(&rules, req.side, req.qty, req.worst_price.get()).map_err(|m| reject(ctx, m))?;
     order_state::times(ctx)?;
     super::fills::limit(ctx)?;
     let buy = req.side == Side::Buy;
-    if ctx.flag("venue.price_limit_check").unwrap_or(false) {
+    if limit && ctx.flag("venue.price_limit_check").unwrap_or(false) {
         price_limit(ctx, &rules.symbol, buy, price).await?;
     }
-    let link_id = link_id(buy, &req.deal_id);
+    let link_id = crate::venues::own_id::of(req, || link_id(buy, &req.deal_id));
     let body = json!({
         "category": "spot",
         "symbol": rules.symbol,

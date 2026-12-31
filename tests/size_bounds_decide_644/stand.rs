@@ -52,7 +52,7 @@ impl Venue for Tape {
     fn for_account(&self, _: &DexAccountId) -> GatewayResult<Arc<dyn Venue>> {
         Ok(Arc::new(self.clone()))
     }
-    async fn quote(&self, _: &Asset, side: Side, qty: Decimal) -> GatewayResult<Quote> {
+    async fn quote(&self, _: &arb::core::types::Pair, side: Side, qty: Decimal) -> GatewayResult<Quote> {
         self.asked.fetch_add(1, Ordering::Relaxed);
         if self.kind == VenueKind::Cex {
             return Ok(frozen(&self.rec, side).price(qty));
@@ -74,9 +74,11 @@ impl Venue for Tape {
             signal_route: None,
             pick: None,
             at: Utc::now(),
+            cash: arb::core::types::Cash::Base,
+            raw: None,
         })
     }
-    async fn quote_snapshot(&self, _: &Asset, side: Side) -> GatewayResult<QuoteSnapshot> {
+    async fn quote_snapshot(&self, _: &arb::core::types::Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
         match self.kind {
             VenueKind::Cex => Ok(Arc::new(frozen(&self.rec, side))),
             VenueKind::Dex => unused(),
@@ -102,7 +104,8 @@ impl Venue for Tape {
     }
     async fn subscribe_market(
         &self,
-        _: Vec<Asset>,
+        _: Vec<arb::core::types::Pair>,
+        _loaded: Vec<String>,
         _: mpsc::Sender<MarketEvent>,
     ) -> GatewayResult<()> {
         unused()

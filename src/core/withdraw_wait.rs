@@ -56,8 +56,11 @@ pub async fn before(
     };
     let s = &core.inner.deps.settings;
     // t89: котируемая монета площадки (выручка USDT) — в строках её тикер, у монеты сделки — прежние строки.
-    let quote = s.text("venue.quote_asset", at).ok();
-    let what = (quote.as_deref() == Some(asset.ticker.as_str())).then_some(asset.ticker.as_str());
+    let quote = crate::settings::venue_quotes::base(s, at).ok();
+    // Решение 770: у биржи со списком — любая её валюта.
+    let money = quote.as_deref() == Some(asset.ticker.as_str())
+        || super::free_cash::listed(core, from) && super::quotes::is_money(core, from, &asset.ticker);
+    let what = money.then_some(asset.ticker.as_str());
     let delay = s.integer("venue.withdraw_min_delay_ms", at).ok();
     let paused = pause(core, deal, (from, gw), asset, what, delay).await;
     let Ok(ms) = s.integer("venue.withdraw_ready_wait_ms", at) else {

@@ -3,8 +3,8 @@
 //! (MarketEvent::Invalidated) ядру через общий набор канала ядра (gateway/core_out.rs). Запросы и подписки к биржам не
 //! меняются — только то, как уже собранный адаптером стакан отдаётся ядру.
 //! - Стакан: без ожидания (как try_send). Канал полон: venue.book_events_keep не «да» (не задана) — как раньше, кадр
-//!   потерян (Fed::Lost — адаптер считает свой прежний dropped); «да» — кадр не теряется: по ключу (площадка, тикер)
-//!   в наборе ждёт ПОСЛЕДНИЙ кадр (стакан ядру — полный, адаптер сам собирает его из снимка и изменений: последний
+//!   потерян (Fed::Lost — адаптер считает свой прежний dropped); «да» — кадр не теряется: по ключу (площадка, тикер,
+//!   валюта пары — решение 770) в наборе ждёт ПОСЛЕДНИЙ кадр (стакан ядру — полный, адаптер сам собирает его из снимка и изменений: последний
 //!   заменяет прежние) и уходит ядру, как только в канале появится место (общая очередь с пулами DEX). Время получения
 //!   кадра (received_at) не подменяется — правила свежести ядра сами отбросят устаревшее. Ключ этой пары уже ждёт (в
 //!   том числе «недостоверно») — кадр сливается с ждущим при любой настройке (иначе ядро получило бы кадры не по порядку).
@@ -29,7 +29,7 @@ use std::sync::atomic::Ordering;
 
 use tokio::sync::mpsc::Sender;
 
-use crate::core::types::{OrderBook, VenueId};
+use crate::core::types::{Cash, OrderBook, VenueId};
 use crate::settings::store::Store;
 use crate::storage::journal::Journal;
 
@@ -114,7 +114,7 @@ impl BookOut {
             Fast::Full if !self.side.keep.on() => Offer::Lost,
             Fast::Full | Fast::Busy => {
                 // Медленный путь: ключ строится только здесь; настройка — из памяти, прочитана вне замка набора.
-                let key = Key::Book(self.venue.clone(), book.asset.ticker.clone());
+                let key = Key::Book(self.venue.clone(), book.asset.ticker.clone(), book.cash.clone());
                 let on = self.side.keep.on();
                 let item = Item::Event(MarketEvent::Book(book));
                 self.feed.slow(out, key, item, &mut Ask::new(move || on))
@@ -141,21 +141,22 @@ impl BookOut {
     }
 }
 
-/// «Стакан пары недостоверен» ядру — не теряется (см. шапку). Принимает: канал ядра, площадку, тикер монеты площадки.
-/// Ошибок нет (канал закрыт — слать некому, как раньше).
-pub fn invalidated(out: &Sender<MarketEvent>, venue: VenueId, ticker: &str) {
+/// «Стакан пары недостоверен» ядру — не теряется (см. шапку). Принимает: канал ядра, площадку, тикер монеты площадки,
+/// валюту пары. Ошибок нет (канал закрыт — слать некому, как раньше).
+pub fn invalidated(out: &Sender<MarketEvent>, venue: VenueId, ticker: &str, cash: &Cash) {
     let feed = core_out::of(out);
     let ev = MarketEvent::Invalidated {
         venue: venue.clone(),
         ticker: ticker.to_string(),
         address: None,
+        cash: cash.clone(),
     };
     match feed.fast(out) {
         Fast::Free(p) => p.send(ev),
         Fast::Closed => {}
         // Срочное: настройка не читается, при полном канале — в начало очереди.
         Fast::Full | Fast::Busy => {
-            let key = Key::Book(venue, ticker.to_string());
+            let key = Key::Book(venue, ticker.to_string(), cash.clone());
             let _ = feed.slow(out, key, Item::Invalid(ev, None), &mut Ask::new(|| true));
         }
     }

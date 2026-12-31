@@ -7,6 +7,8 @@
 //! событие пула, считаются первыми (Run.first). Ограничитель — signal.pool_event_min_interval_ms: пересчёты, запущенные
 //! событием пула раньше срока сна, не чаще этого (от начала прошлого пересчёта с событием пула); не задана — без
 //! ограничения сверх одного пересчёта за раз. signal.pool_event_now не задана — побайтно прежний порядок (решение 109).
+//! Решение 770: кадр пары у бота со списком валют пересчитывает только направления этой пары (put_pair, Run.only); прочие тики — все
+//! направления монеты на площадке.
 //! Отметка события пула (время прихода в ядро, номер блока) едет с пересчётом в запись core.signal_hold.
 //!
 //! Кто вызывает: core/tick_sched.rs (задача пересчёта монеты), tests/core_tick_plan_322.rs.
@@ -21,7 +23,7 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, Utc};
 use tokio::sync::Notify;
 
-use crate::core::types::{Asset, VenueId};
+use crate::core::types::{Asset, Cash, Direction, VenueId};
 
 /// Событие пула, пришедшее в ядро: когда его получил поток тика и номер блока состояния пула.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,15 +43,28 @@ pub struct Cfg {
     pub pool_min: Option<Duration>,
 }
 
+/// Площадка → валюты пар, чьи кадры пришли (решение 770). Площадки нет — пересчитываются все направления монеты на ней.
+pub type Pairs = HashMap<VenueId, HashSet<Cash>>;
+
 /// Пересчёт к запуску.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Run {
     /// Площадки, приславшие тики (пересчитываются направления, где они участвуют).
     pub venues: HashSet<VenueId>,
+    /// Решение 770: у этих площадок — только направления названных пар.
+    pub only: Pairs,
     /// Решение 322: площадки, приславшие событие пула, — их направления первыми (пусто — порядок прежний).
     pub first: HashSet<VenueId>,
     /// Первое событие пула этого пересчёта (None — пересчёт без события пула).
     pub pool: Option<PoolMark>,
+}
+
+impl Run {
+    /// Входит ли направление в пересчёт. Ошибок нет.
+    pub fn takes(&self, d: &Direction) -> bool {
+        let side = |v: &VenueId, c: &Cash| self.venues.contains(v) && self.only.get(v).is_none_or(|all| all.contains(c));
+        side(&d.buy_on, &d.buy_cash) || side(&d.sell_on, &d.sell_cash)
+    }
 }
 
 /// Что сделать с новым тиком.
@@ -75,6 +90,8 @@ pub enum Next {
 #[derive(Default)]
 struct Slot {
     pending: HashSet<VenueId>,
+    /// Площадки из `pending`, от которых пришли только кадры отдельных пар.
+    only: Pairs,
     pool_venues: HashSet<VenueId>,
     pool: Option<PoolMark>,
     /// Начало последнего пересчёта с событием пула (ограничитель решения 322).
@@ -105,6 +122,10 @@ impl Plan {
                 s.pool_venues.extend(venues.iter().cloned());
                 s.pool = s.pool.or(pool);
             }
+            // Тик всей площадки сильнее кадра одной пары.
+            if !s.only.is_empty() {
+                s.only.retain(|v, _| !venues.contains(v));
+            }
             s.pending.extend(venues);
             return if pool.is_some() && pool_now && s.sleeping {
                 Put::Wake(s.wake.clone())
@@ -124,9 +145,29 @@ impl Plan {
         };
         Put::Spawn(Run {
             venues,
+            only: Pairs::new(),
             first,
             pool,
         })
+    }
+
+    /// Что делает: принимает кадр одной пары монеты (решение 770): пересчитываются только направления с ней. Принимает: монету, площадку,
+    /// валюту пары, время. Возвращает: Put. Ошибок нет.
+    pub fn put_pair(&mut self, asset: &Asset, venue: VenueId, cash: Cash, now: Instant) -> Put {
+        if let Some(s) = self.slots.get_mut(asset) {
+            // Площадка уже ждёт пересчёта целиком — кадр пары в него входит.
+            if s.pending.insert(venue.clone()) || s.only.contains_key(&venue) {
+                s.only.entry(venue).or_default().insert(cash);
+            }
+            return Put::Queued;
+        }
+        match self.put(asset, [venue.clone()].into(), None, false, now) {
+            Put::Spawn(mut run) => {
+                run.only.insert(venue, [cash].into());
+                Put::Spawn(run)
+            }
+            other => other,
+        }
     }
 
     /// Что делает: решает, что делать задаче монеты дальше. Принимает: монету, срок сна (started +
@@ -180,6 +221,7 @@ impl Plan {
         }
         Next::Go(Run {
             venues: std::mem::take(&mut s.pending),
+            only: std::mem::take(&mut s.only),
             first: if cfg.pool_now {
                 pool_venues
             } else {

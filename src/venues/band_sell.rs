@@ -20,7 +20,7 @@ use rust_decimal::Decimal;
 
 use super::band_low::{Low, keeps_first};
 use super::band_price::{Pair, next};
-use crate::core::types::{Asset, PriceLevel, Side, TradeRequest, TradeResult};
+use crate::core::types::{PriceLevel, Side, TradeRequest, TradeResult};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use crate::gateway::frozen::QuoteSnapshot;
 use crate::gateway::price_band::{Miss, PriceBand};
@@ -59,7 +59,7 @@ pub fn from_sell(b: SellBand) -> PriceBand {
 }
 
 /// Официального предела запросом у биржи нет (или он не подтверждён). Ошибок нет.
-pub async fn no_limit(_: Asset) -> GatewayResult<Option<PriceBand>> {
+pub async fn no_limit(_: crate::core::types::Pair) -> GatewayResult<Option<PriceBand>> {
     Ok(None)
 }
 
@@ -70,9 +70,9 @@ pub async fn no_limit(_: Asset) -> GatewayResult<Option<PriceBand>> {
 pub async fn trade<F, L, B>(
     band: Band<'_>,
     req: TradeRequest,
-    pair: impl Fn(&Asset) -> Option<Pair>,
-    limit: impl Fn(Asset) -> L,
-    bids: impl Fn(Asset) -> B,
+    pair: impl Fn(&crate::core::types::Pair) -> Option<Pair>,
+    limit: impl Fn(crate::core::types::Pair) -> L,
+    bids: impl Fn(crate::core::types::Pair) -> B,
     order: impl Fn(TradeRequest) -> F,
 ) -> GatewayResult<TradeResult>
 where
@@ -80,7 +80,8 @@ where
     L: Future<Output = GatewayResult<Option<PriceBand>>>,
     B: Future<Output = Option<Vec<PriceLevel>>>,
 {
-    let sale = (req.side == Side::Sell).then(|| req.clone());
+    // Решение 770: ID ордера обмена один — второго ордера адаптер с ним не ставит.
+    let sale = (req.side == Side::Sell && !super::own_id::fixed(&req)).then(|| req.clone());
     match (order(req).await, sale) {
         (Err(e), Some(req)) if (band.low)(&e) != Low::No => {
             again(band, req, e, pair, limit, bids, order).await
@@ -96,9 +97,9 @@ fn again<F, L, B>(
     band: Band<'_>,
     req: TradeRequest,
     first: GatewayError,
-    pair: impl Fn(&Asset) -> Option<Pair>,
-    limit: impl Fn(Asset) -> L,
-    bids: impl Fn(Asset) -> B,
+    pair: impl Fn(&crate::core::types::Pair) -> Option<Pair>,
+    limit: impl Fn(crate::core::types::Pair) -> L,
+    bids: impl Fn(crate::core::types::Pair) -> B,
     order: impl Fn(TradeRequest) -> F,
 ) -> Pin<Box<impl Future<Output = GatewayResult<TradeResult>>>>
 where
@@ -109,11 +110,13 @@ where
     Box::pin(async move {
         let max = band.settings.integer("stuck.unsent_retries_max", At::default()).unwrap_or(0);
         let full = || band.spent.load(Ordering::Relaxed) >= max;
-        let rules = if full() { None } else { pair(&req.asset) };
+        // Решение 770: правила, коридор и стакан — той же пары, что ордер.
+        let market = || crate::core::types::Pair::new(req.asset.clone(), req.cash.clone());
+        let rules = if full() { None } else { pair(&market()) };
         let Some(p) = rules.filter(|p| p.ioc) else {
             return Err(first);
         };
-        let Some(mut refused) = (p.up)(req.worst_price) else {
+        let Some(mut refused) = (p.up)(req.worst_price.get()) else {
             return Err(first);
         };
         let (from, mut half) = (Instant::now(), req.qty);
@@ -127,21 +130,21 @@ where
             let mut floor = low.number();
             if floor.is_none() && !asked {
                 asked = true;
-                let now = limit(req.asset.clone()).await.ok().flatten();
+                let now = limit(market()).await.ok().flatten();
                 match now.and_then(|b| b.miss(Side::Sell, refused)) {
                     Some(Miss::Far(v)) => floor = Some(v),
                     Some(Miss::Wrong(v)) => break (None, format!("цена выше верхнего предела {}", plain(v))),
                     None => {}
                 }
             }
-            let book = bids(req.asset.clone()).await;
+            let book = bids(market()).await;
             let price = match next(&p, book.as_deref(), refused, floor, &mut half, req.qty) {
                 Ok(v) => v,
                 Err(why) => break (None, why.to_string()),
             };
             band.spent.fetch_add(1, Ordering::Relaxed);
             tried.push(plain(price).to_string());
-            let part = TradeRequest { worst_price: price, ..req.clone() };
+            let part = TradeRequest { worst_price: crate::core::types::OwnPx::new(price), ..req.clone() };
             let e = match order(part).await {
                 Ok(mut r) if r.filled_qty > Decimal::ZERO => {
                     let end = format!("исполнено {}", plain(r.filled_qty));
@@ -172,7 +175,7 @@ where
             req.asset.ticker,
             first.message,
             plain(req.qty),
-            plain(req.worst_price),
+            plain(req.worst_price.get()),
             if tried.is_empty() { "нет" } else { prices.as_str() },
             from.elapsed().as_millis()
         );

@@ -35,13 +35,15 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use alloy_primitives::Address;
 use rust_decimal::Decimal;
 
-use crate::core::types::{Direction, Quote, Side, VenueId};
+use crate::core::types::{Cash, Direction, Quote, Side, VenueId};
 use crate::settings::read::At;
 
+use super::ask::Ask;
 use super::engine::{Core, lk};
 
-/// Ключ: площадка DEX, токен, покупка (true) / продажа, кошелёк строки маппинга направления (ревью t160 Б4).
-type Key = (VenueId, Address, bool, Option<String>);
+/// Ключ: площадка DEX, токен, покупка (true) / продажа, кошелёк строки маппинга направления (ревью t160 Б4), за какую
+/// монету (решение 770).
+type Key = (VenueId, Address, bool, Option<String>, Cash);
 
 /// Отпечаток входов котировки: эпоха адаптера, поколение пулов монеты в ядре, поколение настроек.
 type Stamp = (String, u64, u64);
@@ -96,10 +98,13 @@ pub async fn quote(
         Err(e) => return Some(Err(e.message)),
     };
     // Отпечаток — ДО котировки: состояние, сменившееся во время котировки, даст другой отпечаток следующему вызову.
-    let epoch = a.signal_epoch(&dir.asset)?;
+    let sell = side == Side::Sell;
+    let state = Ask::of(a.as_ref(), dir.asset.clone(), dir, sell);
+    let epoch = state.epoch()?;
     let pools = lk(&core.inner.quote_cache).generation(venue, token);
     let st: Stamp = (epoch, pools, deps.settings.generation());
-    let key = (venue.clone(), token, side == Side::Buy, acc.map(|x| x.0));
+    let cash = super::ask::cash_of(dir, sell).clone();
+    let key = (venue.clone(), token, side == Side::Buy, acc.map(|x| x.0), cash);
     if let Some(q) = get(core, &key, &st, qty) {
         HITS.fetch_add(1, Ordering::Relaxed);
         return Some(Ok(q));
@@ -107,7 +112,7 @@ pub async fn quote(
     MISSES.fetch_add(1, Ordering::Relaxed);
     // Решение 211: площадке — её тикер монеты; ответ — обратно в монету ядра.
     let on = super::venue_ticker::on_venue(core, &dir.asset, venue);
-    let q = match a.quote(&on, side, qty).await {
+    let q = match Ask::of(a.as_ref(), on, dir, sell).price_own(side, qty).await {
         Ok(q) => q,
         Err(e) => return Some(Err(format!("{}: {}", venue.0, e.message))),
     };
@@ -115,7 +120,7 @@ pub async fn quote(
     // Решение 582: отвязанная по сроку — в память, только если отпечаток на конце тот же (входы следующего прохода).
     let same = || {
         let pools = lk(&core.inner.quote_cache).generation(venue, token);
-        a.signal_epoch(&dir.asset).map(|e| (e, pools, deps.settings.generation())) == Some(st.clone())
+        state.epoch().map(|e| (e, pools, deps.settings.generation())) == Some(st.clone())
     };
     if !cut.load(Ordering::Acquire) || same() {
         put(core, key, st, qty, q.clone());

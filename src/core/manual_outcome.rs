@@ -33,7 +33,7 @@ pub async fn sold(core: &Core, deal: &Deal, why: &str, r: &TradeResult, left: De
         deal.direction.asset.ticker,
         hu::venue(&deal.at.0),
         hu::qty(r.avg_price),
-        hu::usd(r.filled_qty * r.avg_price)
+        super::quote_unit::fill_usd(deal, r)
     );
     if left > Decimal::ZERO {
         text.push_str(&format!(
@@ -46,6 +46,9 @@ pub async fn sold(core: &Core, deal: &Deal, why: &str, r: &TradeResult, left: De
     }
     if let Some(res) = deal.result_usd {
         text.push_str(&format!("; итог сделки {}", hu::signed_usd(res)));
+        if !deal.uncounted.is_empty() {
+            text.push_str(" (неточный: комиссия не учтена)");
+        }
         // Решение 236: возврат USDT ещё идёт — его затраты войдут в итог, когда USDT вернутся.
         if super::deal_return_cost::in_progress(deal) {
             text.push_str(" (без затрат возврата USDT — войдут по факту возврата)");
@@ -61,51 +64,48 @@ pub async fn sold(core: &Core, deal: &Deal, why: &str, r: &TradeResult, left: De
 /// Возвращает: None — возврата нет. Ошибок нет.
 pub fn return_text(core: &Core, deal: &Deal) -> Option<String> {
     let am = |v: &crate::core::types::VenueId, d: &Decimal| super::quote_unit::amount(core, v, *d);
-    use super::cash_return_state::UsdtReturn as U;
+    use super::cash_return_state::Label as L;
     let parts: Vec<String> = super::cash_return_parts::all(deal)
         .into_iter()
-        .map(|p| match p {
-            U::Pending { amount, from, to } => format!(
+        .map(|p| match p.label() {
+            L::Going { amount, from, to } => format!(
                 "возврат {} {} начат (зачисление — отдельным сообщением)",
-                am(from, amount),
+                am(from, &amount),
                 hu::route(&from.0, &to.0)
             ),
-            U::Done {
-                credited, from, to, ..
-            } => format!(
+            L::Swaps { left, give, take, at, to, step, .. } => format!(
+                "обмен выручки {} в {take} на {} по пути на {}: {}",
+                hu::amount(left, give),
+                hu::venue(&at.0),
+                hu::venue(&to.0),
+                step.words()
+            ),
+            L::Back { credited, from, to, .. } => format!(
                 "выручка вернулась {}: зачислено {}",
                 hu::route(&from.0, &to.0),
-                am(to, credited)
+                am(to, &credited)
             ),
-            U::Retrying {
-                amount, from, why, ..
-            } => format!(
+            L::Waits { amount, from, why, .. } => format!(
                 "возврат {} с {} ждёт повтора: {why}",
-                am(from, amount),
+                am(from, &amount),
                 hu::venue(&from.0)
             ),
-            U::NotReturned { amount, at, why, .. } => format!(
+            L::Lost { amount, at, why } => format!(
                 "{} на {} сами не вернутся: {why}",
-                am(at, amount),
+                am(at, &amount),
                 hu::venue(&at.0)
             ),
-            U::Manual {
-                amount,
-                at,
-                to,
-                credited,
-                ..
-            } => match credited {
+            L::ByHand { amount, at, to, credited } => match credited {
                 // Решение 236, дополнение п. 2: зачислено — ответ человека.
                 Some(c) => format!(
                     "{} перегнаны на {} вручную, зачислено {}",
-                    am(at, amount),
+                    am(at, &amount),
                     hu::venue(&to.0),
-                    am(at, c)
+                    am(at, &c)
                 ),
                 None => format!(
                     "{} перегнаны на {} вручную (зачисление не указано — затраты возврата неизвестны)",
-                    am(at, amount),
+                    am(at, &amount),
                     hu::venue(&to.0)
                 ),
             },

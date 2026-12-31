@@ -66,6 +66,8 @@ pub fn from_code(code: &str, msg: &str, op: Op, raw: &str) -> GatewayError {
         // Сервер (500000 «Internal server error», 230005 «System busy»): у денег итог неизвестен.
         "500000" | "230005" if op != Op::Other => ErrorCode::Timeout,
         "500000" | "230005" => ErrorCode::Unreachable,
+        // Решение 770: 102426 «Duplicate user-defined unique order ID» (https://www.kucoin.com/docs-new/error-code/spot).
+        "102426" if op == Op::Trade => ErrorCode::DuplicateOrderId,
         _ => rejected(op),
     };
     let msg = if msg.is_empty() { "(без msg)" } else { msg };
@@ -97,6 +99,12 @@ fn clock(msg: &str, op: Op, raw: &str) -> GatewayError {
         "KuCoin, код 400002: KC-API-TIMESTAMP не принят — проверьте часы сервера (синхронизация времени) ({msg})"
     );
     GatewayError::new(rejected(op), Some(venue()), text).with_raw(raw)
+}
+
+/// Решение 770: отказ ордера обмена по существу: 400002 — время запроса (from_code), 102429 — цена ниже порога защиты (low). Остальное — незнакомый код: ордер
+/// ищут. Ошибок нет.
+pub fn firm(e: &GatewayError) -> bool {
+    crate::venues::own_id::named(e, "KuCoin, код ", &["400002", "102429"])
 }
 
 /// Ордер, вывод или перевод: запрос мог дойти, а ясного итога нет — «результат неизвестен» (OutcomeUnknown,

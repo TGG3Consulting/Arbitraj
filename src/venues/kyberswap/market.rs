@@ -132,6 +132,7 @@ async fn cycle(p: &Parts, assets: &[Asset], out: &mpsc::Sender<MarketEvent>) -> 
                     ticker: a.ticker.clone(),
                     // Решение 211 (ревью В2): ядро находит монету по адресу.
                     address: Some(token),
+                    cash: crate::core::types::Cash::Base,
                 })
                 .await;
         }

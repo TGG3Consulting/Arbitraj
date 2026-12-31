@@ -105,12 +105,12 @@ async fn trade_raises_only_a_sale_deeper_than_the_threshold_on_a_fresh_book() {
     with_fees(&v, "CAKE").await;
     let cake = coin("CAKE");
     for _ in 0..500 {
-        if v.quote_snapshot(&cake, Side::Sell).await.is_ok() {
+        if v.quote_snapshot(&arb::core::types::Pair::for_test(&cake, arb::core::types::Cash::Base), Side::Sell).await.is_ok() {
             break;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    let best = v.quote_snapshot(&cake, Side::Sell).await.unwrap().book().unwrap().bids[0].price;
+    let best = v.quote_snapshot(&arb::core::types::Pair::for_test(&cake, arb::core::types::Cash::Base), Side::Sell).await.unwrap().book().unwrap().bids[0].price;
     let sent = async |side, worst: &str| {
         let before = e.srv.hits(PLACE);
         v.trade(req("kucoin", "CAKE", side, "10", worst)).await.unwrap_err();

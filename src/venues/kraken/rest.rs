@@ -120,8 +120,9 @@ pub async fn private(ctx: &Ctx, method: &str, form: Params, op: Op) -> GatewayRe
             .body(body);
         match crate::gateway::http::exchange_full(req, lim).await {
             Ok(r) => {
+                let status = r.status.as_u16();
                 let res = reply::parse_spot(ctx, &path, key, &r, op);
-                return res.map_err(|e| errors::unsure(e, op));
+                return res.map_err(|e| errors::unsure(e, op).answered(status));
             }
             Err(f) if f.not_sent() => last = Some(errors::from_fail(&f, &lim)),
             Err(f) => return Err(errors::fail_for(&f, &lim, op)),
@@ -176,8 +177,9 @@ pub async fn funding(
         }
         match crate::gateway::http::exchange_full(req, lim).await {
             Ok(r) => {
+                let status = r.status.as_u16();
                 let res = reply::parse_funding(ctx, path, &r, op);
-                return res.map_err(|e| errors::unsure(e, op));
+                return res.map_err(|e| errors::unsure(e, op).answered(status));
             }
             Err(f) if f.not_sent() => last = Some(errors::from_fail(&f, &lim)),
             Err(f) => return Err(errors::fail_for(&f, &lim, op)),

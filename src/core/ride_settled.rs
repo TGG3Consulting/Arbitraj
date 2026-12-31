@@ -31,7 +31,7 @@ use super::sale_marks::MARK;
 /// Принимает: ядро, направление. Возвращает: счётчик итогов продаж (сравнить после котировки — after). Ошибки: текст
 /// причины (ордер в полёте или исход неизвестен).
 pub fn before(core: &Core, d: &Direction) -> Result<u64, String> {
-    let seq = super::sale_marks::sales(core, &d.sell_on, &d.asset);
+    let seq = super::sale_marks::sales_in(core, &d.sell_on, &d.asset, Some(&d.sell_cash));
     in_flight(core, d)?;
     Ok(seq)
 }
@@ -40,7 +40,7 @@ pub fn before(core: &Core, d: &Direction) -> Result<u64, String> {
 /// (в полёте) и не кончился (счётчик итогов тот же). Принимает: ядро, направление, счётчик из before. Ошибки: текст.
 pub fn after(core: &Core, d: &Direction, seq: u64) -> Result<(), String> {
     in_flight(core, d)?;
-    if super::sale_marks::sales(core, &d.sell_on, &d.asset) != seq {
+    if super::sale_marks::sales_in(core, &d.sell_on, &d.asset, Some(&d.sell_cash)) != seq {
         return Err(format!(
             "{}: наша продажа {} исполнилась, пока шла котировка — в каком блоке пула она уже есть, не сверено; \
              котировка повторится по пулу после неё {MARK}",
@@ -69,8 +69,9 @@ pub fn unsure(core: &Core, d: &Direction) -> Option<String> {
 }
 
 /// Ордер продажи монеты на площадке продажи в полёте или исход нашей продажи там неизвестен. Ошибки: текст.
+/// Решение 770: у биржи — ордер той же пары: другая валюта — другой стакан; неизвестный исход держит монету целиком.
 fn in_flight(core: &Core, d: &Direction) -> Result<(), String> {
-    if super::sale_marks::busy(core, &d.sell_on, &d.asset) {
+    if super::sale_marks::busy_in(core, &d.sell_on, &d.asset, Some(&d.sell_cash)) {
         return Err(format!(
             "{}: идёт наша продажа {} ({}) — попала ли она уже в пул, по которому считаем, не видно: ждём её итога, \
              чтобы не посчитать её монеты дважды или не пропустить {MARK}",
@@ -89,7 +90,7 @@ fn in_flight(core: &Core, d: &Direction) -> Result<(), String> {
 fn riders(core: &Core, d: &Direction) -> String {
     let ids: Vec<String> = super::coin_ride::of_coin(core, &CoinKey::of(&d.asset))
         .into_iter()
-        .filter(|r| r.sell_on == d.sell_on)
+        .filter(|r| r.sell_on == d.sell_on && super::coin_ride::same_pair(&r.sell_cash, &d.sell_cash))
         .map(|r| r.deal_id)
         .collect();
     if ids.is_empty() {

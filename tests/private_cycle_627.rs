@@ -28,8 +28,10 @@ use private_buy_common::{BSC, ETH, Fate, HEAD, builders_on, channel_on, coin, po
 /// Запрос круга: сторона Sell, «база → база» (exec/cycle_steps.rs trade_request).
 fn request(env: &Env) -> TradeRequest {
     TradeRequest {
-        venue: env.ctx.venue(), asset: coin(0x77), side: Side::Sell, qty: Decimal::ONE, worst_price: Decimal::ONE,
+        venue: env.ctx.venue(), asset: coin(0x77), side: Side::Sell, qty: Decimal::ONE, worst_price: arb::core::types::OwnPx::for_test(Decimal::ONE),
         deal_id: "круг627".into(), route: None, exit_position: false, remeasure: None,
+        cash: arb::core::types::Cash::Base,
+        client_id: None,
     }
 }
 

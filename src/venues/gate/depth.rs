@@ -23,7 +23,7 @@ use chrono::{DateTime, TimeZone, Utc};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 
-use crate::core::types::{Asset, OrderBook, PriceLevel};
+use crate::core::types::{OrderBook, Pair, PriceLevel};
 
 /// Допустимые уровни spot.order_book — из официальной документации.
 pub const DEPTH_LEVELS: [u64; 5] = [5, 10, 20, 50, 100];
@@ -161,17 +161,18 @@ pub fn levels(r: &Value, side: &str) -> Result<Vec<PriceLevel>, String> {
 
 /// Собирает OrderBook ядра.
 pub fn to_book(
-    asset: Asset,
+    on: &Pair,
     bids: Vec<PriceLevel>,
     asks: Vec<PriceLevel>,
     exchange_time: Option<DateTime<Utc>>,
 ) -> OrderBook {
     OrderBook {
         venue: crate::core::types::VenueId(super::ctx::ID.to_string()),
-        asset,
+        asset: on.asset().clone(),
         bids,
         asks,
         exchange_time,
         received_at: Utc::now(),
+        cash: on.cash().clone(),
     }
 }

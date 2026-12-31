@@ -13,7 +13,7 @@
 //! Поле offTime в ответе есть (живая запись 2026-10-24: SKYAI-USDT offTime 1753412400000 в прошлом при status 1 и
 //! timeOnline 1777551300000), его смысл в документации не описан — не используется (вопрос Тиграну).
 
-use crate::core::types::{DelistItem, Delistings};
+use crate::core::types::{Cash, DelistItem, Delistings};
 use crate::gateway::errors::GatewayResult;
 
 use super::ctx::Ctx;
@@ -33,17 +33,18 @@ pub async fn delistings(ctx: &Ctx, symbols: &Symbols) -> GatewayResult<Delisting
     Ok(build(symbols.with_status(STATUS_PRE_DELISTED)))
 }
 
-/// Что делает: записи делистинга из пар (тикер, символ) статуса pre-delisted. Ошибок нет.
-pub fn build(pairs: Vec<(String, String)>) -> Delistings {
+/// Что делает: записи делистинга из пар (тикер, валюта, символ) статуса pre-delisted. Ошибок нет.
+pub fn build(pairs: Vec<(String, Cash, String)>) -> Delistings {
     let items = pairs
         .into_iter()
-        .map(|(ticker, symbol)| DelistItem {
+        .map(|(ticker, cash, symbol)| DelistItem {
             ticker,
             symbol,
             trading_end: None,
             withdraw_end: None,
             source: SOURCE.into(),
             st: false,
+            cash,
         })
         .collect();
     Delistings::of(items)

@@ -2,7 +2,7 @@
 //! Что делает: валюта сети в ядре (решение 530, шаг 5 плана сетей; решение 516 п. 4) — вместо зашитой валюты учёта
 //! (бывший evm_profiles::LEDGER_QUOTE). Сеть = площадка DEX (core/chain.rs); валюта — её dex.net_currency
 //! (settings/net_currency.rs). Сеть денег направления — cash_chain.rs (сторона DEX — сеть монеты; биржа ↔ биржа —
-//! сеть своего бота, cex_net.rs, решение 533). Ни одна сеть не особенная: списков сетей и валют нет.
+//! сеть монеты, у сделки — of_deal: Deal.cash_net, cex_net.rs, решения 533, 770). Ни одна сеть не особенная: списков сетей и валют нет.
 //! Не задана — бот этой сети не торгует: ворота направления (gate) отказывают с причиной и один раз за запуск шлют
 //! net.currency_unset в Telegram; другие сети работают. venue.quote_asset площадки направления ≠ валюте сети — отказ
 //! (конвертаций нет, решение 516).
@@ -14,6 +14,7 @@ use crate::core::types::{ChainId, Direction, VenueId};
 use crate::settings::net_currency;
 use crate::storage::journal::Level;
 
+use super::deal::Deal;
 use super::engine::{Core, lk};
 
 /// Что делает: площадка DEX сети `tag` (None — сеть по умолчанию). Площадок DEX в реестре шлюза нет (процесс без
@@ -85,26 +86,46 @@ pub fn of_dir(core: &Core, d: &Direction) -> Result<String, String> {
     of_tag(core, super::cash_chain::of_dir(core, d)?.as_ref())
 }
 
+/// Что делает: валюта денег сделки на площадке `at` (решение 770): DEX — её валюта сети; биржа — валюта сети денег сделки
+/// (cash_chain::of_deal), а не сети по умолчанию, как у of_venue на старой базе.
+/// Принимает: ядро, сделку, площадку. Ошибки: как у of_venue и of_tag.
+pub fn of_deal(core: &Core, d: &Deal, at: &VenueId) -> Result<String, String> {
+    if super::daily_venue::is_dex(core, &at.0) {
+        return of_venue(core, at);
+    }
+    of_tag(core, super::cash_chain::of_deal(core, d)?.as_ref())
+}
+
 /// Что делает: ворота направления — валюта сети задана и совпадает с валютой площадок (venue.quote_asset `quote`).
-/// Не задана — одно уведомление net.currency_unset на сеть за запуск. Принимает: ядро, направление, валюту площадок.
-/// Возвращает: валюту сети. Ошибки: текст причины отказа.
-pub fn gate(core: &Core, d: &Direction, quote: &str) -> Result<String, String> {
-    let tag = super::cash_chain::of_dir(core, d)?;
-    let dex = dex_of_tag(core, tag.as_ref())?;
-    let net = match net_currency::of(&core.inner.deps.settings, &dex.0) {
-        Ok(n) => n,
-        Err(e) => {
-            warn_unset(core, &dex);
-            return Err(e);
-        }
-    };
+/// Не задана — одно уведомление net.currency_unset на сеть за запуск. Принимает: ядро, направление, сеть его денег
+/// (cash_chain::of_dir, у идущей сделки — of_deal), валюту площадок. Возвращает: валюту сети. Ошибки: текст причины
+/// отказа; биржа ↔ биржа (решение 770, С7) — в какой сети какая валюта не принимается.
+pub fn gate(core: &Core, d: &Direction, tag: Option<&ChainId>, quote: &str) -> Result<String, String> {
+    let dex = dex_of_tag(core, tag)?;
+    let net = of_cycle(core, &dex)?;
     if net != quote {
+        let is_dex = |v: &VenueId| super::daily_venue::is_dex(core, &v.0);
+        if let Some(c) = tag
+            && !is_dex(&d.buy_on)
+            && !is_dex(&d.sell_on)
+        {
+            return Err(format!(
+                "биржа ↔ биржа, сеть {c}: {quote} не принимается — деньги сделки идут по сети монеты, валюта этой сети {net}; \
+                 конвертаций нет (решения 516, 770)"
+            ));
+        }
         return Err(format!(
             "валюта площадок {quote} ≠ валюте сети {net} ({}) — конвертаций нет (решения 516, 530)",
             dex.0
         ));
     }
     Ok(net)
+}
+
+/// Что делает: валюта сети денег направления, у биржи которого задан список валют (решение 770): валюты пар с ней не сверяются — как вернётся выручка,
+/// решает маршрут (cash_route.rs). Не задана — уведомление (как gate). Принимает: ядро, сеть. Ошибки: текст причины.
+pub fn of_route(core: &Core, tag: Option<&ChainId>) -> Result<String, String> {
+    of_cycle(core, &dex_of_tag(core, tag)?)
 }
 
 /// Что делает: валюта сети площадки DEX для цикла DEX ↔ DEX; не задана — уведомление (как gate).
@@ -149,6 +170,11 @@ pub fn label_dir(core: &Core, d: &Direction) -> String {
 /// Что делает: подпись валюты сети площадки для текстов (как label_dir). Принимает: ядро, площадку. Ошибок нет.
 pub fn label_venue(core: &Core, v: &VenueId) -> String {
     of_venue(core, v).unwrap_or_else(|_| UNSET_LABEL.into())
+}
+
+/// Что делает: подпись валюты денег сделки на площадке (of_deal). Принимает: ядро, сделку, площадку. Ошибок нет.
+pub fn label_deal(core: &Core, d: &Deal, at: &VenueId) -> String {
+    of_deal(core, d, at).unwrap_or_else(|_| UNSET_LABEL.into())
 }
 
 /// Подпись суммы, когда валюта сети не задана (сеть тогда не торгует — такие тексты только у старых записей).

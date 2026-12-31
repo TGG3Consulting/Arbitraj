@@ -11,6 +11,8 @@
 //!     «дата + время + UTC»), иначе — со страницы анонса; не определено однозначно — запись БЕЗ времени (ядро такую
 //!     монету на этой бирже не торгует, решение 175) с причиной «время делистинга из анонса не определено»;
 //! (3) страница читается только если API не дал тикеры или время (gateway/delist_page.rs: кеш по url, лимит).
+//! Решение 770: анонс называет монету, а не пару, поэтому запись получает каждая её пара к валютам, нужным ядру (Other): монета только с
+//! парой к USDC тоже находится. Анонсы и страницы читаются один раз.
 //! Ядро блокирует монету за delist.block_hours до времени делистинга (core/delist_check.rs), как у всех источников.
 //! Кто вызывает: venues/{okx,kucoin,bybit,bitget}/delist_ann.rs, tests/delist_ann.rs, tests/delist_sources.rs.
 //! От чего зависит: core/types (DelistItem, Delistings), gateway/errors, delist_time.rs, delist_html.rs,
@@ -22,7 +24,7 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, Duration, Utc};
 
-use crate::core::types::{DelistItem, Delistings};
+use crate::core::types::{Cash, DelistItem, Delistings};
 use crate::gateway::errors::GatewayError;
 
 use super::{delist_html, delist_page, delist_time};
@@ -47,6 +49,13 @@ pub struct Ann {
 pub struct Known<'a> {
     pub map: &'a HashMap<String, String>,
     pub quote: &'a str,
+}
+
+/// Решение 770: справочник пар к другой валюте биржи — со своей подписью.
+pub struct Other {
+    pub cash: Cash,
+    pub quote: String,
+    pub map: HashMap<String, String>,
 }
 
 /// Глубина чтения анонсов: не старше max_age, не больше max_pages страниц.
@@ -170,17 +179,20 @@ pub fn items(
                     a.title
                 ),
                 st: false,
+                // Пары к другой валюте подписывает of_others.
+                cash: Cash::Base,
             });
         }
     }
     (out, warn)
 }
 
-/// Что делает: страницы, которые нужны, читает (кеш, лимит) и строит записи. Принимает: анонсы, справочник,
-/// начало глубины, имя источника, как читать страницы. Возвращает: (записи, предупреждения). Ошибок нет.
+/// Что делает: страницы, которые нужны, читает (кеш, лимит) и строит записи. Принимает: анонсы, справочник, справочники пар к другим
+/// валютам, начало глубины, имя источника, как читать страницы. Возвращает: (записи, предупреждения). Ошибок нет.
 pub async fn collect(
     anns: &[Ann],
     known: &Known<'_>,
+    others: &[Other],
     since: DateTime<Utc>,
     source: &str,
     fetch: &delist_page::Fetch<'_>,
@@ -194,7 +206,8 @@ pub async fn collect(
         }
     }
     let (pages, missed) = delist_page::pages(&urls, fetch).await;
-    let (items, mut warn) = items(anns, &pages, &missed, known, since, source);
+    let (mut out, mut warn) = items(anns, &pages, &missed, known, since, source);
+    out.extend(of_others(anns, &pages, &missed, others, since, source));
     // Монеты известны, а страница (за временем) не прочитана — запись уже без времени; причина — в warnings.
     for a in anns
         .iter()
@@ -213,7 +226,26 @@ pub async fn collect(
             ));
         }
     }
-    (items, warn)
+    (out, warn)
+}
+
+/// Записи пар к другим валютам по тем же анонсам и страницам (решение 770). Непонятые анонсы уже названы основным справочником. Ошибок нет.
+pub fn of_others(
+    anns: &[Ann],
+    pages: &HashMap<String, Vec<String>>,
+    missed: &HashMap<String, String>,
+    others: &[Other],
+    since: DateTime<Utc>,
+    source: &str,
+) -> Vec<DelistItem> {
+    let mut out = vec![];
+    for o in others {
+        let known = Known { map: &o.map, quote: &o.quote };
+        let (mut got, _) = items(anns, pages, missed, &known, since, source);
+        got.iter_mut().for_each(|i| i.cash = o.cash.clone());
+        out.extend(got);
+    }
+    out
 }
 
 /// Что делает: добавляет к ответу основного источника записи анонсов и предупреждения (или причину, почему анонсы

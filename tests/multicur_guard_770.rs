@@ -13,7 +13,7 @@ mod multicur_guard_common;
 mod sieve_common;
 mod size_common;
 
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use arb::core::costs::{self, Calc};
@@ -29,7 +29,7 @@ use arb::core::{
 use arb::gateway::price_band::PriceBand;
 use deod_661_common::shop::Reply;
 use deod_661_common::*;
-use exec_range_common::alone;
+use exec_range_common::{alone, range};
 use multicur_guard_common::{Desk, desk, dex, levels, same, shim, timeless, way};
 use serde_json::json;
 use size_common::Rec;
@@ -275,77 +275,121 @@ async fn stuck(s: &Stand, x: arb::core::deal::Deal) -> Vec<String> {
     told(s, &id)
 }
 
-/// Стенд перегона с целью poloniex по `there`: здесь — по `here`, на DEX почти ничего не дают; деньги сети названы.
-async fn towards(name: &str, here: &str, there: &str) -> (Desk, arb::core::deal::Deal) {
-    let (d1, mut x) = relay(name).await;
-    let s = &d1.r.s;
-    s.set("dex.net_currency", Some("bsc_dex"), json!("USDT")).await;
-    s.settled().await;
-    *s.bingx.0.bids.lock().unwrap() = levels(&[(here, "500000")]);
-    *s.polo.0.bids.lock().unwrap() = levels(&[(there, "500000")]);
-    *s.dex.0.bids.lock().unwrap() = levels(&[("0.0001", "1000000")]);
+/// Застрявшая сделка (вложено 200, потрачено 18) на bingx по `here`; poloniex даёт `there`, DEX — почти ничего. Вывод на poloniex и зачисление работают. Возвращает хронологию, ордера
+/// и вывод.
+async fn towards(name: &str, (here, there): (&str, &str), set: &[(&str, Option<&str>, serde_json::Value)]) -> Vec<String> {
+    let r = range(&format!("770-{name}"), there, "poloniex", 1).await;
+    r.way.cuts.lock().unwrap().clear();
+    *r.s.bingx.0.bids.lock().unwrap() = levels(&[(here, "500000")]);
+    *r.s.dex.0.bids.lock().unwrap() = levels(&[("0.0001", "1000000")]);
+    r.s.set("dex.net_currency", Some("bsc_dex"), json!("USDT")).await;
+    for (key, at, x) in set {
+        r.s.set(key, *at, x.clone()).await;
+    }
+    r.settled().await;
+    let mut x = deal("770-P1", LEFT, "200");
     x.step = arb::core::deal::Step::Stuck;
-    (d1, x)
+    let mut t = stuck(&r.s, x).await;
+    t.push(format!("вывод {:?}, ордера на цели {:?}", r.sent(), r.there()));
+    t
 }
 
-/// Перегон от выбора цели до его конца: цель лучше; здесь лучше; цели невыгодны. Снимок снят на 3f590460e — до П7.2.
+/// Есть ли в хронологии такая строка.
+fn has(t: &[String], what: &str) -> bool {
+    t.iter().any(|x| x.contains(what))
+}
+
+/// Перегон от выбора цели до продажи на ней: цель лучше; здесь лучше; цели невыгодны. Снимок снят на 3f590460e: неизменность — относительно него (до решения 770 файл менялся в П3.1 и П8.1).
 #[test]
 fn single_currency_relay_run() {
     alone(async {
         let mut t = vec![];
-        for (i, (here, there)) in [("0.0070", "0.0100"), ("0.0100", "0.0070"), ("0.0070", "0.0001")].into_iter().enumerate() {
-            let (d1, x) = towards(&format!("relay-run-{i}"), here, there).await;
-            t.push(format!("== здесь {here}, там {there}"));
-            t.extend(stuck(&d1.r.s, x).await);
+        for (name, prices, goes) in [("run-there", ("0.0040", "0.0080"), true), ("run-here", ("0.0060", "0.0050"), false), ("run-none", ("0.0060", "0.0001"), false)] {
+            let got = towards(name, prices, &[]).await;
+            assert_eq!(has(&got, "вывод [(\"bingx\""), goes, "{name}: {got:#?}");
+            assert_eq!(has(&got, "Sell на poloniex"), goes, "{name}: {got:#?}");
+            assert!(!has(&got, "перегон не ищем"), "{name}: {got:#?}");
+            t.push(format!("== {prices:?}"));
+            t.extend(got);
         }
         same("relay_run", &t);
     });
 }
 
-/// Цель в другой валюте: возврат нужен — не годится, причина в хронологии; возврат не в каждой сделке — годится. Снимок снят на 3f590460e — до П7.2.
+/// Цель в другой валюте: возврат нужен — не годится, причина в хронологии; возврат не в каждой сделке — годится, монета едет. Снимок снят на 3f590460e, файл там — как до решения 770.
 #[test]
 fn single_currency_relay_currency() {
     alone(async {
         let mut t = vec![];
-        for mode in ["per_trade", "separate"] {
-            let (d1, x) = towards(&format!("relay-cur-{mode}"), "0.0070", "0.0100").await;
-            let s = &d1.r.s;
-            s.set("usdt_return.mode", None, json!(mode)).await;
-            s.set("venue.quote_asset", Some("poloniex"), json!("USDC")).await;
-            s.settled().await;
+        for (mode, goes) in [("per_trade", false), ("separate", true)] {
+            let set = [("usdt_return.mode", None, json!(mode)), ("venue.quote_asset", Some("poloniex"), json!("USDC"))];
+            let got = towards(&format!("cur-{mode}"), ("0.0040", "0.0080"), &set).await;
+            assert_eq!(has(&got, "конвертаций между валютами нет"), !goes, "{mode}: {got:#?}");
+            assert_eq!(has(&got, "вывод [(\"bingx\""), goes, "{mode}: {got:#?}");
             t.push(format!("== возврат {mode}"));
-            t.extend(stuck(s, x).await);
+            t.extend(got);
         }
         same("relay_currency", &t);
     });
 }
 
-/// Выручка чистыми у обычной сделки и у вышедшей из группы (минус её возврат); продажа сразу после чужой по тому же стакану ждёт кадр. Снимок снят на 3f590460e — до П7.2.
+/// Выручка чистыми у обычной сделки и у вышедшей из группы (минус её возврат); продажа сразу после чужой: стакан старше её конца — ждёт следующего, новее — берёт сразу. Снимок снят на
+/// 3f590460e, файл там — как до решения 770.
 #[test]
 fn single_currency_sell_turn_fresh() {
     alone(async {
+        use arb::core::sell_turn_fresh::{Use, quote_with, value};
         let s = both("770-turn-fresh", "0.0100", "0.0070").await;
         s.set("usdt_return.mode", None, json!("per_trade")).await;
         s.set("dex.net_currency", Some("bsc_dex"), json!("USDT")).await;
+        s.set("feed.stale_after_ms", Some("bingx"), json!(20_000)).await;
         s.settled().await;
+        // Вывод USDT с bingx: комиссия 1.
+        {
+            let mut all = s.core.inner.networks.write().unwrap();
+            let rows = std::sync::Arc::make_mut(all.get_mut(&v("bingx")).unwrap());
+            let mut x = rows[0].clone();
+            (x.asset.ticker, x.asset.contract, x.network) = ("USDT".into(), None, "BEP20".into());
+            (x.withdraw_enabled, x.withdraw_fee, x.withdraw_fee_pct, x.withdraw_min, x.withdraw_max) = (true, Some(d("1")), None, Some(d("5")), None);
+            rows.push(x);
+        }
         let mut x = deal("770-T1", LEFT, "250");
-        let mut t = vec![];
-        let value = async |x: &arb::core::deal::Deal| match arb::core::sell_turn_fresh::value(&s.core, x).await {
-            Ok((v, q)) => format!("{v} по {} затраты {}", q.avg_price, timeless(&q.costs)),
-            Err(e) => e,
-        };
-        t.push(format!("обычная: {}", value(&x).await));
+        let (whole, q) = value(&s.core, &x).await.unwrap();
         let mut g = arb::core::deal_group::DealGroup::new("770-T0");
         g.left = true;
         x.group = Some(Box::new(g));
-        t.push(format!("вышла из группы: {}", value(&x).await));
+        let (left, _) = value(&s.core, &x).await.unwrap();
+        assert_eq!(whole - left, d("1"), "вычтен свой возврат");
+        let mut t = vec![format!("обычная {whole} по {}, вышла из группы {left}", q.avg_price)];
         *s.bingx.0.coin.lock().unwrap() = d("18000");
         for id in ["770-T2", "770-T3"] {
             ledger::save(&s.core, &deal(id, "9000", "70")).await;
         }
-        for id in ["770-T2", "770-T3"] {
-            sell_or_stuck(&s.core, s.saved(id)).await;
-            t.extend(told(&s, id));
+        sell_or_stuck(&s.core, s.saved("770-T2")).await;
+        t.extend(told(&s, "770-T2"));
+        let sold = s.saved("770-T2").sells[0].finished_at;
+        let next = s.saved("770-T3");
+        for (what, first, want) in [("стакан старше продажи", -1, 2), ("след уже снят", -1, 1)] {
+            let (asked, core) = (AtomicUsize::new(0), &s.core);
+            let read = || {
+                // Первый ответ — стакан на секунду старше конца чужой продажи, следующий — новее; тик монеты будит ожидание.
+                let n = asked.fetch_add(1, Ordering::SeqCst) as i64;
+                let (at, next) = (sold + chrono::Duration::seconds(first + 2 * n), next.clone());
+                let core = core.clone();
+                async move {
+                    let got = trade_ops::deal_quote(&core, &next).await;
+                    tokio::spawn(async move {
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                        let _ = core.inner.coin_ticks.send(asset());
+                    });
+                    got.map(|(v, q, b)| (v, Quote { at, ..q }, b))
+                }
+            };
+            let mut turn = arb::core::sell_turn::take(&next.at, &next.direction.asset).await;
+            let (_, q, _) = quote_with(core, &next, &mut turn, Use::Sale, read).await.unwrap();
+            let n = asked.load(Ordering::SeqCst);
+            assert_eq!(n, want, "{what}");
+            t.push(format!("{what}: стакан читали {n} раз, взят {} с от конца продажи", (q.at - sold).num_seconds()));
         }
         same("sell_turn_fresh", &t);
     });

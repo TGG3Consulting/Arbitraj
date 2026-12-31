@@ -596,7 +596,8 @@ fn unsaved_mark_sends_nothing() {
             until("база отказала", &core, || refused(&core) == 1).await;
             a_while().await;
             assert_eq!((tills.sent(), refused(&core)), (vec![], 1), "{swapped} {again}");
-            assert!(state(&core, "a1", "mexc").unasked().is_some(), "{:?}", state(&core, "a1", "mexc"));
+            // Бот повторяет запись раз в паузу опроса, и на время самой записи пометка в памяти снята (cash_return_job.rs asking).
+            until("пометка на месте", &core, || state(&core, "a1", "mexc").unasked().is_some()).await;
             if again {
                 core = restart(core, [&mexc, &bingx], &tills).await;
                 a_while().await;

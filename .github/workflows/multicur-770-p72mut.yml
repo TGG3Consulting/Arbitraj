@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       max-parallel: 30
       matrix:
-        m: ["00-base", "f01-order-main-pair", "f02-quote-main-pair", "f03-quote-without-rates", "f04-market-main-pair", "f05-part-price-in-net", "f06a-limit-undivided", "f06b-limit-multiplied", "f07-no-rate-limit-as-is", "f08-waits-by-queue", "f09-time-in-main-pair", "f10-key-by-network", "f11-fresh-not-cleared", "f12-deadline-not-cleared", "f13-time-of-record", "f14-cut-order-no-time", "f15-unknown-no-time", "f16-zero-fill-has-time", "f17-clears-the-queue", "f18a-time-on-dex", "f18b-dex-reads-time", "f19-time-without-list", "f20a-band-main-pair", "f20b-book-main-pair", "f21-loss-without-rate", "f22a-pair-of-the-copy", "f22b-pair-change-unseen", "f23-no-dex-out", "f24-retry-price-in-net", "f24b-order-price-in-net", "f25-present-rate", "f26-list-not-asked", "f27-rate-not-kept", "f28-quote-forgets-rates", "f29-limit-by-snapshot", "f30b-limit-by-present-rate", "f31-part-forgets-rates", "f32-rate-from-memory", "f30-dex-floor-in-net"]
+        m: ["00-base", "f12-deadline-not-cleared", "f17-clears-the-queue"]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.97.0

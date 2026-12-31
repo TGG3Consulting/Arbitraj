@@ -45,6 +45,7 @@ fn same(name: &str, got: &[String]) {
 fn timeless(x: &mut Value) {
     match x {
         Value::String(s) if s.parse::<chrono::DateTime<chrono::Utc>>().is_ok() => *s = "время".into(),
+        Value::String(s) if s.parse::<chrono::NaiveDate>().is_ok() => *s = "день".into(),
         Value::Array(all) => all.iter_mut().for_each(timeless),
         Value::Object(all) => all.values_mut().for_each(timeless),
         _ => {}

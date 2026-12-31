@@ -344,8 +344,14 @@ fn tip_reprice_knows_the_top_up() {
         let (group, own) = (first.proceeds / d("0.9990") - d("0.30"), plan.qty * d("0.5") * d("1.0150") * d("0.999"));
         let need = d("0.2997") + d("0.05") + lost("0.9988", d("0"), own - d("0.30")) - lost("0.9988", group, own);
         assert!((got - other - need).abs() < d("0.01"), "{got} − {other}, а не {need}");
-        assert_eq!(profit(&alone, "0.003").await, None, "одна — меньше минимума вывода");
-        assert!(profit(&plan, "0.003").await.is_some());
+        // Минимум вывода 600: половина покупки — около 507 USDC — одна не проходит, а с группой проходит.
+        let least = |p: &Calc| {
+            let mut p = p.clone();
+            p.cash.as_mut().unwrap().route.as_mut().unwrap().out.as_mut().unwrap().withdraw_min = Some(d("600"));
+            p
+        };
+        assert_eq!(profit(&least(&alone), "0.5").await, None);
+        assert_eq!(profit(&least(&plan), "0.5").await, Some(got));
     });
 }
 

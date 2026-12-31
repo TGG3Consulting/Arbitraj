@@ -23,6 +23,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use chrono::{DateTime, Utc};
 use tokio::sync::Notify;
 
 use crate::core::types::{Asset, Cash, VenueId};
@@ -50,10 +51,19 @@ struct Mark {
 /// Отметки монеты: площадка и валюта пары.
 type Pairs = Vec<(VenueId, Cash, Mark)>;
 
+/// Отметки под одним замком.
+#[derive(Debug, Default)]
+struct Book {
+    coins: HashMap<CoinKey, Pairs>,
+    /// Решение 770: конец последней продажи пары на бирже, пока стакан его не показал: (площадка, монета на её счёте — одна на все сети, валюта пары). Пишется, только когда у бота
+    /// есть список валют: без него пара одна, и хватает следа очереди (sell_turn.rs).
+    ended: HashMap<(VenueId, CoinKey, Cash), DateTime<Utc>>,
+}
+
 /// Отметки продаж ядра (поле inner.sales).
 #[derive(Debug, Default)]
 pub struct Marks {
-    by_coin: Mutex<HashMap<CoinKey, Pairs>>,
+    by_coin: Mutex<Book>,
     orders_live: AtomicUsize,
     /// ID сделки → (площадка, монета) с неизвестным исходом продажи.
     unsure: Mutex<HashMap<String, (VenueId, CoinKey)>>,
@@ -67,6 +77,7 @@ pub struct Order<'a> {
     core: &'a Core,
     v: VenueId,
     key: CoinKey,
+    a: &'a Asset,
     cash: Cash,
     /// Итог ордера отдан finish.
     finished: bool,
@@ -74,8 +85,12 @@ pub struct Order<'a> {
 
 /// Правка отметки (площадка, монета, валюта пары) под замком. Ошибок нет.
 fn edit(m: &Marks, v: &VenueId, key: &CoinKey, cash: &Cash, f: impl FnOnce(&mut Mark)) {
-    let mut g = lk(&m.by_coin);
-    let list = g.entry(key.clone()).or_default();
+    edit_book(&mut lk(&m.by_coin), v, key, cash, f);
+}
+
+/// То же под уже взятым замком. Ошибок нет.
+fn edit_book(g: &mut Book, v: &VenueId, key: &CoinKey, cash: &Cash, f: impl FnOnce(&mut Mark)) {
+    let list = g.coins.entry(key.clone()).or_default();
     match list.iter_mut().find(|(x, c, _)| x == v && c == cash) {
         Some((.., mk)) => f(mk),
         None => {
@@ -88,12 +103,12 @@ fn edit(m: &Marks, v: &VenueId, key: &CoinKey, cash: &Cash, f: impl FnOnce(&mut 
 
 /// Что делает: отметить ордер продажи в полёте. Принимает: ядро, площадку, монету. Возвращает: отметку (снять —
 /// finish или Drop). Ошибок нет.
-pub fn order<'a>(core: &'a Core, v: &VenueId, a: &Asset) -> Order<'a> {
+pub fn order<'a>(core: &'a Core, v: &VenueId, a: &'a Asset) -> Order<'a> {
     order_in(core, v, a, Cash::Base)
 }
 
 /// То же с валютой пары, в которой продаём (решение 770). Ошибок нет.
-pub(super) fn order_in<'a>(core: &'a Core, v: &VenueId, a: &Asset, cash: Cash) -> Order<'a> {
+pub(super) fn order_in<'a>(core: &'a Core, v: &VenueId, a: &'a Asset, cash: Cash) -> Order<'a> {
     let key = CoinKey::of(a);
     let m = &core.inner.sales;
     edit(m, v, &key, &cash, |x| x.orders += 1);
@@ -102,18 +117,31 @@ pub(super) fn order_in<'a>(core: &'a Core, v: &VenueId, a: &Asset, cash: Cash) -
         core,
         v: v.clone(),
         key,
+        a,
         cash,
         finished: false,
     }
 }
 
 impl Order<'_> {
-    /// Что делает: итог ордера — `counted` (исполнено или исход неизвестен) прибавляет итог продажи ДО снятия
-    /// отметки «в полёте». Принимает: признак. Ошибок нет.
-    pub fn finish(mut self, counted: bool) {
+    /// Что делает: итог ордера — исполнено или исход неизвестен — прибавляет итог продажи ДО снятия отметки «в полёте». Принимает: когда она кончилась; None — продажи не было
+    /// (отказ без исполнения). Ошибок нет.
+    pub fn finish(mut self, ended: Option<DateTime<Utc>>) {
         self.finished = true;
-        if counted {
-            edit(&self.core.inner.sales, &self.v, &self.key, &self.cash, |x| x.sales += 1);
+        if let Some(at) = ended {
+            self.sold(at, |x| x.sales += 1);
+        }
+    }
+
+    /// Правка отметки и конец продажи пары — одной правкой под одним замком. Ошибок нет.
+    fn sold(&self, at: DateTime<Utc>, f: impl FnOnce(&mut Mark)) {
+        let cex = || super::trade_ops::kind(self.core, &self.v) == Ok(crate::gateway::contract::VenueKind::Cex);
+        let pair = (self.core.inner.cash_rates.any() && cex()).then(|| (self.v.clone(), super::coin_account::key(&self.v, self.a), self.cash.clone()));
+        let mut g = lk(&self.core.inner.sales.by_coin);
+        edit_book(&mut g, &self.v, &self.key, &self.cash, f);
+        if let Some(key) = pair {
+            let was = g.ended.entry(key).or_insert(at);
+            *was = (*was).max(at);
         }
     }
 }
@@ -131,7 +159,11 @@ impl Drop for Order<'_> {
                 x.sales += 1;
             }
         };
-        edit(m, &self.v, &self.key, &self.cash, dec);
+        if unknown {
+            self.sold(Utc::now(), dec);
+        } else {
+            edit(m, &self.v, &self.key, &self.cash, dec);
+        }
         m.orders_live.fetch_sub(1, Ordering::AcqRel);
         m.done.notify_waiters();
     }
@@ -140,7 +172,7 @@ impl Drop for Order<'_> {
 /// Сумма по отметкам монеты на площадке без создания; `cash` — только этой пары (None — всех). Ошибок нет.
 fn read(core: &Core, v: &VenueId, a: &Asset, cash: Option<&Cash>, f: impl Fn(&Mark) -> u64) -> u64 {
     let g = lk(&core.inner.sales.by_coin);
-    let Some(list) = g.get(&CoinKey::of(a)) else { return 0 };
+    let Some(list) = g.coins.get(&CoinKey::of(a)) else { return 0 };
     list.iter().filter(|(x, c, _)| x == v && cash.is_none_or(|y| super::coin_ride::same_pair(c, y))).map(|(.., mk)| f(mk)).sum()
 }
 
@@ -162,6 +194,22 @@ pub fn sales(core: &Core, v: &VenueId, a: &Asset) -> u64 {
 /// То же, только в паре `cash` (None — во всех). Ошибок нет.
 pub(super) fn sales_in(core: &Core, v: &VenueId, a: &Asset, cash: Option<&Cash>) -> u64 {
     read(core, v, a, cash, |m| m.sales)
+}
+
+/// Что делает: когда кончилась последняя продажа монеты за `cash` на бирже, которой стакан этой пары ещё не показал (решение 770). Монета — любой сети: счёт и стакан у неё одни.
+/// None — такой нет. Принимает: ядро, биржу, монету, валюту пары. Ошибок нет.
+pub fn ended(core: &Core, v: &VenueId, a: &Asset, cash: &Cash) -> Option<DateTime<Utc>> {
+    let key = (v.clone(), super::coin_account::key(v, a), cash.clone());
+    lk(&core.inner.sales.by_coin).ended.get(&key).copied()
+}
+
+/// Что делает: продажу `at` стакан показал или срок ожидания вышел — её больше не ждут. Записана новая — остаётся. Ошибок нет.
+pub(super) fn shown(core: &Core, v: &VenueId, a: &Asset, cash: &Cash, at: DateTime<Utc>) {
+    let key = (v.clone(), super::coin_account::key(v, a), cash.clone());
+    let mut g = lk(&core.inner.sales.by_coin);
+    if g.ended.get(&key) == Some(&at) {
+        g.ended.remove(&key);
+    }
 }
 
 /// Что делает: внести или убрать сделку в наборе «исход продажи неизвестен» по её записи; вошла впервые —

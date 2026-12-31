@@ -110,7 +110,7 @@ pub async fn buy(
     trade(core, deal, &d.buy_on, &d.asset, &d.buy_cash, Side::Buy, plan.qty, route, avg, worst, Some(cap), Some(gas)).await
 }
 
-/// trade_as за основную валюту площадки: её зовёт продажа сделки (sell.rs, sell_range_run.rs), пока валюту сделки ей не даёт пакет П7.2. Принимает и
+/// trade_as продажи сделки (sell.rs, sell_range_run.rs); `cash` — за что продаём: та же пара, что у котировки (deal_cash.rs sold_at). Принимает и
 /// возвращает: как trade_as.
 #[allow(clippy::too_many_arguments)]
 pub async fn trade_seen(
@@ -120,6 +120,7 @@ pub async fn trade_seen(
     a: &Asset,
     side: Side,
     qty: Decimal,
+    cash: &Cash,
     route: Option<DexRoute>,
     avg: Decimal,
     plan_worst: Option<crate::core::types::OwnPx>,
@@ -130,7 +131,7 @@ pub async fn trade_seen(
     remeasure: Option<crate::core::types::Remeasure>,
     market: bool,
 ) -> Result<TradeResult, OpError> {
-    trade_as(core, deal, v, a, &Cash::Base, side, qty, route, avg, plan_worst, cap, book, seen, gas, remeasure, market).await
+    trade_as(core, deal, v, a, cash, side, qty, route, avg, plan_worst, cap, book, seen, gas, remeasure, market).await
 }
 
 /// Решение 770: бюджет чаевых ордера. Продажа на DEX за валюту возврата — с её курсом входа в сделку: выход обмена в ней, бюджет — в валюте сети. None —
@@ -447,19 +448,14 @@ pub async fn deal_quote(
     // Решение 496: котировка продажи сделки — под номером ступени цены газа повторной продажи (план = факт: газ
     // считается по цене, с которой уйдёт транзакция).
     // Решение 528: продажа доступной части здесь — количество под пределом части (relay_part.rs; нет предела — deal.qty).
-    let quote = sell_quote_of(
-        core,
-        acc.as_ref(),
-        v,
-        a,
-        &crate::core::types::Cash::Base,
-        super::relay_part::qty(deal),
-        Some(&deal.id),
-    );
+    // Решение 770: пара — та, за которую сделка продаёт; числа — в валюте сети, по курсам её входа. Снимка валют нет — основная, без курсов.
+    let (cash, unit) = (super::deal_cash::sold_at(deal), super::cash_rate::unit_of_deal(core, deal));
+    let qty = super::relay_part::qty(deal);
+    let quote = sell_quote_unit(core, acc.as_ref(), v, a, &cash, qty, Some(&deal.id), None, unit.as_ref());
     let quote = super::deep_book_rule::for_deal(deal, quote); // Решение 751: вложено 0 — без самого полного стакана.
     crate::gateway::exit_scope::rung_scope(deal.exit_misses, quote)
         .await
-        .map(|(_, quote)| quote)
+        .map(|(_, (net, q, book))| (net, q.by(unit.as_ref()), book))
 }
 
 /// Сколько получим чистыми в валюте сети сделки (решение 530; конвертаций нет), если продать qty сейчас: котировка × количество минус затраты

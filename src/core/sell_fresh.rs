@@ -47,9 +47,11 @@ async fn worst_now(core: &Core, deal: &Deal) -> Option<Decimal> {
     let (v, a) = (&deal.at, deal.held_asset());
     let w = match book {
         Some(b) => super::worst::worst_of(v, &b, Side::Sell, deal.qty).ok()?,
-        None => super::worst::worst_order(core, v, a, &crate::core::types::Cash::Base, Side::Sell, deal.qty, q.avg_price)
-            .await
-            .ok()?,
+        // Решение 770: у DEX худшая цена — в валюте, за которую продаём, как у ордера.
+        None => {
+            let (cash, avg) = (super::deal_cash::sold_at(deal), q.own_price().get());
+            super::worst::worst_order(core, v, a, &cash, Side::Sell, deal.qty, avg).await.ok()?
+        }
     };
     Some(w.price.get())
 }

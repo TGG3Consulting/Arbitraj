@@ -273,11 +273,13 @@ fn quote_note(q: &Quote, qty: Decimal, w: Option<&super::trade_ops::Worst>, age:
         },
         None => "худшая цена ордера не посчитана".to_string(),
     };
+    // Решение 770: обе цены — в валюте пары, с её именем, если она не валюта сети.
+    let cur = q.raw.as_ref().map_or(String::new(), |r| format!(" {}", r.cur));
     format!(
-        "Котировка продажи на {}{}: средняя {}, исполнимо {} из {qty} (котировке {age} мс к отправке ордера); {worst}",
+        "Котировка продажи на {}{}: средняя {}{cur}, исполнимо {} из {qty} (котировке {age} мс к отправке ордера); {worst}",
         q.venue.0,
         deep.map_or(String::new(), |d| format!(" {d}")),
-        q.avg_price,
+        q.own_price(),
         q.fillable_qty
     )
 }
@@ -303,7 +305,11 @@ pub(super) async fn sell(
     rule: Rule,
     lot: Option<Box<Lot>>,
 ) {
+    // Решение 770: курс, по которому решили, — в сделку до ордера; ордер — в паре котировки (trade_ops.rs deal_quote).
+    super::deal_cash::keep_rate(&mut deal, &q);
+    let floor = super::deal_cash::floor_in_pair(core, &deal, &q, floor).map_err(super::op_error::OpError::not_configured);
     let (v, a) = (deal.at.clone(), deal.held_asset().clone());
+    let cash = super::deal_cash::sold_at(&deal);
     // Решение 528: количество ордера — под пределом доступной части (relay_part.rs; нет предела — deal.qty).
     let qty = super::relay_part::qty(&deal);
     let qty = lot.as_ref().map_or(qty, |l| l.qty.min(qty));
@@ -329,25 +335,31 @@ pub(super) async fn sell(
             qty.checked_mul(q.avg_price).map(|v| (Side::Sell, v)),
         )
     });
-    let trade = super::trade_ops::trade_seen(
-        core,
-        &deal.id,
-        &v,
-        &a,
-        Side::Sell,
-        qty,
-        q.route.clone(),
-        q.avg_price,
-        // Решение 262: худший уровень плана — только у покупки; продажа — по текущему стакану, у части (решение 661) —
-        // не дешевле её нижней цены.
-        lot.as_ref().map(|l| l.price),
-        None,
-        book,
-        &mut seen,
-        Some(&mut gas),
-        floor,
-        false,
-    );
+    let trade = async {
+        // Решение 770: границу не перевести в валюту пары — ордера нет.
+        let floor = floor?;
+        super::trade_ops::trade_seen(
+            core,
+            &deal.id,
+            &v,
+            &a,
+            Side::Sell,
+            qty,
+            &cash,
+            q.route.clone(),
+            q.own_price().get(),
+            // Решение 262: худший уровень плана — только у покупки; продажа — по текущему стакану, у части (решение 661) —
+            // не дешевле её нижней цены.
+            lot.as_ref().map(|l| l.price),
+            None,
+            book,
+            &mut seen,
+            Some(&mut gas),
+            floor,
+            false,
+        )
+        .await
+    };
     // Решение 496: ордер продажи — под номером ступени цены газа (число подтверждённых отмен продажи выхода этой
     // сделки; 0 — обычная цена): адаптер DEX берёт по нему цену транзакции и разрешения перед обменом.
     let rung = deal.exit_misses;
@@ -571,10 +583,12 @@ async fn filled_as(
         && !left.is_zero()
         && let super::sell_rest::Cost::Per(e) = super::sell_rest::cost(core, &deal)
     {
+        // Решение 770: цена стакана — в валюте пары, цена покупки — в валюте сети; снимка валют нет — валюта площадки.
+        let show = |sum: Decimal, cur: Option<String>| cur.map_or_else(|| super::quote_unit::amount(core, &v, sum), |c| crate::notify::human::amount(sum, &c));
         deal.note(format!(
             "Пыль {left}: по стакану {}, по цене покупки {} (решение 661)",
-            super::quote_unit::amount(core, &v, left * p),
-            super::quote_unit::amount(core, &v, left * e)
+            show(left * p, super::deal_cash::name(&deal, &v, &r.request.cash)),
+            show(left * e, deal.cash.as_ref().map(|c| c.unit.clone()))
         ));
     }
     if deal.qty > Decimal::ZERO && r.chain.is_some() {

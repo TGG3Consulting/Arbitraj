@@ -5,8 +5,8 @@
 //!    бот выясняет фоном (rounds.rs), запуск не ждёт: дошёл — «вернулись», отклонён или не доказано — «не вернулись»;
 //!    не доказано — бот продолжает искать редко, и после следующего запуска тоже: нашёл — закрывает запись сам;
 //! 3. площадка вывод не подтверждала — сразу «не вернулись, мог уйти — проверьте» (решение 611);
-//! 4. решение 770: вывода точно не просили (впереди был обмен, `unasked`) — «ждёт повтора»: дальше ведут повторы (cash_return_retry.rs);
-//!    обмен валют (Converting) остаётся как записан — его продолжает сам обмен.
+//! 4. решение 770: вывода точно не просили (впереди был обмен, `unasked`) — часть остаётся как записана: вывод начнёт cash_return_job.rs go_on, повторы
+//!    usdt.return_retry_* для этого не нужны; обмен валют (Converting) остаётся как записан — его продолжает сам обмен.
 //!
 //! Новых переводов отсюда нет. Извещения — одно на все сделки круга, записи с кнопками — у каждой сделки. «Нашёл» и «Перегнать»
 //! правят часть под одним замком учёта: кто второй — не делает ничего.
@@ -73,7 +73,8 @@ pub fn part(core: &Core, d: &mut Deal, batch: &mut Batch) -> bool {
     let left: Vec<(UsdtReturn, VenueId, bool)> = all(d)
         .into_iter()
         .filter_map(|p| match p {
-            UsdtReturn::Pending { to, .. } => Some((p.clone(), to.clone(), true)),
+            UsdtReturn::Pending { unasked: true, .. } => None,
+            UsdtReturn::Pending { to, unasked: false, .. } => Some((p.clone(), to.clone(), true)),
             UsdtReturn::NotReturned { .. } => Some((p.clone(), home.clone(), false)),
             UsdtReturn::Retrying { .. } | UsdtReturn::Converting { .. } | UsdtReturn::Done { .. } | UsdtReturn::Manual { .. } => None,
         })
@@ -106,21 +107,13 @@ pub fn part(core: &Core, d: &mut Deal, batch: &mut Batch) -> bool {
     changed
 }
 
-/// Решение 770: части, чьего вывода ещё не просили (Pending с unasked), — «ждёт повтора» с нуля: деньги точно на месте. Возвращает: true — были.
-/// Ошибок нет.
+/// Решение 770: части, чьего вывода ещё не просили (Pending с unasked), остаются: деньги точно на месте. Возвращает: true — были, в хронологии строка. Ошибок нет.
 fn resumed(d: &mut Deal) -> bool {
-    let mut held: Vec<UsdtReturn> = vec![];
-    for p in all(d) {
-        if let UsdtReturn::Pending { amount, to, unasked: true, .. } = p {
-            held.push(UsdtReturn::wait_retry(*amount, p.spot(), to.clone(), 0, "перезапуск до запроса вывода".into()));
-        }
+    let at: Vec<VenueId> = all(d).into_iter().filter(|p| p.unasked().is_some()).map(|p| p.venue().clone()).collect();
+    for v in &at {
+        d.note(format!("{CHECKING}: вывода ещё не просили, деньги на {} — перегон продолжится сам", v.0));
     }
-    let any = !held.is_empty();
-    for state in held {
-        d.note(format!("{CHECKING}: вывода ещё не просили, деньги на {} — перегон продолжится сам", state.venue().0));
-        put(d, state);
-    }
-    any
+    !at.is_empty()
 }
 
 /// Вывод ещё не выяснен и часть никто не решил: та же сумма, та же принятая попытка. Под замком учёта. Ошибок нет.

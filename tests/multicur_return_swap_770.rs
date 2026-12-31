@@ -23,6 +23,7 @@ use arb::core::deal::{Deal, Step};
 use arb::core::deal_cash::{Back, Goes, SwapPlan};
 use arb::core::types::*;
 use arb::core::deal_group::DealGroup;
+use arb::core::proceeds_ledger::CashPart;
 use arb::core::{Core, ledger, manual_cash};
 use arb::settings::scope::Scope;
 use both::{book, both, network, restart};
@@ -382,7 +383,7 @@ fn every_piece_is_swapped_by_itself() {
     big(async {
         let (core, mexc, bingx, tills) = both("770-rs-pieces").await;
         mexc.put("USDC", "100");
-        for i in core.inner.networks.write().unwrap().get_mut(&v("mexc")).unwrap().iter_mut().filter(|i| i.asset.ticker == "USDC") {
+        for i in core.inner.networks.write().unwrap().get_mut(&v("mexc")).map(std::sync::Arc::make_mut).unwrap().iter_mut().filter(|i| i.asset.ticker == "USDC") {
             i.withdraw_max = Some(d("60"));
         }
         let mut x = sold(&core, "a1", &[("mexc", "USDC", "100")]).await;
@@ -427,5 +428,45 @@ fn money_on_the_fund_account_is_moved_first() {
             let UsdtReturn::Done { cur, credited, .. } = state(&core, "a1", "mexc") else { unreachable!() };
             assert_eq!((cur.as_deref(), credited), (Some("USDT"), d("99.99")));
         }
+    });
+}
+
+/// Обмен закончен и записан, а вывода ещё не просили — и бот перезапущен: вывод уходит сам, один раз, хотя повторы не заданы, а справочник сетей прочитан позже.
+#[test]
+fn unasked_withdrawal_goes_after_the_restart() {
+    big(async {
+        let (core, mexc, _, tills) = both("770-rs-unasked").await;
+        mexc.put("USDT", "99.99");
+        let mut x = sold(&core, "a1", &[("mexc", "USDC", "100")]).await;
+        planned(&core, &mut x);
+        x.step = Step::Closed;
+        x.usdt_return = Some(UsdtReturn::Pending { amount: d("99.99"), from: v("mexc"), to: v("bingx"), cur: Some("USDT".into()), no: None, unasked: true });
+        ledger::save(&core, &x).await;
+        assert_eq!(tills.sent(), []);
+        let core = restart(core).await;
+        until("вернулась", &core, || back(&core, "a1", "mexc")).await;
+        assert_eq!((tills.ids(), tills.sent()[0].3), (vec!["a1u".to_string()], d("99.99")));
+    });
+}
+
+/// «Вернуть боту», а K не было: новая сделка везёт то, что лежит на счёте, — выручку без своей доли комиссии, которую биржа удержала у прежней. Перенос дважды и остаток
+/// прежней — вместе ровно то, что на счёте: 99.
+#[test]
+fn carried_revenue_is_what_lies_on_the_account() {
+    big(async {
+        let (core, _, _, _) = both("770-rs-carry").await;
+        let mut old = sold(&core, "a1", &[]).await;
+        arb::core::deal_cash::learn(&core, &mut old, &v("mexc"));
+        old.sells.push(fill("mexc", &old.direction.asset, Cash::Named("USDC".into()), Side::Sell, "1", "100", &[("USDC", "1")]));
+        old.cash_parts.push(CashPart { venue: v("mexc"), quote: "USDC".into(), raw: d("100"), ledger: Decimal::ZERO, unpriced: d("100"), gone: Decimal::ZERO });
+        let lies = |x: &Deal| arb::core::cash_return_parts::money(x).unwrap().into_iter().map(|m| m.amount).sum::<Decimal>();
+        assert_eq!(lies(&old), d("99"));
+        for (share, new_sum, old_sum) in [("0.5", "49.5", "49.5"), ("0.5", "24.75", "24.75"), ("1", "24.75", "0")] {
+            let mut new = sold(&core, "a2", &[]).await;
+            new.cash = old.cash.clone();
+            arb::core::proceeds_ledger::carry(&mut old, &mut new, d(share));
+            assert_eq!((lies(&new), lies(&old)), (d(new_sum), d(old_sum)), "{share}");
+        }
+        assert!(!arb::core::proceeds_ledger::has_unpriced(&old));
     });
 }

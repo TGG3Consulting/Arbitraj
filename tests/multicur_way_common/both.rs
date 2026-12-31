@@ -11,6 +11,8 @@ use arb::core::types::*;
 use arb::gateway::contract::*;
 use arb::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use arb::gateway::events::MarketEvent;
+use arb::gateway::frozen::QuoteSnapshot;
+use arb::gateway::order_proof::{OrderFound, OrderProof};
 use arb::gateway::pending::PendingRef;
 use arb::settings::scope::Scope;
 use rust_decimal::Decimal;
@@ -137,7 +139,7 @@ pub fn book(core: &Core, id: &str) {
 pub fn network(core: &Core, id: &str, cur: &str, out: bool, open: bool) {
     {
         let mut all = core.inner.networks.write().unwrap();
-        for i in all.get_mut(&v(id)).unwrap().iter_mut().filter(|i| i.asset.ticker == cur) {
+        for i in all.get_mut(&v(id)).map(Arc::make_mut).unwrap().iter_mut().filter(|i| i.asset.ticker == cur) {
             if out { i.withdraw_enabled = open } else { i.deposit_enabled = open }
         }
     }

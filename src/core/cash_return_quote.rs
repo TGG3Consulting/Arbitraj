@@ -14,14 +14,14 @@ pub(super) async fn cost(
     to: &VenueId,
     wallet: Option<&DexAccountId>,
     budget: Decimal,
-    own: super::cex_net::Own<'_>,
+    cargo: super::cash_return::Cargo<'_>,
     unit: Option<&crate::core::types::Unit>,
 ) -> Result<Decimal, String> {
     if from == to {
         return Ok(Decimal::ZERO);
     }
     // Решение 533: возврат выручки сделки биржа ↔ биржа — по сети её монеты (own).
-    let usdt = super::cash_return::route_asset(core, from, to, own)?;
+    let usdt = super::cash_return::route_in(core, from, to, cargo.own, cargo.cur)?;
     let net = super::transfers::network(core, &usdt, from)?;
     super::net_ready::withdraw(core, from, &usdt, &net)?;
     let (arrives, costs) = if super::trade_ops::kind(core, from)? == VenueKind::Cex {
@@ -86,12 +86,18 @@ pub(super) async fn cost(
             ));
         }
     }
-    let mut cost = budget - arrives;
+    // Решение 770: другая валюта — ушло по K отправителя, дошло по K получателя.
+    let k = |v: &VenueId| match (cargo.cur, unit) {
+        (Some(cur), Some(u)) => u.rates.ratio(v, cur).map(|k| k.unwrap_or(Decimal::ONE)).map_err(|no| no.to_string()),
+        _ => Ok(Decimal::ONE),
+    };
+    let mut cost = budget * k(from)? - arrives * k(to)?;
     for charge in costs
         .iter()
         .filter(|c| !c.in_price && c.asset != usdt.ticker)
     {
-        cost += super::fills::usdt_in(core, from, &usdt.ticker, Decimal::ONE, charge, unit).await?;
+        let coin = if cargo.cur.is_some() { "" } else { usdt.ticker.as_str() };
+        cost += super::fills::usdt_in(core, from, coin, Decimal::ONE, charge, unit).await?;
     }
     Ok(cost)
 }

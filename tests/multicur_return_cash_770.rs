@@ -159,7 +159,7 @@ fn carried_money_goes_from_its_own_exchange() {
     big(async {
         let core = stand("770-cash-carry").await;
         let carry = |x: &mut Deal| {
-            x.cash_parts.push(CashPart { venue: v("mexc"), quote: "USDC".into(), raw: d("100"), ledger: d("50"), unpriced: Decimal::ZERO });
+            x.cash_parts.push(CashPart { venue: v("mexc"), quote: "USDC".into(), raw: d("100"), ledger: d("50"), unpriced: Decimal::ZERO, gone: Decimal::ZERO });
             x.proceeds += d("50");
         };
         close(&core, "a1", "ethereum_dex", &[("bingx", "USDC", "50", "0")], carry).await;

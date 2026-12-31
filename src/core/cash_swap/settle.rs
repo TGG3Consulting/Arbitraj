@@ -45,7 +45,7 @@ pub(super) async fn apply(core: &Core, key: &Key, sent: &Change, r: &TradeResult
     }
     let third = third(core, key, sent, &others).await;
     let text = format!("Обмен на {}: {} → {}", h::venue(&sent.at.0), h::amount(out, &sent.give), h::amount(got, &sent.take));
-    let done = commit::commit(core, &key.deal, |d| {
+    let done = commit::commit_sure(core, &key.deal, &sent.at, |d| {
         let Some(mut c) = parts::part(d, &key.spot).and_then(|p| p.swap()).filter(|c| same(c, sent)) else {
             return false;
         };
@@ -79,7 +79,7 @@ pub(super) async fn onward(core: &Core, key: &Key) {
 
 /// Остаток менять незачем: обмен закончен, остаток записан. Принимает: ядро, часть, обмен, почему. Шаг уже другой — ничего. Ошибок нет.
 pub(super) async fn finish(core: &Core, key: &Key, was: &Change, why: &str) {
-    commit::commit(core, &key.deal, |d| {
+    commit::commit_sure(core, &key.deal, &was.at, |d| {
         if let Some(c) = parts::part(d, &key.spot).and_then(|p| p.swap()).filter(|c| same(c, was)) {
             d.note(format!("Обмен на {} закончен, осталось {}: {why}", h::venue(&c.at.0), h::amount(c.left(), &c.give)));
             close(d, c);

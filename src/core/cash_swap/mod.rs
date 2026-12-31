@@ -22,5 +22,5 @@ mod visible;
 pub mod wake;
 mod wallet;
 
-pub(super) use run::rest as pause;
+pub(super) use run::pause;
 pub use run::{resume, start};

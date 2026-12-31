@@ -141,7 +141,7 @@ fn unasked_return_goes_on_after_the_restart() {
         arb::core::ledger_load::load(&core).await;
         let now = core.inner.deals.lock().unwrap().get("a1").cloned().unwrap();
         let p = part(&now, &Spot::from(&v("mexc"))).unwrap();
-        assert!(p.can_press(Button::Retry) && p.cur() == Some("USDC") && p.amount() == d("99"), "{p:?}");
+        assert!(p.unasked().is_some() && p.cur() == Some("USDC") && p.amount() == d("99"), "{p:?}");
         assert!(now.usdt_doubt.iter().all(|x| x.at != v("mexc")), "перевод уйти не мог");
         // Обычная прерванная часть — как раньше: могла уйти, решает человек.
         let p = part(&now, &Spot::from(&v("ethereum_dex"))).unwrap();
@@ -160,19 +160,18 @@ fn numbered_unasked_part_survives_the_restart() {
         core.inner.deals.lock().unwrap().clear();
         core.inner.unsettled.lock().unwrap().clear();
         arb::core::ledger_load::load(&core).await;
+        let memory = core.inner.deals.lock().unwrap().get("a1").cloned().unwrap();
+        let sums = ["USDC", "USDT"].map(|cur| held(&core, &v("mexc"), None, cur).amount);
         let read = core.inner.deps.db.ledger().read(|c| c.query_row("SELECT body FROM core_state WHERE kind='deal' AND id='a1'", [], |r| r.get::<_, String>(0)));
         let saved: Deal = serde_json::from_str(&read.await.unwrap()).unwrap();
-        let memory = core.inner.deals.lock().unwrap().get("a1").cloned().unwrap();
         for now in [memory, saved] {
             assert_eq!(all(&now).len(), 2, "{:?}", all(&now));
             for (no, cur, sum) in [(None, "USDC", "99"), (Some(2), "USDT", "40")] {
                 let p = part(&now, &Spot { at: v("mexc"), no }).unwrap_or_else(|| panic!("нет части {no:?}: {:?}", all(&now)));
-                assert!(p.can_press(Button::Retry) && p.cur() == Some(cur) && p.amount() == d(sum), "{p:?}");
+                assert!(p.cur() == Some(cur) && p.amount() == d(sum), "{p:?}");
             }
         }
-        for (cur, sum) in [("USDC", "99"), ("USDT", "40")] {
-            assert_eq!(held(&core, &v("mexc"), None, cur).amount, d(sum), "{cur}");
-        }
+        assert_eq!(sums, [d("99"), d("40")]);
     });
 }
 
@@ -583,7 +582,7 @@ fn ordinary_close_has_no_number() {
         x.buy = Some(fill("mexc", &coin, Cash::Base, Side::Buy, "100", "9", &[]));
         x.sells = vec![fill("bingx", &coin, Cash::Base, Side::Sell, "100", "10", &[])];
         (x.invested, x.proceeds) = (d("900"), d("1000"));
-        x.cash_parts = vec![arb::core::proceeds_ledger::CashPart { venue: v("bingx"), quote: "USDT".into(), raw: d("1000"), ledger: d("1000"), unpriced: Decimal::ZERO }];
+        x.cash_parts = vec![arb::core::proceeds_ledger::CashPart { venue: v("bingx"), quote: "USDT".into(), raw: d("1000"), ledger: d("1000"), unpriced: Decimal::ZERO, gone: Decimal::ZERO }];
         keep(&core, &[x.clone()]).await;
         finish(&core, &mut x, Step::Closed, "продано").await;
         let relays = || multicur_net_common::RELAYS.lock().unwrap().iter().filter(|id| id.starts_with("770close")).cloned().collect::<Vec<_>>();

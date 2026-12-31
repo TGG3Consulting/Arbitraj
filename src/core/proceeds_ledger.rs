@@ -37,6 +37,9 @@ pub struct CashPart {
     /// Часть raw, которой курс ещё не нашёлся (в Deal.proceeds её нет).
     #[serde(default)]
     pub unpriced: Decimal,
+    /// Решение 770: сколько выручки ушло другой сделке («Вернуть боту», carry), вместе с её долей комиссии. В raw этого уже нет.
+    #[serde(default, skip_serializing_if = "Decimal::is_zero")]
+    pub gone: Decimal,
 }
 
 /// Что делает: учесть выручку продажи `raw` (в валюте пары `cash` этой площадки). У сделки без снимка валют — как есть: валюта площадки и есть
@@ -58,7 +61,7 @@ pub async fn add(core: &Core, deal: &mut Deal, venue: &VenueId, cash: &Cash, raw
     let got = c.to_unit(venue, &quote, raw);
     let at = deal.cash_parts.iter().position(|p| &p.venue == venue && p.quote == quote).unwrap_or_else(|| {
         let zero = Decimal::ZERO;
-        deal.cash_parts.push(CashPart { venue: venue.clone(), quote, raw: zero, ledger: zero, unpriced: zero });
+        deal.cash_parts.push(CashPart { venue: venue.clone(), quote, raw: zero, ledger: zero, unpriced: zero, gone: zero });
         deal.cash_parts.len() - 1
     });
     let part = &mut deal.cash_parts[at];
@@ -136,7 +139,8 @@ pub fn waits_k(deal: &Deal) -> bool {
 }
 
 /// Что делает: «Вернуть боту» — суммы прежней сделки, ждущие K, переходят новой той же долей, что и вложенное: переведёт и вернёт их она. Принимает:
-/// прежнюю сделку, новую (со снимком валют прежней), долю. Ошибок нет: ждущих сумм нет — ничего не меняется.
+/// прежнюю сделку, новую (со снимком валют прежней), долю. Комиссию прежней продажи, взятую этой же валютой, биржа уже удержала — переходит то, что лежит на счёте.
+/// Ошибок нет: ждущих сумм нет — ничего не меняется.
 pub fn carry(old: &mut Deal, new: &mut Deal, share: Decimal) {
     if !waits_k(old) {
         return;
@@ -148,13 +152,18 @@ pub fn carry(old: &mut Deal, new: &mut Deal, share: Decimal) {
     for p in old.cash_parts.iter_mut().filter(|p| !p.unpriced.is_zero()) {
         let x = p.unpriced * share;
         p.unpriced -= x;
+        let fee: Decimal = old.sells.iter().filter(|r| r.request.venue == p.venue).map(|r| r.fee_in(&p.quote)).sum();
+        // Доля комиссии — от всей выручки, а не от остатка: перенос бывает не один.
+        let part = x.checked_div(p.raw + p.gone).unwrap_or_default();
         p.raw -= x;
+        p.gone += x;
+        let x = (x - fee * part).max(Decimal::ZERO);
         if !x.is_zero() {
-            new.cash_parts.push(CashPart { venue: p.venue.clone(), quote: p.quote.clone(), raw: x, ledger: Decimal::ZERO, unpriced: x });
+            new.cash_parts.push(CashPart { venue: p.venue.clone(), quote: p.quote.clone(), raw: x, ledger: Decimal::ZERO, unpriced: x, gone: Decimal::ZERO });
             new.note(format!("От прежней сделки: выручка {} {} на {} ждёт K", x.normalize(), p.quote, p.venue.0));
         }
     }
-    old.cash_parts.retain(|p| !p.raw.is_zero());
+    old.cash_parts.retain(|p| !p.raw.is_zero() || !p.gone.is_zero());
 }
 
 /// Что делает: выручка сделки в монетах площадок (для возврата): proceeds без USDT-оценок частей плюс их сырые суммы.
@@ -165,7 +174,7 @@ pub fn cash(deal: &Deal) -> Result<Decimal, String> {
         // Выручка без части — продажи до появления снимка (deal_cash::learn): она в валюте сети.
         // Перевод делит на K: последние знаки 28-значного числа — не деньги (критик П8.1, М5).
         let rest = (deal.proceeds - deal.cash_parts.iter().map(|p| p.ledger).sum::<Decimal>()).round_dp(DUST_DP);
-        let mut curs: Vec<&str> = deal.cash_parts.iter().map(|p| p.quote.as_str()).collect();
+        let mut curs: Vec<&str> = deal.cash_parts.iter().filter(|p| p.gone.is_zero() || !p.raw.is_zero()).map(|p| p.quote.as_str()).collect();
         curs.extend((!rest.is_zero()).then_some(c.unit.as_str()));
         if curs.iter().any(|x| *x != curs[0]) {
             let mut all: Vec<String> = deal.cash_parts.iter().map(|p| format!("{} {} на {}", p.raw.normalize(), p.quote, p.venue.0)).collect();

@@ -71,7 +71,7 @@ fn sold(id: &str, qty: &str) -> Deal {
     let mut x = moving(id, to(DEX, "mexc"), Step::Selling, "90", "");
     (x.qty, x.at) = (d(qty), v("mexc"));
     x.buy = Some(fill(DEX, &coin(Some(ETHEREUM.chain())), Cash::Base, Side::Buy, "100", "0.9", &[]));
-    x.cash_parts = vec![CashPart { venue: v("mexc"), quote: "USDC".into(), raw: d("100"), ledger: Decimal::ZERO, unpriced: d("100") }];
+    x.cash_parts = vec![CashPart { venue: v("mexc"), quote: "USDC".into(), raw: d("100"), ledger: Decimal::ZERO, unpriced: d("100"), gone: Decimal::ZERO }];
     x
 }
 
@@ -268,7 +268,7 @@ fn money_is_counted_once() {
         let mut b = moving("b1", to("mexc", "bingx"), Step::Halted, "45", "");
         b.cash.as_mut().unwrap().closing = Some("продано".into());
         b.sells = vec![fill("bingx", &coin(Some(ETHEREUM.chain())), usdc(), Side::Sell, "70", "1", &[])];
-        b.cash_parts = vec![CashPart { venue: v("bingx"), quote: "USDC".into(), raw: d("70"), ledger: Decimal::ZERO, unpriced: d("70") }];
+        b.cash_parts = vec![CashPart { venue: v("bingx"), quote: "USDC".into(), raw: d("70"), ledger: Decimal::ZERO, unpriced: d("70"), gone: Decimal::ZERO }];
         keep(&core, &[b]).await;
         assert_eq!(snap(&core).await.foreign, [("b1".to_string(), d("35"))]);
     });
@@ -452,7 +452,7 @@ fn waiting_deal_is_capital_in_flight() {
         let mut x = moving("w1", to("bingx", DEX), Step::Halted, "500", "");
         x.sells = vec![fill("bingx", &coin(Some(ETHEREUM.chain())), usdc(), Side::Sell, "40", "1", &[])];
         x.cash_parts = [("bingx", "40"), ("mexc", "470")]
-            .map(|(at, sum)| CashPart { venue: v(at), quote: "USDC".into(), raw: d(sum), ledger: Decimal::ZERO, unpriced: d(sum) })
+            .map(|(at, sum)| CashPart { venue: v(at), quote: "USDC".into(), raw: d(sum), ledger: Decimal::ZERO, unpriced: d(sum), gone: Decimal::ZERO })
             .to_vec();
         keep(&core, &[x]).await;
         set(&core, "risk.drawdown_pct", Scope::Global, json!("5")).await;
@@ -484,7 +484,7 @@ async fn taken(core: &Core, at: &str) {
     let mut x = moving("t1", to("bingx", DEX), Step::Selling, "90", "");
     (x.qty, x.at) = (d("7"), v(at));
     x.buy = Some(fill("bingx", &coin(Some(ETHEREUM.chain())), Cash::Base, Side::Buy, "100", "0.9", &[]));
-    x.cash_parts = vec![CashPart { venue: v("mexc"), quote: "USDC".into(), raw: d("100"), ledger: Decimal::ZERO, unpriced: d("100") }];
+    x.cash_parts = vec![CashPart { venue: v("mexc"), quote: "USDC".into(), raw: d("100"), ledger: Decimal::ZERO, unpriced: d("100"), gone: Decimal::ZERO }];
     ledger::finish(core, &mut x, Step::TakenOver, "составлено").await;
     held(core, x);
 }
@@ -525,7 +525,7 @@ fn returned_while_valued_is_not_booked() {
                 daily::transfer(&core, &mut old, &mut new, Decimal::ONE).await;
                 assert!(core.control().day.waits_k.is_empty() && core.control().day.provisional.is_empty());
             }
-            assert_eq!((old.cash_parts.len(), new.cash_parts[0].raw, new.cash_parts[0].unpriced), (0, d("100"), d("100")));
+            assert_eq!((old.cash_parts[0].raw, old.cash_parts[0].unpriced, new.cash_parts[0].raw, new.cash_parts[0].unpriced), (d("0"), d("0"), d("100"), d("100")));
         }
     });
 }

@@ -186,12 +186,16 @@ pub fn money(d: &Deal) -> Option<Vec<Money>> {
     for p in &d.cash_parts {
         match sold.iter_mut().find(|m| m.at == p.venue && m.cur == p.quote) {
             // В учёте больше — перешло от прежней сделки; меньше — часть продаж была до снимка.
-            Some(m) => m.amount = m.amount.max(p.raw),
-            None => sold.push(Money { at: p.venue.clone(), cur: p.quote.clone(), amount: p.raw }),
+            Some(m) => m.amount = m.amount.max(p.raw + p.gone),
+            None => sold.push(Money { at: p.venue.clone(), cur: p.quote.clone(), amount: p.raw + p.gone }),
         }
     }
     for m in &mut sold {
+        let all = m.amount;
         m.amount -= d.sells.iter().filter(|r| r.request.venue == m.at).map(|r| r.fee_in(&m.cur)).sum::<Decimal>();
+        // Ушло другой сделке («Вернуть боту») — со своей долей комиссии.
+        let gone: Decimal = d.cash_parts.iter().filter(|p| p.venue == m.at && p.quote == m.cur).map(|p| p.gone).sum();
+        m.amount -= (m.amount * gone).checked_div(all).unwrap_or_default();
     }
     sold.retain(|m| m.amount > Decimal::ZERO);
     let main = |m: &Money| cash.name(&m.at, &Cash::Base).is_ok_and(|c| c == m.cur);

@@ -128,12 +128,17 @@ async fn desk(core: &Core, key: &Key, c: &Change) -> Result<Desk, Stop> {
     Ok(Desk { x, acc, deal, asset })
 }
 
-/// Чужие R этого кошелька: монеты открытых сделок (их купили, а не выручили) и копилка выручки кругов. Ошибок нет.
+/// Выручка кругов DEX ↔ DEX в этой валюте на том же кошельке — вся копилка: и ждущая своего обмена, и в уже идущем. Ошибок нет.
+fn pot(core: &Core, c: &Change, desk: &Desk) -> Decimal {
+    let pot = desk.acc.as_ref().and_then(|w| proceeds_pot::get(core, &proceeds_pot::key(&c.at, &w.0, &desk.asset)));
+    pot.map_or(Decimal::ZERO, |p| p.total().0)
+}
+
+/// Монеты R открытых сделок этого кошелька: их купили, а не выручили. Ошибок нет.
 fn coins(core: &Core, c: &Change, desk: &Desk) -> Decimal {
-    let pot = desk.acc.as_ref().map_or(Decimal::ZERO, |w| proceeds_pot::reserved(core, &c.at, &w.0, &desk.asset));
     let deals = lk(&core.inner.deals);
     let open = deals.values().filter(|d| !matches!(d.step, Step::Closed | Step::TakenOver) && d.at == c.at && ours(d, desk.acc.as_ref()));
-    open.filter(|d| d.held_asset().contract == desk.asset.contract).map(|d| d.qty.max(Decimal::ZERO)).sum::<Decimal>() + pot
+    open.filter(|d| d.held_asset().contract == desk.asset.contract).map(|d| d.qty.max(Decimal::ZERO)).sum()
 }
 
 /// Этого ли кошелька сделка; кошелёк в записи не назван — считаем, что этого. Ошибок нет.
@@ -167,13 +172,15 @@ async fn order(core: &Core, key: &Key, c: &Change, desk: &Desk) -> Result<Order,
     let fail = |why: String| later(core, c, why);
     let row = desk.x.balance(&desk.token()).await.map_err(|e| fail(format!("балансы: {}", e.message)))?;
     let free = row.ok_or_else(|| fail(format!("кошелёк не знает токен {}", c.give)))?.free;
-    let seen = (visible::of(core, &key.deal, c, desk.acc.as_ref(), free) - coins(core, c, desk)).max(Decimal::ZERO);
+    let pot = pot(core, c, desk);
+    let seen = (visible::of(core, &key.deal, c, desk.acc.as_ref(), free) - coins(core, c, desk) - pot).max(Decimal::ZERO);
     let sum = c.left().min(seen);
     if sum.is_zero() {
         if !c.given.is_zero() {
             return Err(Stop::Finish);
         }
-        let why = format!("на кошельке свободно {} {} из {}", seen.normalize(), c.give, c.left().normalize());
+        let circles = if pot.is_zero() { String::new() } else { format!("; ещё {} на нём — выручка кругов", pot.normalize()) };
+        let why = format!("на кошельке свободно {} {} из {}{circles}", seen.normalize(), c.give, c.left().normalize());
         return Err(send::poor(core, c, Swap::Ready { why: Some(why) }));
     }
     let q = Ask::of_coin(desk.x.as_ref(), desk.asset.clone(), &Cash::Base, None).price_own(Side::Sell, sum).await;

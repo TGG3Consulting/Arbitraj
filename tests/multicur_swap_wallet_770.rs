@@ -21,7 +21,7 @@ use arb::core::cash_return_state::converting::WaitFor;
 use arb::core::cash_return_state::{Swap, UsdtReturn};
 use arb::core::deal::{Deal, Step};
 use arb::core::types::*;
-use arb::core::{Core, cash_swap};
+use arb::core::{Core, cash_swap, proceeds_pot as pots};
 use arb::gateway::contract::*;
 use arb::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use arb::gateway::events::MarketEvent;
@@ -770,28 +770,38 @@ fn uses_market_settings_not_circles() {
     });
 }
 
-/// Копилка выручки кругов и их кошельки обмену не нужны: он идёт кошельком сделки (стенд другого не отдаёт) и копилку не трогает.
+/// Копилка выручки кругов лежит на том же кошельке в той же валюте: обмен её не продаёт — ни ждущую, ни ту, чей обмен уже идёт; её запись и кошельки кругов прежние.
 #[test]
 fn pot_and_circle_wallets_untouched() {
     big(async {
-        let t = Desk::new("770-wallet-pot", ETHEREUM).await;
-        // В копилке кошелька — выручка круга в той же валюте.
+        for (free, started, gave) in [("125", false, "100"), ("110", false, "85"), ("110", true, "85")] {
+            let t = Desk::new(&format!("770-wallet-pot-{free}-{started}"), ETHEREUM).await;
+            t.w.st().free = d(free);
+            let base = Asset { chain: Some(ETHEREUM.chain()), ticker: t.w.cur.into(), contract: Some(t.w.token) };
+            let mut circle = deal("круг", Direction { asset: base.clone(), buy_on: v(t.w.id), sell_on: v(t.w.id), buy_cash: Cash::Base, sell_cash: Cash::Base }, vec![]);
+            circle.at = v(t.w.id);
+            pots::credit(&t.core, &circle, d("25"), d("25"), d("0.001"));
+            if started {
+                pots::start(&t.core, &pots::key(&v(t.w.id), "w", &base), "обмен-кругов", d("25")).unwrap();
+            }
+            let circles = || (serde_json::to_string(&pots::of_venue(&t.core, &v(t.w.id))).unwrap(), arb::core::cycle_wallets::list(&t.core, &v(t.w.id)));
+            let before = circles();
+            assert!(before.0.contains("25"), "{}", before.0);
+            t.go().await;
+            t.over().await;
+            assert_eq!(circles(), before);
+            assert_eq!((t.w.sent(), t.w.st().sent[0].qty, t.core.deals().len()), (1, d(gave), 1), "{free} {started}");
+        }
+        // Своих денег на кошельке нет, только выручка кругов: обмена нет, на экране — чья она.
+        let t = Desk::new("770-wallet-pot-only", ETHEREUM).await;
+        t.w.st().free = d("25");
         let base = Asset { chain: Some(ETHEREUM.chain()), ticker: t.w.cur.into(), contract: Some(t.w.token) };
-        let mut circle = deal("круг", Direction { asset: base, buy_on: v(t.w.id), sell_on: v(t.w.id), buy_cash: Cash::Base, sell_cash: Cash::Base }, vec![]);
-        circle.at = v(t.w.id);
-        arb::core::proceeds_pot::credit(&t.core, &circle, d("25"), d("25"), d("0.001"));
-        let circles = || {
-            let pots = arb::core::proceeds_pot::of_venue(&t.core, &v(t.w.id));
-            (serde_json::to_string(&pots).unwrap(), arb::core::cycle_wallets::list(&t.core, &v(t.w.id)))
-        };
-        let before = circles();
-        assert!(before.0.contains("25"), "{}", before.0);
-        t.w.st().free = d("125");
+        let circle = deal("круг", Direction { asset: base, buy_on: v(t.w.id), sell_on: v(t.w.id), buy_cash: Cash::Base, sell_cash: Cash::Base }, vec![]);
+        pots::credit(&t.core, &circle, d("25"), d("25"), d("0.001"));
         t.go().await;
-        t.over().await;
-        assert_eq!(circles(), before);
-        assert_eq!((t.w.sent(), t.w.st().free), (1, d("25")), "деньги кругов на месте");
-        assert_eq!(t.core.deals().len(), 1, "своей сделки у обмена нет");
+        until("причина", &t.core, || t.why().contains("ещё 25 на нём — выручка кругов")).await;
+        a_while().await;
+        assert_eq!(t.w.sent(), 0);
     });
 }
 

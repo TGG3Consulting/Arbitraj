@@ -24,8 +24,8 @@ use crate::core::exec_book::{self, Book};
 use crate::core::exec_book_flight;
 use crate::core::free_cash;
 use crate::core::reject_shape::shape;
-use crate::core::types::{Asset, Cash, OwnPx, Side, TradeRequest, TradeResult};
-use crate::gateway::contract::Venue;
+use crate::core::types::{Asset, Cash, OwnPx, Side, TradeRequest, TradeResult, VenueId};
+use crate::gateway::contract::{Venue, VenueKind};
 use crate::gateway::errors::{ErrorCode, GatewayError};
 use crate::gateway::events::SpotPairState;
 use crate::gateway::order_mark;
@@ -81,7 +81,7 @@ pub(super) async fn attempt(core: &Core, key: &Key, c: &Change, local: &mut Loca
         let _turn = turn.lock().await;
         match order(core, key, c, local).await {
             // Запись ID — под той же очередью: следующий обмен уже видит этот ордер и его деньги не возьмёт.
-            Ok(o) => record(core, key, c, &o).await.map(|sent| (o, sent)),
+            Ok(o) => record(core, key, c, &o.x, (&o.req, &o.found), o.expect).await.map(|sent| (o, sent)),
             Err(stop) => Err(Some(stop)),
         }
     };
@@ -96,7 +96,7 @@ pub(super) async fn attempt(core: &Core, key: &Key, c: &Change, local: &mut Loca
     match stop {
         // Исход ордера может искать resolve.rs: ему нужна отметка до ордера.
         None => local.ticket = Some(ticket),
-        Some(Stop::Finish) => settle::finish(core, key, c).await,
+        Some(Stop::Finish) => settle::finish(core, key, c, "остаток меньше ордера биржи и лежит на ней").await,
         Some(stop) => rest(core, key, &ticket, stop).await,
     }
 }
@@ -119,18 +119,21 @@ pub(super) async fn rest(core: &Core, key: &Key, ticket: &Ticket, stop: Stop) {
 fn alike(a: &Swap, b: &Swap) -> bool {
     match (a, b) {
         (Swap::Ready { why: Some(a) }, Swap::Ready { why: Some(b) }) => shape(a) == shape(b),
+        (Swap::Human { why: a, maybe_sent: x }, Swap::Human { why: b, maybe_sent: y }) => x == y && shape(a) == shape(b),
         (Swap::Refused { why: a, wait: x }, Swap::Refused { why: b, wait: y }) => x == y && shape(a) == shape(b),
         _ => a == b,
     }
 }
 
 /// Новый шаг — в запись; тот же самый базу не трогает. Без человека не решится — ещё и уведомление. Ошибок нет.
-async fn set(core: &Core, key: &Key, was: &Change, step: Swap) {
+pub(super) async fn set(core: &Core, key: &Key, was: &Change, step: Swap) {
     if alike(&was.step, &step) {
         return;
     }
     let ask = match &step {
+        Swap::Human { why, .. } if on_wallet(core, &was.at) => Some((why.clone(), "деньги остаются на кошельке как есть; бот проверит снова, когда обновится справочник бирж")),
         Swap::Human { why, .. } => Some((why.clone(), "бот продолжит, когда пара появится")),
+        Swap::Refused { why, wait: WaitFor::Person } => Some((why.clone(), "второй откат подряд, газ потрачен — сам бот больше не пробует, деньги на кошельке как есть")),
         Swap::Refused { why, wait: WaitFor::Secrets } => Some((why.clone(), "бот повторит, когда ключ сменят")),
         Swap::Refused { .. } | Swap::Ready { .. } | Swap::Sent { .. } => None,
     };
@@ -141,13 +144,18 @@ async fn set(core: &Core, key: &Key, was: &Change, step: Swap) {
     }
 }
 
+/// Обмен идёт кошельком DEX. Ошибок нет.
+pub(super) fn on_wallet(core: &Core, v: &VenueId) -> bool {
+    crate::core::trade_ops::kind(core, v) == Ok(VenueKind::Dex)
+}
+
 /// Деньги, которые меняем.
 fn money(c: &Change) -> Event {
     Event::Money(c.at.clone(), c.give.clone())
 }
 
 /// Ожидание денег. Биржа присылает изменения баланса — будит событие; не присылает — остаток смотрим снова через паузу опроса.
-fn poor(core: &Core, c: &Change, step: Swap) -> Stop {
+pub(super) fn poor(core: &Core, c: &Change, step: Swap) -> Stop {
     let at = At { venue: Some(&c.at.0), coin: None };
     let on = core.inner.deps.settings.flag("venue.balance_events", at).unwrap_or(false);
     let silent = core.inner.deps.gw.now(&c.at).is_none_or(|x| x.silent_balance());
@@ -162,7 +170,7 @@ fn limit(core: &Core, c: &Change) -> Option<Duration> {
 }
 
 /// Ожидание с причиной `why`: повтор через паузу опроса — события у такого сбоя нет.
-fn later(core: &Core, c: &Change, why: impl Into<String>) -> Stop {
+pub(super) fn later(core: &Core, c: &Change, why: impl Into<String>) -> Stop {
     Stop::Wait(Box::new(Swap::Ready { why: Some(why.into()) }), vec![Event::Pairs, Event::Secrets], poll(core, &c.at))
 }
 
@@ -280,7 +288,7 @@ async fn order(core: &Core, key: &Key, c: &Change, local: &mut Local) -> Result<
         }
     };
     free_cash::note(core, &c.at, &c.give, free);
-    let seen = visible::of(core, &key.deal, c, free);
+    let seen = visible::of(core, &key.deal, c, None, free);
     // Остаток читали у биржи — кадр потока берём заново: ордер идёт по самому свежему. Стакан, взятый запросом, — тот же.
     let (b, best) = if b.rest { (b, best) } else { book(core, c, &p, local).await? };
     let lot = match lot(core, c, &p, &b, c.left().min(seen)).await {
@@ -321,10 +329,17 @@ async fn order(core: &Core, key: &Key, c: &Change, local: &mut Local) -> Result<
     Ok(Order { x, pair: p, req, found, expect })
 }
 
-/// Записывает ордер в сделку и базу до отправки. Возвращает: обмен с этим ордером. Ошибки: Err(None) — шаг уже другой или такой ID занят: читать заново;
+/// Записывает ордер в сделку и базу до отправки. Принимает: ядро, часть, прежний обмен, площадку, запрос и «чем найти», сколько ждём получить. Возвращает: обмен с этим ордером. Ошибки: Err(None) — шаг уже другой или такой ID занят: читать заново;
 /// Err(Some) — база не приняла запись, ордера не будет.
-async fn record(core: &Core, key: &Key, was: &Change, o: &Order) -> Result<Change, Option<Stop>> {
-    let id = o.req.client_id.clone().unwrap_or_default();
+pub(super) async fn record(
+    core: &Core,
+    key: &Key,
+    was: &Change,
+    x: &Arc<dyn Venue>,
+    (req, found): (&TradeRequest, &PendingRef),
+    expect: Decimal,
+) -> Result<Change, Option<Stop>> {
+    let id = req.client_id.clone().unwrap_or_default();
     let ids = crate::core::unsettled::ids(core);
     let taken = {
         let deals = lk(&core.inner.deals);
@@ -335,13 +350,13 @@ async fn record(core: &Core, key: &Key, was: &Change, o: &Order) -> Result<Chang
         return Err(None);
     }
     let step = Swap::Sent {
-        req: Box::new(o.req.clone()),
-        pending: Box::new(o.found.clone()),
+        req: Box::new(req.clone()),
+        pending: Box::new(found.clone()),
         order_id: None,
-        expect: o.expect,
+        expect,
         at: Utc::now(),
-        window_ms: o.x.order_proof().map(|p| p.window_ms),
-        account: o.x.swap_account().ok().map(|print| Account::of(&print, &id)),
+        window_ms: x.order_proof().map(|p| p.window_ms),
+        account: x.swap_account().ok().map(|print| Account::of(&print, &id)),
         ask: None,
     };
     let sent = Change { n: was.n + 1, step: step.clone(), ..was.clone() };

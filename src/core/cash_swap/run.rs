@@ -1,5 +1,5 @@
 //! Файл: core/cash_swap/run.rs
-//! Что делает: решение 770, проект 6.3 — задача одного обмена. Каждый круг читает записанный шаг и делает следующий: ордера нет — send.rs, ордер ушёл — resolve.rs;
+//! Что делает: решение 770, проект 6.3 — задача одного обмена. Каждый круг читает записанный шаг и делает следующий: ордера нет — send.rs, ордер ушёл — resolve.rs, на кошельке DEX — wallet.rs;
 //! обмен закончен или часть забрал человек — задача кончается. На одну часть — одна задача. Упала — поднимается снова после паузы опроса: шаг записан, а ордер этого
 //! процесса она только ищет.
 //! После перезапуска (resume) продолжаются все обмены из базы; ордер, записанный прежним процессом, помечен — только у него «ордера не было» можно доказать.
@@ -11,7 +11,9 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, Utc};
 
 use crate::core::cash_return_parts::{self as parts, Spot};
+use crate::core::cash_return_state::converting::WaitFor;
 use crate::core::cash_return_state::{Change, Swap};
+use crate::gateway::contract::VenueKind;
 use crate::core::deal::Deal;
 use crate::core::engine::{Core, lk};
 use crate::core::ledger;
@@ -52,6 +54,10 @@ pub(super) struct Local {
     pub denied: u32,
     /// Отказов по цене подряд.
     pub off: u32,
+    /// Кошелёк DEX: транзакций подряд, стоивших газа и ничего не давших.
+    pub burnt: u32,
+    /// Кошелёк DEX: разрешение на валюту уже спрошено — вторую подряд транзакцию разрешения не шлём.
+    pub approved: bool,
     /// Отказ чтения или подготовки ордера: разбирают его вне очереди обменов.
     pub heard: Option<GatewayError>,
     /// Отметка событий до ордера, исход которого ищет resolve.rs: событие между ордером и ответом не теряется.
@@ -149,7 +155,8 @@ fn for_human(step: &Swap) -> bool {
     match step {
         Swap::Human { maybe_sent, .. } => *maybe_sent,
         Swap::Sent { ask, .. } => ask.is_some(),
-        Swap::Ready { .. } | Swap::Refused { .. } => false,
+        Swap::Refused { wait, .. } => *wait == WaitFor::Person,
+        Swap::Ready { .. } => false,
     }
 }
 
@@ -157,7 +164,22 @@ fn for_human(step: &Swap) -> bool {
 async fn drive(core: &Core, key: &Key, mut old: Option<String>) {
     let mut local = Local::default();
     while let Some(c) = read(core, key) {
+        let wallet = match crate::core::trade_ops::kind(core, &c.at) {
+            Ok(kind) => kind == VenueKind::Dex,
+            // Площадка ещё не подключена: чем меняют, неизвестно.
+            Err(_) => {
+                rest(core, &c.at).await;
+                continue;
+            }
+        };
         match &c.step {
+            Swap::Refused { wait: WaitFor::Person, .. } => return,
+            Swap::Sent { .. } if wallet => {
+                if !super::wallet::follow(core, key, &c, &mut local).await {
+                    return;
+                }
+            }
+            Swap::Ready { .. } | Swap::Refused { .. } | Swap::Human { maybe_sent: false, .. } if wallet => super::wallet::attempt(core, key, &c, &mut local).await,
             Swap::Ready { .. } | Swap::Refused { .. } | Swap::Human { maybe_sent: false, .. } => super::send::attempt(core, key, &c, &mut local).await,
             Swap::Human { maybe_sent: true, .. } => return,
             Swap::Sent { .. } => {

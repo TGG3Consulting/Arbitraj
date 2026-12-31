@@ -214,6 +214,22 @@ fn sales_before_the_snapshot_are_not_lost() {
     });
 }
 
+/// То же с вводом человека: он записан до списка валют, в учёте по валютам его нет — деньги не потеряны и не удвоены.
+#[test]
+fn money_of_the_person_before_the_snapshot_is_not_lost() {
+    big(async {
+        let core = plain("770-cash-late-person").await;
+        let mut x = bought("a1", "bingx", "mexc");
+        by_hand(&core, &mut x, "mexc", "60").await;
+        list_of_one(&core).await;
+        sale(&core, &mut x, ("mexc", "USDT", "40", &[])).await;
+        assert_eq!(x.cash_parts.iter().map(|p| p.raw).collect::<Vec<_>>(), [d("40")]);
+        over(&core, x).await;
+        stopped(&core, "a1").await;
+        assert_eq!(rows(&core, "a1"), [row("mexc", None, "USDT", "100")]);
+    });
+}
+
 /// Остаток продал человек, а бот до того продал за USDC: его ввод — основная валюта, своя часть; ни одна сумма не удвоена.
 #[test]
 fn money_of_the_person_is_its_own_currency() {

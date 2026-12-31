@@ -343,13 +343,18 @@ async fn settlement_cost(
             vec![(from, budget)]
         };
         for (from, amount) in parts {
+            // Решение 770: выручка не в валюте сети — маршрут части, с обменами (cash_return_way.rs).
+            if let Some(cost) = Box::pin(super::cash_return_way::estimate(core, deal, &from, amount, wallet)).await {
+                total += cost?;
+                continue;
+            }
             total += super::cash_return_quote::cost(
                 core,
                 &from,
                 &deal.direction.buy_on,
                 wallet,
                 amount,
-                own,
+                own.into(),
                 unit.as_ref(),
             )
             .await?;

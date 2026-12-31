@@ -582,7 +582,7 @@ fn ordinary_close_has_no_number() {
         x.buy = Some(fill("mexc", &coin, Cash::Base, Side::Buy, "100", "9", &[]));
         x.sells = vec![fill("bingx", &coin, Cash::Base, Side::Sell, "100", "10", &[])];
         (x.invested, x.proceeds) = (d("900"), d("1000"));
-        x.cash_parts = vec![arb::core::proceeds_ledger::CashPart { venue: v("bingx"), quote: "USDT".into(), raw: d("1000"), ledger: d("1000"), unpriced: Decimal::ZERO }];
+        x.cash_parts = vec![arb::core::proceeds_ledger::CashPart { venue: v("bingx"), quote: "USDT".into(), raw: d("1000"), ledger: d("1000"), unpriced: Decimal::ZERO, gone: Decimal::ZERO }];
         keep(&core, &[x.clone()]).await;
         finish(&core, &mut x, Step::Closed, "продано").await;
         let relays = || multicur_net_common::RELAYS.lock().unwrap().iter().filter(|id| id.starts_with("770close")).cloned().collect::<Vec<_>>();

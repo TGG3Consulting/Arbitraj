@@ -64,6 +64,7 @@ fn priced_part_counts_in_ledger_and_cash_keeps_raw() {
         raw: Decimal::from(110),
         ledger: Decimal::new(999, 1),
         unpriced: Decimal::from(10),
+        gone: Decimal::ZERO,
     }];
     // Старая запись: 10 USDC ждали курса USDC↔USDT — курса больше нет, закрытие останавливается с причиной.
     assert!(has_unpriced(&d));

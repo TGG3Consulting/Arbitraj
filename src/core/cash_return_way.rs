@@ -8,7 +8,7 @@
 //!   меняет. Годного нет — обмен ждёт справочник. Биржа сама закрыла вывод до срока (решение 731) — закрыт он для всех валют сразу: маршрут не меняется, обмен ждёт срока.
 //!
 //! find выбирает под тем же замком до П7.5 (cash_route.rs LOCKED).
-//! Кто вызывает: cash_return_deal.rs (choose), cash_swap/run.rs (recheck), cash_return_came.rs (after). От чего зависит: cash_route.rs, cash_route_cost.rs, cash_return.rs, cash_return_drift.rs, net_ready.rs, withdraw_closed_cash.rs.
+//! Кто вызывает: cash_return_deal.rs (choose), cash_swap/run.rs (recheck), cash_return_came.rs (after), manual_price.rs (estimate). От чего зависит: cash_route.rs, cash_route_cost.rs, cash_return.rs, cash_return_drift.rs, net_ready.rs, withdraw_closed_cash.rs.
 //! Настройки: через cash_route.rs.
 
 use std::time::Duration;
@@ -90,24 +90,34 @@ pub(super) async fn choose(core: &Core, d: &Deal, spot: &Spot, (cur, amount): (&
 
 /// Маршрут по нынешним справочникам: как есть, если годится, иначе самый дешёвый. Ошибки: как у choose.
 async fn fresh(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (&str, Decimal)) -> Result<Way, String> {
-    let to = &d.direction.buy_on;
-    let cash = d.cash.as_ref().ok_or("снимка валют у сделки нет")?;
-    let dex = |v: &VenueId| super::daily_venue::is_dex(core, &v.0);
-    let net = super::cex_net::of_deal(&core.inner.deps.settings, d);
-    // Кошельку DEX валюта не сети сама по себе не нужна: её меняют после прихода.
-    let kept = super::cash_return_drift::own(core, d, (at, to), Some(cur)).filter(|_| !dex(to) || cur == cash.unit);
-    if let Some(cur) = kept
-        && let Ok(asset) = super::cash_return::route_in(core, at, to, super::cex_net::Own::Coin(net), Some(&cur))
-        && closed(core, (at, to), &asset).is_none()
-    {
+    if as_is(core, d, at, cur) {
         return Ok(Way::straight());
     }
+    let (back, cost) = search(core, d, at, (cur, amount)).await?;
+    Ok(Way { take: back.before.as_ref().map(|x| x.take.clone()), new: Some(back), cost })
+}
+
+/// Проедет ли валюта сама и нужна ли она такой дома. Только память. Ошибок нет.
+fn as_is(core: &Core, d: &Deal, at: &VenueId, cur: &str) -> bool {
+    let to = &d.direction.buy_on;
+    let net = super::cex_net::of_deal(&core.inner.deps.settings, d);
+    // Кошельку DEX валюта не сети сама по себе не нужна: её меняют после прихода.
+    let need = !super::daily_venue::is_dex(core, &to.0) || d.cash.as_ref().is_some_and(|c| c.unit == cur);
+    need && super::cash_return_drift::own(core, d, (at, to), Some(cur)).is_some_and(|cur| {
+        let asset = super::cash_return::route_in(core, at, to, super::cex_net::Own::Coin(net), Some(&cur));
+        asset.is_ok_and(|a| closed(core, (at, to), &a).is_none())
+    })
+}
+
+/// Самый дешёвый маршрут с обменами от этого места и его затраты в валюте сети (None — не посчитаны). Ошибки: годного нет — почему.
+async fn search(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (&str, Decimal)) -> Result<(Back, Option<Decimal>), String> {
+    let cash = d.cash.as_ref().ok_or("снимка валют у сделки нет")?;
     let unit = super::cash_rate::unit_of_deal(core, d).ok_or("курсов валют сделки нет")?;
     let chain = super::cash_chain::of_deal(core, d)?;
     let money = super::cash_route::Money { buy: &cash.buy, sell: cur, d: &cash.unit, chain: chain.as_ref() };
     let dir = Direction { sell_on: at.clone(), ..d.direction.clone() };
     let mut routes = super::cash_route::find(core, &dir, &money, &unit)?;
-    if dex(at) {
+    if super::daily_venue::is_dex(core, &at.0) {
         // Монета уже продана: валюта на кошельке та, что есть.
         routes.retain(|r| r.asset.ticker == cur);
     }
@@ -117,8 +127,22 @@ async fn fresh(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (&str, Decima
     let k = unit.rates.ratio(at, cur).map_err(|no| no.to_string())?.unwrap_or(Decimal::ONE);
     // Цены обмена сейчас нет — маршрут первый: у него меньше обменов.
     let (i, cost) = Box::pin(super::cash_route_cost::cheapest(core, &dir, &unit, &routes, amount * k)).await.unwrap_or((0, None));
-    let back = Back::of(&routes[i]);
-    Ok(Way { take: back.before.as_ref().map(|x| x.take.clone()), new: Some(back), cost })
+    Ok((Back::of(&routes[i]), cost))
+}
+
+/// Во что обойдётся вернуть `amount` основной валюты площадки — для оценки ручной продажи. None — снимка валют нет или это валюта сети: считается как раньше. Ошибки: затрат не
+/// посчитать — почему.
+pub(super) async fn estimate(core: &Core, d: &Deal, at: &VenueId, amount: Decimal, wallet: Option<&crate::core::types::DexAccountId>) -> Option<Result<Decimal, String>> {
+    let cash = d.cash.as_ref()?;
+    let cur = cash.name(at, &crate::core::types::Cash::Base).ok().filter(|c| *c != cash.unit)?;
+    let spot = Spot::from(at);
+    if of(d, &spot, cur).is_none() && as_is(core, d, at, cur) {
+        let cargo = super::cash_return::Cargo { own: super::cex_net::Own::Coin(super::cex_net::of_deal(&core.inner.deps.settings, d)), cur: Some(cur) };
+        let unit = super::cash_rate::unit_of_deal(core, d);
+        return Some(super::cash_return_quote::cost(core, at, &d.direction.buy_on, wallet, amount, cargo, unit.as_ref()).await);
+    }
+    let found = search(core, d, at, (cur, amount)).await;
+    Some(found.and_then(|(_, cost)| cost.ok_or_else(|| format!("затраты обмена {cur} на {} сейчас не посчитать", h::venue(&at.0)))))
 }
 
 /// Почему валюта сейчас не проедет: биржа-отправитель её не выводит или получатель не принимает. None — проедет. Только память. Ошибок нет.

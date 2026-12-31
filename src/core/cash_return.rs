@@ -120,6 +120,18 @@ pub(super) fn route_in(core: &Core, venue: &VenueId, to: &VenueId, own: Own, cur
     Ok(asset)
 }
 
+/// Решение 770: биржа вывод отклонила, а по её справочнику сумма меньше минимума — к её ответу обе суммы. Справочник мог отстать: до запроса по нему не судим. Минимум в ответе уже
+/// назван, вывод мог уйти, отправитель — кошелёк DEX — ответ как есть. Ошибок нет.
+fn small(core: &Core, from: &VenueId, (asset, amount): (&Asset, Decimal), mut e: OpError) -> OpError {
+    let row = Some(from).filter(|v| e.withdraw_unsent() && !super::daily_venue::is_dex(core, &v.0)).and_then(|v| super::net_ready::cash_row(core, v, asset, true).ok());
+    if let Some(min) = row.and_then(|i| i.withdraw_min).filter(|min| amount < *min).map(|min| min.normalize().to_string())
+        && !e.message.contains(&min)
+    {
+        e.message.push_str(&format!("; {} {} меньше минимума вывода {min} {}", amount.normalize(), asset.ticker, asset.ticker));
+    }
+    e
+}
+
 /// Имя валюты для запроса остатка отправителя: на бирже — тикер; кошелёк DEX по тикеру знает только валюту сети, другую — по адресу. Ошибок нет.
 pub(super) fn purse(core: &Core, from: &VenueId, asset: &Asset) -> String {
     if super::daily_venue::is_dex(core, &from.0) && super::quote_unit::of(core, from) != asset.ticker {
@@ -179,7 +191,9 @@ pub(super) async fn relay_try(
     // Решение 108: ожидание баланса у отправителя и повтор при откате (cash_relay_retry.rs).
     let a = route_in(core, from, to, cargo.own, cargo.cur)?;
     let sent_q = super::transfers::floored(core, from, &a, amount);
-    let (sent, t) = super::cash_relay_retry::send(core, id, from, to, acc, &a, amount).await?;
+    let (sent, t) = super::cash_relay_retry::send(core, id, from, to, acc, &a, amount)
+        .await
+        .map_err(|e| if cargo.cur.is_some() { small(core, from, (&a, amount), e) } else { e })?;
     let net = deps.gw.get(from).await.is_ok_and(|g| g.use_net_withdrawal_budget());
     let sent_q = if net { sent.amount } else { sent_q };
     // Решение 587: часть с вводом человека могла уйти меньше на допуск — «ушло» по принятому площадкой выводу.

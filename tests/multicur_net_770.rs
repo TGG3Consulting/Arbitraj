@@ -5,6 +5,7 @@
 //! Кто вызывает: cargo test. От чего зависит: arb::core (cex_net, cash_chain, net_cash, ledger, cash_return*), multicur_net_common,
 //! t533_common. Настройки: ставит тест.
 
+mod multicur_ledger_common;
 mod multicur_net_common;
 mod t533_common;
 
@@ -76,6 +77,36 @@ async fn legacy_base_uses_coin_net() {
             assert_eq!(transfers::network(&core, &cash, &v(id)).unwrap(), name);
         }
     }
+}
+
+/// В группе сделка прежней сборки (её деньги едут по сети по умолчанию) и новая (по сети монеты): одним выводом их не вернуть — у каждой своя сеть.
+#[tokio::test]
+async fn old_and_new_deal_return_by_own_nets() {
+    use arb::core::coin_group;
+    let (core, asked) = ETHEREUM.core("770-net-group", false).await;
+    t533_common::set(&core, "usdt_return.mode", Scope::Global, serde_json::json!("per_trade")).await;
+    let new = opened(&core, Some(ETHEREUM.chain()), "bingx");
+    coin_group::join(&core, &new.id);
+    for (i, mut x) in [new.clone(), previous_build(&new)].into_iter().enumerate() {
+        x.id = format!("{}{}", new.id, if i == 0 { "" } else { "B" });
+        (x.step, x.group) = (Step::Selling, Some(Box::new(arb::core::deal_group::DealGroup::new(&new.id))));
+        x.sells = vec![multicur_ledger_common::fill("bingx", &x.direction.asset, Cash::Base, Side::Sell, "1", &SUM.to_string(), &[])];
+        x.proceeds = Decimal::from(SUM);
+        ledger::save(&core, &x).await;
+        ledger::finish(&core, &mut x, Step::Closed, "продано").await;
+        assert!(x.group.as_ref().unwrap().wait.is_some(), "{:?}", x.timeline);
+    }
+    asked.lock().unwrap().clear();
+    coin_group::dropped(&core, &arb::core::coin_key::CoinKey::of(&new.direction.asset), &new.id);
+    for _ in 0..500 {
+        if asked.lock().unwrap().len() >= 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let mut nets: Vec<Option<String>> = asked.lock().unwrap().iter().filter(|x| x.0 == "вывод").map(|x| x.3.clone()).collect();
+    nets.sort();
+    assert_eq!(nets, [None, Some("ethereum".to_string())]);
 }
 
 /// Имени сети нет: отказ советует ту настройку, которую площадка и читает, — биржа свою по сети, кошелёк DEX — venue.bsc_network при любой сети.

@@ -308,7 +308,7 @@ fn bot_without_a_list_keeps_no_times() {
         let s = stand("770-no-list", level("0.0100", "500000")).await;
         sell_or_stuck(&s.core, deal("Z1", QTY, "70")).await;
         assert_eq!(s.orders().len(), 1);
-        assert!(!s.core.inner.cash_rates.any());
+        assert!(s.core.inner.cash_rates.all().is_empty());
         assert_eq!(sale_marks::ended(&s.core, &v("bingx"), &asset(), &BASE), None);
     });
 }
@@ -408,7 +408,7 @@ fn market_button_without_rate_says_why() {
         press(&t, &x).await.unwrap_err();
         let no = told(&t, ManualAction::SellBandMarket { key: "K1".into() }).await.unwrap_err();
         assert_eq!(no, "курсы сделки не записаны (USDC на BingX) — продайте вручную или заберите сделку");
-        assert_eq!(trade_ops::deal_quote(&t.s.core, &x).await.unwrap_err().message, no, "те же слова, что у котировки продажи");
+        assert_eq!(trade_ops::deal_quote(&t.s.core, &x).await.err().unwrap().message, no, "те же слова, что у котировки продажи");
         assert_eq!(shown("K1"), None);
         let best = told(&t, ManualAction::SellBandBest { key: "K1".into() }).await.unwrap();
         assert!(best.contains("лучший покупатель 0.0202; граница лимитной продажи 0.0205"), "{best}");

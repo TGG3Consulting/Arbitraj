@@ -137,11 +137,6 @@ impl Venue for Okx {
         self.ctx.venue()
     }
 
-    /// Решение 770: счёт ордера обмена. Расчётный счёт (settlement_account) OKX по-прежнему не называет. Ошибки: ключа нет, секреты закрыты.
-    fn swap_account(&self) -> GatewayResult<String> {
-        crate::gateway::settlement_intent::account(&self.ctx.vault, ctx::SECRET_API_KEY)
-    }
-
     /// Решение 521: коридор продажи по нажатию человека — sell_band.rs (sellLmt; рынок — лучший bid × 0.95).
     async fn sell_band(
         &self,

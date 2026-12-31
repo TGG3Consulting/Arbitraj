@@ -161,7 +161,6 @@ pub async fn load(core: &Core) {
     super::chain_open_load::restore(core).await; // решение 618: реестр выводов, засчитанных по блокчейну
     super::fund_book_restart::note_resumed(core); // решения 577, 633: до первого поиска приходов
     back.start(core);
-    super::cash_swap::resume(core); // решение 770: обмен валют продолжается с записанного шага
     if !resolving.is_empty() {
         super::restart_resolve::spawn(core, resolving);
     }

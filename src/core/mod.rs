@@ -78,7 +78,6 @@ pub mod gas_cash;
 pub mod cash_same;
 pub mod cash_sent_backfill;
 pub mod cash_sources;
-pub mod cash_swap;
 pub mod cash_transfer;
 pub mod cash_transfer_check;
 pub mod cash_transfer_plan;

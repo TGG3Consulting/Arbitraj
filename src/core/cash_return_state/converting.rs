@@ -3,7 +3,7 @@
 //! функции состояния части — единственный способ прочитать её вне core/cash_return_state* (сторож tests/return_state_guard_770.rs): новое
 //! состояние добавляется здесь, а не в каждом читателе, и ни один его молча не пропустит.
 //! Кто вызывает: резерв (cash_return_hold.rs), сеть и подписка (net_hold.rs, feed_hold.rs), закрытие сделки (deal_return_cost.rs), экран,
-//! Telegram, отчёты. Сам обмен — core/cash_swap (через change.rs).
+//! Telegram, отчёты. Сам обмен (пишет Converting) — пакет П6.2, core/cash_swap.
 //! От чего зависит: cash_return_state.rs (UsdtReturn). Настройки: нет.
 
 use chrono::{DateTime, Utc};
@@ -14,7 +14,7 @@ use crate::core::cash_return_parts::Spot;
 use crate::core::types::{TradeRequest, VenueId};
 use crate::gateway::pending::PendingRef;
 
-use super::{Account, UsdtReturn};
+use super::UsdtReturn;
 
 /// Событие, после которого точно отказанный обмен повторяется: таймера и предела попыток нет.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,12 +56,6 @@ pub enum Swap {
         /// Срок подписи запроса у биржи, мс; None — биржа его не назвала.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         window_ms: Option<u64>,
-        /// На каком счёте ставился ордер; None — биржа счёт не называет или запись старая: после перезапуска исход доказать нечем.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        account: Option<Account>,
-        /// Почему нужен человек: бот ордер не нашёл. Поиск при этом идёт дальше. None — бот справляется сам.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        ask: Option<String>,
     },
     /// Биржа точно отказала: ордера нет, повтор — после события.
     Refused { why: String, wait: WaitFor },
@@ -75,9 +69,9 @@ impl PartialEq for Swap {
         match (self, other) {
             (Self::Ready { why: a }, Self::Ready { why: b }) => a == b,
             (
-                Self::Sent { req: r, pending: p, order_id, expect, at, window_ms, account, ask },
-                Self::Sent { req: r2, pending: p2, order_id: o2, expect: e2, at: at2, window_ms: w2, account: a2, ask: k2 },
-            ) => (&r.client_id, p, order_id, expect, at, window_ms, account, ask) == (&r2.client_id, p2, o2, e2, at2, w2, a2, k2),
+                Self::Sent { req: r, pending: p, order_id, expect, at, window_ms },
+                Self::Sent { req: r2, pending: p2, order_id: o2, expect: e2, at: at2, window_ms: w2 },
+            ) => (&r.client_id, p, order_id, expect, at, window_ms) == (&r2.client_id, p2, o2, e2, at2, w2),
             (Self::Refused { why: a, wait: w }, Self::Refused { why: b, wait: v }) => (a, w) == (b, v),
             (Self::Human { why: a, maybe_sent: m }, Self::Human { why: b, maybe_sent: n }) => (a, m) == (b, n),
             (Self::Ready { .. } | Self::Sent { .. } | Self::Refused { .. } | Self::Human { .. }, _) => false,
@@ -138,8 +132,7 @@ impl Swap {
         match self {
             Self::Ready { why: None } => "готовится".into(),
             Self::Ready { why: Some(w) } => format!("ждёт: {w}"),
-            Self::Sent { ask: None, .. } => "ордер отправлен".into(),
-            Self::Sent { ask: Some(why), .. } => format!("исход ордера неизвестен: {why} — бот ищет его, нужно ваше решение"),
+            Self::Sent { .. } => "ордер отправлен".into(),
             Self::Refused { why, .. } => format!("отказ биржи: {why} — повторим сами"),
             Self::Human { why, .. } => format!("нужно ваше решение: {why}"),
         }
@@ -298,10 +291,10 @@ impl UsdtReturn {
             Self::NotReturned { amount, at, cur, why, result_at_failure, .. } => {
                 Some(Human { at, cur: cur.as_deref(), amount: *amount, why, result: *result_at_failure })
             }
-            Self::Converting { amount, given, give, at, step: Swap::Human { why, .. } | Swap::Sent { ask: Some(why), .. }, .. } => {
+            Self::Converting { amount, given, give, at, step: Swap::Human { why, .. }, .. } => {
                 Some(Human { at, cur: Some(give), amount: (*amount - *given).max(Decimal::ZERO), why, result: None })
             }
-            Self::Converting { step: Swap::Ready { .. } | Swap::Sent { ask: None, .. } | Swap::Refused { .. }, .. } => None,
+            Self::Converting { step: Swap::Ready { .. } | Swap::Sent { .. } | Swap::Refused { .. }, .. } => None,
             Self::Pending { .. } | Self::Retrying { .. } | Self::Done { .. } | Self::Manual { .. } => None,
         }
     }

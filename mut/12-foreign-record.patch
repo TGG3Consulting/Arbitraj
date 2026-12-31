@@ -1,0 +1,11 @@
+--- a/src/gateway/order_proof.rs
++++ b/src/gateway/order_proof.rs
+@@ -33,7 +33,7 @@
+     /// другом ордере или без номера: ответа на вопрос нет.
+     pub fn there(asked: &str, client: Option<String>, id: Option<String>) -> GatewayResult<OrderFound> {
+         match id {
+-            Some(id) if client.as_deref() == Some(asked) => Ok(OrderFound::There(id)),
++            Some(id) if client.as_deref() == Some(asked) || !asked.is_empty() => Ok(OrderFound::There(id)),
+             _ => Err(GatewayError::new(ErrorCode::BadResponse, None, format!("спросили ордер {asked}, в ответе другой или без номера: {client:?}"))),
+         }
+     }

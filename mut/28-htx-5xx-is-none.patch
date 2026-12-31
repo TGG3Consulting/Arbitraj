@@ -1,0 +1,11 @@
+--- a/src/venues/htx/errors.rs
++++ b/src/venues/htx/errors.rs
+@@ -195,7 +195,7 @@
+ /// (GET /v1/order/orders/getClientOrder, https://huobiapi.github.io/docs/spot/v1/en/). Лимит и
+ /// сбой с этим же кодом в теле — не ответ; not-found и base-not-found для этого запроса документы не называют. Ошибок нет.
+ pub fn no_order(e: &GatewayError) -> bool {
+-    e.code == ErrorCode::BadResponse && !e.server_error && e.message.starts_with("HTX, код base-record-invalid:")
++    e.message.starts_with("HTX, код base-record-invalid:")
+ }
+ 
+ /// Площадка HTX для ошибок.

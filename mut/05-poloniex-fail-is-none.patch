@@ -1,0 +1,11 @@
+--- a/src/venues/poloniex/order_state.rs
++++ b/src/venues/poloniex/order_state.rs
+@@ -188,7 +188,7 @@
+     let there = |s: &Value| OrderFound::there(client, num::text_opt(s, "clientOrderId"), num::text_opt(s, "id"));
+     match query(ctx, Id::Client(client)).await {
+         Ok(s) => return there(&s),
+-        Err(e) if super::errors::no_order(&e) => {}
++        Err(e) if e.code != crate::gateway::errors::ErrorCode::Internal => {}
+         Err(e) => return Err(e),
+     }
+     let (from, to) = (sent.timestamp_millis() - CLOCK_SLACK_MS, Utc::now().timestamp_millis());

@@ -1,0 +1,11 @@
+--- a/src/venues/bitget/order_state.rs
++++ b/src/venues/bitget/order_state.rs
+@@ -205,7 +205,7 @@
+         Ok(Value::Array(a)) if a.is_empty() => {}
+         Ok(Value::Array(a)) => return there(&a[0]),
+         Ok(other) => return Err(super::errors::bad("orderInfo: data не массив", &other.to_string())),
+-        Err(e) if super::errors::no_order(&e) => {}
++        Err(e) if e.code != crate::gateway::errors::ErrorCode::Internal => {}
+         Err(e) => return Err(e),
+     }
+     let q = vec![

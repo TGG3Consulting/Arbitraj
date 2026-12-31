@@ -9,8 +9,6 @@ src/core/cash_return_state/rounds.rs | next | 0 | 1 | не сумма: затр�
 src/core/cash_route_cost.rs | on_pair | 4 | 0 | сырое: сумма обмена в валюте пары; в D её переводит Purse.k
 src/core/cash_route_cost.rs | on_wallet | 1 | 0 | сырое: получено на кошельке в валюте сети; отданное — через Purse.k
 src/core/cash_route_sale.rs | net | 1 | 0 | котировка: выбор валюты продажи на DEX, цена — через K у двери (quote_in)
-src/core/cash_swap/send.rs | lot | 1 | 0 | котировка: ставка комиссии ордера обмена, сумма в валюте пары
-src/core/cash_swap/settle.rs | apply | 1 | 0 | сырое: отдано и получено обменом, каждое в своей валюте; затраты в D — cost, по K сделки
 src/core/channel_cost_recovery.rs | spend | 0 | 2 | в D: газ и чаевые по цене, которой их записал fills.rs
 src/core/convert.rs | quote_one | 2 | 0 | котировка: цена монеты затрат от двери, уже через K источника
 src/core/costs.rs | evaluate_observed | 4 | 0 | котировка: расчёт плана, цены от двери

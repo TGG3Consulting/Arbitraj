@@ -1,0 +1,11 @@
+--- a/src/venues/xt/errors.rs
++++ b/src/venues/xt/errors.rs
+@@ -126,7 +126,7 @@
+ /// Решение 770: GATEWAY_… «Trigger risk control» у ордера обмена — не отказ: страница кодов не говорит, принят ли ордер. Пауза и обычный ордер — как раньше.
+ /// Ошибок нет.
+ pub fn exact(e: GatewayError, req: &crate::core::types::TradeRequest) -> GatewayError {
+-    let murky = e.message.strip_prefix("XT, код ").is_some_and(is_risk_control);
++    let murky = e.message.strip_prefix("XT, код ").is_some_and(|x| x.starts_with("GATEWAY_000"));
+     crate::venues::own_id::vague(e, req, murky)
+ }
+ 

@@ -294,56 +294,6 @@ fn one(core: &Core, dir: &Direction, m: &Money, unit: &Unit, cur: &str, (from_de
     Ok(Route { asset, net, out, into, before, after, sold })
 }
 
-/// Пара, которой биржа меняет одну валюту на другую.
-pub(super) struct Traded<'m> {
-    pub base: &'m str,
-    pub cash: Cash,
-    /// Покупаем базовую (нет — продаём).
-    pub buy: bool,
-    pub rules: &'m SpotPairState,
-}
-
-/// Почему обменять нельзя.
-pub(super) enum NoPair {
-    /// Справочник пар биржи с этими валютами ещё не прочитан: ответа нет.
-    Unread,
-    /// Биржа ответила: такой пары у неё нет.
-    Gone,
-    /// Пара есть, но сейчас не торгуется.
-    Closed(String),
-}
-
-impl std::fmt::Display for NoPair {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Self::Unread | Self::Gone => "пары у биржи нет",
-            Self::Closed(why) => why,
-        })
-    }
-}
-
-/// Какая из двух сторон пары есть у биржи и торгуется через API. Принимает: рынок, биржу, её основную валюту, что отдаём и что берём. Ошибки: NoPair.
-pub(super) fn traded<'m>(m: &'m super::market_state::MarketState, v: &VenueId, main: &str, (give, take): (&'m str, &'m str)) -> Result<Traded<'m>, NoPair> {
-    let sides = [(give, take, false), (take, give, true)];
-    let found = sides.into_iter().find_map(|(base, quote, buy)| {
-        let cash = venue_quotes::label(main, quote);
-        let rules = m.pair(v, base, &cash)?;
-        Some((Traded { base, cash, buy, rules }, quote))
-    });
-    let Some((x, quote)) = found else {
-        let asked = |t: &str| t == main || m.listed(v, t);
-        return Err(if asked(give) && asked(take) { NoPair::Gone } else { NoPair::Unread });
-    };
-    let p = x.rules;
-    if !p.online || !(if x.buy { p.api_buy } else { p.api_sell }) || p.step_size <= Decimal::ZERO {
-        return Err(NoPair::Closed(format!("торги парой {}/{quote} через API закрыты", x.base)));
-    }
-    match &p.order_block {
-        Some(why) => Err(NoPair::Closed(why.clone())),
-        None => Ok(x),
-    }
-}
-
 /// Пара обмена биржи — какая из двух сторон есть: торгуется, доступна через API, стакан в памяти свежий. Ошибки: чего нет.
 fn on_pair(core: &Core, v: &VenueId, give: &str, take: &str) -> Result<Swap, String> {
     let s = &core.inner.deps.settings;
@@ -352,9 +302,19 @@ fn on_pair(core: &Core, v: &VenueId, give: &str, take: &str) -> Result<Swap, Str
     let stale = s.integer("venue.book_stale_ms", at).map_err(|e| e.message)?;
     let what = format!("обмен {give} → {take} на {}", name(&v.0));
     let m = crate::market_rd!(core.inner.market);
-    let Traded { base, cash, buy, rules } = traded(&m, v, &main, (give, take)).map_err(|no| format!("{what}: {no}"))?;
-    let quote = if buy { give } else { take };
-    let rules = Box::new(rules.clone());
+    let sides = [(give, take, false), (take, give, true)];
+    let found = sides.iter().find_map(|(b, q, buy)| Some((*b, *q, *buy, m.pair(v, b, &venue_quotes::label(&main, q))?)));
+    let Some((base, quote, buy, p)) = found else {
+        return Err(format!("{what}: пары у биржи нет"));
+    };
+    if !p.online || !(if buy { p.api_buy } else { p.api_sell }) || p.step_size <= Decimal::ZERO {
+        return Err(format!("{what}: торги парой {base}/{quote} через API закрыты"));
+    }
+    if let Some(why) = &p.order_block {
+        return Err(format!("{what}: {why}"));
+    }
+    let cash = venue_quotes::label(&main, quote);
+    let rules = Box::new(p.clone());
     let book = super::ask::own_book(&m, v, base, &cash).ok_or_else(|| format!("{what}: стакана {base}/{quote} нет"))?;
     let now = chrono::Utc::now().timestamp_millis();
     let quiet = m.quiet_until(v, base, &cash).is_some_and(|until| until > now);

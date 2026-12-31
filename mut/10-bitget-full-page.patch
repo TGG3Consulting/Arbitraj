@@ -1,0 +1,11 @@
+--- a/src/venues/bitget/order_state.rs
++++ b/src/venues/bitget/order_state.rs
+@@ -220,7 +220,7 @@
+     };
+     match rows.iter().find(|s| num::text_opt(s, "clientOid").as_deref() == Some(client)) {
+         Some(s) => there(s),
+-        None if rows.len() < HISTORY => Ok(OrderFound::Absent),
++        None if rows.len() <= HISTORY => Ok(OrderFound::Absent),
+         None => Err(super::errors::bad("history-orders: страница полна, ордер мог остаться за ней", &rows.len().to_string())),
+     }
+ }

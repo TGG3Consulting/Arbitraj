@@ -55,7 +55,7 @@ fn entry(k: &str) -> Option<Box<DealCash>> {
         back: None,
         goes: None,
         unpriced: Decimal::ZERO,
-        closing: None, steps: vec![],
+        closing: None,
     }))
 }
 
@@ -153,7 +153,7 @@ fn swap(at: &str, from: &str, home: &str, after: bool, (given, got, wait): (&str
                 venue: v(at), asset: Asset { chain: None, ticker: "USDC".into(), contract: None }, side: Side::Sell, qty: d("1"), worst_price: OwnPx::for_test(d("0.5")),
                 deal_id: "a1".into(), route: None, exit_position: false, remeasure: None, cash: Cash::Base, client_id: Some("s1".into()),
             }),
-            pending: Default::default(), order_id: None, expect: d(sum), at: chrono::Utc::now(), window_ms: None, account: None, ask: None,
+            pending: Default::default(), order_id: None, expect: d(sum), at: chrono::Utc::now(), window_ms: None,
         },
     };
     UsdtReturn::Converting {

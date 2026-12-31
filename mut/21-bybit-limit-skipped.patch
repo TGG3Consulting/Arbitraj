@@ -1,0 +1,11 @@
+--- a/src/venues/bybit/order_rules.rs
++++ b/src/venues/bybit/order_rules.rs
+@@ -101,7 +101,7 @@
+ 
+ /// То же до записи ID ордера обмена: предел цены проверяется всегда — и у повтора с прежним ID. Принимает и возвращает: как ready. Ошибки: те же.
+ pub async fn prepare(ctx: &Ctx, symbols: &Symbols, req: &TradeRequest) -> GatewayResult<Prepared> {
+-    checked(ctx, symbols, req, true).await
++    checked(ctx, symbols, req, !crate::venues::own_id::fixed(req)).await
+ }
+ 
+ /// Тело ready и prepare; `limit` — спрашивать ли предел цены (если он включён настройкой). Ошибки: как у ready.

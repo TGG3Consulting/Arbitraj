@@ -1,0 +1,11 @@
+--- a/src/venues/own_id.rs
++++ b/src/venues/own_id.rs
+@@ -70,7 +70,7 @@
+             _ => e,
+         };
+     }
+-    if e.raw.is_none() && LOCAL.contains(&e.code) {
++    if LOCAL.contains(&e.code) {
+         return e.before_send();
+     }
+     let known = SURE.contains(&e.code) || (e.code == ErrorCode::OrderRejected && firm(&e));

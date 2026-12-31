@@ -1,0 +1,11 @@
+--- a/src/venues/own_id.rs
++++ b/src/venues/own_id.rs
+@@ -42,7 +42,7 @@
+ /// Отказ до отправки ордера обмена — с меткой «не отправлялся» (gateway/unsent.rs): код тот же, что у отказа биржи, а искать такой ордер незачем. Обычный
+ /// ордер — та же ошибка без метки. Ошибок нет.
+ pub fn unsent(e: GatewayError, req: &TradeRequest) -> GatewayError {
+-    if fixed(req) { e.before_send() } else { e }
++    { let _ = fixed(req); e }
+ }
+ 
+ /// Рыночная продажа своего ID от ядра не несёт: такой ордер ушёл бы с ID, которого нет в базе. Принимает: ID площадки, запрос. Ошибки: NotApplicable — ордер не отправлен.

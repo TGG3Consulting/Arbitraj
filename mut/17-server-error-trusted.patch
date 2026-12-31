@@ -1,0 +1,11 @@
+--- a/src/venues/own_id.rs
++++ b/src/venues/own_id.rs
+@@ -74,7 +74,7 @@
+         return e.before_send();
+     }
+     let known = SURE.contains(&e.code) || (e.code == ErrorCode::OrderRejected && firm(&e));
+-    if e.raw.is_some() && !e.server_error && known {
++    if e.raw.is_some() && known {
+         return e;
+     }
+     let message = format!("{} — ордер мог быть принят, итог не получен", e.message);

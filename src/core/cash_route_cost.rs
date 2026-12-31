@@ -196,7 +196,7 @@ fn shared_fee(deps: &Deps, i: &CoinNetworkInfo, sum: Decimal) -> Result<Decimal,
 }
 
 /// Комиссия ответа, взятая этой валютой. Ошибок нет.
-pub(super) fn fee_in(q: &Quote, cur: &str) -> Decimal {
+fn fee_in(q: &Quote, cur: &str) -> Decimal {
     q.costs.iter().filter(|c| !c.in_price && c.paid_in.is_none() && c.asset == cur).map(|c| c.amount).sum()
 }
 

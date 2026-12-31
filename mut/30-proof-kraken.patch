@@ -1,0 +1,11 @@
+--- a/src/venues/bitget/mod.rs
++++ b/src/venues/bitget/mod.rs
+@@ -368,7 +368,7 @@
+     /// Решение 770: метка времени — в пределах 30 с от часов биржи, опережение не названо — ещё одно окно; история ордеров — 90 дней:
+     /// https://www.bitget.com/docs/classic/rest-api , https://www.bitget.com/docs/catalog/classic-spot-trade/classic-spot-trade#get-history-orders
+     fn order_proof(&self) -> Option<crate::gateway::order_proof::OrderProof> {
+-        Some(crate::gateway::order_proof::OrderProof::new(30, 30, 90 * 24))
++        Some(crate::gateway::order_proof::OrderProof::new(5, 30, 90 * 24))
+     }
+ 
+     /// Решение 770: есть ли ордер с этим своим ID — order_state.rs find.

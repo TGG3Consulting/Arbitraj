@@ -5,6 +5,7 @@
 //! (cash_return_parts::split); решение 587 — и ввод человека «Продано вручную» на своей площадке. Ветка usdt_return_skip —
 //! только старые записи (решения 100, 224): выручку человека бот не перегоняет. Частей нет («Продать и перегнать», всё продано на
 //! площадке покупки) — журнал «перегон не нужен».
+//! Решение 770: у сделки со снимком валют части считает by_currency — по площадке и валюте.
 //! Кто вызывает: core/cash_return_deal.rs (prepare).
 //! От чего зависит: cash_return_parts.rs, cash_return_deal.rs (not_returned, no_need, quote_of), deal.rs.
 //! Настройки: venue.quote_asset (по площадке части, через cash_return_deal::quote_of).
@@ -13,9 +14,38 @@ use rust_decimal::Decimal;
 
 use crate::core::types::VenueId;
 
-use super::cash_return_parts as parts;
+use super::cash_return_parts::{self as parts, Spot};
 use super::deal::Deal;
 use super::engine::Core;
+
+/// Часть возврата к отправке: место, сумма, валюта выручки (None — в записи не названа: её узнаёт cash_return_drift.rs sign).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Share {
+    pub from: Spot,
+    pub amount: Decimal,
+    pub cur: Option<String>,
+}
+
+impl From<(VenueId, Decimal)> for Share {
+    fn from((from, amount): (VenueId, Decimal)) -> Self {
+        Self { from: Spot { at: from, no: None }, amount, cur: None }
+    }
+}
+
+/// Решение 770: части сделки со снимком валют — по площадке и валюте, подписанные: каждая валюта едет, ждёт и держит деньги сама. Вторая валюта той же площадки — часть с
+/// номером. Деньги на площадке покупки уже дома. Принимает: ядро, сделку, её выручку (cash_return_parts.rs money). Ошибок нет.
+pub(super) async fn by_currency(core: &Core, deal: &Deal, all: Vec<parts::Money>) -> Vec<Share> {
+    let mut out: Vec<Share> = vec![];
+    for m in all.into_iter().filter(|m| m.at != deal.direction.buy_on) {
+        let before = out.iter().filter(|x| x.from.at == m.at).count();
+        let no = u32::try_from(before + 1).ok().filter(|n| *n > 1);
+        out.push(Share { from: Spot { at: m.at, no }, amount: m.amount, cur: Some(m.cur) });
+    }
+    if out.is_empty() && deal.return_usdt {
+        super::cash_return_deal::no_need(core, deal).await;
+    }
+    out
+}
 
 /// Части возврата сделки с продажами на нескольких площадках. Принимает: ядро, сделку (страховка и записи хронологии
 /// пишутся в неё). Возвращает: [(откуда, сумма)] — пусто, если возврата нет. Ошибок нет.

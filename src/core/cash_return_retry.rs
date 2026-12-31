@@ -180,7 +180,7 @@ async fn run(core: &Core, deal: &str, spot: &Spot) {
         let amount = {
             let deals = lk(&core.inner.deals);
             match deals.get(super::cash_return_parts::parse(deal).0) {
-                Some(d) => super::cash_return_deal::own_cap(core, d, from, amount),
+                Some(d) => super::cash_return_deal::own_cap(core, d, spot, amount),
                 None => amount,
             }
         };

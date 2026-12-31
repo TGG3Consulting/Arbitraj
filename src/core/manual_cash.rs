@@ -196,7 +196,7 @@ async fn take(
                 amount = amount.min(bot);
             }
             // Ревью 08.11: у старых сделок (до 227) — не больше своей выручки на площадке части.
-            amount = super::cash_return_deal::own_cap(core, d, at, amount);
+            amount = super::cash_return_deal::own_cap(core, d, &spot, amount);
             // Решение 405 (ревью 6, Н1): новая попытка — записи «вывод принят» прошлых попыток этой площадки снять.
             super::cash_accepted::new_attempt(d, &spot);
             super::cash_return_parts::put(d, UsdtReturn::start(amount, &spot, to.clone(), None));

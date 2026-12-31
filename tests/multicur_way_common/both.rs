@@ -46,6 +46,7 @@ impl Venue for Both {
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> { self.bank.trade(req).await }
     async fn find_order(&self, p: &PendingRef, at: chrono::DateTime<chrono::Utc>) -> GatewayResult<OrderFound> { self.bank.find_order(p, at).await }
     async fn resolve_trade(&self, req: TradeRequest, p: &PendingRef) -> GatewayResult<Option<TradeResult>> { self.bank.resolve_trade(req, p).await }
+    fn withdraw_closed(&self) -> Option<WithdrawClosed> { self.till.closed() }
     async fn withdraw(&self, r: WithdrawRequest) -> GatewayResult<Transfer> {
         let (cur, sum) = (r.asset.ticker.clone(), r.amount);
         let t = self.till.withdraw(r).await?;

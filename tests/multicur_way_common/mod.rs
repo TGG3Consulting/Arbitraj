@@ -47,6 +47,8 @@ pub struct State {
     pub sent: Vec<(String, WithdrawRequest)>,
     /// Принятые: номер → запрос.
     pub taken: HashMap<String, WithdrawRequest>,
+    /// До какого времени биржи закрыли вывод сами.
+    pub shut: Option<std::time::Instant>,
     /// Чьи зачисления уже названы.
     pub came: HashSet<String>,
     /// Зачисления не видно.
@@ -106,6 +108,12 @@ fn unused<T>() -> GatewayResult<T> {
 }
 
 impl Till {
+    /// Сколько ещё закрыт вывод.
+    pub fn closed(&self) -> Option<WithdrawClosed> {
+        let left = self.all.st().shut?.checked_duration_since(std::time::Instant::now())?;
+        Some(WithdrawClosed { left, gap: Duration::ZERO })
+    }
+
     /// Первый ли раз названо это зачисление.
     pub fn first(&self, tx: &str) -> bool {
         self.all.st().came.insert(tx.to_string())

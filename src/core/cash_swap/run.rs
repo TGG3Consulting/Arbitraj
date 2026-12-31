@@ -179,8 +179,8 @@ async fn drive(core: &Core, key: &Key, mut old: Option<String>) {
                     super::settle::onward(core, key).await;
                     continue;
                 }
-                Recheck::Wait(why) => {
-                    let stop = super::send::Stop::Wait(Box::new(Swap::Ready { why: Some(why) }), vec![Event::Pairs, Event::Secrets], None);
+                Recheck::Wait(why, pause) => {
+                    let stop = super::send::Stop::Wait(Box::new(Swap::Ready { why: Some(why) }), vec![Event::Pairs, Event::Secrets], pause);
                     super::send::rest(core, key, &ticket, stop).await;
                     continue;
                 }

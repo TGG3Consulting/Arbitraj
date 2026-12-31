@@ -200,6 +200,8 @@ fn received_money_leaves_after_the_record() {
         a_while().await;
         assert_eq!(tills.sent(), [], "итог ещё не записан");
         assert!(state(&core, "a1", "mexc").unasked().is_some(), "вывода не просили");
+        let told = of(&core, "a1").timeline.iter().filter(|(_, t)| t.contains("Возврат стоит: база не приняла")).count();
+        assert_eq!(told, 1, "человек видит причину, и один раз");
         refuse(&core, "").await;
         until("вернулась", &core, || back(&core, "a1", "mexc")).await;
         assert_eq!((mexc.sent().len(), tills.sent().len(), tills.sent()[0].3), (1, 1, d("99.99")));
@@ -222,6 +224,26 @@ fn closed_withdrawal_changes_the_route() {
         assert_eq!((mexc.sent().len(), tills.sent().len(), tills.sent()[0].1.as_str(), tills.sent()[0].3), (0, 1, "USDC", d("100")));
         let told: Vec<String> = of(&core, "a1").timeline.into_iter().map(|(_, t)| t).filter(|t| t.starts_with("Маршрут возврата сменён")).collect();
         assert!(told.len() == 1 && told[0].contains("затраты по плану") && told[0].contains("вывод USDC без обмена"), "{told:?}");
+    });
+}
+
+/// Биржа сама закрыла вывод до срока, а в справочнике сеть открыта: обмена нет, причина названа; срок вышел — обмен и вывод по плану.
+#[test]
+fn shut_exchange_is_waited_for_before_the_swap() {
+    big(async {
+        let (core, mexc, _, tills) = both("770-rs-shut").await;
+        mexc.put("USDC", "100");
+        let mut x = sold(&core, "a1", &[("mexc", "USDC", "100")]).await;
+        planned(&core, &mut x);
+        tills.st().shut = Some(std::time::Instant::now() + Duration::from_millis(1500));
+        close(&core, x).await;
+        let step = || state(&core, "a1", "mexc").swap().map(|c| c.step.words()).unwrap_or_default();
+        until("ждёт", &core, || step().contains("закрыла вывод по частоте")).await;
+        a_while().await;
+        assert_eq!(mexc.sent().len(), 0);
+        until("вернулась", &core, || back(&core, "a1", "mexc")).await;
+        assert_eq!((mexc.sent().len(), tills.sent().len(), tills.sent()[0].1.as_str()), (1, 1, "USDT"));
+        assert!(of(&core, "a1").timeline.iter().all(|(_, t)| !t.contains("Маршрут возврата сменён")));
     });
 }
 

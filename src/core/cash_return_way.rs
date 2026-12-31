@@ -1,14 +1,17 @@
 //! Файл: core/cash_return_way.rs
 //! Что делает: решение 770, П6.4 — как едет часть выручки: по снимку сделки (Deal.cash), а не по нынешним настройкам.
 //! - choose — при закрытии: план (Back) — если деньги лежат там и в той валюте, как в нём; деньги не в валюте сети или не на площадке плана (после перегона) — как есть, если
-//!   площадка покупки держит эту валюту и принимает её по сети сделки, иначе самый дешёвый маршрут cash_route.rs find от места, где они лежат. Продано на площадке покупки в
+//!   площадка покупки держит эту валюту и принимает её по сети сделки: это решение, а не цена (судья, 31.12) — валюта лежит на бирже и торгуется, обмен ей не нужен, даже
+//!   если какой-то обмен вышел бы дешевле. Нельзя как есть — самый дешёвый маршрут cash_route.rs find от места, где они лежат. Продано на площадке покупки в
 //!   другой валюте — обмен на месте. Маршрута нет — «не вернулись» с причиной.
 //! - recheck — перед первым ордером обмена: вывод валюты плана закрыт, а денег ещё не меняли — маршрут ищется заново и меняется одной записью. Начатый обмен маршрут не
-//!   меняет. Годного нет — обмен ждёт справочник.
+//!   меняет. Годного нет — обмен ждёт справочник. Биржа сама закрыла вывод до срока (решение 731) — закрыт он для всех валют сразу: маршрут не меняется, обмен ждёт срока.
 //!
 //! find выбирает под тем же замком до П7.5 (cash_route.rs LOCKED).
-//! Кто вызывает: cash_return_deal.rs (choose), cash_swap/run.rs (recheck). От чего зависит: cash_route.rs, cash_route_cost.rs, cash_return.rs, cash_return_drift.rs, net_ready.rs.
+//! Кто вызывает: cash_return_deal.rs (choose), cash_swap/run.rs (recheck). От чего зависит: cash_route.rs, cash_route_cost.rs, cash_return.rs, cash_return_drift.rs, net_ready.rs, withdraw_closed_cash.rs.
 //! Настройки: через cash_route.rs.
+
+use std::time::Duration;
 
 use rust_decimal::Decimal;
 
@@ -131,14 +134,18 @@ pub(super) enum Recheck {
     Go,
     /// Маршрут сменён: шаг читать заново.
     Changed,
-    /// Годного маршрута нет: причина, ждём справочник.
-    Wait(String),
+    /// Обмен начинать рано: причина и сколько ждать (None — годного маршрута нет, ждём справочник).
+    Wait(String, Option<Duration>),
 }
 
 /// Перед ордером обмена: проедет ли полученное. Менять маршрут можно, только пока ничего не отдано и ордера нет. Принимает: ядро, ID сделки, обмен. Ошибок нет.
 pub(super) async fn recheck(core: &Core, deal: &str, c: &Change) -> Recheck {
     if !c.goes_on() || !c.given.is_zero() {
         return Recheck::Go;
+    }
+    // Обменяли бы — и встали перед закрытым выводом; другая валюта с той же биржи не уйдёт тоже.
+    if let (Some(why), Some(shut)) = (super::withdraw_closed_cash::refusal(core, &c.from), super::withdraw_closed::left(core, &c.from)) {
+        return Recheck::Wait(format!("{why} — обмен начнём, когда вывод откроется"), Some(shut.left));
     }
     let spot = c.spot();
     let Some(d) = lk(&core.inner.deals).get(deal).cloned() else { return Recheck::Go };
@@ -147,7 +154,7 @@ pub(super) async fn recheck(core: &Core, deal: &str, c: &Change) -> Recheck {
     let Some(why) = closed(core, (&c.from, &c.to), &old.asset) else { return Recheck::Go };
     let new = match Box::pin(fresh(core, &d, &c.from, (&c.give, c.amount))).await {
         Ok(way) => way,
-        Err(no) => return Recheck::Wait(format!("{} сейчас не проедет ({why}), другого маршрута нет: {no}", c.take)),
+        Err(no) => return Recheck::Wait(format!("{} сейчас не проедет ({why}), другого маршрута нет: {no}", c.take), None),
     };
     let plan = super::drawdown_pending::pending_cost(&d);
     let unit = d.cash.as_ref().map(|x| x.unit.clone()).unwrap_or_default();

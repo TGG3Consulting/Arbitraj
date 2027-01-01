@@ -42,15 +42,21 @@ pub fn quote<'a>(core: &'a Core, deal: &'a Deal, own: Cash, locked: bool) -> Ask
     let first = Box::pin(super::trade_ops::quote_in(core, deal, own.clone()));
     let all = seconds(core, deal, &own, locked);
     if all.is_empty() {
-        return Box::pin(async move { first.await.map_err(|no| super::sell_for::earlier(deal, no.e)) });
+        return Box::pin(async move { first.await.map_err(|no| told(deal, no.e)) });
     }
     Box::pin(async move {
         match first.await {
             Ok(got) if !shut(core, deal, &own) => Ok(chosen(core, deal, &own, got, all)),
             Ok(got) => Ok(instead(core, deal, &own, all).unwrap_or(got)),
-            Err(no) => other(core, deal, &own, no, all).map_err(|e| super::sell_for::earlier(deal, e)),
+            Err(no) => other(core, deal, &own, no, all).map_err(|e| told(deal, e)),
         }
     })
+}
+
+/// Ошибка своей пары вместе с прежним отказом другой. Ошибок нет.
+fn told(deal: &Deal, mut e: OpError) -> OpError {
+    super::sell_for::earlier(deal, &mut e);
+    e
 }
 
 /// Своя пара не котируется. Ошибки: её причина — временная или другой пары на всё нет.
@@ -109,10 +115,20 @@ pub fn seconds(core: &Core, deal: &Deal, own: &Cash, locked: bool) -> Vec<Cash> 
     all.filter(|c| p.sells(c) && !super::sell_for::one_pair(deal, c, own) && !deal.sale_for.denied(&deal.at, c)).collect()
 }
 
-/// Биржа отклонила ордер в другой паре (sell_for.rs refused): продажа заново, уже без неё, — кнопка кнопкой, часть «Продать и перегнать» новой оценкой площадок, остальное режимом застрявшей монеты.
-/// Принимает: ядро, сделку, отказ, причину продажи, часть ли это кнопки. Возвращает: продолжение. Ошибок нет.
+/// Ордер отклонён. В другой паре (sell_for.rs refused) — продажа заново, уже без неё: кнопка кнопкой, часть «Продать и перегнать» новой оценкой площадок, остальное режимом застрявшей монеты. В своей —
+/// None, дальше прежний путь; биржа раньше отклоняла другую — ошибка называет и ту причину. Принимает: ядро, сделку, котировку ордера, отказ, худшую цену, причину продажи и часть ли это кнопки.
+/// Сделку копирует здесь: в кадре продажи (sell.rs) места под неё не прибавляется. Ошибок нет.
 #[inline(never)]
-pub fn without(core: &Core, mut deal: Deal, e: &OpError, why: &str, part: bool) -> super::sell_loop::Job {
+pub fn refused(core: &Core, deal: &mut Deal, q: &Quote, e: &mut OpError, worst: Option<Decimal>, (why, part): (&str, bool)) -> Option<super::sell_loop::Job> {
+    if super::sell_for::refused(deal, q, e, worst) {
+        return Some(without(core, deal.clone(), e, why, part));
+    }
+    super::sell_for::earlier(deal, e);
+    None
+}
+
+/// Продажа заново после отказа в другой паре. Ошибок нет.
+fn without(core: &Core, mut deal: Deal, e: &OpError, why: &str, part: bool) -> super::sell_loop::Job {
     use super::sell_next as next;
     deal.note(format!("Биржа отклонила ордер в другой паре монеты: {e} — продаём без неё (решение 770)"));
     if part {

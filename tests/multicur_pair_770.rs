@@ -255,15 +255,9 @@ fn pair_refused_by_the_exchange_is_left() {
     alone(async {
         let t = desk("refused", &[("1.0060", "500000")], &[("1.0090", "500000")]).await;
         let mut x = at_home("Z1");
-        let got = quote(&t, &x, false).await.unwrap();
-        assert!(!refuse(&mut x, got, ErrorCode::RateLimited));
-        let got = quote(&t, &x, false).await.unwrap();
-        assert_eq!(got.1.raw.as_ref().unwrap().cash, usdc());
-        sell_for::head_for(&mut x, &got.1);
-        // Ордер во второй паре кончился отказом под своей отметкой.
-        t.ends(&x, Err(denied())).await;
+        assert!(order(&t, &mut x, ErrorCode::RateLimited).await.0.is_none());
+        let (job, _) = order(&t, &mut x, ErrorCode::OrderRejected).await;
         assert!(!sale_marks::busy(&t.s.core, &v("bingx"), &asset()));
-        assert!(refuse(&mut x, got, ErrorCode::OrderRejected));
         looks(&t);
         assert_eq!(told(quote(&t, &x, false).await), (BASE, d("1004.9940")));
         assert_eq!(looks(&t).1, 0);
@@ -271,27 +265,27 @@ fn pair_refused_by_the_exchange_is_left() {
         let again: Deal = serde_json::from_value(serde_json::to_value(&x).unwrap()).unwrap();
         assert_eq!((others(&x), others(&at_home("Z2")), others(&again)), (vec![], vec![usdc()], vec![usdc()]));
         // Продажа продолжается сама, без человека: новая котировка, один ордер, в своей паре, по цене её стакана.
-        ledger::save(&t.s.core, &x).await;
-        sell_loop::hop(sell_pair::without(&t.s.core, x, &denied(), "продажа", false)).await;
+        sell_loop::hop(job.unwrap()).await;
         assert_eq!(t.sent(&BASE), [(false, d(QTY), d("1.0060"), BASE)], "{:#?}", t.s.lines("Z1"));
         assert!(t.sent(&usdc()).is_empty() && looks(&t).0 > 0);
         assert_eq!(t.s.saved("Z1").step, Step::Closed);
     });
 }
 
-/// После отказа второй пары своя продаёт по прежнему порогу: 995,004 за вложенные 1001 и расходы — убыток 2,40 %, предел режима — 1 %: ордера нет.
+/// После отказа второй пары своя продаёт по тому же порогу, что и без неё: 995,004 за вложенные 1001 и расходы — убыток 2,40 %. Предел режима 20 % — продано; 1 % — ни одного ордера, решает человек.
 #[test]
 fn own_pair_keeps_its_threshold_after_the_refusal() {
     alone(async {
-        let t = desk("refused-loss", &[("0.9960", "500000")], &[("0.9990", "500000")]).await;
-        t.s.set("stuck.relay_max_loss_pct", None, json!(1)).await;
-        let mut x = at_home("Y1");
-        let got = quote(&t, &x, false).await.unwrap();
-        assert!(refuse(&mut x, got, ErrorCode::OrderRejected));
-        ledger::save(&t.s.core, &x).await;
-        let job = sell_loop::hop(sell_pair::without(&t.s.core, x, &denied(), "продажа", false));
-        let _ = tokio::time::timeout(Duration::from_secs(2), job).await;
-        assert!(t.sent(&BASE).is_empty() && t.sent(&usdc()).is_empty(), "{:#?}", t.s.lines("Y1"));
+        for (max, sold) in [(20, true), (1, false)] {
+            let t = desk(&format!("refused-loss-{max}"), &[("0.9960", "500000")], &[("0.9990", "500000")]).await;
+            t.s.set("stuck.relay_max_loss_pct", None, json!(max)).await;
+            let mut x = at_home("Y1");
+            let (job, _) = order(&t, &mut x, ErrorCode::OrderRejected).await;
+            tokio::time::timeout(Duration::from_secs(20), sell_loop::hop(job.unwrap())).await.expect("круг не кончился");
+            let lines = t.s.lines("Y1");
+            assert_eq!((t.sent(&BASE).len(), t.sent(&usdc()).len()), (usize::from(sold), 0), "{max}: {lines:#?}");
+            assert_eq!(alerts(&t).len(), usize::from(!sold), "{max}: {lines:#?}");
+        }
     });
 }
 
@@ -302,27 +296,29 @@ fn both_pairs_refused_go_to_the_human() {
         let t = desk("refused-both", &[("1.0060", "500000")], &[("1.0090", "500000")]).await;
         t.at.fail.lock().unwrap().insert("USDT".into(), [ErrorCode::OrderRejected].into());
         let mut x = at_home("X1");
-        let got = quote(&t, &x, false).await.unwrap();
-        assert!(refuse(&mut x, got, ErrorCode::OrderRejected));
-        ledger::save(&t.s.core, &x).await;
-        let job = sell_loop::hop(sell_pair::without(&t.s.core, x, &denied(), "продажа", false));
-        tokio::time::timeout(Duration::from_secs(20), job).await.expect("круг не кончился");
+        let (job, _) = order(&t, &mut x, ErrorCode::OrderRejected).await;
+        tokio::time::timeout(Duration::from_secs(20), sell_loop::hop(job.unwrap())).await.expect("круг не кончился");
         assert_eq!((t.sent(&BASE).len(), t.sent(&usdc()).len()), (1, 0));
-        let why: Vec<String> = t.s.core.inner.alerts.lock().unwrap().values().filter_map(|(a, _)| a.reason.clone()).collect();
+        let why = alerts(&t);
         assert_eq!(why.len(), 1, "{why:?}");
         assert!(why[0].contains("составлено: до отправки") && why[0].contains("отклонила ордер за USDC: составлено: отказ"), "{why:?}");
     });
 }
 
-/// Отказ биржи на ордер.
-fn denied() -> OpError {
-    OpError::from(&GatewayError::new(ErrorCode::OrderRejected, Some(v("bingx")), "составлено: отказ"))
+/// Почему сделки ждут человека.
+fn alerts(t: &Two) -> Vec<String> {
+    t.s.core.inner.alerts.lock().unwrap().values().filter_map(|(a, _)| a.reason.clone()).collect()
 }
 
-/// Ордер по котировке `got` кончился этим кодом. Возвращает: отклонена ли другая пара.
-fn refuse(x: &mut Deal, got: Got, code: ErrorCode) -> bool {
-    sell_for::head_for(x, &got.1);
-    sell_for::refused(x, &got.1, &OpError { code: Some(code), ..denied() }, None)
+/// Ордер по котировке со второй парой, который биржа отклонила этим кодом, — под своей отметкой, как у продажи. Возвращает: чем продолжить (None — прежний путь) и ошибку.
+async fn order(t: &Two, x: &mut Deal, code: ErrorCode) -> (Option<sell_loop::Job>, OpError) {
+    let (_, q, _) = quote(t, x, false).await.unwrap();
+    assert_eq!(q.raw.as_ref().unwrap().cash, usdc());
+    sell_for::head_for(x, &q);
+    ledger::save(&t.s.core, x).await;
+    let mut e = OpError::from(&GatewayError::new(code, Some(v("bingx")), "составлено: отказ"));
+    t.ends(x, Err(e.clone())).await;
+    (sell_pair::refused(&t.s.core, x, &q, &mut e, None, ("продажа", false)), e)
 }
 
 /// Своя пара не ответила на час — лимит запросов: ответ прежний, вторую не читают.

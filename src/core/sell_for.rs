@@ -499,12 +499,11 @@ pub(super) fn told(deal: &Deal, r: &TradeResult) -> String {
 }
 
 /// К отказу в своей паре — что биржа ответила раньше в другой (refused): человек видит обе причины. Отказов не было — ничего. Ошибок нет.
-pub(super) fn earlier(deal: &Deal, mut e: OpError) -> OpError {
+pub(super) fn earlier(deal: &Deal, e: &mut OpError) {
     for (_, cash, why) in deal.sale_for.denied.iter().filter(|x| x.0 == deal.at) {
         let cur = deal.cash.as_ref().and_then(|c| c.name(&deal.at, cash).ok()).unwrap_or_default();
         e.message.push_str(&format!("; до этого биржа отклонила ордер за {cur}: {why}"));
     }
-    e
 }
 
 /// К отказу ордера за R — почему бот не продал за валюту сети: её цена ниже той, на которую соглашался человек. Ошибок нет.

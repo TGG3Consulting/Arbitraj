@@ -507,11 +507,10 @@ pub(super) async fn sell(
           deal.refused_worst = (e.code == Some(ErrorCode::QuoteMismatch) && !e.sent)
               .then(|| seen.as_ref().map(|w| w.price.get()))
               .flatten();
-          // Решение 770: биржа отклонила другую пару монеты — продаём снова, уже без неё (sell_pair.rs); пар меньше с каждым отказом, круг конечен.
-          if super::sell_for::refused(&mut deal, &q, &e, seen.as_ref().map(|w| w.price.get())) {
-              return super::sell_loop::hop(super::sell_pair::without(core, deal, &e, why, part)).await;
+          // Решение 770: биржа отклонила другую пару монеты — продаём снова, уже без неё; пар меньше с каждым отказом, круг конечен.
+          if let Some(job) = super::sell_pair::refused(core, &mut deal, &q, &mut e, seen.as_ref().map(|w| w.price.get()), (why, part)) {
+              return super::sell_loop::hop(job).await;
           }
-          e = super::sell_for::earlier(&deal, e);
           match super::sell_unsent::decide(core, &deal, &e, why) {
             // Решение 235: повтор кнопки — снова продажа по рынку кнопкой (manual_sell.rs), не режим застрявшей
             // монеты с его порогами; признак задачи остаётся ручным, итог кнопки — один, в конце.

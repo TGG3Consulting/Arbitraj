@@ -18,7 +18,7 @@ src/core/credit_expect.rs | units | 2 | постоянно: единицы мо�
 src/core/credit_shortfall.rs | check | 2 | постоянно: единицы монеты между площадками — от валюты пары не зависят
 src/core/cycle_plan.rs | direction | 2 | постоянно: круги DEX ↔ DEX
 src/core/deal_cash.rs | name | 1 | постоянно: подпись основной валюты — по записи сделки
-src/core/deal_cash/fact.rs | pair_at | 1 | постоянно: площадка не из направления — основная пара
+src/core/deal_cash/fact.rs | pair_at | 2 | постоянно: площадка не из направления — основная пара
 src/core/deal_cash/fact.rs | planned_at | 1 | постоянно: без снимка валют у сделки пара одна
 src/core/deal_cash/fact.rs | sold_at | 1 | постоянно: продажа на DEX за валюту сети вместо R (sell_for.rs)
 src/core/deal_cash/fact.rs | value | 1 | постоянно: без снимка валют сумма берётся как есть только у основной
@@ -45,7 +45,7 @@ src/core/registry.rs | - | 1 | постоянно: основная пара —
 src/core/relay_reserve.rs | params_at | 2 | постоянно: хвост на площадку покупки (relay_here.rs keep_back) — по ряду основной пары; у пары своей — params_in
 src/core/relay_reserve.rs | params_in | 1 | постоянно: у продажи на DEX за монету сети ряд σ один, площадки
 src/core/relay_target.rs | first | 1 | постоянно: у третьей биржи первая пара — основная
-src/core/relay_target.rs | of | 1 | постоянно: основная пара — одна из пар третьей биржи
+src/core/relay_target.rs | open_pairs | 1 | постоянно: основная пара — одна из пар третьей биржи
 src/core/relay_target.rs | sells | 1 | постоянно: пара монеты у DEX в справочнике одна
 src/core/return_depth.rs | dex | 1 | постоянно: котировка DEX в валюте сети
 src/core/return_depth.rs | units | 2 | постоянно: единицы монеты между площадками — от валюты пары не зависят

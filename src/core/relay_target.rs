@@ -193,7 +193,7 @@ pub fn pairs(core: &Core, deal: &Deal, to: &VenueId, a: &Asset, locked: bool) ->
     let coins = rd(&core.inner.coins);
     let at = super::ticker_index::find(core, &coins, a).and_then(|e| e.at(to));
     match at {
-        Some(p) => of(core, deal, p, locked),
+        Some(p) => open_pairs(core, deal, p, locked),
         None => vec![first(deal, to)],
     }
 }
@@ -208,8 +208,8 @@ fn first(deal: &Deal, at: &VenueId) -> Cash {
     if third(deal, at) { Cash::Base } else { super::deal_cash::planned_at(deal, at) }
 }
 
-/// То же по записи справочника монет. Ошибок нет.
-fn of(core: &Core, deal: &Deal, p: &Presence, locked: bool) -> Vec<Cash> {
+/// То же по записи справочника монет: зовут и под его замком, сама она его не берёт. Ошибок нет.
+fn open_pairs(core: &Core, deal: &Deal, p: &Presence, locked: bool) -> Vec<Cash> {
     if locked || !third(deal, &p.venue) || super::daily_venue::is_dex(core, &p.venue.0) {
         return vec![first(deal, &p.venue)];
     }
@@ -220,7 +220,7 @@ fn of(core: &Core, deal: &Deal, p: &Presence, locked: bool) -> Vec<Cash> {
 /// Продаёт ли площадка монету хоть в одной годной паре. Ошибок нет.
 pub(super) fn sells(core: &Core, deal: &Deal, p: &Presence) -> bool {
     // Монета сети (Token) есть только у продажи на DEX: пулы там общие, и справочник знает одну пару.
-    of(core, deal, p, super::cash_route::LOCKED).iter().any(|c| p.sells(if matches!(c, Cash::Token(_)) { &Cash::Base } else { c }))
+    open_pairs(core, deal, p, super::cash_route::LOCKED).iter().any(|c| p.sells(if matches!(c, Cash::Token(_)) { &Cash::Base } else { c }))
 }
 
 /// Пары цели с их снимками и курсами. Ошибок нет.

@@ -17,7 +17,7 @@ use crate::core::cash_unit::NoRate;
 use crate::core::deal::Deal;
 use crate::core::engine::{Core, lk};
 use crate::core::types::{Cash, Side, TradeResult, Unit, VenueId};
-use crate::settings::venue_quotes::K_MEASURE;
+use crate::settings::venue_quotes::{K_MEASURE, label};
 
 /// Единица сделки, которой принадлежит перегон с этим ID (relay_owner.rs). None — сделки нет или валюта у неё одна. Замок сделок — коротко. Ошибок нет.
 pub fn unit_of_relay(core: &Core, id: &str) -> Option<Unit> {
@@ -111,8 +111,10 @@ pub fn pair_at(deal: &Deal, venue: &VenueId) -> Cash {
     if venue == &d.buy_on {
         return d.buy_cash.clone();
     }
-    let moved = deal.cash.as_ref().and_then(|c| c.moved.as_ref()).filter(|(at, _)| at == venue);
-    moved.map_or(Cash::Base, |(_, cur)| Cash::Named(cur.as_str().into()))
+    let Some(cash) = &deal.cash else { return Cash::Base };
+    let moved = cash.moved.as_ref().filter(|(at, _)| at == venue);
+    // Подпись — по основной валюте из снимка сделки: она и есть та, с которой туда везли.
+    moved.map_or(Cash::Base, |(_, cur)| label(cash.main(venue).unwrap_or_default(), cur))
 }
 
 /// Цена покупки в валюте пары `cash` площадки — для правил биржи: минимум ордера у пары в её валюте. None — факта покупки нет. K нет — цена

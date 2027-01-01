@@ -326,7 +326,7 @@ fn pair_of_the_network_currency_is_named_by_the_quote() {
     x.cash.as_mut().unwrap().main = vec![(x.at.clone(), "USDT".into())];
     take(&mut x, &quote(), None, None, false);
     assert_eq!((sold_at(&x), &x.sale_for.pair), (Cash::Base, &Some((x.at.clone(), Cash::Base))));
-    assert!(same(&x, &Cash::Base, &usdt) && same(&x, &usdt, &Cash::Base) && !same(&x, &usdt, &usdc) && !same(&x, &Cash::Base, &usdc));
+    assert!(one_pair(&x, &Cash::Base, &usdt) && one_pair(&x, &usdt, &Cash::Base) && !one_pair(&x, &usdt, &usdc) && !one_pair(&x, &Cash::Base, &usdc));
     x.direction.sell_cash = Cash::Base;
     head_for(&mut x, &Quote { cash: usdt, ..quote() });
     assert_eq!((sold_at(&x), &x.sale_for.pair), (Cash::Base, &None));

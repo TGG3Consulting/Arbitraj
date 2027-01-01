@@ -106,7 +106,7 @@ pub fn seconds(core: &Core, deal: &Deal, own: &Cash, locked: bool) -> Vec<Cash> 
     let coins = rd(&core.inner.coins);
     let Some(p) = super::ticker_index::find(core, &coins, deal.held_asset()).and_then(|e| e.at(&deal.at)) else { return vec![] };
     let all = std::iter::once(Cash::Base).chain(p.more.iter().map(|x| x.cash.clone()));
-    all.filter(|c| p.sells(c) && !super::sell_for::same(deal, c, own) && !deal.sale_for.denied(&deal.at, c)).collect()
+    all.filter(|c| p.sells(c) && !super::sell_for::one_pair(deal, c, own) && !deal.sale_for.denied(&deal.at, c)).collect()
 }
 
 /// Биржа отклонила ордер в другой паре (sell_for.rs refused): продажа заново, уже без неё, — кнопка кнопкой, часть «Продать и перегнать» новой оценкой площадок, остальное режимом застрявшей монеты.
@@ -192,7 +192,7 @@ pub(super) fn frame(core: &Core, deal: &Deal, cash: &Cash) -> Option<super::ask:
 
 /// Выручка `net` котировки `q` в мерках своей пары: за вычетом разницы путей домой. Пара своя или возврат вычтут отдельно (группа) — как есть. None — пути не посчитать. Ошибок нет.
 pub(super) fn even(core: &Core, deal: &Deal, own: &Cash, q: &Quote, net: Decimal) -> Option<Decimal> {
-    if super::sell_for::same(deal, &super::sell_for::pair(deal, q), own) || super::manual_price::needs_individual_return(core, deal) {
+    if super::sell_for::one_pair(deal, &super::sell_for::pair(deal, q), own) || super::manual_price::needs_individual_return(core, deal) {
         return Some(net);
     }
     let home = way(core, deal, q, net)?;

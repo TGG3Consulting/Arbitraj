@@ -173,7 +173,7 @@ pub(super) fn pair(deal: &Deal, q: &Quote) -> Cash {
 }
 
 /// Одна ли это пара там, где монета лежит: основная валюта, названная тикером, — та же (основная — из снимка сделки). Ошибок нет.
-pub(super) fn same(deal: &Deal, a: &Cash, b: &Cash) -> bool {
+pub(super) fn one_pair(deal: &Deal, a: &Cash, b: &Cash) -> bool {
     let name = |x| deal.cash.as_ref()?.name(&deal.at, x).ok();
     super::coin_ride::same_pair(a, b) || name(a).is_some_and(|x| name(b) == Some(x))
 }
@@ -181,7 +181,7 @@ pub(super) fn same(deal: &Deal, a: &Cash, b: &Cash) -> bool {
 /// Ордер биржи идёт в пару котировки: её узнают отметка ордера, правила и запрос (sold_at). DEX — ничего: там решает take. Ошибок нет.
 pub fn head_for(deal: &mut Deal, q: &Quote) {
     let own = super::deal_cash::planned(deal);
-    let other = Some(pair(deal, q)).filter(|cash| !same(deal, cash, &own)).map(|cash| (deal.at.clone(), cash));
+    let other = Some(pair(deal, q)).filter(|cash| !one_pair(deal, cash, &own)).map(|cash| (deal.at.clone(), cash));
     if deal.sale_for.pair != other {
         deal.sale_for.pair = other;
     }

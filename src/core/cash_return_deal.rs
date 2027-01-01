@@ -216,7 +216,6 @@ pub(super) async fn start_shares(core: &Core, deal: &mut Deal, parts: Vec<Share>
             pieces: vec![],
             tag: String::new(),
             coin: super::cex_net::of_deal(&core.inner.deps.settings, deal).cloned(),
-            who: super::cash_return::Who::Bot,
         });
     }
     jobs

@@ -84,7 +84,7 @@ pub fn epoch(d: &Direction) -> u64 {
 pub async fn trade_seen(core: &Core, v: &VenueId, a: &Asset, side: Side, qty: Decimal, avg: Decimal, plan: Option<Decimal>, cap: Option<Decimal>, book: Option<Book>) -> (Result<TradeResult, OpError>, Option<Worst>) {
     let mut seen = None;
     let plan = plan.map(OwnPx::for_test);
-    let r = trade_ops::trade_seen(core, "770-TRADE", v, a, side, qty, &BASE, None, avg, plan, cap, book, &mut seen, None, None, false).await;
+    let r = trade_ops::trade_seen(core, "770-TRADE", v, a, side, qty, None, avg, plan, cap, book, &mut seen, None, None, false).await;
     (r, seen)
 }
 

@@ -12,7 +12,7 @@
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Quote, Side};
+use crate::core::types::Side;
 
 use super::Core;
 use super::deal::Deal;
@@ -29,9 +29,8 @@ pub fn should_send(refused: Option<Decimal>, worst: Decimal) -> bool {
 pub async fn wait_new_worst(core: &Core, deal: &Deal, refused: Decimal) -> bool {
     let mut ticks = super::stuck_lag::Ticks::new(core);
     loop {
-        // Решение 770: у сделки с двумя валютами продажи цену сверяют с отказом той же валюты: сменилась валюта — ждать нечего.
-        if let Some((w, q)) = worst_now(core, deal).await
-            && super::sell_for::same(deal, &q, w).map_or(should_send(Some(refused), w), |same| !same)
+        if let Some(w) = worst_now(core, deal).await
+            && should_send(Some(refused), w)
         {
             return true;
         }
@@ -42,15 +41,17 @@ pub async fn wait_new_worst(core: &Core, deal: &Deal, refused: Decimal) -> bool 
 }
 
 /// Худшая цена ордера продажи по текущей котировке сделки (как trade_seen: стакан котировки биржи — worst_of, DEX —
-/// worst_order по средней цене) и сама котировка. Ошибка котировки или стакана — None. Ошибок нет.
-async fn worst_now(core: &Core, deal: &Deal) -> Option<(Decimal, Quote)> {
+/// worst_order по средней цене). Ошибка котировки или стакана — None. Ошибок нет.
+async fn worst_now(core: &Core, deal: &Deal) -> Option<Decimal> {
     let (_, q, book) = super::trade_ops::deal_quote(core, deal).await.ok()?;
+    let (v, a) = (&deal.at, deal.held_asset());
     let w = match book {
-        Some(b) => super::worst::worst_of(&deal.at, &b, Side::Sell, deal.qty).ok()?.price.get(),
-        // Решение 770: у DEX худшая цена — в валюте, за которую заплатят по этой котировке, как у ордера.
-        None => super::sell_for::worst(core, deal, &q).await?,
+        Some(b) => super::worst::worst_of(v, &b, Side::Sell, deal.qty).ok()?,
+        None => super::worst::worst_order(core, v, a, &crate::core::types::Cash::Base, Side::Sell, deal.qty, q.avg_price)
+            .await
+            .ok()?,
     };
-    Some((w, q))
+    Some(w.price.get())
 }
 
 #[cfg(test)]

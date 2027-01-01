@@ -39,14 +39,6 @@ use super::engine::Core;
 use super::ride_quote::marginal;
 use super::size::Fail;
 
-/// Слова отказа «дойдёт меньше минимума депозита»: по ним scant отличает его от минимума вывода и ордера.
-const SCANT: &str = "меньше минимального депозита";
-
-/// Отказ — из-за минимума депозита биржи покупки. Ошибок нет.
-pub(super) fn scant(e: &Fail) -> bool {
-    matches!(e, Fail::TooSmall(t) if t.contains(SCANT))
-}
-
 /// Котировки обмена на кошельке одного расчёта: валюта → ответ на наибольший спрошенный объём.
 #[derive(Default)]
 pub(super) struct Wallet {
@@ -153,22 +145,12 @@ pub(super) async fn ret(core: &Core, cx: &DirCtx, routes: &Routes, amount: Decim
 /// То же вместе с маршрутом, чья это цена (номер в списке), и со своей котировкой кошелька. Ошибки: как у ret; ни один не прошёл — причина, при которой подбор
 /// ещё может найти объём (не Stop), если такая есть.
 pub(super) async fn priced(core: &Core, cx: &DirCtx, routes: &[Route], wallet: &Wallet, amount: Amount, shared: bool) -> Result<(usize, Vec<Cost>), Fail> {
-    best(core, cx.into(), routes, wallet, amount, shared).await.map_err(chief)
-}
-
-/// Причина, когда не прошёл ни один маршрут: та, при которой подбор ещё может найти объём (не Stop), если такая есть; иначе первая. Ошибок нет.
-pub(super) fn chief(mut all: Vec<Fail>) -> Fail {
-    if all.is_empty() {
-        return Fail::Stop("маршрута возврата выручки нет".into());
-    }
-    let i = all.iter().position(|e| !matches!(e, Fail::Stop(_))).unwrap_or(0);
-    all.swap_remove(i)
+    best(core, cx.into(), routes, wallet, amount, shared).await
 }
 
 /// Самый дешёвый маршрут для выручки, которая уже получена: `sum` — в валюте сети, `d` — направление от места, где она лежит. Газ перевода с кошелька DEX у всех маршрутов
-/// один и тот же — не считается. Возвращает: номер маршрута и его затраты в валюте сети (None — газ или третью монету не перевести). Ошибки: не прошёл ни один — отказ каждого, по порядку
-/// (общая причина — chief).
-pub(super) async fn cheapest(core: &Core, d: &Direction, unit: &Unit, routes: &[Route], sum: Decimal) -> Result<(usize, Option<Decimal>), Vec<Fail>> {
+/// один и тот же — не считается. Возвращает: номер маршрута и его затраты в валюте сети (None — газ или третью монету не перевести). Ошибки: как у ret.
+pub(super) async fn cheapest(core: &Core, d: &Direction, unit: &Unit, routes: &[Route], sum: Decimal) -> Result<(usize, Option<Decimal>), Fail> {
     let quote = [unit.d().to_string()];
     let cex = exchanges(core);
     let t = Terms { dir: d, unit: Some(unit), quote: &quote, cex: &cex, cx: None };
@@ -190,12 +172,16 @@ fn exchanges(core: &Core) -> Vec<VenueId> {
     super::engine::rd(&core.inner.kinds).iter().filter(|(v, k)| *k == VenueKind::Cex && super::registry_sync::enabled(core, v)).map(|(v, _)| v.clone()).collect()
 }
 
-async fn best(core: &Core, cx: Terms<'_>, routes: &[Route], wallet: &Wallet, amount: Amount, shared: bool) -> Result<(usize, Vec<Cost>), Vec<Fail>> {
-    let (mut good, mut no) = (vec![], vec![]);
+async fn best(core: &Core, cx: Terms<'_>, routes: &[Route], wallet: &Wallet, amount: Amount, shared: bool) -> Result<(usize, Vec<Cost>), Fail> {
+    let (mut good, mut no) = (vec![], None);
     for (i, r) in routes.iter().enumerate() {
         match one(core, cx, r, wallet, amount, shared).await {
             Ok(costs) => good.push((i, costs)),
-            Err(e) => no.push(e),
+            Err(e) => {
+                if no.is_none() || (matches!(no, Some(Fail::Stop(_))) && !matches!(e, Fail::Stop(_))) {
+                    no = Some(e);
+                }
+            }
         }
     }
     let mut best = 0;
@@ -210,7 +196,7 @@ async fn best(core: &Core, cx: Terms<'_>, routes: &[Route], wallet: &Wallet, amo
         }
     }
     if good.is_empty() {
-        return Err(no);
+        return Err(no.unwrap_or_else(|| Fail::Stop("маршрута возврата выручки нет".into())));
     }
     Ok(good.swap_remove(best))
 }
@@ -288,7 +274,7 @@ async fn one(core: &Core, cx: Terms<'_>, r: &Route, wallet: &Wallet, amount: Amo
     }
     let come = p.ahead + p.low;
     if let Some(min) = r.into.as_ref().and_then(|i| i.deposit_min).filter(|min| come < *min) {
-        let t = format!("возврат {} {} на {} {SCANT} {min}", come.round_dp(4), r.asset.ticker, name(&cx.dir.buy_on.0));
+        let t = format!("возврат {} {} на {} меньше минимального депозита {min}", come.round_dp(4), r.asset.ticker, name(&cx.dir.buy_on.0));
         return Err(Fail::TooSmall(t));
     }
     if let Some(x) = &r.after {
@@ -446,27 +432,19 @@ impl Purse<'_> {
             };
             let group = async { if alone { Some(view.price_own(off).await.ok()) } else { None } };
             let (whole, group) = tokio::join!(whole, group);
-            let rates = &self.core.inner.cash_rates;
-            // Оба ответа этого вызова — одного снимка пулов.
-            let together = group.is_some() && matches!(whole, Ok(Some(_)));
             if let Some(first) = group {
-                // Не ответили — тоже ответ: второй раз не спрашиваем, даже если не вышла котировка всего объёма. Наклон прежнего замера к нему не относится.
+                // Обе — одного снимка пулов: по ним виден наклон цены, он нужен расчётам без второй котировки. Средняя — за исполнимое, а не за спрошенное.
+                let slope = |q: &Quote| {
+                    let (a, more) = (first.as_ref()?, q.fillable_qty - first.as_ref()?.fillable_qty);
+                    (more > Decimal::ZERO).then(|| ((a.avg_price - q.avg_price) / more).max(Decimal::ZERO))
+                };
+                if let Ok(Some(q)) = &whole {
+                    self.core.inner.cash_rates.sloped(&x.at, &x.give, slope(q));
+                }
+                // Не ответили — тоже ответ: второй раз не спрашиваем, даже если не вышла котировка всего объёма.
                 before.insert(asset.ticker.clone(), first);
-                rates.sloped(&x.at, &x.give, None);
             }
             whole?.into_iter().for_each(|q| drop(seen.insert(asset.ticker.clone(), q)));
-            // По двум ответам виден наклон цены: он нужен расчётам без котировки денег группы. Средняя — за исполнимое, а не за спрошенное.
-            if let (Some(q), Some(first)) = (seen.get(&asset.ticker), before.get(&asset.ticker)) {
-                let more = |a: &Quote| q.fillable_qty - a.fillable_qty;
-                let slope = first.as_ref().filter(|a| more(a) > Decimal::ZERO).map(|a| (a.avg_price - q.avg_price) / more(a));
-                if together {
-                    // Меньше нуля — округление: пул ровный.
-                    rates.sloped(&x.at, &x.give, slope.map(|x| x.max(Decimal::ZERO)));
-                } else if slope.is_some_and(|x| x >= Decimal::ZERO) {
-                    // Меньше нуля — между вызовами сдвинулись сами пулы: это не наклон.
-                    rates.sloped(&x.at, &x.give, slope);
-                }
-            }
         }
         let q = &seen[&asset.ticker];
         deep(x, q, all)?;

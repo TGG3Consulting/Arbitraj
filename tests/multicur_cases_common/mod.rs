@@ -26,7 +26,7 @@ use arb::gateway::tip_budget::{self, ProfitBudget};
 use arb::settings::scope::Scope;
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::mpsc;
 
 use crate::t533_common::{USDC_BASE, USDT_BSC, core, set, v};
 
@@ -97,9 +97,6 @@ pub struct Asked {
     pub quiet: bool,
 }
 
-/// Придержанный вопрос: валюта цены, сколько таких пропустить, «пришёл» и «отпустить».
-type Hold = (&'static str, usize, oneshot::Sender<()>, oneshot::Receiver<()>);
-
 /// Цены площадок (покупатель, продавец); сколько монеты продаёт площадка; комиссии, пределы и записи вопросов.
 #[derive(Default)]
 struct Shelf {
@@ -133,13 +130,6 @@ struct Shelf {
     orders: Mutex<Vec<(TradeRequest, Option<ProfitBudget>)>>,
     /// Сколько раз окончательный расчёт спросил газ перевода с кошелька.
     moves: Mutex<usize>,
-    /// Минимум суммы ордера по своим правилам биржи; не задан — правил она не знает. И что ей показали: валюта пары и сумма в ней.
-    least: Mutex<Option<Decimal>>,
-    judged: Mutex<Vec<(String, Decimal)>>,
-    /// Сколько раз у бирж спросили справочник сетей.
-    nets_asked: Mutex<usize>,
-    /// Следующая цена монеты за эту валюту: вопрос пришёл (первый конец) и ждёт разрешения (второй).
-    hold: Mutex<Option<Hold>>,
 }
 
 #[derive(Clone)]
@@ -185,23 +175,6 @@ impl Shop {
             _ => self.main.to_string(),
         };
         (self.id.to_string(), on.ticker.clone(), cur)
-    }
-
-    /// Придержанный вопрос о цене монеты ждёт разрешения теста.
-    async fn held(&self, on: &Pair) {
-        let cur = self.row(on).2;
-        let mine = self.shelf.hold.lock().unwrap().take_if(|(at, skip, ..)| {
-            if on.ticker != X || *at != cur {
-                return false;
-            }
-            let now = *skip == 0;
-            *skip = skip.saturating_sub(1);
-            now
-        });
-        if let Some((_, _, came, go)) = mine {
-            let _ = came.send(());
-            let _ = go.await;
-        }
     }
 
     /// Цена стороны; вопрос записан.
@@ -278,19 +251,10 @@ impl Venue for Shop {
         Ok(Arc::new(self.clone()))
     }
     async fn quote(&self, on: &Pair, side: Side, qty: Decimal) -> GatewayResult<Quote> {
-        self.held(on).await;
         let price = self.price(on, side, false)?;
         self.answer(on, side, qty, price)
     }
-    fn local_sell_rules(&self, order: &dyn Fn() -> Option<LocalSellOrder>) -> LocalSellRules {
-        let Some(least) = *self.shelf.least.lock().unwrap() else { return LocalSellRules::Unknown };
-        let o = order().expect("ордер по этому же стакану");
-        let sum = o.qty * d(&o.worst.to_string());
-        self.shelf.judged.lock().unwrap().push((self.row(&o.asset).2, sum));
-        if sum < least { LocalSellRules::Rejected(format!("стенд: сумма {sum} меньше минимума {least}")) } else { LocalSellRules::Passed }
-    }
     async fn quote_snapshot(&self, on: &Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
-        self.held(on).await;
         let price = self.price(on, side, true)?;
         let level = vec![PriceLevel { price, qty: Decimal::from(5000) }];
         let now = chrono::Utc::now();
@@ -333,7 +297,7 @@ impl Venue for Shop {
     async fn check_connection(&self) -> GatewayResult<ConnectionCheck> { unused() }
     /// Знаки токена в сети: у монет стенда — 18, множителя нет.
     async fn settlement_profile(&self, _: alloy_primitives::Address) -> GatewayResult<(u64, u8, Option<Decimal>)> { Ok((1, 18, None)) }
-    async fn coin_networks(&self) -> GatewayResult<Vec<CoinNetworkInfo>> { *self.shelf.nets_asked.lock().unwrap() += 1; unused() }
+    async fn coin_networks(&self) -> GatewayResult<Vec<CoinNetworkInfo>> { unused() }
     async fn subscribe_market(&self, _: Vec<Pair>, _: Vec<String>, _: mpsc::Sender<MarketEvent>) -> GatewayResult<()> { unused() }
     async fn deposit_address(&self, _: &Asset, _: &str) -> GatewayResult<String> { unused() }
     async fn deposit_status(&self, _: &Asset, _: &str) -> GatewayResult<Transfer> { unused() }
@@ -489,28 +453,6 @@ impl Desk {
         }
         let other = cash.iter().filter(|c| **c != self.net.d).map(|c| ((self.chain(), c.to_string()), contract(c)));
         *self.core.inner.cash_addr.write().unwrap() = other.collect();
-    }
-
-    /// Биржа сама проверяет сумму ордера продажи: не меньше `min` в валюте пары.
-    pub fn least(&self, min: &str) {
-        *self.shelf.least.lock().unwrap() = Some(d(min));
-    }
-
-    /// Какие ордера ей показали с прошлого вызова: валюта пары и сумма.
-    pub fn judged(&self) -> Vec<(String, Decimal)> {
-        std::mem::take(&mut self.shelf.judged.lock().unwrap())
-    }
-
-    /// Сколько раз у бирж спросили справочник сетей.
-    pub fn nets_asked(&self) -> usize {
-        *self.shelf.nets_asked.lock().unwrap()
-    }
-
-    /// Придержать цену монеты за `cur`, пропустив `skip` таких вопросов. Возвращает: «вопрос пришёл» и «отпустить».
-    pub fn hold(&self, cur: &'static str, skip: usize) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
-        let ((came, arrived), (go, gate)) = (oneshot::channel(), oneshot::channel());
-        *self.shelf.hold.lock().unwrap() = Some((cur, skip, came, gate));
-        (arrived, go)
     }
 
     /// Чем биржа берёт комиссию пар обмена.

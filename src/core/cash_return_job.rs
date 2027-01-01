@@ -24,7 +24,6 @@ use rust_decimal::Decimal;
 use crate::core::types::{ChainId, DexAccountId, VenueId};
 use crate::gateway::urgency::{self, Urgency};
 
-use super::cash_return::Who;
 use super::cash_return_parts::Spot;
 use super::cash_return_state as st;
 use super::engine::{Core, lk};
@@ -50,7 +49,6 @@ pub struct Job {
     pub(super) first: First,
     /// Решение 770: место задачи, которая ведёт часть до вывода (cash_return_unasked.rs): с ним пометка «вывода не просили» обязана стоять.
     pub(super) lead: Option<super::cash_return_twin::Lead>,
-    pub(super) who: Who,
 }
 
 /// Решение 770: что у части впереди вывода.
@@ -135,14 +133,6 @@ impl Job {
         }
     }
 
-    /// Решение 770: бот не шлёт сумму, которую получатель может не зачислить (cash_return.rs little). Куски равны (coin_group_flush.rs pieces): судим по первому. Проверка — до
-    /// снятия пометки «вывода не просили». None — уходит. Ошибок нет.
-    fn little(&self, core: &Core) -> Option<String> {
-        let cargo = super::cash_return::Cargo { own: super::cex_net::Own::Coin(self.coin.as_ref()), cur: self.cur.as_deref() };
-        let sum = self.pieces.first().copied().unwrap_or(self.amount);
-        Some(self.who).filter(|w| *w == Who::Bot).and_then(|_| super::cash_return::little(core, (&self.from.at, &self.to), sum, cargo))
-    }
-
     /// Решение 731: вывод закрыт, а повторы заданы и части с вводом человека нет — причина для «ждёт повтора». None — попытка идёт. Ошибок нет.
     fn shut(&self, core: &Core) -> Option<String> {
         super::cash_return_retry::plan(core, &self.from.at)?;
@@ -169,10 +159,6 @@ impl Job {
             if Box::pin(self.held(&c)).await {
                 guard.done = true;
                 return;
-            }
-            if let Some(why) = self.little(&c) {
-                guard.done = true;
-                return st::mark_not_returned(&c, &self.deal, self.amount, &self.from, st::Why::unsent(&why)).await;
             }
             // Решение 394 (ревью 3, Б1): куски — по очереди, одна часть учёта (cash_return_pieces.rs).
             if self.pieces.len() > 1 {
@@ -202,10 +188,10 @@ impl Job {
                 return;
             }
             let res = if super::cash_return_retry::plan(&c, &self.from.at).is_some() {
-                super::cash_return::relay_try(&c, &id, &self.from.at, &self.to, acc, self.amount, cargo, self.who)
+                super::cash_return::relay_try(&c, &id, &self.from.at, &self.to, acc, self.amount, cargo)
                     .await
             } else {
-                super::cash_return::relay(&c, &id, &self.from.at, &self.to, acc, self.amount, cargo, self.who)
+                super::cash_return::relay(&c, &id, &self.from.at, &self.to, acc, self.amount, cargo)
                     .await
             };
             guard.done = true;

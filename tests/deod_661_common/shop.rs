@@ -50,8 +50,6 @@ pub struct State {
     pub orders: Mutex<Vec<(TradeRequest, bool)>>,
     /// Сколько котировок (снимков стакана) взято.
     pub quotes: Mutex<usize>,
-    /// Валюта пары площадки: в ней комиссия.
-    pub cur: Mutex<&'static str>,
     pub coin: Mutex<Decimal>,
     /// Баланс, который биржа покажет после каждого следующего ордера (пусто — минус исполненное).
     pub coin_after: Mutex<VecDeque<Decimal>>,
@@ -94,7 +92,7 @@ impl Shop {
                     VenueKind::Dex => Decimal::ZERO,
                 },
                 per_coin: false,
-                asset: self.0.cur.lock().unwrap().to_string(),
+                asset: "USDT".into(),
                 paid_in: None,
             },
             taken_at: now,
@@ -138,7 +136,7 @@ impl Shop {
                     filled_qty: got,
                     avg_price: if got.is_zero() { got } else { sum / got },
                     fees: vec![Fee {
-                        asset: s.cur.lock().unwrap().to_string(),
+                        asset: "USDT".into(),
                         amount: sum * Decimal::new(1, 3),
                         usd: None,
                         protocol: false,

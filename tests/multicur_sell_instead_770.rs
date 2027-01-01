@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use arb::core::deal::{Deal, Step};
 use arb::core::deal_cash::{Back, Goes, planned, sold_at};
+use arb::core::deal_group::DealGroup;
 use arb::core::types::*;
 use arb::core::{ledger, trade_ops};
 use arb::gateway::errors::ErrorCode;
@@ -131,37 +132,91 @@ fn no_way_for_the_return_currency() {
     });
 }
 
-/// D не проходит порог, а за R продать нельзя: 9000 × 0,0096 = 86,4 при пороге 88 — ордера нет.
+/// D не проходит порог, а за R продать нельзя: 9000 × 0,0096 = 86,4 при пороге 88 — ордера нет. То же, когда порог не проходит она с обменом дома: 88,056 − 0,61 = 87,44 (174,8 USDC по
+/// 0,503 с комиссией 0,1 % — 88,0123 USDT, это 87,4 в валюте сети). Без обмена дома те же 88,056 проходят.
 #[test]
 fn net_money_passes_the_same_threshold() {
     alone(async {
-        let t = desk("in-threshold", "0.0096", "0.0202").await;
-        t.s.set("stuck.relay_max_loss_pct", None, json!("0")).await;
-        t.s.settled().await;
-        t.dex.no.lock().unwrap().insert("USDC".into(), ErrorCode::NoRoute);
-        let job = start(&t, &gain("T1"));
-        a_while().await;
-        job.abort();
-        assert_eq!(orders(&t), (0, 0), "{:#?}", t.s.lines("T1"));
+        for (n, usdt, swap, sold) in [("T1", "0.0096", None, 0), ("T2", "0.009784", Some("0.503"), 0), ("T3", "0.009784", None, 1)] {
+            let t = desk(&format!("in-threshold-{n}"), usdt, "0.0202").await;
+            t.s.set("stuck.relay_max_loss_pct", None, json!("0")).await;
+            t.s.settled().await;
+            let mut x = gain(n);
+            if let Some(ask) = swap {
+                home(&t, &mut x, ask).await;
+            }
+            t.dex.no.lock().unwrap().insert("USDC".into(), ErrorCode::NoRoute);
+            let value = trade_ops::deal_quote(&t.s.core, &x).await.unwrap().0;
+            assert_eq!(value.round_dp(4), d(match n { "T1" => "86.4", "T2" => "87.4437", _ => "88.056" }), "{n}");
+            let job = start(&t, &x);
+            a_while().await;
+            job.abort();
+            assert_eq!(orders(&t), (0, sold), "{n}: {:#?}", t.s.lines(n));
+        }
     });
 }
 
-/// Ордер за R отклонён по цене: R и D котируются обе. R выгоднее (90,9 против 90) — ждут другой её цены, D не продают; R упала до 85,5 — продажа за D, 90.
+/// Продажа отдельной сделки группы за валюту сети: обмен дома вычтен один раз — 91,08 − 0,6333 = 90,4467, как и у обычной.
 #[test]
-fn refused_price_is_waited_while_it_is_better() {
+fn swap_at_home_is_counted_once() {
+    alone(async {
+        for left in [false, true] {
+            let t = desk(&format!("in-once-{left}"), "0.01012", "0.0202").await;
+            let mut x = gain("O1");
+            home(&t, &mut x, "0.503").await;
+            if left {
+                x.group = Some(Box::new(DealGroup { left: true, ..DealGroup::new("O1") }));
+            }
+            t.dex.no.lock().unwrap().insert("USDC".into(), ErrorCode::NoRoute);
+            let (value, _) = arb::core::sell_turn_fresh::value(&t.s.core, &x).await.unwrap();
+            assert_eq!(value.round_dp(4), d("90.4467"), "отдельная: {left}");
+        }
+    });
+}
+
+/// Ордер за R отклонён по цене, а она стоит: D проходит порог (90 при 88) — продажа за D сразу, хотя R дороже (90,9). Не проходит (86,4) — ждут другой цены R.
+#[test]
+fn refused_price_gives_way_only_to_money_above_the_threshold() {
     alone(async {
         let t = desk("in-price", "0.0100", "0.0202").await;
         fail(&t, "USDC", &[ErrorCode::QuoteMismatch]);
-        let job = start(&t, &gain("P1"));
-        until("отказ", &t, || orders(&t).0 == 1).await;
-        a_while().await;
-        assert_eq!(orders(&t), (1, 0), "цена та же — повтор ждёт");
-        price(&t, None, Some("0.0190"));
-        until("за D", &t, || orders(&t) == (1, 1)).await;
-        job.await.unwrap();
+        t.sell(&gain("P1")).await;
         let lines = t.s.lines("P1");
-        assert_eq!(t.s.saved("P1").proceeds, d("90"), "{lines:#?}");
-        assert!(lines.iter().any(|l| l.contains("как в плане: выручка 90 против 85.5; затраты возврата сейчас не посчитать, сравнивалась она")), "{lines:#?}");
+        assert_eq!((orders(&t), t.s.saved("P1").proceeds), ((1, 1), d("90")), "{lines:#?}");
+        let want = "как в плане: ордер за USDC отклонён по этой цене, а 90 порог проходит; затраты возврата сейчас не посчитать, решали по выручке";
+        assert!(lines.iter().any(|l| l.contains(want)), "{lines:#?}");
+        let t = desk("in-price-low", "0.0096", "0.0202").await;
+        fail(&t, "USDC", &[ErrorCode::QuoteMismatch]);
+        let job = start(&t, &gain("P2"));
+        until("отказ", &t, || orders(&t).0 == 1).await;
+        for _ in 0..10 {
+            price(&t, None, None);
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(orders(&t), (1, 0), "цена та же — повтор ждёт");
+        price(&t, None, Some("0.0201"));
+        until("за R", &t, || orders(&t) == (2, 0)).await;
+        job.await.unwrap();
+        assert_eq!(t.s.saved("P2").proceeds, d("90.45"));
+    });
+}
+
+/// После отказа R узел за неё не отвечает: это сбой, а не отказ валюты, — за D не продают, хотя она и прошла бы порог. Ответил — продажа по новой цене R.
+#[test]
+fn silent_node_is_not_a_reason_to_sell_for_net_money() {
+    alone(async {
+        let t = desk("in-silent", "0.0096", "0.0202").await;
+        fail(&t, "USDC", &[ErrorCode::QuoteMismatch]);
+        let job = start(&t, &gain("S1"));
+        until("отказ", &t, || orders(&t).0 == 1).await;
+        t.dex.no.lock().unwrap().insert("USDC".into(), ErrorCode::Timeout);
+        price(&t, Some("0.0100"), Some("0.0201"));
+        a_while().await;
+        assert_eq!(orders(&t), (1, 0), "{:#?}", t.s.lines("S1"));
+        t.dex.no.lock().unwrap().clear();
+        price(&t, None, None);
+        until("за R", &t, || orders(&t) == (2, 0)).await;
+        job.await.unwrap();
     });
 }
 
@@ -188,16 +243,41 @@ fn refusals_do_not_alternate() {
     });
 }
 
-/// Маршрут за R не исполняется (проба откатилась), хотя цена лучше: по той же цене его не повторяют — сразу D. Откатилась и она — дальше решает счётчик повторов (2), а не круг R — D.
+/// R отклонили по цене, D — проба откатилась: пока цены те же, ордеров нет. Сменилась цена R — пробуют её.
+#[test]
+fn price_refusal_is_remembered_after_a_broken_route() {
+    alone(async {
+        let t = desk("in-mixed", "0.0100", "0.0198").await;
+        fail(&t, "USDC", &[ErrorCode::QuoteMismatch]);
+        fail(&t, "USDT", &[ErrorCode::SwapReverted]);
+        let job = start(&t, &gain("M1"));
+        until("оба отказа", &t, || orders(&t) == (1, 1)).await;
+        for _ in 0..10 {
+            price(&t, None, None);
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(orders(&t), (1, 1), "{:#?}", t.s.lines("M1"));
+        price(&t, None, Some("0.0199"));
+        until("за R", &t, || orders(&t) == (2, 1)).await;
+        job.await.unwrap();
+    });
+}
+
+/// Маршрут за R не исполняется (проба откатилась): D — сразу, хотя R дороже и даже если её цена за это время сдвинулась. Откатилась и D — дальше решает счётчик повторов (2), а не круг R — D.
 #[test]
 fn broken_route_gives_way_at_once() {
     alone(async {
-        let t = desk("in-broken", "0.0100", "0.0202").await;
-        fail(&t, "USDC", &[ErrorCode::SwapReverted]);
-        t.sell(&gain("B1")).await;
-        let lines = t.s.lines("B1");
-        assert_eq!((orders(&t), t.s.saved("B1").proceeds), ((1, 1), d("90")), "{lines:#?}");
-        assert!(lines.iter().any(|l| l.contains("прошлый ордер за валюту возврата по этой цене не исполнился")), "{lines:#?}");
+        for moved in [false, true] {
+            let t = desk(&format!("in-broken-{moved}"), "0.0100", "0.0202").await;
+            fail(&t, "USDC", &[ErrorCode::SwapReverted; 20]);
+            if moved {
+                t.dex.second.0.after_order.lock().unwrap().push_back(level("0.02021", "500000"));
+            }
+            t.sell(&gain("B1")).await;
+            let lines = t.s.lines("B1");
+            assert_eq!((orders(&t), t.s.saved("B1").proceeds), ((1, 1), d("90")), "{lines:#?}");
+            assert!(lines.iter().any(|l| l.contains("как в плане: ордер за USDC не исполнился")), "{lines:#?}");
+        }
         let t = desk("in-broken-both", "0.0100", "0.0202").await;
         for cur in ["USDC", "USDT"] {
             fail(&t, cur, &[ErrorCode::SwapReverted; 20]);
@@ -205,6 +285,29 @@ fn broken_route_gives_way_at_once() {
         tokio::time::timeout(Duration::from_secs(20), t.sell(&gain("B2"))).await.expect("повторы кончились");
         let (r, d_) = orders(&t);
         assert!(d_ == 1 && r + d_ <= 4, "{r} и {d_}: {:#?}", t.s.lines("B2"));
+    });
+}
+
+/// R нет в промежуточных монетах сети: площадка отвечает «не настроено» — дело в самой R, сделка не останавливается: 90 за USDT. Человеку в итог кнопки — валюта и цена.
+#[test]
+fn currency_out_of_the_list_does_not_stop_the_sale() {
+    alone(async {
+        for button in [false, true] {
+            let t = desk(&format!("in-list-{button}"), "0.0100", "0.0202").await;
+            t.dex.no.lock().unwrap().insert("USDC".into(), ErrorCode::NotConfigured);
+            let x = gain("Q1");
+            if button {
+                ledger::save(&t.s.core, &x).await;
+                arb::core::sell::market(&t.s.core, x, arb::core::sell::BUTTON).await;
+            } else {
+                t.sell(&x).await;
+            }
+            let x = t.s.saved("Q1");
+            assert_eq!((orders(&t), x.proceeds, x.step), ((0, 1), d("90"), Step::Closed), "{:#?}", t.s.lines("Q1"));
+            let log = t.s.core.inner.deps.journal.list(1000, None).await.unwrap();
+            let told = log.iter().any(|r| r.message.contains("продано за USDT, а не за USDC, как в плане: цена 0.01 USDT"));
+            assert_eq!(told, button, "{:#?}", log.iter().map(|r| &r.message).collect::<Vec<_>>());
+        }
     });
 }
 
@@ -265,8 +368,8 @@ async fn home(t: &Two, x: &mut Deal, ask: &str) {
     cash.back = Some(Back { cur: "USDC".into(), asset: token(), net: "BEP20".into(), before: None, after: None });
 }
 
-/// D на продаже дороже на 0,18: 9000 × 0,01012 = 91,08 против 90,9. Дома её надо менять на USDC. По 0,503 обмен стоит 0,54 и комиссия 0,09 — выгоднее R; по 0,5000 — только комиссия: 90,99
-/// — выгоднее D, и выручка едет маршрутом с обменом дома. План сделки при этом цел.
+/// R отклонили по цене, и цена сменилась на 0,02021 — 90,945; D на продаже дороже: 9000 × 0,01012 = 91,08. Дома её надо менять на USDC: по 0,503 с комиссией 0,1 % это стоит 0,6333 — выгоднее
+/// R; по 0,5 — 0,0910, останется 90,989 — выгоднее D, и выручка едет маршрутом с обменом дома. План сделки при этом цел.
 #[test]
 fn sales_are_compared_after_the_return() {
     alone(async {
@@ -275,26 +378,49 @@ fn sales_are_compared_after_the_return() {
             let mut x = gain(n);
             home(&t, &mut x, ask).await;
             fail(&t, "USDC", &[ErrorCode::QuoteMismatch]);
-            let job = start(&t, &x);
-            until("отказ", &t, || orders(&t).0 == 1).await;
+            t.dex.second.0.after_order.lock().unwrap().push_back(level("0.02021", "500000"));
+            t.sell(&x).await;
+            let (x, lines) = (t.s.saved(n), t.s.lines(n));
+            let cash = x.cash.as_ref().unwrap();
             if !net {
-                a_while().await;
-                assert_eq!(orders(&t), (1, 0), "{:#?}", t.s.lines(n));
-                // Цена R другая, но всё ещё выгоднее: 90,45.
-                price(&t, None, Some("0.0201"));
-                until("за R", &t, || orders(&t) == (2, 0)).await;
-                job.await.unwrap();
-                assert!(t.s.saved(n).cash.unwrap().ways.is_empty());
+                assert_eq!((orders(&t), cash.ways.len()), ((2, 0), 0), "{lines:#?}");
                 continue;
             }
-            until("за D", &t, || orders(&t) == (1, 1)).await;
-            job.await.unwrap();
-            let (x, lines) = (t.s.saved(n), t.s.lines(n));
-            assert!(lines.iter().any(|l| l.contains("как в плане: с возвратом выйдет 90.9") && l.contains("против 90.9")), "{lines:#?}");
-            let cash = x.cash.as_ref().unwrap();
+            assert_eq!(orders(&t), (1, 1), "{lines:#?}");
+            assert!(lines.iter().any(|l| l.contains("как в плане: с возвратом выйдет 90.989 против 90.945; обмен и путь домой — 0.091")), "{lines:#?}");
             let after = cash.ways.first().and_then(|w| w.back.after.clone()).unwrap_or_else(|| panic!("{lines:#?}"));
             assert_eq!((after.at, after.give.as_str(), after.take.as_str()), (v("bingx"), "USDT", "USDC"));
             assert!(cash.back.as_ref().is_some_and(|b| b.cur == "USDC") && cash.goes == Some(Goes::Route) && cash.dex_out.is_some());
+        }
+    });
+}
+
+/// Дома нужна USDT, а биржа покупки её не принимает. R отклонили по цене: D (91,08) дороже, но домой не уедет — ждут R. Маршрут R не исполняется вовсе — продажа за D, и в хронологии
+/// сказано, что домой она сама не уедет.
+#[test]
+fn money_that_cannot_go_home_is_the_last_choice() {
+    alone(async {
+        for broken in [false, true] {
+            let t = desk(&format!("in-stays-{broken}"), "0.01012", "0.0202").await;
+            let mut x = gain("W1");
+            home(&t, &mut x, "0.5").await;
+            x.cash.as_mut().unwrap().buy = "USDT".into();
+            for i in t.s.core.inner.networks.write().unwrap().values_mut().flat_map(|rows| std::sync::Arc::make_mut(rows).iter_mut()).filter(|i| i.asset.ticker == "USDT") {
+                i.deposit_enabled = false;
+            }
+            fail(&t, "USDC", &[if broken { ErrorCode::SwapReverted } else { ErrorCode::QuoteMismatch }]);
+            let job = start(&t, &x);
+            until("отказ", &t, || orders(&t).0 == 1).await;
+            if !broken {
+                a_while().await;
+                assert_eq!(orders(&t), (1, 0), "{:#?}", t.s.lines("W1"));
+                job.abort();
+                continue;
+            }
+            job.await.unwrap();
+            let lines = t.s.lines("W1");
+            assert_eq!(orders(&t), (1, 1), "{lines:#?}");
+            assert!(lines.iter().any(|l| l.contains("ордер за USDC не исполнился; домой она сама не уедет: ")), "{lines:#?}");
         }
     });
 }
@@ -306,6 +432,10 @@ fn record_keeps_the_plan_only() {
     assert!(matches!(sold_at(&x), Cash::Token(_)));
     x.sale_for.net = true;
     assert_eq!((sold_at(&x), matches!(planned(&x), Cash::Token(_))), (BASE, true));
+    // Остаток увезли на биржу, чья пара — USDC: там валюта её пары.
+    let mut moved = x.clone();
+    (moved.at, moved.direction.buy_cash) = (v("bingx"), usdc());
+    assert_eq!(sold_at(&moved), usdc());
     let text = serde_json::to_string(&x).unwrap();
     assert!(!text.contains("sale_for"));
     let back: Deal = serde_json::from_str(&text).unwrap();

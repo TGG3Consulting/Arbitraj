@@ -623,7 +623,8 @@ async fn sell_quote_miss(
         let ask = super::ask::Ask::of_coin(x.as_ref(), on, cash, unit);
         let exit = crate::gateway::exit_scope::scope(deal, ask.price(Side::Sell, qty));
         let q = crate::gateway::patience::exec_scope(exit).await.map_err(|e| Miss {
-            no_way: e.code == ErrorCode::NoRoute,
+            // Не настроена сама валюта продажи (её нет в промежуточных монетах сети) — тоже дело в ней.
+            no_way: e.code == ErrorCode::NoRoute || (e.code == ErrorCode::NotConfigured && matches!(cash, crate::core::types::Cash::Token(_))),
             e: OpError::keep_not_configured(&e, format!("{}: {}", v.0, e.message)),
         })?;
         (q, None)

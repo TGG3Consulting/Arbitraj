@@ -306,7 +306,7 @@ pub(super) async fn sell(
     lot: Option<Box<Lot>>,
 ) {
     // Решение 770: курс, по которому решили, — в сделку до ордера; ордер — в паре котировки (trade_ops.rs deal_quote).
-    super::sell_for::take(&mut deal, &q);
+    super::sell_for::take(&mut deal, &q, floor.as_ref(), proceeds);
     super::deal_cash::keep_rate(&mut deal, &q);
     let floor = super::deal_cash::floor_in_pair(core, &deal, &q, floor).map_err(super::op_error::OpError::not_configured);
     let (v, a) = (deal.at.clone(), deal.held_asset().clone());
@@ -378,7 +378,7 @@ pub(super) async fn sell(
     super::deal_gas::charge(core, &mut deal, &v, &mut gas).await;
     // Решение 227: котировка продажи и стакан худшей цены — в хронологию сделки (разбор живых случаев вроде JCT).
     deal.note(quote_note(&q, qty, seen.as_ref(), age, deep));
-    super::sell_for::note(&deal).into_iter().for_each(|t| deal.note(t));
+    super::sell_for::note(&deal, &q).into_iter().for_each(|t| deal.note(t));
     if let Some(l) = lot.as_ref().filter(|_| qty < deal.qty) {
         deal.note(format!(
             "Продажа части: {qty} из {} не дешевле {} — остальное ниже цены покупки с запасом или сверх пределов пары, \

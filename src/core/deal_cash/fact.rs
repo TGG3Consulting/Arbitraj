@@ -60,7 +60,10 @@ pub fn buy_price(deal: &Deal) -> Option<Decimal> {
 /// Что делает: за что сделка продаёт монету там, где она лежит (deal.at), — одна пара у котировки, правил, ордера и отметки ордера. Снимка валют нет — основная; на DEX по плану
 /// возврата — монета сети R с адресом, а если за неё не вышло — валюта сети (sell_for.rs); иначе — пара сделки на этой площадке. Только запись сделки. Ошибок нет.
 pub fn sold_at(deal: &Deal) -> Cash {
-    if deal.sale_for.net { Cash::Base } else { planned(deal) }
+    match planned(deal) {
+        Cash::Token(_) if deal.sale_for.net => Cash::Base,
+        cash => cash,
+    }
 }
 
 /// То же по плану сделки, что бы ни вышло с ордером. Ошибок нет.

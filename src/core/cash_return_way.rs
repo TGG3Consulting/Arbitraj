@@ -255,23 +255,56 @@ pub(super) async fn home_from(core: &Core, d: &Deal, at: &VenueId, (cur, amount)
     }
 }
 
-/// То же для выручки на бирже — перед ордером: маршруты с обменом на кошельке DEX не смотрят, их котировка дочитывает узел в фоне (quote_stage.rs memory_only). Других нет — не посчитать. Только
-/// память. Ошибок нет.
-pub(super) async fn home_quiet(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (&str, Decimal)) -> Home {
-    if at == &d.direction.buy_on || plain(d, at, cur) || (of(d, &Spot::from(at), cur).is_none() && as_is(core, d, at, cur)) {
-        return home_from(core, d, at, (cur, amount), None).await.0;
+/// Сколько к пути домой добавят `sum` валюты `cur`, если в ней здесь уже есть прежняя выручка сделки: вывод у них общий. Мала прежняя для возврата — дорогу оплатит эта. None — не посчитать. Ошибок нет.
+pub(super) async fn more(core: &Core, d: &Deal, at: &VenueId, (cur, sum): (&str, Decimal), wallet: Option<&crate::core::types::DexAccountId>) -> Option<Decimal> {
+    let had = had(d, at, cur);
+    let all = home_from(core, d, at, (cur, had + sum), wallet).await.0;
+    if had <= Decimal::ZERO { added(all, None) } else { added(all, Some(home_from(core, d, at, (cur, had), wallet).await.0)) }
+}
+
+/// То же перед ордером: только память, без маршрутов через обмен на кошельке (quiet). None — ещё и когда других нет. Ошибок нет.
+pub(super) async fn more_quiet(core: &Core, d: &Deal, at: &VenueId, (cur, sum): (&str, Decimal)) -> Option<Decimal> {
+    let had = had(d, at, cur);
+    let all = quiet(core, d, at, (cur, had + sum)).await.map_or_else(Home::from, Home::Costs);
+    if had <= Decimal::ZERO { added(all, None) } else { added(all, Some(quiet(core, d, at, (cur, had)).await.map_or_else(Home::from, Home::Costs))) }
+}
+
+/// Прежняя выручка сделки на площадке в этой валюте. Ошибок нет.
+fn had(d: &Deal, at: &VenueId, cur: &str) -> Decimal {
+    parts::money(d).into_iter().flatten().filter(|m| m.at == *at && m.cur == cur).map(|m| m.amount).sum()
+}
+
+fn added(all: Home, before: Option<Home>) -> Option<Decimal> {
+    let Home::Costs(all) = all else { return None };
+    match before {
+        None | Some(Home::NoWay(_)) => Some(all),
+        Some(Home::Costs(before)) => Some(all - before),
+        Some(Home::Unknown) => None,
     }
-    let mut found = match routes(core, d, at, cur) {
-        Ok(found) => found,
-        Err(no) if no.lack == Lack::Soon => return Home::Unknown,
-        Err(no) => return Home::NoWay(no.why),
-    };
+}
+
+impl From<Miss> for Home {
+    fn from(e: Miss) -> Home {
+        match e {
+            Miss::Small(why) => Home::NoWay(why),
+            Miss::Other(_) => Home::Unknown,
+        }
+    }
+}
+
+/// Путь домой выручки на бирже — перед ордером: маршруты с обменом на кошельке DEX не смотрят, их котировка дочитывает узел в фоне (quote_stage.rs memory_only). Только память. Ошибки: пути нет, других
+/// маршрутов нет, не посчитать.
+async fn quiet(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (&str, Decimal)) -> Result<Decimal, Miss> {
+    if at == &d.direction.buy_on {
+        return if home(d, at, cur) { Ok(Decimal::ZERO) } else { here(core, d, at, (cur, amount)).await };
+    }
+    if plain(d, at, cur) || (of(d, &Spot::from(at), cur).is_none() && as_is(core, d, at, cur)) {
+        return unchanged(core, d, at, (cur, amount), None).await;
+    }
+    let mut found = routes(core, d, at, cur).map_err(|no| Miss::of(no.why, no.lack == Lack::Little))?;
     found.routes.retain(|r| !r.on_wallet());
-    match found.cost(core, &found.routes, amount).await.map_err(super::cash_route_cost::chief) {
-        Ok((_, Some(cost))) => Home::Costs(cost),
-        Err(Fail::TooSmall(why)) => Home::NoWay(why),
-        Ok(_) | Err(_) => Home::Unknown,
-    }
+    let (_, cost) = found.cost(core, &found.routes, amount).await.map_err(|no| Miss::from(super::cash_route_cost::chief(no)))?;
+    cost.ok_or_else(|| Miss::Other(format!("затраты обмена {cur} на {} сейчас не посчитать", h::venue(&at.0))))
 }
 
 /// Затраты возврата валюты `cur`, которая едет как есть. Ошибки: Miss.
@@ -335,16 +368,19 @@ async fn here(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (&str, Decimal
 /// Во что обойдётся вернуть `amount` валюты `cur` (None — основной валюты площадки) — для оценки продажи. None — снимка валют нет или это валюта сети: считается как раньше. Ошибки: затрат не
 /// посчитать — почему.
 pub async fn estimate(core: &Core, d: &Deal, at: &VenueId, money: (Option<&str>, Decimal), wallet: Option<&crate::core::types::DexAccountId>) -> Option<Result<Decimal, String>> {
-    Some(price(core, d, at, money, wallet).await?.map_err(Miss::text))
+    Some(price(core, d, at, money, wallet, false).await?.map_err(Miss::text))
 }
 
-/// То же, а мала ли сумма для возврата — отдельным отказом. Ошибки: Miss.
-pub(super) async fn price(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (Option<&str>, Decimal), wallet: Option<&crate::core::types::DexAccountId>) -> Option<Result<Decimal, Miss>> {
+/// То же, а мала ли сумма для возврата — отдельным отказом; `before_order` — перед ордером: только память, обмены на кошельке не смотрим (quiet). Ошибки: Miss.
+pub(super) async fn price(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (Option<&str>, Decimal), wallet: Option<&crate::core::types::DexAccountId>, before_order: bool) -> Option<Result<Decimal, Miss>> {
     let cash = d.cash.as_ref()?;
     let cur = match cur {
         Some(cur) => cur,
         None => cash.name(at, &crate::core::types::Cash::Base).ok()?,
     };
+    if before_order && !plain(d, at, cur) {
+        return Some(quiet(core, d, at, (cur, amount)).await);
+    }
     if at == &d.direction.buy_on {
         return if home(d, at, cur) { None } else { Some(here(core, d, at, (cur, amount)).await) };
     }

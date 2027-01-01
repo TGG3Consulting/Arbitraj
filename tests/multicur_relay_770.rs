@@ -56,7 +56,7 @@ async fn price(t: &Trip, x: &Deal, locked: bool) -> Priced {
 
 /// Спрашивают ли у этой сделки путь домой, когда цель — poloniex.
 fn back(t: &Trip, x: &Deal) -> Back {
-    Back::of(t.core(), x, [(&v("poloniex"), &asset())].into_iter(), Some(&BASE))
+    Back::of(t.core(), x, [(&v("poloniex"), &asset())].into_iter(), Some(&BASE.into()))
 }
 
 fn moved(x: &Deal) -> Option<(String, String)> {
@@ -597,7 +597,7 @@ fn straight_money_is_decided_as_before() {
                     _ => goes(listed(x, ("poloniex", BASE), "USDT", "0.5")),
                 };
                 let all = ["poloniex", "bsc_dex", "mexc"].map(v);
-                assert_eq!(Back::of(t.core(), &x, all.iter().take(if fourth { 3 } else { 2 }).map(|to| (to, &x.direction.asset)), Some(&BASE)), Back::default(), "{name}");
+                assert_eq!(Back::of(t.core(), &x, all.iter().take(if fourth { 3 } else { 2 }).map(|to| (to, &x.direction.asset)), Some(&BASE.into())), Back::default(), "{name}");
                 let lines = relay(&t, &x).await;
                 let want = if goes_there { (vec![(d("8967"), d(there))], vec![]) } else { (vec![], vec![(d(QTY), d(here))]) };
                 assert_eq!((t.sold(&BASE), t.sold_here(&BASE)), want, "{name}: {lines:#?}");
@@ -824,7 +824,7 @@ fn own_part_has_own_price_in_the_pair() {
             pick: None,
             at: chrono::Utc::now(),
             cash: BASE,
-            raw: Some(Box::new(RawQuote { cash: usdc(), avg_price: d(avg), cur: "USDC".into(), costs: costs("USDC", "1"), unit: None, why: None })),
+            raw: Some(Box::new(RawQuote { cash: usdc(), avg_price: d(avg), cur: "USDC".into(), costs: costs("USDC", "1"), unit: None, why: None, home: None })),
         }
     };
     let q = arb::core::ride_marginal::later(&quote("300", "0.020", "0.006"), &quote("100", "0.022", "0.0022"), d("200"), d("100"));
@@ -960,7 +960,7 @@ fn currency_of_an_old_quote_is_not_used_after_the_turn() {
         let token = Asset { chain: None, ticker: "USDC".into(), contract: Some(usdc_at) };
         let cash = x.cash.as_mut().unwrap();
         (cash.dex_out, cash.sell) = (Some(token.clone()), "USDC".into());
-        let paid = Cash::Token(Box::new((token.ticker.as_str().into(), token.contract.unwrap())));
+        let paid = relay_target::Paid::from(Cash::Token(Box::new((token.ticker.as_str().into(), token.contract.unwrap()))));
         let asks = Back::of(t.core(), &x, [(&v("poloniex"), &asset())].into_iter(), Some(&paid));
         assert_eq!(asks.here(t.core(), &x, Some(d("89.1")), Some(&paid)).await, Some(d("86.6")), "вывод USDC с кошелька");
         // До решения продать здесь котировку берут дважды: срок venue.book_stale_ms у площадки DEX стенда не задан. Третья — уже под ходом очереди.

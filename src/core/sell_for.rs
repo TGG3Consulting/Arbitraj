@@ -50,7 +50,7 @@ impl std::ops::DerefMut for SaleFor {
 pub struct Memory {
     /// Биржа: ордер идёт не в свою пару сделки, а в эту (sell_pair.rs). Пишет каждый ордер заново, исполненный — стирает.
     pub pair: Option<(VenueId, Cash)>,
-    /// Другие пары, в которых биржа отклонила ордер этой сделки, и её ответ: в них больше не продаём.
+    /// Другие пары, в которых биржа отклонила ордер этой сделки, и её ответ: в них больше не продаём. Новое нажатие кнопки стирает: отклонит снова — продадим в своей, а запрета навсегда нет.
     denied: Vec<(VenueId, Cash, String)>,
     /// Продаёт кнопка человека (who): память — её, а не автоматики.
     button: bool,
@@ -405,6 +405,7 @@ fn net(core: &Core, deal: &Deal, got: Got, way: &Home, why: String) -> Got {
         costs: q.costs.clone(),
         unit: super::cash_rate::unit_of_deal(core, deal),
         why: Some(format!("{why}{tail}")),
+        home: None,
     };
     q.raw = Some(Box::new(raw));
     (sum, q, book)
@@ -473,7 +474,7 @@ pub(super) fn who(deal: &mut Deal, button: bool) {
         return;
     }
     if button {
-        pressed(deal);
+        deal.sale_for = SaleFor::default();
         deal.sale_for.limit = Limit::Any(None);
     } else if matches!(deal.sale_for.limit, Limit::Any(_)) {
         deal.sale_for.limit = Limit::Profit;
@@ -514,36 +515,30 @@ pub(super) fn explained(deal: &Deal, q: &Quote, e: &mut OpError) {
     }
 }
 
-/// Новое нажатие кнопки: отказы и порог прежней продажи забыты. Пары, которые отклонила биржа, — нет: она отклонит их снова. Ошибок нет.
-pub(super) fn pressed(deal: &mut Deal) {
-    let denied = if deal.sale_for.denied.is_empty() { vec![] } else { std::mem::take(&mut deal.sale_for.denied) };
-    deal.sale_for = SaleFor::default();
-    if !denied.is_empty() {
-        deal.sale_for.denied = denied;
-    }
-}
-
 /// Биржа отклонила сам ордер: такой же она отклонит снова. Сбой, лимит запросов, ключ, нехватка монет и неизвестный исход о паре не говорят. Ошибок нет.
 fn turned_down(e: &OpError) -> bool {
     !e.sent && matches!(e.code, Some(ErrorCode::OrderRejected | ErrorCode::PriceOutOfRange | ErrorCode::InsufficientPermissions | ErrorCode::NotApplicable))
 }
 
-/// Ордер отклонён до отправки: память отказа его валюты. Сбой, лимит, остановленная очередь и неизвестный исход о валюте не говорят. Принимает: сделку, котировку ордера, ошибку, худшую цену
-/// ордера. Возвращает: биржа отклонила другую пару монеты — продавать надо снова, уже без неё. Ошибок нет.
-#[must_use]
-pub fn refused(deal: &mut Deal, q: &Quote, e: &OpError, worst: Option<Decimal>) -> bool {
-    // Ордера нет: пару следующего выберут заново. Исход неизвестен — сюда не приходят: ордер ищут по его же записи.
-    let other = if deal.sale_for.pair.is_some() { deal.sale_for.pair.take() } else { None };
-    if let Some((at, cash)) = other.filter(|_| turned_down(e)) {
-        deal.sale_for.denied.push((at, cash, e.message.clone()));
-        return true;
-    }
-    refused_for(deal, q, e, worst);
-    false
+/// Ордер в другой паре кончился ничем: её память стёрта — следующий ордер выберет пару заново. Исполнен — её сотрёт sold; исход неизвестен — остаётся: ордер ищут по ней. Возвращает: эту пару. Ошибок
+/// нет.
+pub fn ended<T>(deal: &mut Deal, r: &Result<T, OpError>) -> Option<(VenueId, Cash)> {
+    let Err(e) = r else { return None };
+    if deal.sale_for.pair.is_none() || e.outcome_unknown() { None } else { deal.sale_for.pair.take() }
 }
 
-/// То же у продажи на DEX за R или D. Ошибок нет.
-fn refused_for(deal: &mut Deal, q: &Quote, e: &OpError, worst: Option<Decimal>) {
+/// Ордер в другой паре `pair` не прошёл. Возвращает: отклонила биржа — в этой сделке пары больше нет, продавать снова, уже без неё. Ошибок нет.
+pub(super) fn deny(deal: &mut Deal, (at, cash): (VenueId, Cash), e: &OpError) -> bool {
+    let no = turned_down(e);
+    if no {
+        deal.sale_for.denied.push((at, cash, e.message.clone()));
+    }
+    no
+}
+
+/// Ордер отклонён до отправки: память отказа его валюты. Сбой, лимит, остановленная очередь и неизвестный исход о валюте не говорят. Принимает: сделку, котировку ордера, ошибку, худшую цену
+/// ордера. Ошибок нет.
+pub(super) fn refused(deal: &mut Deal, q: &Quote, e: &OpError, worst: Option<Decimal>) {
     if planned(deal).is_none() {
         return;
     }

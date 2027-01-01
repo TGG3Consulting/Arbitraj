@@ -133,6 +133,8 @@ pub fn cut<'a>(
     let (Some(w), Some(k)) = (worst, share(core, deal, &quote.1)) else {
         return Box::pin(ready(Cut::Kept));
     };
+    // Решение 770: уровень другой пары биржи меряют с её обменом домой.
+    let k = super::sell_pair::share(core, deal, &quote.1, k);
     if w * k >= e {
         return Box::pin(ready(Cut::Whole));
     }
@@ -202,7 +204,7 @@ async fn part(
     let raw = Box::pin(super::sell_turn_fresh::settled(core, &one, raw));
     let (net, q, _) = raw.await.ok()?;
     // Часть в другой паре — в тех же мерках, что и вся котировка (sell_pair.rs).
-    let net = super::sell_pair::even(core, &one, &super::deal_cash::planned(deal), &q, net)?;
+    let (net, q) = super::sell_pair::even(core, &one, &super::deal_cash::planned(deal), q, net)?;
     Some(Cut::Part(Box::new(Lot {
         qty: s,
         price: floor,

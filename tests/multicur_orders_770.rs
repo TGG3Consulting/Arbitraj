@@ -266,6 +266,10 @@ async fn memory_frame_asks_nothing() {
             let tasks = tokio::runtime::Handle::current().metrics().num_alive_tasks();
             let work = step_meter::scope(rec.clone(), exec_scope(memory_only(s.x.quote_snapshot(on, Side::Sell))));
             let got = tokio::task::unconstrained(Box::pin(work)).now_or_never().unwrap_or_else(|| panic!("{v} {on}: кадра ждут"));
+            // Цена монеты, которой биржа берёт комиссию, — тем же путём, что и котировка пары.
+            let work = step_meter::scope(rec.clone(), exec_scope(memory_only(s.x.quote(on, Side::Buy, Decimal::ONE))));
+            let price = tokio::task::unconstrained(Box::pin(work)).now_or_never().unwrap_or_else(|| panic!("{v} {on}: цены ждут"));
+            assert_eq!(price.is_ok(), got.is_ok(), "{v} {on}");
             assert_eq!(tokio::runtime::Handle::current().metrics().num_alive_tasks(), tasks, "{v} {on}: задача");
             assert!(rec.take().is_empty(), "{v} {on}: {:?}", rec.take());
             assert_eq!(hush(s).await, before, "{v} {on}: запрос");
@@ -279,9 +283,17 @@ async fn memory_frame_asks_nothing() {
             assert_eq!(s.listings(), 1);
         }
         let s = live("memory", v).await;
-        let _rx = s.subscribe(three(v), &BOTH).await;
+        let (_rx, _, rules) = s.subscribe(three(v), &BOTH).await;
         snapshot(&s, &of(v, "USDC")).await;
-        assert!(look(&s, &of(v, "USDC")).await.is_ok(), "{v}");
+        // Имя пары у стакана и у справочника — одно: по нему сверяют кадр с прежней продажей и берут правила.
+        for quote in BOTH {
+            let on = of(v, quote);
+            snapshot(&s, &on).await;
+            let got = look(&s, &on).await.unwrap_or_else(|e| panic!("{v}: {}", e.message));
+            let book = got.book().unwrap();
+            assert_eq!((&book.venue.0[..], &book.asset.ticker, &book.cash), (v, &on.asset().ticker, on.cash()), "{v} {quote}");
+            assert!(rules.iter().any(|p| p.ticker == on.asset().ticker && p.cash == *on.cash()), "{v} {quote}: правил нет");
+        }
         assert!(look(&s, &pair("NOPAIR", named("USDC"))).await.is_err(), "{v}");
     }
 }

@@ -61,14 +61,14 @@ fn only_refusals_of_the_currency_are_remembered() {
     ] {
         let mut x = deal();
         let e = OpError { code: Some(code), sent, ..OpError::from("составлено".to_string()) };
-        assert!(!refused(&mut x, &quote(), &e, Some(Decimal::ONE)));
+        refused(&mut x, &quote(), &e, Some(Decimal::ONE));
         assert_eq!(!x.sale_for.refused.is_empty(), kept, "{code:?}, ушла: {sent}");
         assert_eq!(x.sale_for.broken(false), kept && code != QuoteMismatch, "{code:?}");
     }
     let mut plain = deal();
     plain.cash.as_mut().unwrap().dex_out = None;
     let e = OpError { code: Some(QuoteMismatch), ..OpError::from("составлено".to_string()) };
-    assert!(!refused(&mut plain, &quote(), &e, Some(Decimal::ONE)));
+    refused(&mut plain, &quote(), &e, Some(Decimal::ONE));
     assert_eq!(plain.sale_for, SaleFor::default(), "валюта продажи одна — памяти нет");
 }
 
@@ -142,7 +142,7 @@ fn button_takes_net_money_down_to_the_worst_price_of_the_refused_order() {
     take(&mut x, &q, Some(&any), Some(n("90.9")), true);
     x.sale_for.net = false;
     let e = OpError { code: Some(ErrorCode::QuoteMismatch), ..OpError::from("составлено".to_string()) };
-    assert!(!refused(&mut x, &q, &e, Some(n("89.991"))));
+    refused(&mut x, &q, &e, Some(n("89.991")));
     assert_eq!(x.sale_for.limit, Limit::Any(Some(n("89.991"))));
     for (left, r, want) in [("89.991", None, true), ("89.99", None, false), ("89.5", Some(n("0.5")), true), ("50", None, false)] {
         assert_eq!(passes(&x, true, n(left), r), want, "{left}");
@@ -152,7 +152,7 @@ fn button_takes_net_money_down_to_the_worst_price_of_the_refused_order() {
     let d = Quote { avg_price: n("90"), qty: Decimal::ONE, ..quote() };
     take(&mut x, &d, Some(&any), Some(n("90")), true);
     assert!(x.sale_for.net);
-    assert!(!refused(&mut x, &d, &e, Some(n("89.1"))));
+    refused(&mut x, &d, &e, Some(n("89.1")));
     assert_eq!(x.sale_for.limit, Limit::Any(Some(n("89.991"))));
     assert!(!passes(&x, true, n("50"), None));
     // Путь R домой стоит 0,5 — и D можно дешевле на столько же.
@@ -286,7 +286,7 @@ fn on_exchange() -> Deal {
 }
 
 fn in_usdc() -> Quote {
-    let raw = RawQuote { cash: Cash::Named("USDC".into()), avg_price: Decimal::TWO, cur: "USDC".into(), costs: vec![], unit: None, why: None };
+    let raw = RawQuote { cash: Cash::Named("USDC".into()), avg_price: Decimal::TWO, cur: "USDC".into(), costs: vec![], unit: None, why: None, home: None };
     Quote { raw: Some(Box::new(raw)), ..quote() }
 }
 
@@ -302,7 +302,7 @@ fn order_goes_to_the_pair_of_its_quote() {
     assert_eq!(sold_at(&there), Cash::Base, "монету увезли");
     head_for(&mut x, &quote());
     assert_eq!(sold_at(&x), Cash::Base);
-    for end in [|x: &mut Deal| sold(x, &Cash::Named("USDC".into())), |x: &mut Deal| assert!(!refused(x, &in_usdc(), &OpError::from("отказ".to_string()), None))] {
+    for end in [|x: &mut Deal| sold(x, &Cash::Named("USDC".into())), |x: &mut Deal| assert!(ended::<()>(x, &Err(OpError::from("отказ".to_string()))).is_some())] {
         head_for(&mut x, &in_usdc());
         end(&mut x);
         assert_eq!((sold_at(&x), &x.sale_for.pair), (Cash::Base, &None));
@@ -332,7 +332,8 @@ fn pair_of_the_network_currency_is_named_by_the_quote() {
     assert_eq!((sold_at(&x), &x.sale_for.pair), (Cash::Base, &None));
 }
 
-/// Биржа отклонила ордер в другой паре — пара больше не берётся, и новое нажатие кнопки этого не стирает. Сбой, лимит, ключ, нехватка, ушедший ордер и отказ в своей паре — не о ней.
+/// Ордер в другой паре кончился ничем — пары в памяти нет, чем бы он ни кончился; исход неизвестен — остаётся. Отклонила биржа — в этой сделке пара больше не берётся; сбой, лимит, ключ, нехватка и ушедший
+/// ордер — не о ней.
 #[test]
 fn pair_turned_down_by_the_exchange_is_remembered() {
     use ErrorCode::*;
@@ -349,30 +350,31 @@ fn pair_turned_down_by_the_exchange_is_remembered() {
         (Some(InvalidCredentials), false, false),
         (Some(InsufficientBalance), false, false),
         (Some(OrderNotFilled), false, false),
-        (Some(OutcomeUnknown), false, false),
+        (Some(QueueHalted), false, false),
         (None, false, false),
     ] {
         let e = OpError { code, sent, ..OpError::from("составлено".to_string()) };
         let mut x = on_exchange();
         take(&mut x, &in_usdc(), None, None, false);
-        assert_eq!(refused(&mut x, &in_usdc(), &e, None), kept, "{code:?}, ушёл: {sent}");
+        let pair = ended::<()>(&mut x, &Err(e.clone())).unwrap();
+        assert_eq!((&pair, &x.sale_for.pair), (&(x.at.clone(), usdc.clone()), &None), "{code:?}");
+        assert_eq!(deny(&mut x, pair, &e), kept, "{code:?}, ушёл: {sent}");
         assert_eq!(x.sale_for.denied(&x.at, &usdc), kept, "{code:?}, ушёл: {sent}");
-        pressed(&mut x);
-        assert_eq!(x.sale_for.denied(&x.at, &usdc), kept, "{code:?}: кнопка");
         assert!(!x.sale_for.denied(&x.at, &Cash::Base) && !x.sale_for.denied(&VenueId("bingx".into()), &usdc));
-        // Своя пара.
-        let mut own = on_exchange();
-        take(&mut own, &quote(), None, None, false);
-        assert!(!refused(&mut own, &quote(), &e, None));
-        pressed(&mut own);
-        assert_eq!(own.sale_for, SaleFor::default(), "{code:?}: памяти нет");
-        // Снимка валют у сделки нет: другой пары не бывает, отказ идёт прежним путём, текст ошибки прежний.
-        let mut old = on_exchange();
-        old.cash = None;
-        take(&mut old, &quote(), None, None, false);
-        let mut told = e.clone();
-        assert!(!refused(&mut old, &quote(), &e, None));
-        earlier(&old, &mut told);
-        assert_eq!((&told.message, &old.sale_for), (&e.message, &SaleFor::default()), "{code:?}");
+        // Своя пара, и сделка без снимка валют: отмечать нечего, текст ошибки прежний.
+        for bare in [false, true] {
+            let mut own = on_exchange();
+            own.cash = own.cash.filter(|_| !bare);
+            take(&mut own, &quote(), None, None, false);
+            assert_eq!(ended::<()>(&mut own, &Err(e.clone())), None);
+            let mut told = e.clone();
+            earlier(&own, &mut told);
+            assert_eq!((&told.message, &own.sale_for), (&e.message, &SaleFor::default()), "{code:?}");
+        }
     }
+    let mut x = on_exchange();
+    take(&mut x, &in_usdc(), None, None, false);
+    let lost = OpError { code: Some(OutcomeUnknown), ..OpError::from("составлено".to_string()) };
+    assert_eq!((ended::<()>(&mut x, &Err(lost)), ended(&mut x, &Ok(()))), (None, None));
+    assert_eq!(sold_at(&x), usdc);
 }

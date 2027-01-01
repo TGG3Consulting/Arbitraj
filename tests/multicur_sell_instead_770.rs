@@ -190,7 +190,7 @@ fn way_home_is_counted_once_in_the_relay_choice() {
             }
             let (value, q) = arb::core::sell_turn_fresh::value(&t.s.core, &x).await.unwrap();
             let paid = relay_target::paid(&x, Some(&q));
-            assert_eq!(paid.as_ref().is_some_and(|c| c.is_base()), net);
+            assert_eq!(paid.as_ref().is_some_and(|x| x.cash.is_base()), net);
             let to = (&v("bingx"), &asset());
             let back = relay_target::Back::of(&t.s.core, &x, [to].into_iter(), paid.as_ref());
             assert_ne!(back, relay_target::Back::default());

@@ -230,7 +230,11 @@ pub async fn trade_as(
                     (false, Some(p), None) if market => super::worst::of_plan(p),
                     (false, _, Some(b)) => super::worst::worst_of(v, &b, side, qty)?,
                     (false, _, None) => {
-                        let w = super::worst::worst_order(core, v, a, cash, side, qty, avg).await;
+                        // Решение 770: повтор в другой паре монеты — только по кадру из памяти; нет его — сбой на час, продажа выберет пару заново.
+                        let w = match super::sell_pair::again(core, deal, v, cash, side, super::cash_route::LOCKED) {
+                            Some(book) => book.and_then(|b| super::worst::worst_of(v, &b, side, qty)),
+                            None => super::worst::worst_order(core, v, a, cash, side, qty, avg).await,
+                        };
                         // Решение 751: повтору обычного стакана не хватает — итог первой попытки, а не «глубины нет».
                         w.map_err(|e| refused.take().unwrap_or(e))?
                     }
@@ -440,10 +444,20 @@ pub async fn deal_value(core: &Core, deal: &super::deal::Deal) -> Result<(Decima
 /// привязка не задана) — NotConfigured.
 /// Ответ — коробкой, собранной до ожидания: выбор валюты не кладёт своих кадров на стек продажи (сторож — tests/core_exec_range_stack.rs).
 pub fn deal_quote<'a>(core: &'a Core, deal: &'a super::deal::Deal) -> super::sell_for::Ask<'a> {
+    deal_quote_as(core, deal, super::cash_route::LOCKED)
+}
+
+/// То же на бирже — только в своей паре сделки: другие не смотрят, как под замком обменов. Принимает и возвращает: как deal_quote.
+pub(super) fn own_quote<'a>(core: &'a Core, deal: &'a super::deal::Deal) -> super::sell_for::Ask<'a> {
+    deal_quote_as(core, deal, true)
+}
+
+/// То же; `locked` — другие пары биржи не смотреть.
+fn deal_quote_as<'a>(core: &'a Core, deal: &'a super::deal::Deal, locked: bool) -> super::sell_for::Ask<'a> {
     // Решение 770: план — продажа на DEX за валюту возврата; не выходит за неё — за валюту сети (sell_for.rs). На бирже — своя пара или другая, где останется больше (sell_pair.rs).
     match super::deal_cash::planned(deal) {
         r @ crate::core::types::Cash::Token(_) => super::sell_for::quote(core, deal, r),
-        cash => super::sell_pair::quote(core, deal, cash, super::cash_route::LOCKED),
+        cash => super::sell_pair::quote(core, deal, cash, locked),
     }
 }
 

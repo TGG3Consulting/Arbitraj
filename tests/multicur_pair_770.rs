@@ -19,7 +19,8 @@ use arb::core::op_error::OpError;
 use arb::core::registry::PairSide;
 use arb::core::sell_for::Got;
 use arb::core::types::*;
-use arb::core::{ledger, relay_part, sale_marks, sell_for, sell_loop, sell_pair};
+use arb::core::sell_range::Rule;
+use arb::core::{dust, ledger, relay_part, relay_target, sale_marks, sell, sell_for, sell_loop, sell_pair, sell_turn, sell_turn_fresh};
 use arb::gateway::errors::{ErrorCode, GatewayError};
 use arb::gateway::events::{MarketEvent, SpotPairState};
 use chrono::Utc;
@@ -312,13 +313,253 @@ fn alerts(t: &Two) -> Vec<String> {
 
 /// Ордер по котировке со второй парой, который биржа отклонила этим кодом, — под своей отметкой, как у продажи. Возвращает: чем продолжить (None — прежний путь) и ошибку.
 async fn order(t: &Two, x: &mut Deal, code: ErrorCode) -> (Option<sell_loop::Job>, OpError) {
+    order_by(t, x, code, ("продажа", false)).await
+}
+
+/// То же; `by` — кто продаёт и часть ли это «Продать и перегнать».
+async fn order_by(t: &Two, x: &mut Deal, code: ErrorCode, by: (&str, bool)) -> (Option<sell_loop::Job>, OpError) {
     let (_, q, _) = quote(t, x, false).await.unwrap();
     assert_eq!(q.raw.as_ref().unwrap().cash, usdc());
     sell_for::head_for(x, &q);
     ledger::save(&t.s.core, x).await;
     let mut e = OpError::from(&GatewayError::new(code, Some(v("bingx")), "составлено: отказ"));
     t.ends(x, Err(e.clone())).await;
-    (sell_pair::refused(&t.s.core, x, &q, &mut e, None, ("продажа", false)), e)
+    let other = sell_for::ended::<()>(x, &Err(e.clone()));
+    assert_eq!((&other, &x.sale_for.pair), (&Some((v("bingx"), usdc())), &None), "ордера нет — пары в памяти нет");
+    (sell_pair::refused(&t.s.core, x, other, &q, &mut e, None, by), e)
+}
+
+/// Продажа по котировке, как её ведёт sell.rs, но вторая пара видна: замок обменов — постоянная, и своим ходом туда бот ещё не придёт.
+async fn sell(t: &Two, x: &Deal) {
+    ledger::save(&t.s.core, x).await;
+    let turn = sell_turn::take(&x.at, x.held_asset()).await;
+    let (net, q, book) = quote(t, x, false).await.unwrap();
+    sell::sell(&t.s.core, x.clone(), (q, book, turn, Some(net)), "выгодно", None, Rule::Entry, None).await;
+}
+
+/// Ордер, правила, цена заявки и запись продажи — второй пары; выручка в учёте — по K входа: 1009 × 0,9990 = 1007,991.
+#[test]
+fn order_goes_to_the_pair_of_the_quote() {
+    alone(async {
+        let t = desk("order", &[("1.0060", "500000")], &[("1.0090", "500000")]).await;
+        sell(&t, &at_home("O1")).await;
+        assert_eq!((t.sent(&usdc()), t.sent(&BASE)), (vec![(false, d(QTY), d("1.0090"), usdc())], vec![]), "{:#?}", t.s.lines("O1"));
+        let x = t.s.saved("O1");
+        assert_eq!((x.proceeds.normalize(), &x.sells[0].request.cash, &x.sale_for.pair), (d("1007.991"), &usdc(), &None));
+    });
+}
+
+/// Вторую пару отклонил коридор цены биржи, а запасной рыночный ордер включён: он один на площадку и остаётся своей паре. Сделка сразу продаётся в своей обычным лимитным.
+#[test]
+fn market_order_is_kept_for_own_pair() {
+    alone(async {
+        let t = desk("band", &[("1.0060", "500000")], &[("1.0090", "500000")]).await;
+        t.s.set("sell.market_on_price_range", Some("bingx"), json!(true)).await;
+        t.at.fail.lock().unwrap().insert("USDC".into(), [ErrorCode::PriceOutOfRange].into());
+        sell(&t, &at_home("K1")).await;
+        assert_eq!((t.sent(&usdc()), t.sent(&BASE)), (vec![(false, d(QTY), d("1.0090"), usdc())], vec![(false, d(QTY), d("1.0060"), BASE)]), "{:#?}", t.s.lines("K1"));
+    });
+}
+
+/// Отказ второй пары — не повтор: предел повторов не задан (0), а «Продать» и часть «Продать и перегнать» всё равно продают в своей.
+#[test]
+fn refusal_of_the_other_pair_is_not_a_retry() {
+    alone(async {
+        for part in [false, true] {
+            let t = desk(&format!("retry-{part}"), &[("1.0060", "500000")], &[("1.0090", "500000")]).await;
+            t.s.set("stuck.unsent_retries_max", None, json!(0)).await;
+            let mut x = at_home("J1");
+            let (job, _) = order_by(&t, &mut x, ErrorCode::OrderRejected, (sell::BUTTON, part)).await;
+            tokio::time::timeout(Duration::from_secs(20), sell_loop::hop(job.unwrap())).await.expect("круг не кончился");
+            assert_eq!((t.sent(&BASE).len(), t.sent(&usdc()).len(), alerts(&t).len()), (1, 0, 0), "{part}: {:#?}", t.s.lines("J1"));
+            assert_eq!(t.s.saved("J1").unsent_retries, 0, "{part}");
+        }
+    });
+}
+
+/// Предел части поставлен по второй паре: 400 из 1000, своя вмещает 100 по дорогой цене. Под пределом с дроблением больше не сверяют — ордеру есть котировка на все 400.
+#[test]
+fn part_of_the_other_pair_has_a_quote() {
+    alone(async {
+        let t = desk("cap", &[("1.0200", "100")], &[("1.0000", "400")]).await;
+        let x = at_home("G1");
+        let part = relay_part::here_as(&t.s.core, &x, false).await.unwrap();
+        assert_eq!(part.qty, d("400"));
+        let cap = relay_part::Cap::of(&x, part.qty);
+        let (_, q, _) = relay_part::scoped(Some(cap), relay_part::with_parts(quote(&t, &x, false))).await.unwrap();
+        assert_eq!((q.raw.unwrap().cash, q.qty), (usdc(), d("400")));
+    });
+}
+
+/// Продали в своей паре, её нового кадра ещё нет, остаток ушёл во вторую: время продажи в своей остаётся, и следующая её дождётся.
+#[test]
+fn sale_in_the_other_pair_keeps_the_time_of_own() {
+    alone(async {
+        let t = desk("mark", &[("0.9960", "500000")], &[("0.9990", "500000")]).await;
+        t.at.frame.lock().unwrap().insert("USDT".into(), Utc::now());
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        let x = at_home("T1");
+        t.ends(&x, Err(OpError::from(&GatewayError::new(ErrorCode::OutcomeUnknown, Some(v("bingx")), "составлено: ответа нет")))).await;
+        assert!(t.ended(&BASE).is_some());
+        let mut turn = sell_turn::take(&x.at, x.held_asset()).await;
+        let ask = || sell_pair::quote(&t.s.core, &x, BASE, false);
+        let got = sell_turn_fresh::quote_with(&t.s.core, &x, &mut turn, sell_turn_fresh::Use::Sale, ask).await;
+        assert_eq!(told(got).0, usdc());
+        assert!(t.ended(&BASE).is_some(), "кадра своей пары никто не видел");
+    });
+}
+
+/// Прежняя выручка уже ждёт вывода в одной из валют — вывод у неё и у остатка общий, 1. За USDT остаток 400 даст 403,2 − 0,4032 = 402,7968; за USDC — 404,2 − 0,4042 = 403,7958, после обмена 402,9483.
+/// Без прежней выручки вывод платят обе: USDC выгоднее. 600 уже проданы за USDT — USDT дороги не добавит, а USDC добавит свою: 401,9483. Проданы за USDC — наоборот.
+#[test]
+fn way_home_is_shared_with_the_earlier_money() {
+    alone(async {
+        let t = desk("prior", &[("1.0080", "500000")], &[("1.0105", "500000")]).await;
+        let sold = |x: &mut Deal, cash: Cash| {
+            let mut r = x.buy.clone().unwrap();
+            (r.request.venue, r.request.side, r.request.cash, r.request.qty) = (v("bingx"), Side::Sell, cash, d("600"));
+            (r.filled_qty, r.avg_price, r.fees) = (d("600"), d("1"), vec![]);
+            x.sells = vec![r];
+        };
+        let mut x = sold_there("Q1");
+        x.qty = d("400");
+        assert_eq!(told(quote(&t, &x, false).await).0, usdc());
+        sold(&mut x, BASE);
+        assert_eq!(told(quote(&t, &x, false).await).0, BASE);
+        *t.at.second.0.bids.lock().unwrap() = rows(&[("1.0095", "500000")]);
+        // 403,8 − 0,4038 = 403,3962, после обмена 402,5495: без прежней выручки — USDT.
+        x.sells.clear();
+        assert_eq!(told(quote(&t, &x, false).await).0, BASE);
+        sold(&mut x, usdc());
+        assert_eq!(told(quote(&t, &x, false).await).0, usdc());
+    });
+}
+
+/// USDC домой едут только через обмен на кошельке DEX: его котировка спрашивает узел, поэтому перед ордером её нет.
+async fn by_wallet(name: &str, usdt: &str, usdc: &str) -> Two {
+    let t = desk(name, &[(usdt, "500000")], &[(usdc, "500000")]).await;
+    for (key, val) in [("dex.intermediate_tokens", json!([token().contract.unwrap().to_string()])), ("dex.intermediate_enabled", json!(true))] {
+        t.s.set(key, Some("bsc_dex"), val).await;
+    }
+    t.s.settled().await;
+    swap_bids(&t, None);
+    t
+}
+
+/// Покупатели USDC за USDT на бирже: цена или никого.
+fn swap_bids(t: &Two, bid: Option<&str>) {
+    *t.at.bid.lock().unwrap() = bid.map(d);
+    let bids = bid.map_or(vec![], |p| rows(&[(p, "1000000")]));
+    let asset = Asset { chain: None, ticker: "USDC".into(), contract: None };
+    let book = OrderBook { venue: v("bingx"), asset, bids, asks: rows(&[("0.9991", "1000000")]), exchange_time: None, received_at: Utc::now(), cash: BASE };
+    t.s.core.inner.market.write().unwrap().apply(MarketEvent::Book(book));
+}
+
+/// Сколько раз спрашивали DEX.
+fn dex_asked(t: &Two) -> usize {
+    let n = |s: &shop::Shop| std::mem::take(&mut *s.0.quotes.lock().unwrap());
+    std::mem::take(&mut *t.dex.asked.lock().unwrap()).len() + n(&t.dex.main) + n(&t.dex.second)
+}
+
+/// Домой — только через обмен на кошельке: вторая пара не берётся ни у обычной, ни у отдельной сделки группы, и DEX не спрашивают ни разу. Сам такой путь есть — кнопка человека его считает.
+#[test]
+fn way_over_the_wallet_is_not_asked_before_the_order() {
+    alone(async {
+        let t = by_wallet("wallet", "0.9960", "0.9990").await;
+        let mut x = sold_there("H1");
+        let known = arb::core::cash_return_way::estimate(&t.s.core, &x, &v("bingx"), (Some("USDC"), d("998")), None).await;
+        assert!(matches!(known, Some(Ok(_))), "{known:?}");
+        assert!(dex_asked(&t) > 0, "обмен на кошельке спрашивает DEX");
+        for group in [false, true] {
+            if group {
+                let mut g = DealGroup::new("H1");
+                g.left = true;
+                x.group = Some(Box::new(g));
+            }
+            let got = quote(&t, &x, false).await;
+            assert_eq!((told(got).0, dex_asked(&t)), (BASE, 0), "отдельная: {group}");
+        }
+        // Обмен есть и на бирже: вторую пару берут, и возврат отдельной сделки считают без кошелька.
+        swap_bids(&t, Some("0.9989"));
+        let got = quote(&t, &x, false).await.unwrap();
+        assert_eq!(got.1.raw.as_ref().unwrap().cash, usdc());
+        sell_turn_fresh::settled(&t.s.core, &x, Ok(got)).await.unwrap();
+        assert_eq!(dex_asked(&t), 0);
+    });
+}
+
+/// Своя пара — USDC, домой она едет только через кошелёк: её путь перед ордером не посчитать. Своя открыта — сравнить не с чем, берём её. Закрыта — продаём за USDT: 1003 − 1,003 = 1001,997 и вывод 1, итого
+/// 1000,997; перегон второй раз, уже путём USDC, ничего не вычитает.
+#[test]
+fn way_is_not_taken_twice() {
+    alone(async {
+        let t = by_wallet("twice", "1.0030", "0.9960").await;
+        let mut x = sold_there("D1");
+        x.direction.sell_cash = usdc();
+        x.cash.as_mut().unwrap().sell = "USDC".into();
+        assert_eq!(told(quote(&t, &x, false).await).0, usdc());
+        {
+            let mut coins = t.s.core.inner.coins.write().unwrap();
+            let mut all = coins.live.as_ref().clone();
+            for p in all.iter_mut().flat_map(|c| c.presence.iter_mut()).filter(|p| p.venue == v("bingx")) {
+                p.more[0].can_sell = false;
+            }
+            coins.live = Arc::new(all);
+        }
+        let (net, q, book) = quote(&t, &x, false).await.unwrap();
+        let paid = relay_target::paid(&x, Some(&q));
+        let back = relay_target::Back::of(&t.s.core, &x, [(&v("bsc_dex"), &asset())].into_iter(), paid.as_ref());
+        assert_ne!(back, relay_target::Back::default());
+        assert_eq!(back.here(&t.s.core, &x, Some(net), paid.as_ref()).await, Some(d("1000.997")));
+        assert_eq!(told(Ok((net, q, book))), (BASE, d("1000.9970")));
+    });
+}
+
+/// После продажи за USDC осталось 8 монет, а минимум USDC — 10: своя пара берёт и 1, так что это не пыль. 0,5 не возьмёт никто — пыль.
+#[test]
+fn rest_is_dust_only_if_no_pair_takes_it() {
+    alone(async {
+        let t = desk("dust", &[("1.0060", "500000")], &[("1.0090", "500000")]).await;
+        listing(&t, vec![SpotPairState { cash: usdc(), min_notional: Some(d("10")), ..pair(None) }]);
+        for (left, sold, dust) in [("8", usdc(), "0"), ("0.5", usdc(), "0.5"), ("0.5", BASE, "0.5")] {
+            let mut x = at_home("U1");
+            x.qty = d(left);
+            dust::settle(&t.s.core, &mut x, &sold, d("1")).await;
+            assert_eq!(x.dust, d(dust), "{left} {sold:?}");
+        }
+        // Продали в своей: мало своей — взяла бы вторая.
+        listing(&t, vec![SpotPairState { cash: usdc(), min_notional: Some(d("0.1")), ..pair(None) }]);
+        let takes = |locked| sell_pair::takes(&t.s.core, &at_home("U2"), &BASE, d("0.5"), d("1"), locked);
+        assert!(takes(false) && !takes(true));
+    });
+}
+
+/// Повтор ордера внутри одной продажи: вторая пара — по кадру из памяти; нет его — «устарел», по REST не спрашивают. Своей паре и под замком — прежний порядок.
+#[test]
+fn repeated_order_takes_the_other_pair_from_memory() {
+    alone(async {
+        let t = desk("again", &[("0.9960", "500000")], &[("0.9990", "500000")]).await;
+        ledger::save(&t.s.core, &at_home("R7")).await;
+        let again = |cash: Cash, locked| sell_pair::again(&t.s.core, "R7", &v("bingx"), &cash, Side::Sell, locked);
+        assert!(again(BASE, false).is_none() && again(usdc(), true).is_none());
+        assert!(again(usdc(), false).unwrap().is_ok());
+        t.at.mute.lock().unwrap().insert("USDC".into(), Some(ErrorCode::StaleData));
+        let e = again(usdc(), false).unwrap().err().unwrap();
+        assert_eq!((e.code, e.retry_safe(), *t.at.rests.lock().unwrap()), (Some(ErrorCode::StaleData), true, 0));
+    });
+}
+
+/// Граница дешёвых уровней — с обменом домой: от цены второй пары остаётся не 0,999 (комиссия), а столько, чтобы вышло 995,9063 на 1000 монет. У своей пары — как была.
+#[test]
+fn level_of_the_other_pair_is_measured_after_the_swap() {
+    alone(async {
+        let t = desk("border", &[("0.9960", "500000")], &[("0.9990", "500000")]).await;
+        let x = sold_there("L1");
+        let (_, q, _) = quote(&t, &x, false).await.unwrap();
+        assert_eq!((q.qty * q.avg_price * sell_pair::share(&t.s.core, &x, &q, d("0.999"))).round_dp(4), d("995.9063"));
+        let (_, q, _) = quote(&t, &x, true).await.unwrap();
+        assert_eq!(sell_pair::share(&t.s.core, &x, &q, d("0.999")), d("0.999"));
+    });
 }
 
 /// Своя пара не ответила на час — лимит запросов: ответ прежний, вторую не читают.
@@ -356,13 +597,16 @@ fn own_part_and_the_rest_are_compared_with_the_whole() {
     alone(async {
         let t = desk("split", &[("1.0100", "600")], &[("0.9990", "500000")]).await;
         let x = at_home("P1");
-        assert!(quote(&t, &x, false).await.err().unwrap().message.contains("глубины хватает на 600"));
+        let parts = || relay_part::with_parts(quote(&t, &x, false));
+        assert!(parts().await.err().unwrap().message.contains("глубины хватает на 600"));
+        // «Продать» и режим ожидания частями не продают: вторая пара — целиком.
+        assert_eq!(told(quote(&t, &x, false).await), (usdc(), d("995.9063")));
         let part = relay_part::here_as(&t.s.core, &x, false).await.unwrap();
         assert_eq!((part.qty, part.net), (d("600"), d("605.394")));
         *t.at.main.0.bids.lock().unwrap() = rows(&[("0.9900", "600")]);
-        assert_eq!(told(quote(&t, &x, false).await), (usdc(), d("995.9063")));
+        assert_eq!(told(parts().await), (usdc(), d("995.9063")));
         *t.at.main.0.bids.lock().unwrap() = rows(&[("1.0100", "999.5")]);
-        assert_eq!(told(quote(&t, &x, false).await), (usdc(), d("995.9063")));
+        assert_eq!(told(parts().await), (usdc(), d("995.9063")));
     });
 }
 
@@ -409,7 +653,7 @@ fn frame_of_every_exchange_is_memory() {
     assert!(text.contains("is_exec() && !crate::gateway::quote_stage::is_memory_only()"));
 }
 
-/// Замер добавки перед ордером (слова владельца: 1–2 мс), вручную: --ignored --nocapture, сборка выпуска. Ордер проходит весь стакан каждой пары; `busy` — память рынка в это время пишут другие потоки.
+/// Замер добавки перед ордером (слова владельца: 1–2 мс), вручную: --ignored --nocapture, сборка выпуска. Ордер проходит весь стакан каждой пары; `busy` — память рынка и справочник монет в это время пишут другие потоки.
 #[test]
 #[ignore = "замер, запускается вручную: cargo test --release --test multicur_pair_770 -- --ignored --nocapture"]
 fn bench_choice_of_the_pair() {
@@ -433,6 +677,9 @@ fn bench_choice_of_the_pair() {
                         std::thread::spawn(move || {
                             while !stop.load(std::sync::atomic::Ordering::Relaxed) {
                                 core.inner.market.write().unwrap().apply(MarketEvent::Book(b.clone()));
+                                let mut coins = core.inner.coins.write().unwrap();
+                                coins.live = coins.live.clone();
+                                drop(coins);
                                 std::thread::sleep(Duration::from_micros(50));
                             }
                         })

@@ -136,8 +136,9 @@ where
         let early = pools_fresh(core, v, &last);
         let q = f().await;
         let fresh = match &q {
-            // Другая пара, чем та, чьего кадра ждём: её кадр уже сверен с её продажей (sell_pair.rs frame).
-            Ok((_, x, _)) => after(core, v, &last, early, x) || pair.as_ref().is_some_and(|own| !super::sell_for::one_pair(deal, &super::sell_for::pair(deal, x), own)),
+            // Решение 770: продаём в другой паре, чем та, чьего кадра ждём: её кадр уже сверен с её продажей (sell_pair.rs frame). Своего никто не видел — время её продажи остаётся.
+            Ok((_, x, _)) if pair.as_ref().is_some_and(|own| !super::sell_for::one_pair(deal, &super::sell_for::pair(deal, x), own)) => return q,
+            Ok((_, x, _)) => after(core, v, &last, early, x),
             Err(_) => return q,
         };
         if fresh {

@@ -37,6 +37,8 @@ pub struct Part {
     pub net: Decimal,
     /// Средняя цена котировки части.
     pub avg: Decimal,
+    /// Решение 770: часть в другой паре — сколько из `net` ещё вычесть на путь домой (types/trade.rs RawQuote.home). None — пара своя.
+    pub home: Option<Decimal>,
 }
 
 /// Предел продажи: сделка, сколько у неё было продаж на момент решения, предел, поставлен ли он частью решения 661.
@@ -68,6 +70,24 @@ impl Cap {
 tokio::task_local! {
     /// None — предел снят (outside).
     static CAP: Option<Cap>;
+    /// Решение 770: тот, кто спрашивает котировку, умеет продать и часть (whole).
+    static PARTS: ();
+}
+
+/// Котировка всего количества для того, кто, не получив её, возьмёт часть (here): «Перегон» и «Продать и перегнать». Только у него «не хватило» может значить «частями выгоднее» (sell_pair.rs). Ошибок нет.
+pub async fn with_parts<F: Future>(work: F) -> F::Output {
+    PARTS.scope((), work).await
+}
+
+/// Котировка-решение «Перегона» (sell_turn_fresh.rs once) — с частями. Коробка собирается здесь, вне кадра вызывающего. Ошибки: как у once.
+#[inline(never)]
+pub(super) fn whole<'a>(core: &'a Core, deal: &'a Deal) -> super::sell_for::Ask<'a> {
+    Box::pin(with_parts(Box::pin(super::sell_turn_fresh::once(core, deal))))
+}
+
+/// Умеет ли спрашивающий продать часть. Ошибок нет.
+pub(super) fn parts() -> bool {
+    PARTS.try_with(|_| ()).is_ok()
 }
 
 /// Глубина здесь меньше количества сделки — часть и её котировка. Принимает: ядро, сделку. Возвращает: Part; None —
@@ -122,12 +142,12 @@ async fn here_of(core: &Core, deal: &Deal, own: Cash, others: Vec<Cash>) -> Opti
             Box::pin(super::sell_turn_fresh::once(core, &part)).await
         } else {
             let Some((net, q, book)) = super::sell_pair::second(core, &part, &cash) else { continue };
-            let Some(net) = super::sell_pair::even(core, &part, &own, &q, net) else { continue };
+            let Some((net, q)) = super::sell_pair::even(core, &part, &own, q, net) else { continue };
             Ok((net, q, book))
         };
         let Ok((net, q, _)) = Box::pin(super::sell_turn_fresh::settled(core, &part, raw)).await else { continue };
         if !super::dust::below_order(&pair, qty, q.own_price().get()) && best.as_ref().is_none_or(|x| net > x.net) {
-            best = Some(Part { qty, net, avg: q.avg_price });
+            best = Some(Part { qty, net, avg: q.avg_price, home: q.raw.as_ref().and_then(|r| r.home) });
         }
     }
     best
@@ -147,7 +167,7 @@ async fn here_in(core: &Core, deal: &Deal) -> Option<Part> {
     let gw = core.inner.deps.gw.get_as(v, acc.as_ref()).await.ok()?;
     let on = super::venue_ticker::on_venue(core, a, v);
     // Решение 770: глубина, стакан и правила — той пары, за которую сделка продаёт.
-    let cash = super::deal_cash::planned(deal);
+    let cash = super::deal_cash::sold_at(deal);
     let fill = super::ask::Ask::of_coin(gw.as_ref(), on, &cash, None).fillable(Side::Sell, deal.qty).await.ok()?;
     // Решение 751: у биржи — глубина лучшего стакана (не хватило и в самом полном — часть по нему, не по обычному).
     let fill = super::deep_book_rule::for_deal(deal, super::deep_book::fill(core, v, a, &cash, deal.qty, fill)).await;
@@ -184,6 +204,7 @@ async fn here_in(core: &Core, deal: &Deal) -> Option<Part> {
         qty,
         net,
         avg: q.avg_price,
+        home: None,
     })
 }
 

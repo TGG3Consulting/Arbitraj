@@ -309,8 +309,6 @@ async fn branch_lot(
         None => "продаём рыночным ордером (решение 268)".to_string(),
     };
     let text = format!("{head}. {src} — {verdict}: {estimate} — {what}");
-    // Решение 770: запасной ордер — в паре своей котировки: она могла быть уже не той, что у отклонённого.
-    super::sell_for::head_for(deal, &q);
     // Ревью 2: между проверкой условия по котировке и рыночным ордером (предела цены у него нет) — только запись
     // сделки с отметкой (она нужна ДО ордера: один рыночный ордер на площадку). Журнал и Telegram — после ордера.
     deal.mark_range_market(deal.at.clone());
@@ -478,7 +476,9 @@ fn quote_boxed<'a>(
     deal: &'a Deal,
     turn: &'a mut super::sell_turn::Turn,
 ) -> Pin<Box<dyn Future<Output = Quoted> + Send + 'a>> {
-    Box::pin(super::sell_turn_fresh::quote(core, deal, turn))
+    // Решение 770: рыночный ордер у площадки один — только в своей паре сделки.
+    let own = move || super::trade_ops::own_quote(core, deal);
+    Box::pin(super::sell_turn_fresh::quote_with(core, deal, turn, super::sell_turn_fresh::Use::Sale, own))
 }
 
 /// Итог котировки продажи: (выручка чистыми, котировка, стакан котировки биржи).

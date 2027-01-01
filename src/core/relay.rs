@@ -276,7 +276,7 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
     // Ревью t200 (М-3): момент котировки — продажа ключа после него делает её устаревшей (ниже — котировка заново).
     let at0 = chrono::Utc::now();
     // Решение 415: котировка-решение — под ходом очереди продажи счёта только на время котировки (sell_turn_fresh.rs).
-    let pre = Box::pin(super::sell_turn_fresh::once(core, &deal)).await;
+    let pre = super::relay_part::whole(core, &deal).await;
     if let Err(e) = &pre
         && super::stuck_quote::not_configured(e)
     {
@@ -320,7 +320,7 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
     let quote = if deal.qty == qty0 && fresh && !sold {
         pre
     } else {
-        Box::pin(super::sell_turn_fresh::once(core, &deal)).await
+        super::relay_part::whole(core, &deal).await
     };
     // Решение 417: средняя котировки здесь — «цена здесь» для доли закрытия разницы в запасе цели (relay_reserve.rs).
     // Dust requires evidence about physical sale proceeds. Lack of a return quote
@@ -377,6 +377,7 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
                     ));
                     super::ledger::save(core, &deal).await;
                     cap = Some(super::relay_part::Cap::of(&deal, p.qty));
+                    paid = super::relay_target::paid_part(&deal, &p).or(paid);
                     (Some(p.net), Some(p.avg))
                 }
                 _ => {

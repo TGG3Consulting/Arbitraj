@@ -145,9 +145,14 @@ fn routes(core: &Core, d: &Deal, at: &VenueId, cur: &str) -> Result<Found, No> {
 
 impl Found {
     /// Самый дешёвый из `routes` на сумму `amount` валюты `cur`. Ошибки: как у cheapest.
-    async fn cost(&self, core: &Core, routes: &[Route], amount: Decimal) -> Result<(usize, Option<Decimal>), Fail> {
+    async fn cost(&self, core: &Core, routes: &[Route], amount: Decimal) -> Result<(usize, Option<Decimal>), Vec<Fail>> {
         Box::pin(super::cash_route_cost::cheapest(core, &self.dir, &self.unit, routes, amount * self.k)).await
     }
+}
+
+/// Маршрут меняет валюту, а дойдёт меньше минимума депозита. Без обмена до вывода тратить нечего: такую часть остановит сам вывод (cash_return.rs little). Ошибок нет.
+fn wasted(r: &Route, e: &Fail) -> bool {
+    r.before.is_some() && super::cash_route_cost::scant(e)
 }
 
 /// Обмен не начинать: после него дойдёт меньше минимума депозита, а комиссия обмена уже потрачена. Причина начинается так же, как у вывода (cash_return.rs LITTLE). Ошибок нет.
@@ -163,8 +168,8 @@ fn too_little(at: &VenueId, (cur, amount): (&str, Decimal), e: &Fail) -> No {
 async fn planned_fits(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (&str, Decimal), back: &Back) -> Result<(), No> {
     let Ok(found) = routes(core, d, at, cur) else { return Ok(()) };
     let Some(r) = found.routes.iter().find(|r| Back::of(r) == *back) else { return Ok(()) };
-    match found.cost(core, std::slice::from_ref(r), amount).await {
-        Err(e) if super::cash_route_cost::scant(&e) => Err(too_little(at, (cur, amount), &e)),
+    match found.cost(core, std::slice::from_ref(r), amount).await.map_err(super::cash_route_cost::chief) {
+        Err(e) if wasted(r, &e) => Err(too_little(at, (cur, amount), &e)),
         _ => Ok(()),
     }
 }
@@ -173,22 +178,14 @@ async fn planned_fits(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (&str,
 /// маршрута нет — почему; по всем маршрутам дойдёт меньше минимума депозита (Lack::Little).
 async fn search(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (&str, Decimal)) -> Result<(Back, Result<Option<Decimal>, Fail>), No> {
     let found = routes(core, d, at, cur)?;
-    let mut no = match found.cost(core, &found.routes, amount).await {
+    let no = match found.cost(core, &found.routes, amount).await {
         Ok((i, cost)) => return Ok((Back::of(&found.routes[i]), Ok(cost))),
-        Err(e) => e,
+        Err(no) => no,
     };
-    // Цены обмена сейчас нет — маршрут первый: у него меньше обменов. Но не тот, по которому дойдёт меньше минимума депозита.
-    for (i, r) in found.routes.iter().enumerate() {
-        match found.cost(core, std::slice::from_ref(r), amount).await {
-            // Без обмена до вывода тратить нечего: такую часть остановит сам вывод (cash_return.rs little).
-            Err(e) if r.before.is_some() && super::cash_route_cost::scant(&e) => no = e,
-            own => {
-                let no = if i == 0 { no } else { own.err().unwrap_or(no) };
-                return Ok((Back::of(r), Err(no)));
-            }
-        }
-    }
-    Err(too_little(at, (cur, amount), &no))
+    // Цены обмена сейчас нет — маршрут первый: у него меньше обменов. Но не тот, по которому дойдёт меньше минимума депозита. Причина — общая, как и была.
+    let good = found.routes.iter().zip(&no).find(|(r, e)| !wasted(r, e)).map(|(r, _)| Back::of(r));
+    let why = super::cash_route_cost::chief(no);
+    good.ok_or_else(|| too_little(at, (cur, amount), &why)).map(|back| (back, Err(why)))
 }
 
 /// Почему затрат возврата не назвать.
@@ -314,14 +311,20 @@ pub(super) async fn recheck(core: &Core, deal: &str, c: &Change) -> Recheck {
     // Маршрута за частью нет — обмен начат не отсюда: везти будем то, что получится.
     let Some(old) = of(&d, &spot, &c.give).filter(|b| b.cur == c.take) else { return Recheck::Go };
     let Some(why) = closed(core, (&c.from, &c.to), &old.asset) else { return Recheck::Go };
+    let mut small = None;
     let new = match Box::pin(fresh(core, &d, &c.from, (&c.give, c.amount))).await {
         Ok(way) => way,
+        // По всем прочим дойдёт меньше минимума депозита: ждать нечего. Обмен снимается, а часть остановит её задача — с извещением (cash_return_unasked.rs).
+        Err(no) if no.lack == Lack::Little => {
+            small = Some(no.why);
+            Way::straight()
+        }
         Err(no) => return Recheck::Wait(format!("{} сейчас не проедет ({why}), другого маршрута нет: {no}", c.take), None),
     };
     let plan = super::drawdown_pending::pending_cost(&d);
     let unit = d.cash.as_ref().map(|x| x.unit.clone()).unwrap_or_default();
     let cost = new.cost.map_or_else(|| "не посчитаны".to_string(), |x| h::amount(x, &unit));
-    let text = format!(
+    let changed = || format!(
         "Маршрут возврата сменён: {why}. Было — обмен {} → {} на {}, вывод {}, затраты по плану {}; стало — {}, затраты {cost}",
         c.give,
         c.take,
@@ -330,6 +333,7 @@ pub(super) async fn recheck(core: &Core, deal: &str, c: &Change) -> Recheck {
         h::amount(plan, &unit),
         new.words(&c.from, &c.give)
     );
+    let text = small.map_or_else(changed, |no| format!("Обмен {} → {} на {} снят: {why}; {no}", c.give, c.take, h::venue(&c.at.0)));
     let done = super::cash_return_state::commit::commit(core, deal, |d| {
         if parts::part(d, &spot).and_then(UsdtReturn::swap).as_ref() != Some(c) {
             return false;

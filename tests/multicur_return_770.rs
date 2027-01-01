@@ -99,7 +99,7 @@ async fn finish(core: &Core, id: &str) {
 
 /// Кнопка «Перегнать» записи «не вернулись».
 async fn press(core: &Core, id: &str) {
-    let a = ManualAction::UsdtRetry { deal_id: id.into(), not_sent: None };
+    let a = ManualAction::UsdtRetry { deal_id: id.into(), not_sent: None, small: false };
     manual_cash::command(core, &a, "тест").await.expect("своё действие").expect("нажатие принято");
 }
 

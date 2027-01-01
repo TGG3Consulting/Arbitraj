@@ -90,7 +90,7 @@ async fn base_refusal_between_pieces_keeps_the_rest() {
     assert_eq!((sent(&cex), amount), (vec![d("29.42")], d("29.42")), "второй кусок не ушёл");
     assert_ne!(maybe_sent, Some(true), "второй кусок точно не уходил: {why}");
     sql(&path, "DROP TRIGGER stop_613");
-    press(&core, ManualAction::UsdtRetry { deal_id: LEAD.into(), not_sent: None }).await.unwrap();
+    press(&core, ManualAction::UsdtRetry { deal_id: LEAD.into(), not_sent: None, small: false }).await.unwrap();
     wait_deal(&core, LEAD, |x| matches!(x.usdt_return, Some(UsdtReturn::Done { .. }))).await;
     assert!(matches!(deal(&core, LEAD).usdt_return, Some(UsdtReturn::Done { .. })));
     assert_eq!(sent(&cex), vec![d("29.42"), d("29.42")], "остаток — один раз");

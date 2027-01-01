@@ -326,7 +326,7 @@ fn two_parts_count_their_own_pieces() {
         ledger::save(&core, &x).await;
         for p in parts::all(&x) {
             let deal_id = parts::key(&x, p.spot());
-            manual_cash::command(&core, &ManualAction::UsdtRetry { deal_id, not_sent: None }, "тест").await.expect("своё действие").unwrap();
+            manual_cash::command(&core, &ManualAction::UsdtRetry { deal_id, not_sent: None, small: false }, "тест").await.expect("своё действие").unwrap();
         }
         let all = || parts::all(&of(&core, "a1")).into_iter().cloned().collect::<Vec<_>>();
         until("вернулись", &core, || all().iter().all(|p| matches!(p, UsdtReturn::Done { .. }))).await;
@@ -358,7 +358,7 @@ fn small_rest_goes_to_the_person() {
         assert!(why.contains("сумма мала; 40 USDC меньше минимума вывода 50 USDC") && maybe_sent == Some(false), "{why}");
         assert_eq!((sent(&tills), held(&core, &v("mexc"), None, "USDC").amount), (vec![row("a1u", "USDT", "60")], d("40")));
         tills.st().least.clear();
-        manual_cash::command(&core, &ManualAction::UsdtRetry { deal_id: "b1".into(), not_sent: None }, "тест").await.expect("своё действие").unwrap();
+        manual_cash::command(&core, &ManualAction::UsdtRetry { deal_id: "b1".into(), not_sent: None, small: false }, "тест").await.expect("своё действие").unwrap();
         until("вернулась", &core, || back(&core, "b1")).await;
         assert_eq!(tills.sent().len(), 2);
     });
@@ -443,7 +443,7 @@ fn group_of_previous_build_returns_as_before() {
         let Some(UsdtReturn::NotReturned { why, amount, maybe_sent, .. }) = part(&core, "a1") else { panic!("{:?}", part(&core, "a1")) };
         assert!(why.contains("общий возврат USDT группы докупки не состоялся"), "{why}");
         assert_eq!((amount, maybe_sent), (d("60"), Some(false)));
-        manual_cash::command(&core, &ManualAction::UsdtRetry { deal_id: "a1".into(), not_sent: None }, "тест").await.expect("своё действие").unwrap();
+        manual_cash::command(&core, &ManualAction::UsdtRetry { deal_id: "a1".into(), not_sent: None, small: false }, "тест").await.expect("своё действие").unwrap();
         until("вернулась", &core, || back(&core, "a1")).await;
         coin_group::join(&core, G);
         for (id, sum) in [("b1", "40"), ("c1", "10")] {

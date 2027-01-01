@@ -1,0 +1,11 @@
+--- a/src/core/cash_route_sale.rs
++++ b/src/core/cash_route_sale.rs
+@@ -79,7 +79,7 @@
+         routes.all = routes.other.swap_remove(i);
+         cx.dir.sell_cash = routes.sold().clone();
+     }
+-    routes.wallet = Wallet::last();
++    routes.wallet = Wallet::wide();
+     cx
+ }
+ 

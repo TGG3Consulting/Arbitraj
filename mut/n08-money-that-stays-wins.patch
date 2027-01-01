@@ -1,0 +1,11 @@
+--- a/src/core/cash_route_cost.rs
++++ b/src/core/cash_route_cost.rs
+@@ -287,7 +287,7 @@
+         }
+     }
+     let come = p.ahead + p.low;
+-    if let Some(min) = r.into.as_ref().and_then(|i| i.deposit_min).filter(|min| come < *min) {
++    if let Some(min) = r.into.as_ref().and_then(|i| i.deposit_min).filter(|min| come < *min && cx.cx.is_none()) {
+         let t = format!("возврат {} {} на {} {SCANT} {min}", come.round_dp(4), r.asset.ticker, name(&cx.dir.buy_on.0));
+         return Err(Fail::TooSmall(t));
+     }

@@ -1,0 +1,11 @@
+--- a/src/core/cash_route_sale.rs
++++ b/src/core/cash_route_sale.rs
+@@ -73,7 +73,7 @@
+         (sold, None) => sold.is_base(),
+         _ => false,
+     };
+-    if !same(routes.sold())
++    if routes.other.is_empty() && !same(routes.sold())
+         && let Some(i) = routes.other.iter().position(|g| same(&g[0].sold))
+     {
+         routes.all = routes.other.swap_remove(i);

@@ -98,9 +98,11 @@ async fn here_in(core: &Core, deal: &Deal) -> Option<Part> {
     let acc = super::dex_account::of(core, deal).ok()?;
     let gw = core.inner.deps.gw.get_as(v, acc.as_ref()).await.ok()?;
     let on = super::venue_ticker::on_venue(core, a, v);
-    let fill = super::ask::Ask::of_coin(gw.as_ref(), on, &crate::core::types::Cash::Base, None).fillable(Side::Sell, deal.qty).await.ok()?;
+    // Решение 770: глубина, стакан и правила — той пары, за которую сделка продаёт.
+    let cash = super::deal_cash::sold_at(deal);
+    let fill = super::ask::Ask::of_coin(gw.as_ref(), on, &cash, None).fillable(Side::Sell, deal.qty).await.ok()?;
     // Решение 751: у биржи — глубина лучшего стакана (не хватило и в самом полном — часть по нему, не по обычному).
-    let fill = super::deep_book_rule::for_deal(deal, super::deep_book::fill(core, v, a, &crate::core::types::Cash::Base, deal.qty, fill)).await;
+    let fill = super::deep_book_rule::for_deal(deal, super::deep_book::fill(core, v, a, &cash, deal.qty, fill)).await;
     if fill >= deal.qty || fill <= Decimal::ZERO {
         return None;
     }
@@ -109,7 +111,7 @@ async fn here_in(core: &Core, deal: &Deal) -> Option<Part> {
         .any(|(id, k)| id == v && *k == VenueKind::Cex);
     let ticker = super::venue_ticker::ticker_on(core, a, v);
     let pair = crate::market_rd!(core.inner.market)
-        .pair(v, &ticker, &crate::core::types::Cash::Base)
+        .pair(v, &ticker, &cash)
         .cloned();
     if cex && pair.is_none() {
         return None;

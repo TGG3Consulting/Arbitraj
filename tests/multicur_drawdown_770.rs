@@ -55,7 +55,7 @@ fn entry(k: &str) -> Option<Box<DealCash>> {
         back: None,
         goes: None,
         unpriced: Decimal::ZERO,
-        closing: None, steps: vec![], ways: vec![],
+        closing: None, steps: vec![], ways: vec![], moved: None,
     }))
 }
 

@@ -10,7 +10,8 @@
 //! Замок до П7.5 (cash_route.rs LOCKED) возврат не держит (судья, 31.12): он не даёт ОТКРЫТЬ сделку с деньгами не в валюте сети, а выручка в другой валюте, которая появилась по ходу
 //! сделки (ввод «Продано вручную», продажа на бирже с другой основной валютой), меняется и едет сразу. find под ним лишь предпочитает маршрут без обмена, если он есть; обмен на
 //! площадке покупки и вывод «как есть» его не спрашивают.
-//! Кто вызывает: cash_return_deal.rs (choose), cash_return_unasked.rs (fresh, keep), cash_swap/run.rs (recheck), cash_return_came.rs (after), manual_price.rs (estimate). От чего зависит: cash_route.rs, cash_route_cost.rs, cash_return.rs, cash_return_drift.rs, net_ready.rs, withdraw_closed_cash.rs.
+//! home_from — для сравнения «продать здесь» с целью перегона: затраты пути домой любой выручки, и прямой тоже.
+//! Кто вызывает: relay_target.rs (home_from, plain), cash_return_deal.rs (choose), cash_return_unasked.rs (fresh, keep), cash_swap/run.rs (recheck), cash_return_came.rs (after), manual_price.rs (estimate). От чего зависит: cash_route.rs, cash_route_cost.rs, cash_return.rs, cash_return_drift.rs, net_ready.rs, withdraw_closed_cash.rs.
 //! Настройки: через cash_route.rs.
 
 use std::time::Duration;
@@ -220,6 +221,48 @@ pub(super) async fn home_way(core: &Core, d: &Deal, at: &VenueId, (cur, amount):
     }
 }
 
+/// Едет ли выручка в валюте `cur` с этого места прямо в валюте сети или она уже дома: её путь ничего не меняет, и до решения 770 его не спрашивали. Снимка валют нет — да. Ошибок нет.
+pub(super) fn plain(d: &Deal, at: &VenueId, cur: &str) -> bool {
+    let Some(cash) = &d.cash else { return true };
+    if at == &d.direction.buy_on { home(d, at, cur) } else { cur == cash.unit && !instead(d, at) }
+}
+
+/// Что делает: путь домой для `amount` валюты `cur` с этого места, как бы она ни ехала: уже дома, как есть, с обменом. Возвращает: путь и нужен ли в нём обмен. Принимает: кошелёк DEX, с
+/// которого она поедет. Ошибок нет.
+pub(super) async fn home_from(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (&str, Decimal), wallet: Option<&crate::core::types::DexAccountId>) -> (Home, bool) {
+    let told = |r: Result<Decimal, Miss>| match r {
+        Ok(cost) => Home::Costs(cost),
+        Err(Miss::Small(why)) => Home::NoWay(why),
+        Err(Miss::Other(_)) => Home::Unknown,
+    };
+    if at == &d.direction.buy_on {
+        return if home(d, at, cur) { (Home::Costs(Decimal::ZERO), false) } else { (told(here(core, d, at, (cur, amount)).await), true) };
+    }
+    if plain(d, at, cur) || (of(d, &Spot::from(at), cur).is_none() && as_is(core, d, at, cur)) {
+        return (told(unchanged(core, d, at, (cur, amount), wallet).await), false);
+    }
+    match search(core, d, at, (cur, amount)).await {
+        Ok((back, cost)) => {
+            let way = match cost {
+                Ok(Some(cost)) => Home::Costs(cost),
+                Err(Fail::TooSmall(why)) => Home::NoWay(why),
+                _ => Home::Unknown,
+            };
+            (way, back.before.is_some() || back.after.is_some())
+        }
+        Err(no) if no.lack == Lack::Soon => (Home::Unknown, false),
+        Err(no) => (Home::NoWay(no.why), false),
+    }
+}
+
+/// Затраты возврата валюты `cur`, которая едет как есть. Ошибки: Miss.
+async fn unchanged(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (&str, Decimal), wallet: Option<&crate::core::types::DexAccountId>) -> Result<Decimal, Miss> {
+    let cargo = super::cash_return::Cargo { own: super::cex_net::Own::Coin(super::cex_net::of_deal(&core.inner.deps.settings, d)), cur: Some(cur) };
+    let unit = super::cash_rate::unit_of_deal(core, d);
+    let cost = super::cash_return_quote::cost(core, at, &d.direction.buy_on, wallet, amount, cargo, unit.as_ref()).await;
+    cost.map_err(|e| Miss::of(e, super::cash_return_quote::too_small(core, at, &d.direction.buy_on, amount, cargo)))
+}
+
 /// Почему затрат возврата не назвать.
 #[derive(Debug)]
 pub(super) enum Miss {
@@ -296,10 +339,7 @@ pub(super) async fn price(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (O
     }
     let spot = Spot::from(at);
     if of(d, &spot, cur).is_none() && as_is(core, d, at, cur) {
-        let cargo = super::cash_return::Cargo { own: super::cex_net::Own::Coin(super::cex_net::of_deal(&core.inner.deps.settings, d)), cur: Some(cur) };
-        let unit = super::cash_rate::unit_of_deal(core, d);
-        let cost = super::cash_return_quote::cost(core, at, &d.direction.buy_on, wallet, amount, cargo, unit.as_ref()).await;
-        return Some(cost.map_err(|e| Miss::of(e, super::cash_return_quote::too_small(core, at, &d.direction.buy_on, amount, cargo))));
+        return Some(unchanged(core, d, at, (cur, amount), wallet).await);
     }
     let found = search(core, d, at, (cur, amount)).await;
     let unknown = || Miss::Other(format!("затраты обмена {cur} на {} сейчас не посчитать", h::venue(&at.0)));

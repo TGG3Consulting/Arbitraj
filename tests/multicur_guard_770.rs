@@ -541,8 +541,8 @@ fn single_currency_relay_part_target() {
         {
             *d1.r.s.polo.0.bids.lock().unwrap() = rows;
             let f_h = here.map(d);
-            t.push(format!("часть {:?}", relay_part_target::eval(core, &x, &to, &a, None, f_h).await));
-            t.push(format!("оценка {:?}", relay_part_target::parts(core, &x, &to, &a, None, f_h).await));
+            t.push(format!("часть {:?}", relay_part_target::eval(core, &x, &to, &a, None, f_h, &arb::core::relay_target::Leg::default()).await));
+            t.push(format!("оценка {:?}", relay_part_target::parts(core, &x, &to, &a, None, f_h, &arb::core::relay_target::Leg::default()).await));
         }
         same("relay_part_target", &t);
     });

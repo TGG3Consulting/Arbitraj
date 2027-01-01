@@ -808,3 +808,22 @@ fn market_button_takes_the_rates_of_the_quote() {
         }
     });
 }
+
+/// Биржа показывает две строки стакана USDC: алерт человеку — о стакане пары сделки, а не о стакане USDT (он виден весь).
+#[test]
+fn unseen_depth_is_of_own_pair() {
+    alone(async {
+        let t = two("unseen", level("0.0080", "500000"), levels(&[("0.0160", "10000"), ("0.0140", "5000"), ("0.0120", "100000")]), "0.5", LEFT).await;
+        t.at.main.0.deep.set(2, &[]);
+        t.at.second.0.deep.set(2, &[]);
+        // Цель перегона оценена и хуже: решает человек.
+        t.s.sigma("bsc_dex").await;
+        *t.s.dex.0.bids.lock().unwrap() = level("0.0001", "1000000");
+        t.s.settled().await;
+        let x = listed(deal("D3", LEFT, "250"), usdc(), "USDT", "0.5");
+        ledger::save(&t.s.core, &x).await;
+        arb::core::stuck::handle_as_is(&t.s.core, x, arb::core::stuck_reason::StuckReason::Unprofitable).await;
+        let why: Vec<String> = t.s.core.inner.alerts.lock().unwrap().values().filter_map(|(a, _)| a.reason.clone()).collect();
+        assert!(why.len() == 1 && why[0].contains("видно 15000 из 31345.47 DEOD, остальное неизвестно — убыток всей сделки не посчитать"), "{why:?}");
+    });
+}

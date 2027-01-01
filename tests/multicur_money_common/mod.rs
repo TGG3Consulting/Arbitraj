@@ -224,7 +224,7 @@ pub fn waits_k(id: &str, dir: Direction, at: &str, sums: &[(&str, &str)]) -> Dea
         back: None,
         goes: None,
         unpriced: Decimal::ZERO,
-        closing: Some("продано".into()), steps: vec![], ways: vec![],
+        closing: Some("продано".into()), steps: vec![], ways: vec![], moved: None,
     }));
     let part = |(cur, sum): &(&str, &str)| CashPart { venue: v(at), quote: (*cur).into(), raw: d(sum), ledger: Decimal::ZERO, unpriced: d(sum), gone: Decimal::ZERO };
     x.cash_parts = sums.iter().map(part).collect();

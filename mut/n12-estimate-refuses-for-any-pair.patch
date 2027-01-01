@@ -1,0 +1,11 @@
+--- a/src/core/ride_settled.rs
++++ b/src/core/ride_settled.rs
+@@ -71,7 +71,7 @@
+ /// Ордер продажи монеты на площадке продажи в полёте или исход нашей продажи там неизвестен. Ошибки: текст.
+ /// Решение 770: у биржи — ордер той же пары: другая валюта — другой стакан; неизвестный исход держит монету целиком.
+ fn in_flight(core: &Core, d: &Direction) -> Result<(), String> {
+-    if super::sale_marks::busy_in(core, &d.sell_on, &d.asset, Some(&d.sell_cash)) {
++    if super::sale_marks::busy_in(core, &d.sell_on, &d.asset, None) {
+         return Err(format!(
+             "{}: идёт наша продажа {} ({}) — попала ли она уже в пул, по которому считаем, не видно: ждём её итога, \
+              чтобы не посчитать её монеты дважды или не пропустить {MARK}",

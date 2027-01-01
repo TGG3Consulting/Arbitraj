@@ -151,7 +151,7 @@ impl Core {
         if !manual_price_exec::matches(&ticket.deal, &current) {
             return Err(STALE.into());
         }
-        let (qty, mut rates) = estimate(self, &current, false).await?;
+        let (qty, rates) = estimate(self, &current, false).await?;
         if qty != ticket.qty {
             return Err(STALE.into());
         }
@@ -173,8 +173,6 @@ impl Core {
             }
             (&current.at, ticket.here_wallet.as_ref())
         };
-        // Решение 770: ордер на цели — в той паре и по тому K, по которым её сейчас посчитали.
-        let then = rates.then.remove(to).filter(|_| away);
         // Доделка шага 10 (Р13.12, «любая ручная кнопка исполнения»): продажа на DEX при газе выше потолка — сначала
         // вопрос «Продать?» (core/manual_gas.rs); запрос цены не тратится.
         let action = crate::core::types::ManualAction::QuotedSale { record: key.into(), quote_id: id.into(), away };
@@ -204,7 +202,7 @@ impl Core {
             &current,
             qty,
             (to, wallet),
-            (ticket.target.as_ref().filter(|_| away), then),
+            ticket.target.as_ref().filter(|_| away),
         )
         .await
     }

@@ -4,7 +4,6 @@
 //! • Сосед (riders) — «перевод» сюда, «продажа» или «застряла» там; остаток — текущий, в единицах площадки. Ждёт человека,
 //!   остановлена, закрыта, «Беру на себя» — не сосед: бот её сам не продаст. Без движения дольше transfer.max_time_s
 //!   площадки — тоже: зависшая сделка не держит цель без срока. На бирже монета одна на все сети, на DEX — своя у каждой.
-//!   Решение 770 (beside): на бирже — только тот, кто продаст в той же паре: стаканы у пар разные; у DEX пулы общие.
 //! • Ahead::sell: total = котировка(их остаток + наш приход), ahead = котировка(их остаток), наша часть — разность
 //!   (ride_marginal.rs). Биржа: обе — по ОДНОМУ снимку (After), запрос один. DEX: одновременно, если котировка местная.
 //!   Условие DEX: из нашей части вычитаются ВСЕ затраты вне цены полной котировки. Верно, пока вне цены только газ (комиссии
@@ -23,14 +22,13 @@ use std::sync::Arc;
 use rust_decimal::Decimal;
 use tokio::sync::OnceCell;
 
-use crate::core::types::{Asset, Cash, DexAccountId, Direction, Quote, Side, Unit, VenueId};
+use crate::core::types::{Asset, Cash, DexAccountId, Direction, Quote, Side, VenueId};
 use crate::gateway::contract::VenueKind;
 
 use super::deal::{Deal, Step};
 use super::engine::{Core, lk};
 use super::exec_book::Book;
-use super::relay_target::Leg;
-use super::ride_marginal::later;
+use super::ride_marginal::marginal;
 use super::{ride_pair, trade_ops};
 
 /// Сосед: его остаток на площадке `at` (площадка-цель — монеты уже там).
@@ -39,8 +37,6 @@ pub struct Rider {
     pub(super) at: VenueId,
     pub(super) asset: Asset,
     pub(super) qty: Decimal,
-    /// За что он там продаст.
-    cash: Cash,
 }
 
 /// Продаст ли сделка на площадке (шапка). Ошибок нет.
@@ -60,21 +56,13 @@ pub fn riders(core: &Core, me: &str, to: &VenueId, a: &Asset) -> Vec<Rider> {
         let deals = lk(&core.inner.deals);
         let live = ids.iter().filter(|id| *id != me).filter_map(|id| deals.get(id));
         live.filter(|d| d.qty > Decimal::ZERO && sells_on(d, to) && !old(d))
-            .map(|d| Rider { id: d.id.clone(), at: d.at.clone(), asset: d.asset_at(to).clone(), qty: d.qty, cash: super::deal_cash::planned_at(d, to) })
+            .map(|d| Rider { id: d.id.clone(), at: d.at.clone(), asset: d.asset_at(to).clone(), qty: d.qty })
             .collect()
     };
     let key = super::coin_account::key(to, a);
     out.retain(|r| super::coin_account::key(to, &r.asset) == key);
     out.sort_by(|x, y| x.id.cmp(&y.id));
     out
-}
-
-/// Те из них, кто продаст в той же паре, что и наша сделка (шапка). Ошибок нет.
-pub(super) fn beside(core: &Core, deal: &Deal, to: &VenueId, a: &Asset) -> Vec<Rider> {
-    let own = super::deal_cash::planned_at(deal, to);
-    let mut all = riders(core, &deal.id, to, a);
-    all.retain(|r| super::coin_ride::same_pair(&r.cash, &own));
-    all
 }
 
 /// Остаток соседа в единицах площадки: монеты в пути — подтверждённые единицы или последний снимок (как sell_rest::cost).
@@ -97,14 +85,14 @@ pub struct Near {
 
 /// Что делает: соседи для оценки цели; кого она видела — в return_again.rs. Возвращает: None — соседей нет. Ошибок нет.
 pub fn near(core: &Core, deal: &Deal, to: &VenueId, a: &Asset) -> Option<Near> {
-    let list = beside(core, deal, to, a);
+    let list = riders(core, &deal.id, to, a);
     super::return_again::seen(core, &deal.id, to, list.iter().map(|r| r.id.clone()).collect());
     all(core, &list, to)
 }
 
 /// То же для показа человеку: кого видела оценка, не записывается (решение 732). Ошибок нет.
 pub(super) fn look(core: &Core, deal: &Deal, to: &VenueId, a: &Asset) -> Option<Near> {
-    all(core, &beside(core, deal, to, a), to)
+    all(core, &riders(core, &deal.id, to, a), to)
 }
 
 fn all(core: &Core, list: &[Rider], to: &VenueId) -> Option<Near> {
@@ -116,19 +104,16 @@ fn all(core: &Core, list: &[Rider], to: &VenueId) -> Option<Near> {
 pub struct Ahead {
     off: Decimal,
     book: Arc<OnceCell<Book>>,
-    /// За что продаём и мы, и они, и курсы нашей сделки.
-    cash: Cash,
-    unit: Option<Unit>,
 }
 
 /// Продажа нашей части: выручка чистыми, котировка части, сколько монет.
 type Sold = (Decimal, Quote, Decimal);
 
 impl Ahead {
-    pub(super) fn new(off: Decimal, leg: &Leg) -> Self { Ahead { off, book: Arc::default(), cash: leg.cash.clone(), unit: leg.unit.clone() } }
+    pub(super) fn new(off: Decimal) -> Self { Ahead { off, book: Arc::default() } }
 
     /// Та же оценка по тому же снимку, но без соседей. Ошибок нет.
-    pub(super) fn alone(&self) -> Self { Ahead { off: Decimal::ZERO, book: self.book.clone(), cash: self.cash.clone(), unit: self.unit.clone() } }
+    pub(super) fn alone(&self) -> Self { Ahead { off: Decimal::ZERO, book: self.book.clone() } }
 
     /// Снимок биржи не взят. Ошибок нет.
     pub(super) fn no_book(&self) -> bool { self.book.get().is_none() }
@@ -143,7 +128,7 @@ impl Ahead {
 
     /// Биржа: обе котировки по одному снимку, комиссия — прежним кодом trade_ops.rs.
     async fn cex(&self, core: &Core, acc: Option<&DexAccountId>, to: &VenueId, a: &Asset, n: Decimal) -> Result<Sold, String> {
-        let take = || super::deep_book::book(core, to, a, &self.cash, self.off + n); // Решение 751: сразу на соседей и нас.
+        let take = || super::deep_book::book(core, to, a, &Cash::Base, self.off + n); // Решение 751: сразу на соседей и нас.
         let b = self.book.get_or_try_init(take).await.map_err(|e| e.message)?;
         let ours = super::return_depth_book::after(b, self.off)?;
         let q = ours.snap.price(n).await.map_err(|e| format!("{}: {}", to.0, e.message))?;
@@ -151,7 +136,7 @@ impl Ahead {
         if left.is_zero() {
             return Ok((left, q, left));
         }
-        let got = trade_ops::sell_quote_unit(core, acc, to, a, &self.cash, left, None, Some(ours), self.unit.as_ref()).await;
+        let got = trade_ops::sell_quote_source(core, acc, to, a, &Cash::Base, left, None, Some(ours)).await;
         got.map(|(_, (v, q, _))| (v, q, left)).map_err(|e| e.message)
     }
 
@@ -159,7 +144,7 @@ impl Ahead {
     async fn dex(&self, core: &Core, acc: Option<&DexAccountId>, to: &VenueId, a: &Asset, n: Decimal) -> Result<Sold, String> {
         let gw = core.inner.deps.gw.get_as(to, acc).await.map_err(|e| e.message)?;
         let on = super::venue_ticker::on_venue(core, a, to);
-        let ask = super::ask::Ask::of_coin(gw.as_ref(), on, &self.cash, None);
+        let ask = super::ask::Ask::of_coin(gw.as_ref(), on, &Cash::Base, None);
         let local = ask.local_view(Side::Sell);
         let why = match self.pair(core, acc, to, a, n, local).await {
             Err(e) => e,
@@ -175,25 +160,22 @@ impl Ahead {
             return self.pair(core, acc, to, a, left, local).await;
         }
         let (venue, asset, side, at) = (to.clone(), a.clone(), Side::Sell, chrono::Utc::now());
-        let q = Quote { venue, asset, side, qty: n, fillable_qty: zero, avg_price: zero, costs: vec![], route: None, signal_route: None, pick: None, at, cash: Cash::Base, raw: None };
+        let q = Quote { venue, asset, side, qty: n, fillable_qty: zero, avg_price: zero, costs: vec![], route: None, signal_route: None, pick: None, at, cash: crate::core::types::Cash::Base, raw: None };
         Ok((zero, q, zero))
     }
 
-    /// Пара котировок DEX на соседей и `n` наших монет (все исполнимы). Газ — одного нашего обмена.
+    /// Пара котировок DEX на соседей и `n` наших монет (все исполнимы). Средняя наших — не выше средней соседей: кто продаёт
+    /// позже, не продаёт дороже (гасит сдвиг пула между котировками). Газ — одного нашего обмена.
     async fn pair(&self, core: &Core, acc: Option<&DexAccountId>, to: &VenueId, a: &Asset, n: Decimal, local: bool) -> Result<Sold, String> {
-        let total = Box::pin(self.value(core, acc, to, a, self.off + n));
+        let total = Box::pin(trade_ops::sell_value(core, acc, to, a, self.off + n));
         if self.off.is_zero() {
             return total.await.map(|(v, q)| (v, q, n));
         }
-        let ahead = Box::pin(self.value(core, acc, to, a, self.off));
+        let ahead = Box::pin(trade_ops::sell_value(core, acc, to, a, self.off));
         let ((v, t), (_, h)) = if local { ride_pair::together(total, ahead).await? } else { ride_pair::one_by_one(total, ahead).await? };
-        let q = later(&t, &h, n, self.off);
+        let mut q = marginal(&t, &h, n, self.off);
+        q.avg_price = q.avg_price.min(h.avg_price);
         let outside = (self.off + n) * t.avg_price - v;
         Ok((n * q.avg_price - outside, q, n))
-    }
-    /// Выручка и котировка `n` монет в нашей паре. Ошибки: как у trade_ops::sell_value.
-    async fn value(&self, core: &Core, acc: Option<&DexAccountId>, to: &VenueId, a: &Asset, n: Decimal) -> Result<(Decimal, Quote), String> {
-        let got = trade_ops::sell_quote_unit(core, acc, to, a, &self.cash, n, None, None, self.unit.as_ref()).await;
-        got.map(|(_, (v, q, _))| (v, q)).map_err(|e| e.message)
     }
 }

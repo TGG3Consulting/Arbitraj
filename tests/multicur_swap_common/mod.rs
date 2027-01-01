@@ -463,7 +463,7 @@ pub fn sold(id: &str, back: UsdtReturn) -> Deal {
         goes: Some(Goes::Route),
         unpriced: Decimal::ZERO,
         closing: None,
-        steps: vec![], ways: vec![], moved: None,
+        steps: vec![], ways: vec![],
     }));
     x
 }

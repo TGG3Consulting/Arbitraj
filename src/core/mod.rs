@@ -452,7 +452,6 @@ mod relay_currency;
 pub mod relay_here;
 pub mod relay_owner;
 pub mod relay_reserve;
-pub mod relay_target;
 pub mod relay_value;
 pub mod remain_alert;
 pub mod remain_apply;

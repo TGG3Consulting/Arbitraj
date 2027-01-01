@@ -1,14 +1,12 @@
 //! Price request for a held deal. Quotes and reads only; execution claims the live deal separately.
 //! Решение 732: цель, где раньше нас продадут наши же сделки, оценивается после них (manual_price/near.rs).
 //! Суммы целей и прошлых продаж — в единице учёта (ledger_rate.rs): деньги площадок в разных монетах не 1:1.
-//! Решение 770: цена — за ту валюту, за которую сделка продаст на этой площадке (relay_target.rs legs), по курсам сделки; выбранная пара едет с ответом в перегон (cash).
 use std::collections::HashMap;
 
 use futures_util::future::join_all;
 use rust_decimal::Decimal;
 
 use super::cash_return_way::Miss;
-use super::relay_target::Leg;
 use super::{deal::Deal, engine::{Core, lk}};
 use crate::core::types::{DexAccountId, Side, VenueId};
 use crate::gateway::contract::LocalSellRules;
@@ -24,8 +22,6 @@ pub struct Comparison {
     /// Решение 732: наши сделки, которые продадут на цели раньше, — строка человеку.
     pub near: HashMap<VenueId, String>,
     pub(super) routes: HashMap<VenueId, super::recovery_route::Route>,
-    /// Сделка, какой она станет на цели: снимок валют, с которым цель посчитана (решение 770). Валюта одна — пусто.
-    pub(super) then: HashMap<VenueId, Box<Deal>>,
     wallets: HashMap<VenueId, DexAccountId>,
 }
 
@@ -71,16 +67,13 @@ pub async fn compare(core: &Core, deal: &Deal, fresh_here: bool) -> Result<Compa
     let past = previous_cash(core, deal)?;
     let past = &past;
     let mut skipped = Vec::new();
-    let mut choices = vec![(deal.at.clone(), deal.held_asset().clone(), here_leg(core, deal))];
+    let mut choices = vec![(deal.at.clone(), deal.held_asset().clone())];
     for asset in super::recovery_route::assets(core, deal) {
         let (targets, reasons) = super::manual_relay_targets::targets_for(core, deal, &asset);
         skipped.extend(reasons);
-        for v in targets {
-            let legs = super::relay_target::legs(core, deal, &v, &asset, super::cash_route::LOCKED);
-            choices.extend(legs.into_iter().map(|leg| (v.clone(), asset.clone(), leg)));
-        }
+        choices.extend(targets.into_iter().map(|v| (v, asset.clone())));
     }
-    let quotes = join_all(choices.iter().map(|(venue, asset, leg)| async move {
+    let quotes = join_all(choices.iter().map(|(venue, asset)| async move {
         let wallet = super::manual_price_exec::wallet(core, deal, venue)?;
         let route = if *venue == deal.at {
             None
@@ -101,7 +94,7 @@ pub async fn compare(core: &Core, deal: &Deal, fresh_here: bool) -> Result<Compa
             None
         };
         let result =
-            scenario_for(core, deal, asset, venue, wallet.as_ref(), past, book, true, leg).await;
+            scenario_for(core, deal, asset, venue, wallet.as_ref(), past, book, true).await;
         Ok::<_, String>((wallet, route, result, rest_error))
     }))
     .await;
@@ -109,10 +102,9 @@ pub async fn compare(core: &Core, deal: &Deal, fresh_here: bool) -> Result<Compa
     let mut here_rest_error = None;
     let mut wallets = HashMap::new();
     let mut routes = HashMap::new();
-    let mut then = HashMap::new();
     let mut near = HashMap::new();
     let mut best = std::collections::BTreeMap::<String, Result<Decimal, String>>::new();
-    for ((venue, _, leg), row) in choices.into_iter().zip(quotes) {
+    for ((venue, _), row) in choices.into_iter().zip(quotes) {
         let (wallet, route, result, rest) = row.unwrap_or_else(|e| (None, None, Err(e), None));
         let (result, said) = match result {
             Ok((v, said)) => (Ok(v), said),
@@ -130,10 +122,6 @@ pub async fn compare(core: &Core, deal: &Deal, fresh_here: bool) -> Result<Compa
             if let Some(route) = route {
                 routes.insert(venue.clone(), route);
             }
-            match leg.then {
-                Some(d) => then.insert(venue.clone(), d),
-                None => then.remove(&venue),
-            };
             best.insert(venue.0.clone(), result);
             match said {
                 Some(t) => near.insert(venue.clone(), t),
@@ -151,28 +139,10 @@ pub async fn compare(core: &Core, deal: &Deal, fresh_here: bool) -> Result<Compa
         skipped,
         here_rest_error,
         near,
-        prior_cash: prior(deal, past)?,
+        prior_cash: past.iter().map(|(_, a)| *a).sum(),
         wallets,
         routes,
-        then,
     })
-}
-
-/// Продажа там, где монета лежит: пара и курсы самой сделки. Ошибок нет.
-fn here_leg(core: &Core, deal: &Deal) -> Leg {
-    Leg { cash: super::deal_cash::sold_at(deal), unit: super::cash_rate::unit_of_deal(core, deal), ..Leg::default() }
-}
-
-/// Выручка прежних продаж в валюте сети. Снимка валют нет — сумма `past` как есть. Ошибки: нет K.
-pub(super) fn prior(deal: &Deal, past: &[(VenueId, Decimal)]) -> Result<Decimal, String> {
-    let Some(all) = super::cash_return_parts::money(deal) else {
-        return Ok(past.iter().map(|(_, a)| *a).sum());
-    };
-    let mut sum = Decimal::ZERO;
-    for m in all {
-        sum += super::deal_cash::value_in(deal, &m.at, Some(&m.cur), m.amount).map_err(|no| no.to_string())?;
-    }
-    Ok(sum)
 }
 
 pub(super) fn previous_cash(core: &Core, deal: &Deal) -> Result<Vec<(VenueId, Decimal)>, String> {
@@ -204,7 +174,6 @@ pub(super) async fn scenario(
         past,
         book,
         with_return,
-        &here_leg(core, deal),
     )
     .await
     .map(|(v, _)| v)
@@ -220,17 +189,16 @@ async fn scenario_for(
     past: &[(VenueId, Decimal)],
     book: Option<super::exec_book::Book>,
     with_return: bool,
-    leg: &Leg,
 ) -> Result<(Decimal, Option<String>), String> {
-    let (deal, unit) = (leg.deal(deal), leg.unit.as_ref());
     let (qty, charges) = if *venue == deal.at {
         (deal.qty, vec![])
     } else {
-        let (arrive, costs, _) = leg.arrival_by(core, (&deal.at, venue), asset, deal.qty, wallet).await?;
+        let (arrive, costs, _) =
+            super::relay_value::arrival(core, &deal.at, venue, asset, deal.qty, wallet).await?;
         (arrive, costs)
     };
     let ticker = super::venue_ticker::ticker_on(core, asset, venue);
-    let pair = super::dirctx_venue::pair_rules(core, venue, &ticker, &leg.cash)?;
+    let pair = super::dirctx_venue::pair_rules(core, venue, &ticker, &crate::core::types::Cash::Base)?;
     let sell_qty = match &pair {
         Some(p) => {
             qty - qty
@@ -245,9 +213,9 @@ async fn scenario_for(
     let mut ahead = near::around(core, deal, venue, asset);
     let (mut book, mut after) = (book, None);
     if let Some(x) = &ahead {
-        match x.book(core, venue, asset, &leg.cash, sell_qty).await? {
+        match x.book(core, venue, asset, sell_qty).await? {
             Some(b) => book = Some(b),
-            None => after = x.dex(core, wallet, venue, asset, sell_qty, leg).await.transpose()?,
+            None => after = x.dex(core, wallet, venue, asset, sell_qty).await.transpose()?,
         }
         // DEX не посчитался после соседей — прежняя оценка, и о них не говорим.
         if book.is_none() && after.is_none() {
@@ -257,16 +225,15 @@ async fn scenario_for(
     let (adapter, (mut net, quote, book)) = match after {
         Some((net, quote)) => (None, (net, quote, None)),
         None => {
-            let got = super::trade_ops::sell_quote_unit(
+            let got = super::trade_ops::sell_quote_source(
                 core,
                 wallet,
                 venue,
                 asset,
-                &leg.cash,
+                &crate::core::types::Cash::Base,
                 sell_qty,
                 Some(&deal.id),
                 book,
-                unit,
             )
             .await;
             let (x, got) = got.map_err(|e| ahead.as_ref().map_or(e.message.clone(), |a| a.explain(&e.message)))?;
@@ -283,25 +250,23 @@ async fn scenario_for(
         if let LocalSellRules::Rejected(reason) = adapter.local_sell_rules(&|| {
             let best_bid = book.snap.own()?.best(Side::Sell)?;
             let on = super::venue_ticker::on_venue(core, asset, venue);
-            Some(super::ask::local_order(on, &leg.cash, sell_qty, worst.price, best_bid))
+            Some(super::ask::local_order(on, &crate::core::types::Cash::Base, sell_qty, worst.price, best_bid))
         }) {
             return Err(reason);
         }
     }
+    let unit = super::cash_rate::unit_of_deal(core, deal);
     for cost in charges
         .iter()
         .filter(|c| !c.in_price && !super::convert::in_coin(c, &asset.ticker))
     {
-        net -= super::fills::usdt_in(core, &deal.at, &asset.ticker, quote.avg_price, cost, unit).await?;
+        net -= super::fills::usdt_in(core, &deal.at, &asset.ticker, quote.avg_price, cost, unit.as_ref()).await?;
     }
     // Решение 516: прошлые продажи — в валюте сети (её единица учёта), курса USDC↔USDT нет. BSC — сумма та же.
-    net += prior(deal, past)?;
+    net += past.iter().map(|(_, a)| *a).sum::<Decimal>();
     if with_return {
-        net = match paid_cash(core, venue, leg.d(), &quote, sell_qty)? {
-            // Решение 770: каждая валюта выручки — и прежняя, и эта — возвращается сама.
-            (cur @ Some(_), cash) => own_return_at(core, deal, venue, (cur, cash), net).await?,
-            (None, cash) => net - settlement_cost(core, deal, venue, wallet, past, cash).await?,
-        };
+        let cash = sale_cash(core, venue, sell_qty * quote.avg_price, &quote.costs)?;
+        net -= settlement_cost(core, deal, venue, wallet, past, cash).await?;
     }
     Ok((net, ahead.map(|a| a.text())))
 }
@@ -325,18 +290,13 @@ pub(super) fn sale_cash(
 /// Деньги, которыми заплатят за `qty` монет по этой котировке, за вычетом комиссии ими же, и их валюта (решение 770): переведённая котировка — валюта пары; перевода
 /// не было — валюта сети; снимка валют у сделки нет (None) — основная валюта площадки, как sale_cash. Ошибки: как у sale_cash.
 pub fn sold_cash(core: &Core, deal: &Deal, q: &crate::core::types::Quote, qty: Decimal) -> Result<(Option<String>, Decimal), String> {
-    paid_cash(core, &deal.at, deal.cash.as_ref().map(|c| c.unit.as_str()), q, qty)
-}
-
-/// То же на любой площадке; `d` — валюта сети (None — снимка валют у сделки нет). Ошибки: как у sale_cash.
-pub(super) fn paid_cash(core: &Core, venue: &VenueId, d: Option<&str>, q: &crate::core::types::Quote, qty: Decimal) -> Result<(Option<String>, Decimal), String> {
-    let (cur, costs) = match (&q.raw, d) {
-        (Some(raw), _) => (raw.cur.as_str(), &raw.costs),
-        (None, Some(d)) => (d, &q.costs),
-        (None, None) => return sale_cash(core, venue, qty * q.avg_price, &q.costs).map(|x| (None, x)),
+    let (cur, costs) = match (&q.raw, &deal.cash) {
+        (Some(raw), _) => (&raw.cur, &raw.costs),
+        (None, Some(cash)) => (&cash.unit, &q.costs),
+        (None, None) => return sale_cash(core, &deal.at, qty * q.avg_price, &q.costs).map(|x| (None, x)),
     };
-    let fee: Decimal = costs.iter().filter(|c| !c.in_price && c.paid_in.is_none() && c.asset == cur).map(|c| c.amount).sum();
-    Ok((Some(cur.to_string()), qty * q.own_price().get() - fee))
+    let fee: Decimal = costs.iter().filter(|c| !c.in_price && c.paid_in.is_none() && c.asset == *cur).map(|c| c.amount).sum();
+    Ok((Some(cur.clone()), qty * q.own_price().get() - fee))
 }
 
 pub(super) fn needs_individual_return(core: &Core, deal: &Deal) -> bool {
@@ -366,31 +326,27 @@ pub(super) async fn individual_value(
 /// То же у продажи отдельной сделки здесь по котировке `q` (решение 770): возврат считается по каждой валюте выручки отдельно — и прежних продаж, и этой. Снимка валют нет —
 /// individual_value. Принимает: ядро, сделку, котировку, количество, выручку чистыми. Ошибки: как там.
 pub async fn own_return(core: &Core, deal: &Deal, q: &crate::core::types::Quote, qty: Decimal, net: Decimal) -> Result<Decimal, String> {
-    own_return_at(core, deal, &deal.at, sold_cash(core, deal, q, qty)?, net).await
-}
-
-/// То же у продажи на площадке `at`, за которую заплатят `cash` валюты `cur` (цель перегона). Ошибки: как там.
-pub(super) async fn own_return_at(core: &Core, deal: &Deal, at: &VenueId, (cur, cash): (Option<String>, Decimal), net: Decimal) -> Result<Decimal, String> {
-    let Some(cur) = cur else { return individual_value(core, deal, at, net, cash).await };
+    let (cur, cash) = sold_cash(core, deal, q, qty)?;
+    let Some(cur) = cur else { return individual_value(core, deal, &deal.at, net, cash).await };
     let Some(mut all) = super::cash_return_parts::money(deal) else {
         // Прежняя продажа — на площадке, которой нет в снимке: она была до него, в основной валюте. Эта — тоже в ней: считаем, как до снимка.
-        let main = super::deal_cash::name(deal, at, &crate::core::types::Cash::Base);
+        let main = super::deal_cash::name(deal, &deal.at, &crate::core::types::Cash::Base);
         if main.is_some_and(|m| m == cur) {
-            return individual_value(core, deal, at, net, cash).await;
+            return individual_value(core, deal, &deal.at, net, cash).await;
         }
         return Err("стоимость отдельного возврата неизвестна: валюта прежней продажи в сделке не записана".into());
     };
     let own = cur.clone();
-    match all.iter_mut().find(|m| m.at == *at && m.cur == cur) {
+    match all.iter_mut().find(|m| m.at == deal.at && m.cur == cur) {
         Some(m) => m.amount += cash,
-        None => all.push(super::cash_return_parts::Money { at: at.clone(), cur, amount: cash }),
+        None => all.push(super::cash_return_parts::Money { at: deal.at.clone(), cur, amount: cash }),
     }
-    let wallet = super::manual_price_exec::wallet(core, deal, at)?;
+    let wallet = super::manual_price_exec::wallet(core, deal, &deal.at)?;
     let no = |e: String| format!("стоимость отдельного возврата выручки неизвестна: {e}");
     let mut cost = Decimal::ZERO;
     for m in all {
         // Прежняя выручка этой же биржи в другой валюте: мала — вывод не состоится, она останется на месте и затрат не даст.
-        let old = m.at == *at && m.cur != own;
+        let old = m.at == deal.at && m.cur != own;
         match returns(core, deal, wallet.as_ref(), vec![(m.at.clone(), Some(m.cur.clone()), m.amount)]).await {
             Ok(x) => cost += x,
             Err(Miss::Small(why)) if old => stays(core, deal, &m, &why),

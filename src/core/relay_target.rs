@@ -80,29 +80,10 @@ impl Leg {
 
 /// За что заплатят здесь по котировке `q`: на бирже — пара сделки; у продажи на DEX за R плана — то, что назвала котировка: за R не вышло — валюта сети (sell_for.rs). None — у такой продажи
 /// котировки перед глазами нет, и валюта не известна. Ошибок нет.
-pub fn paid(deal: &Deal, q: Option<&Quote>) -> Option<Paid> {
-    let home = q.and_then(|q| q.raw.as_ref()?.home);
+pub fn paid(deal: &Deal, q: Option<&Quote>) -> Option<Cash> {
     match super::deal_cash::planned(deal) {
-        Cash::Token(_) => q.map(|q| Paid::from(super::sell_for::paid(q))),
-        cash => Some(Paid { cash, home }),
-    }
-}
-
-/// То же у части, посчитанной в другой паре биржи. None — часть в своей. Ошибок нет.
-pub(super) fn paid_part(deal: &Deal, p: &super::relay_part::Part) -> Option<Paid> {
-    Some(Paid { cash: super::deal_cash::planned(deal), home: Some(p.home?) })
-}
-
-/// За что заплатят здесь. Выручка другой пары биржи приходит уже приведённой к своей (sell_pair.rs even): `cash` — своя, `home` — сколько из выручки осталось вычесть.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Paid {
-    pub cash: Cash,
-    home: Option<Decimal>,
-}
-
-impl From<Cash> for Paid {
-    fn from(cash: Cash) -> Self {
-        Paid { cash, home: None }
+        Cash::Token(_) => q.map(super::sell_for::paid),
+        cash => Some(cash),
     }
 }
 
@@ -114,11 +95,11 @@ pub struct Back {
 
 impl Back {
     /// Принимает: ядро, сделку, цели с монетой на них, за что заплатят здесь (paid). Возврата нет или его затраты уже в оценке (отдельная сделка группы) — не спрашивают. Только память. Ошибок нет.
-    pub fn of<'a>(core: &Core, deal: &Deal, mut targets: impl Iterator<Item = (&'a VenueId, &'a Asset)>, here: Option<&Paid>) -> Back {
+    pub fn of<'a>(core: &Core, deal: &Deal, mut targets: impl Iterator<Item = (&'a VenueId, &'a Asset)>, here: Option<&Cash>) -> Back {
         if (deal.cash.is_none() && super::cash_rate::listed(core).is_none()) || !super::cash_return_deal::wanted(core, deal) || super::manual_price::needs_individual_return(core, deal) {
             return Back::default();
         }
-        let own = here.map_or_else(|| super::deal_cash::planned(deal), |x| x.cash.clone());
+        let own = here.cloned().unwrap_or_else(|| super::deal_cash::planned(deal));
         let plain = |d: &Deal, at: &VenueId, cash: &Cash| d.cash.is_none() || super::deal_cash::name(d, at, cash).is_some_and(|cur| super::cash_return_way::plain(d, at, &cur));
         // Здесь — на той же копии, что и в here: площадки, где лежит монета, в снимке могло не быть.
         let there = super::deal_cash::sent(core, deal, &deal.at, &own);
@@ -128,15 +109,11 @@ impl Back {
 
     /// Выручка здесь `v` (на любое количество, в валюте сети) за вычетом пути домой; пути нет или его не посчитать — как есть. `cash` — за что заплатят (paid): валюта сети вместо R плана —
     /// путь в `v` уже учтён (sell_for.rs). Ошибок нет.
-    pub async fn here(self, core: &Core, deal: &Deal, v: Option<Decimal>, paid: Option<&Paid>) -> Option<Decimal> {
-        let (sum, Some(Paid { cash, home })) = (v?, paid) else { return v };
+    pub async fn here(self, core: &Core, deal: &Deal, v: Option<Decimal>, cash: Option<&Cash>) -> Option<Decimal> {
+        let (sum, Some(cash)) = (v?, cash) else { return v };
         let counted = cash.is_base() && matches!(super::deal_cash::planned(deal), Cash::Token(_));
         if !self.asks || counted {
             return v;
-        }
-        // Другая пара биржи: путь домой уже посчитан, второй раз — не тем маршрутом — не вычитаем.
-        if let Some(home) = home {
-            return Some(sum - home);
         }
         let way = Box::pin(async {
             // Снимок — как у цели: этой площадки или его самого у сделки могло ещё не быть.
@@ -144,7 +121,8 @@ impl Back {
             let cur = super::deal_cash::name(&d, &d.at, cash)?;
             let rate = super::deal_cash::value(&d, &d.at, cash, Decimal::ONE).ok()?;
             let wallet = super::manual_price_exec::wallet(core, &d, &d.at).ok()?;
-            super::cash_return_way::more(core, &d, &d.at, (&cur, sum.checked_div(rate)?), wallet.as_ref()).await
+            let (way, _) = super::cash_return_way::home_from(core, &d, &d.at, (&cur, sum.checked_div(rate)?), wallet.as_ref()).await;
+            if let Home::Costs(cost) = way { Some(cost) } else { None }
         });
         Some(sum - way.await.unwrap_or_default())
     }

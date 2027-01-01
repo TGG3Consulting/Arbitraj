@@ -190,7 +190,7 @@ fn way_home_is_counted_once_in_the_relay_choice() {
             }
             let (value, q) = arb::core::sell_turn_fresh::value(&t.s.core, &x).await.unwrap();
             let paid = relay_target::paid(&x, Some(&q));
-            assert_eq!(paid.as_ref().is_some_and(|x| x.cash.is_base()), net);
+            assert_eq!(paid.as_ref().is_some_and(|c| c.is_base()), net);
             let to = (&v("bingx"), &asset());
             let back = relay_target::Back::of(&t.s.core, &x, [to].into_iter(), paid.as_ref());
             assert_ne!(back, relay_target::Back::default());
@@ -884,20 +884,6 @@ fn money_that_cannot_go_home_is_the_last_choice() {
             assert_eq!(orders(&t), (1, 1), "{lines:#?}");
             assert!(lines.iter().any(|l| l.contains("ордер за USDC не исполнился; домой она сама не уедет: ")), "{lines:#?}");
         }
-    });
-}
-
-/// За USDC уже не вышло, часть продана за USDT. Остатку глубину меряют за USDT же: 600 из 9000 — это часть. За USDC хватило бы на всё, но туда пути нет.
-#[test]
-fn part_is_measured_for_the_currency_that_sells() {
-    alone(async {
-        let t = desk("in-part", "0.0100", "0.0202").await;
-        *t.dex.main.0.bids.lock().unwrap() = level("0.0100", "600");
-        let mut x = gain("H6");
-        x.sale_for.net = true;
-        t.dex.no.lock().unwrap().insert("USDC".into(), ErrorCode::NoRoute);
-        t.dex.fills.lock().unwrap().insert("USDC".into(), d(QTY));
-        assert_eq!(arb::core::relay_part::here(&t.s.core, &x).await.map(|p| p.qty), Some(d("600")));
     });
 }
 

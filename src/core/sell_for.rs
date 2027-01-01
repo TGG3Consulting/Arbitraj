@@ -18,7 +18,7 @@ use std::pin::Pin;
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Cash, Quote, RawQuote, Remeasure, Side, TradeResult, VenueId};
+use crate::core::types::{Cash, Quote, RawQuote, Remeasure, Side, TradeResult};
 use crate::gateway::errors::ErrorCode;
 
 use super::cash_return_way::Home;
@@ -30,7 +30,7 @@ use super::op_error::OpError;
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SaleFor(Option<Box<Memory>>);
 
-static EMPTY: Memory = Memory { pair: None, denied: Vec::new(), button: false, net: false, value: None, limit: Limit::Profit, stays: None, refused: Vec::new() };
+static EMPTY: Memory = Memory { button: false, net: false, value: None, limit: Limit::Profit, stays: None, refused: Vec::new() };
 
 impl std::ops::Deref for SaleFor {
     type Target = Memory;
@@ -48,10 +48,6 @@ impl std::ops::DerefMut for SaleFor {
 /// Сама память (SaleFor).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Memory {
-    /// Биржа: ордер идёт не в свою пару сделки, а в эту (sell_pair.rs). Пишет каждый ордер заново, исполненный — стирает.
-    pub pair: Option<(VenueId, Cash)>,
-    /// Другие пары, в которых биржа отклонила ордер этой сделки, и её ответ: в них больше не продаём. Новое нажатие кнопки стирает: отклонит снова — продадим в своей, а запрета навсегда нет.
-    denied: Vec<(VenueId, Cash, String)>,
     /// Продаёт кнопка человека (who): память — её, а не автоматики.
     button: bool,
     /// Ордер — за валюту сети вместо R плана.
@@ -97,11 +93,6 @@ enum State {
 }
 
 impl Memory {
-    /// Отклоняла ли биржа ордер этой сделки в паре. Ошибок нет.
-    pub(super) fn denied(&self, at: &VenueId, cash: &Cash) -> bool {
-        self.denied.iter().any(|(v, c, _)| v == at && c == cash)
-    }
-
     fn state(&self, net: bool, worst: Option<Decimal>) -> State {
         match self.refused.iter().find(|x| x.net == net) {
             Some(x) if x.worst == worst => State::Same,
@@ -161,37 +152,6 @@ fn planned(deal: &Deal) -> Option<Cash> {
 /// За что заплатят по этой котировке. Ошибок нет.
 pub(super) fn paid(q: &Quote) -> Cash {
     q.raw.as_ref().map_or(Cash::Base, |r| r.cash.clone())
-}
-
-/// Пара, в которой посчитана котировка продажи сделки: своя или другая (sell_pair.rs). Валюта пары — сама валюта сети: перевода не было, и её называет метка котировки. Снимка валют
-/// нет — своя. Ошибок нет.
-pub(super) fn pair(deal: &Deal, q: &Quote) -> Cash {
-    if deal.cash.is_none() {
-        return super::deal_cash::planned(deal);
-    }
-    q.raw.as_ref().map_or(&q.cash, |r| &r.cash).clone()
-}
-
-/// Одна ли это пара там, где монета лежит: основная валюта, названная тикером, — та же (основная — из снимка сделки). Ошибок нет.
-pub(super) fn one_pair(deal: &Deal, a: &Cash, b: &Cash) -> bool {
-    let name = |x| deal.cash.as_ref()?.name(&deal.at, x).ok();
-    super::coin_ride::same_pair(a, b) || name(a).is_some_and(|x| name(b) == Some(x))
-}
-
-/// Ордер биржи идёт в пару котировки: её узнают отметка ордера, правила и запрос (sold_at). DEX — ничего: там решает take. Ошибок нет.
-pub fn head_for(deal: &mut Deal, q: &Quote) {
-    let own = super::deal_cash::planned(deal);
-    let other = Some(pair(deal, q)).filter(|cash| !one_pair(deal, cash, &own)).map(|cash| (deal.at.clone(), cash));
-    if deal.sale_for.pair != other {
-        deal.sale_for.pair = other;
-    }
-}
-
-/// Ордера в другой паре больше нет. Ошибок нет.
-fn forget(deal: &mut Deal) {
-    if deal.sale_for.pair.is_some() {
-        deal.sale_for.pair = None;
-    }
 }
 
 /// Заплатят валютой сети, а не R. Ошибок нет.
@@ -405,7 +365,6 @@ fn net(core: &Core, deal: &Deal, got: Got, way: &Home, why: String) -> Got {
         costs: q.costs.clone(),
         unit: super::cash_rate::unit_of_deal(core, deal),
         why: Some(format!("{why}{tail}")),
-        home: None,
     };
     q.raw = Some(Box::new(raw));
     (sum, q, book)
@@ -448,7 +407,6 @@ pub(super) fn valued(deal: &mut Deal, value: Decimal) {
 /// Решили продавать по этой котировке: ордер, его пара и отметка — за ту же валюту. Принимает: сделку, котировку, границу пере-замера (порог, в валюте сети) и чистую выручку, по которой
 /// решили (None — она названа в valued), кнопка ли это человека: у неё порога нет. Ошибок нет.
 pub(super) fn take(deal: &mut Deal, q: &Quote, floor: Option<&Remeasure>, value: Option<Decimal>, button: bool) {
-    head_for(deal, q);
     if planned(deal).is_none() {
         return;
     }
@@ -499,41 +457,12 @@ pub(super) fn told(deal: &Deal, r: &TradeResult) -> String {
     format!("; продано за {}, а не за {}, как в плане: цена {} {}", cash.unit, name(&plan), crate::notify::human::qty(r.avg_price), cash.unit)
 }
 
-/// К отказу в своей паре — что биржа ответила раньше в другой (refused): человек видит обе причины. Отказов не было — ничего. Ошибок нет.
-pub(super) fn earlier(deal: &Deal, e: &mut OpError) {
-    for (_, cash, why) in deal.sale_for.denied.iter().filter(|x| x.0 == deal.at) {
-        let cur = deal.cash.as_ref().and_then(|c| c.name(&deal.at, cash).ok()).unwrap_or_default();
-        e.message.push_str(&format!("; до этого биржа отклонила ордер за {cur}: {why}"));
-    }
-}
-
 /// К отказу ордера за R — почему бот не продал за валюту сети: её цена ниже той, на которую соглашался человек. Ошибок нет.
 pub(super) fn explained(deal: &Deal, q: &Quote, e: &mut OpError) {
     let why = q.raw.as_ref().and_then(|r| r.why.as_ref()).filter(|_| planned(deal).is_some() && !deal.sale_for.net);
     if let Some(why) = why {
         e.message.push_str(&format!("; {why}"));
     }
-}
-
-/// Биржа отклонила сам ордер: такой же она отклонит снова. Сбой, лимит запросов, ключ, нехватка монет и неизвестный исход о паре не говорят. Ошибок нет.
-fn turned_down(e: &OpError) -> bool {
-    !e.sent && matches!(e.code, Some(ErrorCode::OrderRejected | ErrorCode::PriceOutOfRange | ErrorCode::InsufficientPermissions | ErrorCode::NotApplicable))
-}
-
-/// Ордер в другой паре кончился ничем: её память стёрта — следующий ордер выберет пару заново. Исполнен — её сотрёт sold; исход неизвестен — остаётся: ордер ищут по ней. Возвращает: эту пару. Ошибок
-/// нет.
-pub fn ended<T>(deal: &mut Deal, r: &Result<T, OpError>) -> Option<(VenueId, Cash)> {
-    let Err(e) = r else { return None };
-    if deal.sale_for.pair.is_none() || e.outcome_unknown() { None } else { deal.sale_for.pair.take() }
-}
-
-/// Ордер в другой паре `pair` не прошёл. Возвращает: отклонила биржа — в этой сделке пары больше нет, продавать снова, уже без неё. Ошибок нет.
-pub(super) fn deny(deal: &mut Deal, (at, cash): (VenueId, Cash), e: &OpError) -> bool {
-    let no = turned_down(e);
-    if no {
-        deal.sale_for.denied.push((at, cash, e.message.clone()));
-    }
-    no
 }
 
 /// Ордер отклонён до отправки: память отказа его валюты. Сбой, лимит, остановленная очередь и неизвестный исход о валюте не говорят. Принимает: сделку, котировку ордера, ошибку, худшую цену
@@ -564,8 +493,6 @@ pub(super) fn refused(deal: &mut Deal, q: &Quote, e: &OpError, worst: Option<Dec
 
 /// Ордер исполнен: отказ этой валюты забыт; продали за R — снова обычный порядок. Остаток судят за ту валюту, за которую продали. Ошибок нет.
 pub(super) fn sold(deal: &mut Deal, cash: &Cash) {
-    // Остаток выбирает пару заново.
-    forget(deal);
     if planned(deal).is_none() {
         return;
     }

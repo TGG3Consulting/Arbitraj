@@ -80,7 +80,7 @@ pub async fn run(core: &Core, deal: Deal) {
         return Box::pin(super::sell::market(core, deal, BUTTON)).await;
     }
     let a = deal.held_asset().clone();
-    let raw = super::relay_part::with_parts(super::trade_ops::deal_quote(core, &deal)).await;
+    let raw = super::trade_ops::deal_quote(core, &deal).await;
     let upper_here = raw.as_ref().ok().map(|(amount, _, _)| *amount);
     // Решение 770: за что здесь заплатят — для пути домой.
     let paid = super::relay_target::paid(&deal, raw.as_ref().ok().map(|x| &x.1));
@@ -91,7 +91,6 @@ pub async fn run(core: &Core, deal: Deal) {
         Err(_) => super::relay_part::here(core, &deal).await,
         Ok(_) => None,
     };
-    let paid = part.as_ref().and_then(|p| super::relay_target::paid_part(&deal, p)).or(paid);
     // Решение 661: хвост дешевле границы — «здесь» по части и оценке хвоста; ордер посчитает часть заново под ходом.
     let lot = match &raw {
         Ok(x) => match super::sell_split::cut(core, &deal, x, Way::Button).await {

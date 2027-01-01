@@ -480,8 +480,6 @@ async fn only_named_code_is_a_refusal() {
             let e = s.x.trade(TradeRequest { client_id: None, ..req.clone() }).await.unwrap_err();
             let lost = v == "kraken" && ["Unavailable", "Internal", "Deadline"].iter().any(|x| code.contains(x));
             assert_eq!(e.code == ErrorCode::OutcomeUnknown, lost, "{v} {code}, обычный: {e:?}");
-            // Отказ биржи «ушедшим в сеть» ордером не бывает: sell_for.rs refused узнаёт его у каждой биржи.
-            assert!(!arb::core::op_error::OpError::from(&e).sent, "{v} {code}: {e:?}");
             if v == "bitget" && *code == "43012" {
                 assert_eq!(e.code, ErrorCode::OrderRejected, "обычный ордер — как раньше");
             }
@@ -518,33 +516,5 @@ async fn bingx_answer_about_an_order_is_not_a_refusal() {
         assert_eq!(e.code, ErrorCode::BadResponse, "{code}: {e:?}");
         assert!(!arb::core::outcome_resolve::definitive(&e), "{code}");
         assert_eq!(s.x.find_order(&saved, chrono::Utc::now()).await.unwrap_err().code, ErrorCode::NotApplicable, "{code}");
-    }
-}
-
-/// Пара на этой бирже нашему счёту не торгуется (нет права, закрыта, снята): обычная продажа получает отказ ордера, а не «исход неизвестен» и не «ушёл», — по нему продажу ведут в другой паре
-/// (core/sell_for.rs refused). Коды — из документации бирж (errors.rs).
-#[tokio::test]
-async fn forbidden_pair_is_a_refusal_of_the_order() {
-    for (v, code) in [
-        ("bingx", "101402"),
-        ("kucoin", "400200"),
-        ("kucoin", "900001"),
-        ("mexc", "30041"),
-        ("bybit", "170157"),
-        ("okx", "51001"),
-        ("gate", "INVALID_CURRENCY_PAIR"),
-        ("htx", "order-disabled"),
-        ("kraken", "EService:Market in cancel_only mode"),
-        ("binance", "-1013"),
-        ("bitget", "43010"),
-        ("poloniex", "21354"),
-        ("phemex", "11115"),
-        ("xt", "ORDER_001"),
-    ] {
-        let s = shop("forbidden", v).await;
-        s.e.srv.on(bench::case(v).place, Some(coded(v, code)));
-        let (req, _) = s.x.prepare_order(s.ask(&on(v), Side::Sell)).await.unwrap();
-        let e = arb::core::op_error::OpError::from(&s.x.trade(TradeRequest { client_id: None, ..req }).await.unwrap_err());
-        assert_eq!((e.code, e.sent), (Some(ErrorCode::OrderRejected), false), "{v} {code}: {}", e.message);
     }
 }

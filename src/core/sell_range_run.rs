@@ -476,9 +476,7 @@ fn quote_boxed<'a>(
     deal: &'a Deal,
     turn: &'a mut super::sell_turn::Turn,
 ) -> Pin<Box<dyn Future<Output = Quoted> + Send + 'a>> {
-    // Решение 770: рыночный ордер у площадки один — только в своей паре сделки.
-    let own = move || super::trade_ops::own_quote(core, deal);
-    Box::pin(super::sell_turn_fresh::quote_with(core, deal, turn, super::sell_turn_fresh::Use::Sale, own))
+    Box::pin(super::sell_turn_fresh::quote(core, deal, turn))
 }
 
 /// Итог котировки продажи: (выручка чистыми, котировка, стакан котировки биржи).

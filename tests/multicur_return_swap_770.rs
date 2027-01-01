@@ -1090,6 +1090,9 @@ fn doubt_does_not_agree_to_a_small_sum() {
         deposit_from(&core, Some("5"));
         let e = press(&core, &old).await.unwrap_err();
         assert!(e.contains("из 5.5 USDT дойдёт 4.5, а BingX зачисляет от 5"), "{e}");
+        // Запись команды прежней сборки: признака в ней нет — согласия нет.
+        let was: ManualAction = serde_json::from_value(serde_json::to_value(&old).unwrap()).unwrap();
+        assert!(matches!(&was, ManualAction::UsdtRetry { small: false, .. }) && !serde_json::to_string(&old).unwrap().contains("small"));
         let ManualAction::UsdtRetry { deal_id, .. } = &old else { unreachable!() };
         let e = press(&core, &ManualAction::UsdtRetry { deal_id: deal_id.clone(), not_sent: None, small: true }).await.unwrap_err();
         assert!(e.contains("мог уйти"), "{e}");
@@ -1287,7 +1290,7 @@ fn swap_is_dropped_when_every_other_route_is_small() {
 }
 
 /// Прежняя выручка — 8 USDC — мала по первому маршруту (обмен на MEXC, дойдёт 6,9992 при минимуме 10), а по второму (своим ходом, обмен на BingX) цены нет: стакан устарел. Причина — «мала»:
-/// продажа не встаёт. 90,8 − комиссия вывода этой выручки 1 = 89,8.
+/// продажа не встаёт. 90,8 − 1 = 89,8: единица — комиссия вывода самой продажи (100 USDT), а прежние 8 USDC не уедут и ничего не стоят.
 #[test]
 fn second_route_without_a_price_does_not_block_the_sale() {
     big(async {

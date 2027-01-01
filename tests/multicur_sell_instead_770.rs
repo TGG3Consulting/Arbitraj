@@ -601,6 +601,38 @@ fn refusal_of_net_money_keeps_the_limit_of_the_button() {
     });
 }
 
+/// То же, но D после отказа подорожала до 90,45 — выше того же предела 89,991: её продают. Забытый предел оставил бы кнопку повторять R.
+#[test]
+fn limit_outlives_the_refusal_of_net_money() {
+    alone(async {
+        let t = desk("in-limit-up", "0.0100", "0.0202").await;
+        fail(&t, "USDC", &[ErrorCode::QuoteMismatch; 20]);
+        fail(&t, "USDT", &[ErrorCode::QuoteMismatch]);
+        t.dex.main.0.after_order.lock().unwrap().push_back(level("0.01005", "500000"));
+        market(&t, gain("Z2"), arb::core::sell::BUTTON).await;
+        assert_eq!((orders(&t), t.s.saved("Z2").proceeds), ((1, 2), d("90.45")), "{:#?}", t.s.lines("Z2"));
+    });
+}
+
+/// K — 1. R отклонена по цене 0,0100, D 0,0095 ниже порога: ждут. D подорожала до 0,0100 — худшая цена её ордера числом та же, что у отказанного ордера за R, но это другая валюта: ордер за D
+/// уходит сразу.
+#[test]
+fn same_number_in_another_currency_is_a_new_price() {
+    alone(async {
+        let t = two("in-number", level("0.0095", "500000"), level("0.0100", "500000"), "1", QTY).await;
+        *t.s.dex.0.coin.lock().unwrap() = d(QTY);
+        fail(&t, "USDC", &[ErrorCode::QuoteMismatch; 20]);
+        let job = start(&t, &on_dex(listed(deal("E2", QTY, "70"), BASE, "USDT", "1")));
+        until("отказ R", &t, || orders(&t).0 == 1).await;
+        a_while().await;
+        assert_eq!(orders(&t), (1, 0), "{:#?}", t.s.lines("E2"));
+        price(&t, Some("0.0100"), None);
+        until("за D", &t, || orders(&t) == (1, 1)).await;
+        job.await.unwrap();
+        assert_eq!(t.s.saved("E2").proceeds, d("90"));
+    });
+}
+
 /// Кнопка: биржа покупки закрыла вход USDC, ордер за R отклонён по цене. D 50 — ниже предела: продают за R, и человеку сказано, что выручка останется на кошельке DEX.
 #[test]
 fn button_says_that_the_money_stays_on_the_wallet() {

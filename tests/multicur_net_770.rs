@@ -44,7 +44,7 @@ async fn returns(core: &Core, asked: &Asked, d: &Deal) -> (String, Option<String
     asked.lock().unwrap().clear();
     let sum = Decimal::from(SUM);
     let (from, to) = (v("bingx"), v("mexc"));
-    let sent = Box::pin(cash_return_attempt::attempt(core, &d.id, sum, (&from, &to), "u"));
+    let sent = Box::pin(cash_return_attempt::attempt(core, &d.id, sum, (&from, &to), "u", arb::core::cash_return::Who::Bot));
     let why = tokio::time::timeout(Duration::from_secs(30), sent).await.expect("попытка кончилась").unwrap_err();
     let rows = asked.lock().unwrap().clone();
     let [("вывод", at, net, chain)] = &rows[..] else { panic!("{rows:?}: {why}") };

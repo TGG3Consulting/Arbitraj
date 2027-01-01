@@ -35,6 +35,7 @@ pub async fn sold(core: &Core, deal: &Deal, why: &str, r: &TradeResult, left: De
         hu::qty(r.avg_price),
         super::quote_unit::fill_usd(deal, r)
     );
+    text.push_str(&super::sell_for::told(deal, r));
     if left > Decimal::ZERO {
         text.push_str(&format!(
             ", остаток {} — режим застрявшей монеты",

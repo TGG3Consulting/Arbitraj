@@ -7,6 +7,8 @@
 //! настройка не задана) — продажа идёт по последней котировке, как до решения 415 (площадка всё равно сверяет цену с
 //! худшей ценой запроса перед отправкой ордера), строка Warn журнала core.sell_turn.
 //! Ошибка котировки возвращается сразу (след остаётся для следующей котировки).
+//! Решение 770: у сделки со снимком валют на бирже след — конец прошлой продажи её пары (sale_marks.rs ended), а не ключа очереди: стаканы пар разные,
+//! и свежий стакан одной о другой не говорит. Срок, тики и одна строка Warn — те же.
 //! Кто вызывает: core/sell.rs, core/sell_range_run.rs (quote — под ходом до ордера); core/stuck.rs, core/relay.rs,
 //! core/relay_here.rs (once — котировка-решение: ход только на время котировки).
 //! Ревью 2 t200 (М-1): котировка-решение (once, Use::Decision) свежести не ждёт — одна котировка под ходом, без
@@ -18,10 +20,12 @@
 use std::future::Future;
 use std::time::Duration;
 
+use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use tokio::time::Instant;
 
-use crate::core::types::{Quote, VenueId};
+use crate::core::types::{Cash, Quote, VenueId};
+use crate::gateway::contract::VenueKind;
 use crate::settings::read::At;
 use crate::storage::journal::Level;
 
@@ -57,13 +61,7 @@ pub(super) async fn settled(core: &Core, deal: &Deal, quote: Quoted) -> Quoted {
     if !super::manual_price::needs_individual_return(core, deal) {
         return Ok((net, q, book));
     }
-    let cash = super::manual_price::sale_cash(
-        core,
-        &deal.at,
-        super::relay_part::qty(deal) * q.avg_price,
-        &q.costs,
-    )?;
-    let net = super::manual_price::individual_value(core, deal, &deal.at, net, cash).await?;
+    let net = super::manual_price::own_return(core, deal, &q, super::relay_part::qty(deal), net).await?;
     Ok((net, q, book))
 }
 
@@ -114,8 +112,20 @@ where
     Fut: Future<Output = Quoted>,
 {
     // Ревью 2 t200 (М-1): решению свежесть не нужна — его продажа проверит её сама.
-    let Some(last) = turn.last().cloned().filter(|_| u == Use::Sale) else {
+    if u != Use::Sale {
         return f().await;
+    }
+    let pair = own_pair(core, deal);
+    let last = match &pair {
+        Some(cash) => super::sale_marks::ended(core, &deal.at, deal.held_asset(), cash).map(of_pair),
+        None => turn.last().cloned(),
+    };
+    let Some(last) = last else {
+        return f().await;
+    };
+    let mut seen = || match &pair {
+        Some(cash) => super::sale_marks::shown(core, &deal.at, deal.held_asset(), cash, last.at),
+        None => turn.seen(),
     };
     let v = &deal.at;
     let wait = stale_ms(core, v);
@@ -130,15 +140,27 @@ where
             Err(_) => return q,
         };
         if fresh {
-            turn.seen();
+            seen();
             return q;
         }
         if Instant::now() >= until || !ticks.next(core, deal, Some(until)).await {
-            turn.seen();
-            Box::pin(warn(core, deal, &last, wait)).await;
+            seen();
+            Box::pin(warn(core, deal, &last, pair.as_ref(), wait)).await;
             return q;
         }
     }
+}
+
+/// Пара, чьего стакана ждёт продажа (решение 770). None — снимка валют у сделки нет, списка валют нет ни у одной биржи (время пар тогда не пишется) или
+/// это DEX: след очереди, как раньше. Ошибок нет.
+fn own_pair(core: &Core, deal: &Deal) -> Option<Cash> {
+    deal.cash.as_ref().filter(|_| core.inner.cash_rates.any())?;
+    (super::trade_ops::kind(core, &deal.at) == Ok(VenueKind::Cex)).then(|| super::deal_cash::sold_at(deal))
+}
+
+/// След продажи пары: у биржи нужно только её время. Ошибок нет.
+fn of_pair(at: DateTime<Utc>) -> Last {
+    Last { deal: String::new(), at, block: None, pools: vec![], known: false }
 }
 
 /// feed.stale_after_ms площадки (None — не задана). Ошибок нет.
@@ -155,19 +177,25 @@ fn stale_ms(core: &Core, v: &VenueId) -> Option<u64> {
 }
 
 /// Строка Warn журнала core.sell_turn: данные после прошлой продажи не пришли за срок. Принимает: ядро, сделку, след,
-/// срок (None — настройка не задана). Ошибок нет.
-async fn warn(core: &Core, deal: &Deal, last: &Last, wait: Option<u64>) {
+/// пару, если след — её (решение 770), срок (None — настройка не задана). Ошибок нет.
+async fn warn(core: &Core, deal: &Deal, last: &Last, pair: Option<&Cash>, wait: Option<u64>) {
     let why = match wait {
         Some(ms) => format!("за feed.stale_after_ms = {ms} мс данных после неё не пришло"),
         None => "feed.stale_after_ms площадки не задана — ждать нечем".to_string(),
     };
+    let coin = &deal.direction.asset.ticker;
+    let (what, whose) = match pair {
+        Some(cash) => {
+            let cur = super::deal_cash::name(deal, &deal.at, cash).unwrap_or_else(|| "основной валюте".to_string());
+            (format!("{coin} к {cur}"), "прошлой продажи этой пары".to_string())
+        }
+        None => (coin.clone(), format!("продажи сделки {}", last.deal)),
+    };
     let text = format!(
-        "{}: котировка продажи {} на {} не доказуемо новее продажи сделки {} ({}{}) — {why}; продажа идёт по \
+        "{}: котировка продажи {what} на {} не доказуемо новее {whose} ({}{}) — {why}; продажа идёт по \
          последней котировке, как до решения 415",
         deal.id,
-        deal.direction.asset.ticker,
         deal.at.0,
-        last.deal,
         last.at,
         last.block
             .map(|b| format!(", блок {b}"))

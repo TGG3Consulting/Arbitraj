@@ -101,17 +101,16 @@ pub(super) fn keep(core: &Core, id: &str, change: impl FnOnce(&mut Clue)) -> Opt
     Some(x.clue.clone())
 }
 
+/// След принятого вывода. Ошибок нет.
+pub fn of(t: &Transfer, (coin, on_to): Coins<'_>) -> Clue {
+    Clue { coins: Some(Box::new((coin.clone(), on_to.clone()))), sent: Some(Box::new(t.clone())), ..Clue::default() }
+}
+
 /// Площадка приняла вывод: ход для экрана и след. Принимает: ядро, ID перевода, вывод, монеты. Ошибок нет.
-pub fn sent(core: &Core, id: &str, t: &Transfer, (coin, on_to): Coins<'_>) {
+pub fn sent(core: &Core, id: &str, t: &Transfer, coins: Coins<'_>) {
     super::stage(core, id, super::Stage::Sent);
-    keep(core, id, |c| {
-        *c = Clue {
-            coins: Some(Box::new((coin.clone(), on_to.clone()))),
-            sent: Some(Box::new(t.clone())),
-            ..Clue::default()
-        };
-    });
-    late::begin(core, id, coin);
+    keep(core, id, |c| *c = of(t, coins));
+    late::begin(core, id, coins.0);
 }
 
 /// Транзакция вывода известна. Ошибок нет.

@@ -259,9 +259,9 @@ impl Trip {
         self.coins();
         self.rules("1");
         // Адрес валюты сети у стенда — адрес монеты (units_known): здесь у денег адреса свои, а единицы монеты подтверждает чтение контракта.
-        let d = if *self.in_usdc.lock().unwrap() { "USDC" } else { "USDT" };
-        *self.core().inner.usdt.write().unwrap() = Ok(contract(d));
-        *self.core().inner.cash_addr.write().unwrap() = ["USDT", "USDC"].into_iter().filter(|t| *t != d).map(|t| ((None, t.to_string()), contract(t))).collect();
+        let own = if *self.in_usdc.lock().unwrap() { "USDC" } else { "USDT" };
+        *self.core().inner.usdt.write().unwrap() = Ok(contract(own));
+        *self.core().inner.cash_addr.write().unwrap() = ["USDT", "USDC"].into_iter().filter(|t| *t != own).map(|t| ((None, t.to_string()), contract(t))).collect();
         let dir = Direction { asset: asset(), buy_on: v("bingx"), sell_on: v("poloniex"), buy_cash: BASE, sell_cash: BASE };
         for _ in 0..500 {
             let _ = arb::core::settlement_unit::ratio(self.core(), &dir);

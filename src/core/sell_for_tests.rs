@@ -209,6 +209,13 @@ fn button_keeps_its_limit_when_money_stays_on_the_wallet() {
         let want = "за USDT сейчас 50 — ниже показанного; USDC домой сама не уедет и останется на кошельке DEX: вход закрыт";
         assert_eq!(why.as_deref() == Some(want), r, "{why:?}");
     }
+    // D откатилась, цена её та же: снова R — и слова те же. Автоматике их говорить некому.
+    let b = Choice { net: true, way: &free, state: State::Same, broken: true, left: n("90") };
+    for (limit, said) in [(Limit::Any(Some(n("89.991"))), true), (Limit::Least(n("88")), false)] {
+        x.sale_for.limit = limit;
+        let (first, why) = pick(&x, "USDC", (&a, a.left), (&b, b.left));
+        assert_eq!((first, why.is_some_and(|w| w.ends_with("USDC домой сама не уедет и останется на кошельке DEX: вход закрыт"))), (true, said));
+    }
     // Предела ещё нет: «ниже показанного» было бы неправдой.
     x.sale_for.limit = Limit::Any(None);
     let b = Choice { net: true, way: &free, state: State::Free, broken: false, left: n("91.5") };
@@ -252,6 +259,9 @@ fn threshold_is_net_of_the_sale_costs() {
     assert_eq!(x.sale_for.limit, Limit::Least(n("88")), "выручку назвала продажа по рынку");
     sold(&mut x, &Cash::Base);
     assert_eq!(x.sale_for.limit, Limit::Profit);
+    x.sale_for.button = true;
+    sold(&mut x, &Cash::Base);
+    assert_eq!(x.sale_for.limit, Limit::Any(None), "остаток кнопки — без порога, но и без согласия на любую цену");
 }
 
 /// «Не настроено» — только если так ответили обе.

@@ -565,6 +565,8 @@ pub async fn sell_quote_unit(
     sell_quote_miss(core, acc, v, a, cash, qty, deal, preview_book, unit).await.map_err(|no| no.e)
 }
 
+type MissQuote = Result<(Arc<dyn Venue>, SellQuote), super::sell_for::Miss>;
+
 /// sell_quote_miss монет сделки `deal` — в куче. Собирается здесь, а не в кадре quote_in: там место под неё занимало бы стек всё время котировки (tests/core_exec_range_stack.rs).
 #[allow(clippy::too_many_arguments)]
 fn sell_quote_boxed<'a>(
@@ -576,7 +578,7 @@ fn sell_quote_boxed<'a>(
     qty: Decimal,
     deal: &'a str,
     unit: Option<&'a crate::core::types::Unit>,
-) -> std::pin::Pin<Box<dyn Future<Output = Result<(Arc<dyn Venue>, SellQuote), super::sell_for::Miss>> + Send + 'a>> {
+) -> std::pin::Pin<Box<dyn Future<Output = MissQuote> + Send + 'a>> {
     Box::pin(sell_quote_miss(core, acc, v, a, cash, qty, Some(deal), None, unit))
 }
 
@@ -592,7 +594,7 @@ async fn sell_quote_miss(
     deal: Option<&str>,
     preview_book: Option<super::exec_book::Book>,
     unit: Option<&crate::core::types::Unit>,
-) -> Result<(Arc<dyn Venue>, SellQuote), super::sell_for::Miss> {
+) -> MissQuote {
     use super::sell_for::Miss;
     if let Some(cur) = unwritten(v, cash, unit) {
         let venue = crate::notify::human::venue(&v.0);

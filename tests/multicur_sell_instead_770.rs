@@ -696,7 +696,12 @@ fn new_press_forgets_the_old_limit() {
             let t = desk(&format!("in-press-{entry}"), "0.0055", "0.013467").await;
             t.s.set("notify.dialog_ttl_s", None, json!(600)).await;
             fail(&t, "USDC", &[ErrorCode::SwapReverted; 20]);
-            market(&t, gain("M1"), arb::core::sell::BUTTON).await;
+            let mut x = gain("M1");
+            // Запрос цены считает выручку до площадки покупки: без пути домой кнопки у него нет.
+            if entry == "quoted" {
+                home(&t, &mut x, "0.5").await;
+            }
+            market(&t, x, arb::core::sell::BUTTON).await;
             assert_eq!(orders(&t), (3, 0), "{entry}: {:#?}", t.s.lines("M1"));
             fail(&t, "USDC", &[]);
             price(&t, Some("0.007778"), Some("0.0202"));
@@ -716,7 +721,7 @@ fn new_press_forgets_the_old_limit() {
             };
             let pressed = ManualCommand { action, source: CommandSource::Ui, by: None, at: Utc::now() };
             t.s.core.command(pressed).await.unwrap();
-            until("продажа", &t, || t.s.saved("M1").step == Step::Closed).await;
+            until("продажа", &t, || t.s.saved("M1").proceeds > d("0")).await;
             assert_eq!((orders(&t), t.s.saved("M1").proceeds), ((4, 0), d("90.9")), "{entry}: {:#?}", t.s.lines("M1"));
         }
     });
@@ -740,6 +745,39 @@ fn limit_of_the_button_is_not_the_threshold_of_the_bot() {
             }
             assert_eq!((orders(&t), t.s.saved("T1").proceeds), ((3, 1), d("88.506")), "{:#?}", t.s.lines("T1"));
         }
+    });
+}
+
+/// То же, но на повторе D (90) откатилась: снова за R — и слова те же.
+#[test]
+fn button_says_it_after_a_broken_route_too() {
+    alone(async {
+        let t = desk("in-button-back", "0.0100", "0.0202").await;
+        let mut x = gain("X2");
+        home(&t, &mut x, "0.5").await;
+        for i in t.s.core.inner.networks.write().unwrap().values_mut().flat_map(|rows| std::sync::Arc::make_mut(rows).iter_mut()).filter(|i| i.asset.ticker == "USDC") {
+            i.deposit_enabled = false;
+        }
+        fail(&t, "USDC", &[ErrorCode::QuoteMismatch]);
+        fail(&t, "USDT", &[ErrorCode::SwapReverted]);
+        market(&t, x, arb::core::sell::BUTTON).await;
+        assert_eq!((orders(&t), t.s.saved("X2").proceeds), ((2, 1), d("90.9")), "{:#?}", t.s.lines("X2"));
+        assert!(said(&t, "USDC домой сама не уедет и останется на кошельке DEX").await, "{:#?}", t.s.lines("X2"));
+    });
+}
+
+/// Кнопка: R не исполняется, за D по 90 ушло 8000 из 9000, и D упала до 50. Остаток за неё не продают: человек на 50 не соглашался. Снова пробуют R — до предела повторов.
+#[test]
+fn rest_of_the_button_keeps_a_limit() {
+    alone(async {
+        let t = desk("in-button-rest", "0.0100", "0.0202").await;
+        fail(&t, "USDC", &[ErrorCode::SwapReverted; 20]);
+        t.dex.main.0.replies.lock().unwrap().push_back(Reply::Upto("8000"));
+        t.dex.main.0.after_order.lock().unwrap().push_back(level("0.005555", "500000"));
+        market(&t, gain("R2"), arb::core::sell::BUTTON).await;
+        let (r, n) = orders(&t);
+        assert!(r > 1 && n == 1, "{r} и {n}: {:#?}", t.s.lines("R2"));
+        assert_eq!((t.s.saved("R2").proceeds, t.s.saved("R2").qty), (d("80"), d("1000")));
     });
 }
 

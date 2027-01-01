@@ -284,7 +284,9 @@ pub async fn two(name: &str, main: Bids, second: Bids, k: &str, coin: &str) -> T
     }
     t.s.settled().await;
     // След продаж прошлого теста: очередь — общая на процесс.
-    sell_turn::take(&v("bingx"), &asset()).await.seen();
+    for at in ["bingx", "bsc_dex"] {
+        sell_turn::take(&v(at), &asset()).await.seen();
+    }
     t
 }
 

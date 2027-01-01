@@ -51,7 +51,6 @@ async fn buy(
         &btc(),
         Side::Buy,
         qty,
-        &arb::core::types::Cash::Base,
         None,
         dec("0.9552"),
         plan.map(arb::core::types::OwnPx::for_test),

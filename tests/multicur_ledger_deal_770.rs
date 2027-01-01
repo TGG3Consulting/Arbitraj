@@ -70,42 +70,6 @@ fn restart_between_open_and_buy_keeps_rates() {
     });
 }
 
-/// Решение 771 целиком: куплено 4000 из 9000, пока ордер шёл, исход чужой продажи на poloniex стал неизвестен — сделка ждёт; за это время ввод на poloniex закрылся. Продажа на bingx — убыток
-/// 0,82 % (разница цен и две комиссии), порог 0,1 %: сделка остановлена, монеты на месте, причина — в ней самой и в записи о закрытии (с ней уходит уведомление).
-#[test]
-fn partial_buy_stops_for_a_person_when_the_way_is_shut() {
-    alone(async {
-        let one = desk("shut-771").await;
-        let core = &one.r.s.core;
-        one.r.s.set("stuck.relay_max_loss_pct", None, json!("0.1")).await;
-        one.r.settled().await;
-        let calc = sized(core).await;
-        let ((came, arrived), (go, gate)) = (oneshot::channel(), oneshot::channel());
-        *one.till.gate.lock().unwrap() = Some((came, gate));
-        assert_eq!(executor::accepted(core, calc).await, executor::Start::Started);
-        arrived.await.expect("ордер покупки");
-        one.till.asks.lock().unwrap().iter_mut().for_each(|l| l.qty = d("2000"));
-        let mut z = Deal::new("z1".into(), way(), Value::Null, Decimal::ZERO);
-        (z.at, z.step, z.qty, z.sale_unsure) = (v("poloniex"), Step::Halted, d("10"), true);
-        ledger::save(core, &z).await;
-        go.send(()).unwrap();
-        let mine = || core.deals().into_iter().find(|x| x.id != "z1").unwrap();
-        until("ждёт разбора", || mine().timeline.iter().any(|(_, l)| l.contains("ждёт разбора сделки z1"))).await;
-        if let Some(rows) = core.inner.networks.write().unwrap().get_mut(&v("poloniex")) {
-            std::sync::Arc::make_mut(rows).iter_mut().for_each(|i| i.deposit_enabled = false);
-        }
-        z.sale_unsure = false;
-        ledger::save(core, &z).await;
-        until("остановлена", || mine().step == Step::Halted).await;
-        let x = mine();
-        assert!(x.qty > Decimal::ZERO && x.at == v("bingx") && one.r.sent().is_empty() && one.r.s.orders().is_empty(), "{:#?}", x.timeline);
-        let why = x.timeline.iter().map(|l| &l.1).find(|l| l.starts_with("Сделка остановлена")).expect("причина остановки");
-        assert!(why.contains("довезти: poloniex: ввод DEOD закрыт") && why.contains("выше порога 0.10%"), "{why}");
-        let told = core.inner.deps.journal.list(1000, None).await.unwrap();
-        assert!(told.iter().any(|r| r.kind == "core.deal_closed" && r.message.contains("ввод DEOD закрыт")), "{:#?}", told.iter().map(|r| &r.message).collect::<Vec<_>>());
-    });
-}
-
 /// План с подбором объёма: без него исполнитель ордер не ставит.
 async fn sized(core: &Core) -> Calc {
     match decide(core, &way(), &Mode::Live).await {

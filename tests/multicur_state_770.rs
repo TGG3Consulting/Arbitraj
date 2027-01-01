@@ -247,9 +247,9 @@ fn two_parts_two_relays() {
         let sums = || ["USDT", "USDC"].map(|cur| held(&core, &v("mexc"), None, cur).amount);
         keep(&core, &[twins(|sum, cur| pending("mexc", "bingx", sum, cur))]).await;
         assert_eq!(sums(), [d("100"), d("100")]);
-        mark(&core, "a1v2u", &v("mexc"), d("99"), Default::default()).await;
+        mark(&core, "a1v2u", &v("mexc"), d("99")).await;
         assert_eq!(sums(), [d("100"), d("1")], "принят вывод USDC");
-        mark(&core, "a1u", &v("mexc"), d("60"), Default::default()).await;
+        mark(&core, "a1u", &v("mexc"), d("60")).await;
         assert_eq!(sums(), [d("40"), d("1")], "вывод USDT не стёр запись о USDC");
         let read = || core.inner.deals.lock().unwrap().get("a1").cloned().unwrap();
         let rows: Vec<_> = read().usdt_accepted.iter().map(|a| (a.relay.clone(), a.cur.clone(), a.no)).collect();
@@ -257,7 +257,7 @@ fn two_parts_two_relays() {
         // Отклонён один — снят он один.
         unmark(&core, "a1u").await;
         assert_eq!(sums(), [d("100"), d("1")]);
-        mark(&core, "a1u", &v("mexc"), d("60"), Default::default()).await;
+        mark(&core, "a1u", &v("mexc"), d("60")).await;
         // Часть 2 вернулась — запись первой цела.
         set(&core, "a1", numbered(done("mexc", "bingx", "100"), 2), "").await;
         assert_eq!(sums(), [d("40"), d("0")]);
@@ -308,7 +308,7 @@ fn doubt_is_per_part() {
         keep(&core, &[twins(|sum, cur| pending("mexc", "bingx", sum, cur))]).await;
         let (one, two) = (Spot::from(&v("mexc")), Spot { at: v("mexc"), no: Some(2) });
         let read = || core.inner.deals.lock().unwrap().get("a1").cloned().unwrap();
-        mark(&core, "a1v2u", &v("mexc"), d("99"), Default::default()).await;
+        mark(&core, "a1v2u", &v("mexc"), d("99")).await;
         mark_not_returned(&core, "a1", d("100"), &two, Why::maybe("ответа нет")).await;
         let now = read();
         assert!(part(&now, &one).unwrap().moving().is_some(), "первая часть идёт дальше");

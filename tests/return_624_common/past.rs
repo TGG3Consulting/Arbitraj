@@ -38,7 +38,7 @@ pub fn accepted_by_venue() -> Transfer {
 pub async fn withdrawn(core: &Core, id: &str, sum: Decimal, trail: Trail) {
     save(core, &going_sum(id, sum)).await;
     let relay = format!("{id}u");
-    mark(core, &relay, &v("bingx"), sum, Default::default()).await;
+    mark(core, &relay, &v("bingx"), sum).await;
     if trail != Trail::Nothing {
         clue::sent(core, &relay, &accepted_by_venue(), (&usdt(), &usdt()));
     }

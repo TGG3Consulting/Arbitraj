@@ -79,7 +79,7 @@ async fn press_keeps_other_parts_accepted_transfer() {
         let lost = UsdtReturn::NotReturned { amount: d("136.96"), at: b.clone(), result_at_failure: None, maybe_sent: None, why: "отказ".into(), cur: None, no: None };
         closed(&core, &id, lost).await;
         let sent = accepted(&core, &id);
-        press(&core, ManualAction::UsdtRetry { deal_id: format!("{id}@mexc"), not_sent: None }).await.unwrap();
+        press(&core, ManualAction::UsdtRetry { deal_id: format!("{id}@mexc"), not_sent: None, small: false }).await.unwrap();
         sent.await.unwrap();
         let failed = |x: &Deal| matches!(get(x, Some(&b)), Some(UsdtReturn::NotReturned { .. }));
         let y = wait_deal(&core, &id, |x| lines(x, "«Перегнать»") > 0 && failed(x)).await;

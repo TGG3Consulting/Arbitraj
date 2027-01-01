@@ -22,6 +22,7 @@ use arb::core::cash_return_state::UsdtReturn;
 use arb::core::deal::{Deal, Step};
 use arb::core::deal_cash::{Back, Goes, SwapPlan};
 use arb::core::types::*;
+use arb::gateway::events::{MarketEvent, SpotPairState};
 use arb::core::deal_group::{DealGroup, GroupSum};
 use arb::core::proceeds_ledger::CashPart;
 use arb::core::{Core, cash_return_parts as parts, cash_swap, ledger, manual_cash};
@@ -433,7 +434,7 @@ fn swapped_part_goes_whole_after_a_refusal() {
                 until("отказ", &core, || all().len() == want.len() && all().iter().all(|p| matches!(p, UsdtReturn::NotReturned { .. }))).await;
                 for p in all() {
                     let deal_id = parts::key(&of(&core, "a1"), p.spot());
-                    manual_cash::command(&core, &ManualAction::UsdtRetry { deal_id, not_sent: None }, "тест").await.expect("своё действие").unwrap();
+                    manual_cash::command(&core, &ManualAction::UsdtRetry { deal_id, not_sent: None, small: false }, "тест").await.expect("своё действие").unwrap();
                 }
             }
             until("вернулись", &core, || all().len() == want.len() && all().iter().all(|p| matches!(p, UsdtReturn::Done { .. }))).await;
@@ -622,7 +623,7 @@ fn pressed_return_needs_the_record() {
         x.step = Step::Closed;
         x.usdt_return = Some(UsdtReturn::NotReturned { result_at_failure: None, amount: d("50"), at: v("mexc"), why: "составлено".into(), maybe_sent: Some(false), cur: Some("USDC".into()), no: None });
         ledger::save(&core, &x).await;
-        let press = async || manual_cash::command(&core, &ManualAction::UsdtRetry { deal_id: "a1".into(), not_sent: None }, "тест").await.expect("своё действие");
+        let press = async || manual_cash::command(&core, &ManualAction::UsdtRetry { deal_id: "a1".into(), not_sent: None, small: false }, "тест").await.expect("своё действие");
         refuse(&core, "\"state\":\"pending\"").await;
         let e = press().await.unwrap_err();
         assert!(e.contains("база не приняла"), "{e}");
@@ -1073,6 +1074,34 @@ fn button_asks_twice_only_for_small_money() {
     });
 }
 
+/// «Мог уйти» и «сумма мала» — разные согласия: метка прошлого перевода не отвечает за малую сумму. Кнопку нарисовали, пока минимум был не известен, — нажатие получает отказ с
+/// суммами; кнопка, нарисованная теперь, называет оба риска и шлёт.
+#[test]
+fn doubt_does_not_agree_to_a_small_sum() {
+    big(async {
+        let (core, mexc, _, tills) = both("770-rs-consent").await;
+        deposit_from(&core, None);
+        mexc.put("USDT", "5.5");
+        let mut x = sold(&core, "a1", &[("mexc", "USDT", "5.5")]).await;
+        x.step = Step::Closed;
+        parts::put(&mut x, arb::core::cash_return_state::Why::maybe("составлено").state(d("5.5"), &v("mexc")));
+        ledger::save(&core, &x).await;
+        let old = button(&core, "a1").second.expect("мог уйти").action;
+        deposit_from(&core, Some("5"));
+        let e = press(&core, &old).await.unwrap_err();
+        assert!(e.contains("из 5.5 USDT дойдёт 4.5, а BingX зачисляет от 5"), "{e}");
+        let ManualAction::UsdtRetry { deal_id, .. } = &old else { unreachable!() };
+        let e = press(&core, &ManualAction::UsdtRetry { deal_id: deal_id.clone(), not_sent: None, small: true }).await.unwrap_err();
+        assert!(e.contains("мог уйти"), "{e}");
+        assert_eq!(tills.sent().len(), 0);
+        let second = button(&core, "a1").second.unwrap();
+        assert!(second.question.contains("уйдут второй раз") && second.question.contains("из 5.5 USDT дойдёт 4.5"), "{}", second.question);
+        press(&core, &second.action).await.unwrap();
+        until("кнопка шлёт", &core, || back(&core, "a1", "mexc")).await;
+        assert_eq!(tills.sent().len(), 1);
+    });
+}
+
 /// Повтор бота судит так же и второго повтора не ждёт; попытка человека — уходит.
 #[test]
 fn retry_does_not_send_it_either() {
@@ -1193,6 +1222,87 @@ fn swap_is_not_started_for_money_that_would_not_arrive() {
             let cur = if price { "USDC" } else { "USDT" };
             assert_eq!(state(&core, n, "mexc").cur(), Some(cur), "{n}");
         }
+    });
+}
+
+/// Третья валюта FDUSD у обеих бирж: адрес, сети как у USDT, K = 1, на MEXC за неё продают USDC, на BingX её саму — за USDT.
+async fn third_currency(core: &Core, x: &mut Deal) {
+    let token = alloy_primitives::Address::repeat_byte(0xfd);
+    core.inner.cash_addr.write().unwrap().insert((Some(ETHEREUM.chain()), "FDUSD".into()), token);
+    for rows in core.inner.networks.write().unwrap().values_mut() {
+        let rows = std::sync::Arc::make_mut(rows);
+        let mut new: Vec<CoinNetworkInfo> = rows.iter().filter(|i| i.asset.ticker == "USDT" && i.network == "ETH").cloned().collect();
+        new.iter_mut().for_each(|i| (i.asset.ticker, i.asset.contract) = ("FDUSD".into(), Some(token)));
+        rows.extend(new);
+    }
+    for id in ["mexc", "bingx"] {
+        set(core, "venue.quote_list", Scope::Venue(id.into()), json!(["USDT", "USDC", "FDUSD"])).await;
+    }
+    let k = &mut x.cash.as_mut().unwrap().k;
+    let more: Vec<_> = k.iter().filter(|r| r.cur == "USDC").cloned().map(|r| arb::core::deal_cash::Rate { cur: "FDUSD".into(), k: Decimal::ONE, ..r }).collect();
+    k.extend(more);
+    let named = Cash::Named("FDUSD".into());
+    multicur_swap_common::pairs(core, "mexc", vec![multicur_swap_common::rules("0.1", "5"), SpotPairState { cash: named.clone(), ..multicur_swap_common::rules("0.1", "5") }]);
+    let coin = |t: &str| Asset { ticker: t.into(), chain: None, contract: None };
+    let mut m = core.inner.market.write().unwrap();
+    let pairs = vec![SpotPairState { ticker: "FDUSD".into(), ..multicur_swap_common::rules("0.1", "5") }];
+    m.apply(MarketEvent::SpotPairs { venue: v("bingx"), tickers: vec!["FDUSD".into()], pairs, loaded_at: chrono::Utc::now(), cut: vec![] });
+    for (id, asset, cash) in [("mexc", coin("USDC"), named), ("bingx", coin("FDUSD"), Cash::Base)] {
+        let level = |p: &str| vec![PriceLevel { price: d(p), qty: d("1000000") }];
+        m.apply(MarketEvent::Book(OrderBook { venue: v(id), asset, bids: level("0.9999"), asks: level("1.0001"), exchange_time: None, received_at: chrono::Utc::now(), cash }));
+    }
+}
+
+/// Вывод валюты плана закрылся до первого ордера, а по другому маршруту — через FDUSD — 10 USDC станут 9,999 и дойдёт 8,999 при минимуме 9,5: обмен снят, деньги в USDC, одно
+/// извещение. Хватает — маршрут меняется, как раньше.
+#[test]
+fn swap_is_dropped_when_every_other_route_is_small() {
+    big(async {
+        for (n, sum, goes) in [("d1", "10", false), ("d2", "11", true)] {
+            let (core, mexc, _, tills) = both(&format!("770-rs-drop-{n}")).await;
+            deposit_from(&core, Some("9.5"));
+            mexc.put("USDC", sum);
+            let mut x = sold(&core, n, &[("mexc", "USDC", sum)]).await;
+            planned(&core, &mut x);
+            third_currency(&core, &mut x).await;
+            for cur in ["USDC", "USDT"] {
+                network(&core, "bingx", cur, false, false);
+            }
+            x.step = Step::Closed;
+            x.usdt_return = Some(UsdtReturn::change(d(sum), ("USDC", "USDT"), &Spot::from(&v("mexc")), v("bingx")));
+            ledger::save(&core, &x).await;
+            cash_swap::resume(&core);
+            if goes {
+                until("через FDUSD", &core, || tills.sent().len() == 1).await;
+                assert_eq!((tills.sent()[0].1.as_str(), mexc.sent().len()), ("FDUSD", 1));
+                continue;
+            }
+            let heard = told(&core).await;
+            assert!(heard.len() == 1 && heard[0].contains("10 USDC после обмена — возврат 8.999 FDUSD на BingX меньше минимального депозита 9.5"), "{heard:?}");
+            assert_eq!((state(&core, n, "mexc").cur(), mexc.sent().len(), tills.sent().len()), (Some("USDC"), 0, 0));
+            assert_eq!(held(&core, &v("mexc"), None, "USDC").amount, d("10"));
+            assert!(of(&core, n).timeline.iter().any(|(_, t)| t.contains("Обмен USDC → USDT на MEXC снят")), "{:?}", of(&core, n).timeline);
+        }
+    });
+}
+
+/// Прежняя выручка — 8 USDC — мала по первому маршруту (обмен на MEXC, дойдёт 6,9992 при минимуме 10), а по второму (своим ходом, обмен на BingX) цены нет: глубины 1. Причина — «мала»:
+/// продажа не встаёт. 90,8 − комиссия вывода этой выручки 1 = 89,8.
+#[test]
+fn second_route_without_a_price_does_not_block_the_sale() {
+    big(async {
+        let (core, _, _, _) = both("770-rs-second").await;
+        deposit_from(&core, Some("10"));
+        book(&core, "mexc");
+        let level = |p: &str| vec![PriceLevel { price: d(p), qty: d("1") }];
+        let asset = Asset { ticker: "USDC".into(), chain: None, contract: None };
+        let thin = OrderBook { venue: v("bingx"), asset, bids: level("0.9999"), asks: level("1.0001"), exchange_time: None, received_at: chrono::Utc::now(), cash: Cash::Base };
+        core.inner.market.write().unwrap().apply(MarketEvent::Book(thin));
+        let mut x = sold(&core, "a1", &[("mexc", "USDC", "8")]).await;
+        // K биржи покупки в снимке нет, а сейчас он есть: сама по себе USDC не едет, но маршрут с обменом дома считается.
+        x.cash.as_mut().unwrap().k.retain(|r| r.venue != v("bingx"));
+        let q: Quote = serde_json::from_value(json!({"venue": "mexc", "asset": x.direction.asset, "side": "Sell", "qty": "50", "fillable_qty": "50", "avg_price": "2", "costs": [], "route": null, "at": chrono::Utc::now()})).unwrap();
+        assert_eq!(arb::core::manual_price::own_return(&core, &x, &q, d("50"), d("90.8")).await, Ok(d("89.8")));
     });
 }
 

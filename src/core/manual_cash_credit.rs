@@ -83,28 +83,29 @@ pub fn token_of(core: &Core, key: &str) -> Option<i64> {
     super::cash_return_parts::by_key(d, part.as_ref()).map(|p| doubt::token(d, p.spot()))
 }
 
-/// Кнопка возврата части. Перевод мог уйти (`token` — метка записи) или дойдёт меньше минимума депозита (`small` — метка и сколько дойдёт) — второе подтверждение; команда
-/// без него отклоняется. Принимает: ключ части, id сделки, (где лежат, куда), (сумму, монету), приписку о вводе человека, обе метки, недоступность.
+/// Кнопка возврата части. Перевод мог уйти (`token` — метка записи) или дойдёт меньше минимума депозита (`small` — сколько дойдёт) — второе подтверждение; команда без него
+/// отклоняется. Это два разных согласия: нужны оба — вопрос называет оба. Принимает: ключ части, id сделки, (где лежат, куда), (сумму, монету), приписку о вводе человека,
+/// (метку, малую сумму), недоступность.
 pub fn retry_button(
     key: &str,
     id: &str,
     (v, to): (&str, &str),
     (sum, unit): (Decimal, &str),
     human: &str,
-    (token, small): (Option<i64>, Option<(i64, String)>),
+    (token, small): (Option<i64>, Option<String>),
     block: Option<String>,
 ) -> ManualButton {
-    let act = |not_sent| A::UsdtRetry { deal_id: key.to_string(), not_sent };
+    let act = |not_sent, small| A::UsdtRetry { deal_id: key.to_string(), not_sent, small };
     let (a, b) = (venue(v), venue(to));
     let ask = match token {
         None => format!("Перегнать {unit} сделки {id} с {v} на {to}? Сумма — {sum} (выручка этой части; свободно меньше — перегон не отправится).{human}"),
         Some(_) => format!("Перевод {sum} {unit} сделки {id} с {a} на {b} мог уйти. Вы проверили {a} и {b}, и он не ушёл?{human}"),
     };
-    let mut out = btn("usdt_retry", retry_words(token.is_some()).0, act(None), ask, block, false);
-    let less = small.as_ref().map(|(_, words)| format!(" {words} — сумма может пропасть.")).unwrap_or_default();
-    let twice = token.map(|t| (t, " Если прошлый перевод ушёл, эти деньги уйдут второй раз."));
-    out.second = twice.or(small.map(|(t, _)| (t, ""))).map(|(t, risk)| SecondAsk {
-        action: act(Some(t)),
+    let mut out = btn("usdt_retry", retry_words(token.is_some()).0, act(None, false), ask, block, false);
+    let risk = token.map_or("", |_| " Если прошлый перевод ушёл, эти деньги уйдут второй раз.");
+    let less = small.as_ref().map(|words| format!(" {words} — сумма может пропасть.")).unwrap_or_default();
+    out.second = (token.is_some() || small.is_some()).then(|| SecondAsk {
+        action: act(token, small.is_some()),
         question: format!("Второе подтверждение: перегнать {sum} {unit} с {a} на {b}?{risk}{less}"),
     });
     out

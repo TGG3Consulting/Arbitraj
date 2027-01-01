@@ -153,12 +153,22 @@ pub(super) async fn ret(core: &Core, cx: &DirCtx, routes: &Routes, amount: Decim
 /// То же вместе с маршрутом, чья это цена (номер в списке), и со своей котировкой кошелька. Ошибки: как у ret; ни один не прошёл — причина, при которой подбор
 /// ещё может найти объём (не Stop), если такая есть.
 pub(super) async fn priced(core: &Core, cx: &DirCtx, routes: &[Route], wallet: &Wallet, amount: Amount, shared: bool) -> Result<(usize, Vec<Cost>), Fail> {
-    best(core, cx.into(), routes, wallet, amount, shared).await
+    best(core, cx.into(), routes, wallet, amount, shared).await.map_err(chief)
+}
+
+/// Причина, когда не прошёл ни один маршрут: та, при которой подбор ещё может найти объём (не Stop), если такая есть; иначе первая. Ошибок нет.
+pub(super) fn chief(mut all: Vec<Fail>) -> Fail {
+    if all.is_empty() {
+        return Fail::Stop("маршрута возврата выручки нет".into());
+    }
+    let i = all.iter().position(|e| !matches!(e, Fail::Stop(_))).unwrap_or(0);
+    all.swap_remove(i)
 }
 
 /// Самый дешёвый маршрут для выручки, которая уже получена: `sum` — в валюте сети, `d` — направление от места, где она лежит. Газ перевода с кошелька DEX у всех маршрутов
-/// один и тот же — не считается. Возвращает: номер маршрута и его затраты в валюте сети (None — газ или третью монету не перевести). Ошибки: как у ret.
-pub(super) async fn cheapest(core: &Core, d: &Direction, unit: &Unit, routes: &[Route], sum: Decimal) -> Result<(usize, Option<Decimal>), Fail> {
+/// один и тот же — не считается. Возвращает: номер маршрута и его затраты в валюте сети (None — газ или третью монету не перевести). Ошибки: не прошёл ни один — отказ каждого, по порядку
+/// (общая причина — chief).
+pub(super) async fn cheapest(core: &Core, d: &Direction, unit: &Unit, routes: &[Route], sum: Decimal) -> Result<(usize, Option<Decimal>), Vec<Fail>> {
     let quote = [unit.d().to_string()];
     let cex = exchanges(core);
     let t = Terms { dir: d, unit: Some(unit), quote: &quote, cex: &cex, cx: None };
@@ -180,16 +190,12 @@ fn exchanges(core: &Core) -> Vec<VenueId> {
     super::engine::rd(&core.inner.kinds).iter().filter(|(v, k)| *k == VenueKind::Cex && super::registry_sync::enabled(core, v)).map(|(v, _)| v.clone()).collect()
 }
 
-async fn best(core: &Core, cx: Terms<'_>, routes: &[Route], wallet: &Wallet, amount: Amount, shared: bool) -> Result<(usize, Vec<Cost>), Fail> {
-    let (mut good, mut no) = (vec![], None);
+async fn best(core: &Core, cx: Terms<'_>, routes: &[Route], wallet: &Wallet, amount: Amount, shared: bool) -> Result<(usize, Vec<Cost>), Vec<Fail>> {
+    let (mut good, mut no) = (vec![], vec![]);
     for (i, r) in routes.iter().enumerate() {
         match one(core, cx, r, wallet, amount, shared).await {
             Ok(costs) => good.push((i, costs)),
-            Err(e) => {
-                if no.is_none() || (matches!(no, Some(Fail::Stop(_))) && !matches!(e, Fail::Stop(_))) {
-                    no = Some(e);
-                }
-            }
+            Err(e) => no.push(e),
         }
     }
     let mut best = 0;
@@ -204,7 +210,7 @@ async fn best(core: &Core, cx: Terms<'_>, routes: &[Route], wallet: &Wallet, amo
         }
     }
     if good.is_empty() {
-        return Err(no.unwrap_or_else(|| Fail::Stop("маршрута возврата выручки нет".into())));
+        return Err(no);
     }
     Ok(good.swap_remove(best))
 }

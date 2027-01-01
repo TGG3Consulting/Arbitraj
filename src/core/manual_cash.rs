@@ -63,7 +63,7 @@ fn usdt_record(core: &Core, d: &Deal, part: &UsdtReturn) -> Option<ManualRecord>
     let maybe = doubt::maybe_sent(part).then(|| doubt::token(d, &spot));
     let mut todo = super::manual_cash_credit::retry_words(maybe.is_some()).1;
     // Решение 770: дойдёт меньше минимума депозита — «Перегнать» спросит второй раз, а совет другой.
-    let small = super::manual_cash_credit::small(core, d, part).map(|words| (doubt::token(d, &spot), words));
+    let small = super::manual_cash_credit::small(core, d, part);
     if small.is_some() && maybe.is_none() {
         todo = format!("{} — и нажмите «Перегнано вручную»; «Перегнать» пошлёт её как есть, со вторым подтверждением", super::cash_return::TOGETHER);
     }
@@ -125,7 +125,7 @@ pub fn retry_block(d: &Deal, at: &VenueId, to: &VenueId) -> Option<String> {
 /// не отсюда; Some(итог). Запись уже решена (повторное нажатие) — Ok «проигнорирована», действие не повторяется.
 pub async fn command(core: &Core, a: &A, who: &str) -> Option<Result<String, String>> {
     let (deal, retry, usdt) = match a {
-        A::UsdtRetry { deal_id, not_sent } => (deal_id, Some(*not_sent), None),
+        A::UsdtRetry { deal_id, not_sent, small } => (deal_id, Some((*not_sent, *small)), None),
         A::UsdtReturnedManually { deal_id, usdt } => (deal_id, None, usdt.as_deref()),
         _ => return None,
     };
@@ -146,14 +146,14 @@ pub async fn command(core: &Core, a: &A, who: &str) -> Option<Result<String, Str
 }
 
 /// Под замком учёта: часть «не вернулись» → «идёт» («Перегнать», попытка — отдельной задачей) или → «вручную».
-/// Принимает: ядро, ключ части (решение 227), кто, «Перегнать» (метка второго подтверждения, решение 611), ответ «сколько зачислено» («Перегнано вручную»,
+/// Принимает: ядро, ключ части (решение 227), кто, «Перегнать» (метка второго подтверждения, решение 611, и согласие на малую сумму, решение 770), ответ «сколько зачислено» («Перегнано вручную»,
 /// решение 236, дополнение п. 2). Возвращает: Ok(Some(текст)) — выполнено; Ok(None) — записи нет; Err — кнопка
 /// недоступна или ответ не принят (причина).
 async fn take(
     core: &Core,
     key: &str,
     who: &str,
-    press: Option<Option<i64>>,
+    press: Option<(Option<i64>, bool)>,
     usdt: Option<&str>,
 ) -> Result<Option<String>, String> {
     let (retry, (deal, part)) = (press.is_some(), super::cash_return_parts::parse(key));
@@ -195,10 +195,10 @@ async fn take(
         let (mut amount, sent) = (p.amount(), doubt::maybe_sent(p));
         let to = d.direction.buy_on.clone();
         if retry {
-            if sent && press.flatten() != Some(doubt::token(d, &spot)) {
+            if sent && press.and_then(|p| p.0) != Some(doubt::token(d, &spot)) {
                 return Err(super::manual_cash_credit::NEED.into());
             }
-            if let Some(words) = small.filter(|_| press.flatten() != Some(doubt::token(d, &spot))) {
+            if let Some(words) = small.filter(|_| !press.is_some_and(|p| p.1)) {
                 return Err(super::manual_cash_credit::need_sure(&words));
             }
             if let Some(w) = retry_block(d, at, &to) {

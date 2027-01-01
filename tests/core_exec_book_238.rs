@@ -630,6 +630,7 @@ async fn first_order_uses_quote_book() {
                 &btc(),
                 Side::Sell,
                 qty,
+                &arb::core::types::Cash::Base,
                 None,
                 q.avg_price,
                 None,

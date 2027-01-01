@@ -46,10 +46,12 @@ pub(super) fn unseen(core: &Core, deal: &Deal, net: Option<Decimal>) -> Option<S
     if !super::relay_part::capped(deal) || super::relay_part::split(deal) {
         return None;
     }
-    let x = view(core, &deal.at, deal.held_asset(), &Cash::Base).filter(|x| !x.whole)?;
+    let x = view(core, &deal.at, deal.held_asset(), &super::deal_cash::sold_at(deal)).filter(|x| !x.whole)?;
     let seen = super::relay_part::qty(deal);
     let worst = net.filter(|_| seen < deal.qty && !super::sell_rest::is_rest(deal));
-    let worst = worst.map_or(String::new(), |v| format!(" — убыток всей сделки не посчитать, он не больше {}", super::quote_unit::amount(core, &deal.at, -deal.result_if(v))));
+    // Решение 770: итог сделки — в валюте сети; снимка валют нет — подпись площадки.
+    let show = |x: Decimal| deal.cash.as_ref().map_or_else(|| super::quote_unit::amount(core, &deal.at, x), |c| crate::notify::human::amount(x, &c.unit));
+    let worst = worst.map_or(String::new(), |v| format!(" — убыток всей сделки не посчитать, он не больше {}", show(-deal.result_if(v))));
     Some(format!("{}; видно {} из {} {}, остальное неизвестно{worst}", rows(&x), seen.normalize(), deal.qty.normalize(), deal.held_asset().ticker))
 }
 

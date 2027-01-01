@@ -54,10 +54,11 @@ const SAME_NAME: [(&str, &str, usize, &str); 14] = [
 ];
 
 /// Кому нужна котировка в валюте пары: файл, метод, сколько, почему перевод здесь не нужен.
-const OWN: [(&str, &str, usize, &str); 12] = [
+const OWN: [(&str, &str, usize, &str); 13] = [
     ("src/core/cash_route_cost.rs", "price_own", 6, "обмен валют: снимок взят у двери (Ask::view); сумма в валюте пары, переводит сам — по K. Шестой — деньги группы докупки: её просит только подбор, по тому же снимку, окончательный расчёт перед ордером — нет (Wallet::last)"),
     ("src/core/cash_route_sale.rs", "price_own", 1, "выбор валюты продажи на DEX: снимок взят у двери, переводит quote_in в той же строке"),
     ("src/core/cash_route_warm.rs", "price_own", 1, "прогрев разрешений: цена не нужна"),
+    ("src/core/return_depth.rs", "price_own", 1, "сколько монет останется нам после соседей: берётся только количество, цену считает sell_quote_unit по курсам сделки"),
     ("src/core/cash_swap/wallet.rs", "price_own", 1, "обмен на кошельке DEX: пара к валюте сети"),
     ("src/core/cash_swap/send.rs", "price_own", 1, "ставка комиссии ордера обмена: сумма в валюте пары"),
     ("src/core/costs_quote.rs", "price_own", 2, "источник расчёта: переводят costs.rs и costs_exit.rs"),

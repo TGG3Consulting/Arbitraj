@@ -93,7 +93,7 @@ fn target_depth_is_not_inflated_by_the_fee() {
         s.units_known();
         *s.polo.0.bids.lock().unwrap() = level("0.005943", "36352.592");
         let x = deal(REST, Q, "960");
-        let r = arb::core::relay_part_target::eval(&s.core, &x, &v("poloniex"), &asset(), None, None).await;
+        let r = arb::core::relay_part_target::eval(&s.core, &x, &v("poloniex"), &asset(), None, None, &arb::core::relay_target::Leg::default()).await;
         assert_eq!(r.unwrap().s, d("36352.592"));
     });
 }

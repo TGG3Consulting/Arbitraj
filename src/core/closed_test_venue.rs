@@ -38,6 +38,8 @@ pub struct Script {
     pub landed: bool,
     /// Сколько монет продала вошедшая прежняя попытка; None — все.
     pub part: Option<Decimal>,
+    /// Сколько раз ещё отклонить по цене продажу за токен сети (решение 770).
+    pub token_refused: u32,
     /// Продажи по порядку: сделка, исполнена ли, сколько монет в ордере.
     pub sales: Vec<(String, bool, Decimal)>,
 }
@@ -112,13 +114,18 @@ impl Venue for Dex {
             signal_route: None,
             pick: None,
             at: chrono::Utc::now(),
-            cash: crate::core::types::Cash::Base,
+            cash: a.cash().clone(),
             raw: None,
         })
     }
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         stack_depth::spot("ордер"); let (miss, revert, take, quick) = {
             let mut s = self.0.lock().unwrap();
+            if s.token_refused > 0 && matches!(req.cash, Cash::Token(_)) {
+                s.token_refused -= 1;
+                s.sales.push((req.deal_id.clone(), false, req.qty));
+                return Err(GatewayError::new(ErrorCode::QuoteMismatch, Some(self.id()), "составлено: цена хуже допустимой"));
+            }
             let miss = s.misses.get_mut(&req.deal_id).filter(|n| **n > 0).map(|n| *n -= 1).is_some();
             let revert = s.reverts.get_mut(&req.deal_id).filter(|n| **n > 0).map(|n| *n -= 1).is_some();
             s.sales.push((req.deal_id.clone(), !miss && !revert, req.qty));

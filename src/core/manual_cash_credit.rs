@@ -13,20 +13,47 @@ use rust_decimal::Decimal;
 use crate::core::types::{ManualAction as A, ManualButton, SecondAsk};
 use crate::notify::human::venue;
 
-use super::cash_return_state::{CHECK, doubt};
+use super::cash_return::{LITTLE, TOGETHER};
+use super::cash_return_state::{CHECK, Why, doubt};
 use super::engine::{Core, lk};
 use super::manual_rows::btn;
 
 /// Отказ «Перегнать» без второго подтверждения (или запись с тех пор другая).
 pub const NEED: &str = "прошлый перевод мог уйти — проверьте обе площадки; не ушёл — нажмите «Не ушёл — перегнать» и подтвердите второй раз";
 
-/// Что делать человеку — в извещении и хронологии. Принимает: мог ли перевод уйти. Ошибок нет.
-pub fn by_hand(maybe: bool) -> &'static str {
-    if maybe {
-        "Перевод мог уйти: сначала проверьте обе площадки, второй раз не переводите вслепую"
+/// Отказ «Перегнать» без второго подтверждения, когда дойдёт меньше минимума депозита. Принимает: сколько дойдёт и минимум — словами (small). Ошибок нет.
+pub fn need_sure(words: &str) -> String {
+    format!("{words} — сумма может пропасть; всё равно перегнать — нажмите «Перегнать» и подтвердите второй раз")
+}
+
+/// Что делать человеку — в извещении и хронологии. Принимает: причину и мог ли перевод уйти. Ошибок нет.
+pub fn by_hand(why: Why) -> String {
+    if why.maybe {
+        "Перевод мог уйти: сначала проверьте обе площадки, второй раз не переводите вслепую".into()
+    } else if why.text.contains(LITTLE) {
+        format!("Деньги на месте: {TOGETHER}, и нажмите «Перегнано вручную», или оставьте на бирже")
     } else {
-        "Перегоните на площадку покупки вручную"
+        "Перегоните на площадку покупки вручную".into()
     }
+}
+
+/// Решение 770: дойдёт ли эта часть сейчас меньше минимума депозита — словами, для второго подтверждения «Перегнать». Части общего возврата группы едут кусками: судим по первому
+/// (куски равны). Сейчас минимум не известен, а бот не отправил часть именно из-за него, — переспросить всё равно. None — спрашивать нечего. Только память. Ошибок нет.
+pub(super) fn small(core: &Core, d: &super::deal::Deal, p: &super::cash_return_state::UsdtReturn) -> Option<String> {
+    let (at, to) = (p.spot().at, &d.direction.buy_on);
+    if at == *to {
+        return None;
+    }
+    let own = super::cex_net::Own::Coin(super::cex_net::of_deal(&core.inner.deps.settings, d));
+    let cur = super::cash_return_drift::own(core, d, (&at, to), p.cur());
+    let cargo = super::cash_return::Cargo { own, cur: cur.as_deref() };
+    let pieces = d.group.as_ref().map(|_| super::coin_group_flush::return_parts(core, &at, to, p.amount(), cargo).1);
+    let sum = pieces.and_then(|all| all.first().map(|x| x.1)).unwrap_or_else(|| p.amount());
+    let had = || {
+        let refused = matches!(p.label(), super::cash_return_state::Label::Lost { why, .. } if why.contains(LITTLE));
+        refused.then(|| format!("бот не отправил {} из-за минимума депозита {}", sum.normalize(), venue(&to.0)))
+    };
+    super::cash_return::less(core, (&at, to), sum, cargo).or_else(had)
 }
 
 /// Решение 587: кнопка «Перегнать» и что делать. Перевод мог уйти (прерван перезапуском, исход неизвестен) — не «Перегнать»,
@@ -56,27 +83,30 @@ pub fn token_of(core: &Core, key: &str) -> Option<i64> {
     super::cash_return_parts::by_key(d, part.as_ref()).map(|p| doubt::token(d, p.spot()))
 }
 
-/// Кнопка возврата части. Перевод мог уйти (`token` — метка записи) — второе подтверждение; команда без него отклоняется.
-/// Принимает: ключ части, id сделки, (где лежат, куда), (сумму, монету), приписку о вводе человека, метку, недоступность.
+/// Кнопка возврата части. Перевод мог уйти (`token` — метка записи) или дойдёт меньше минимума депозита (`small` — сколько дойдёт) — второе подтверждение; команда без него
+/// отклоняется. Это два разных согласия: нужны оба — вопрос называет оба. Принимает: ключ части, id сделки, (где лежат, куда), (сумму, монету), приписку о вводе человека,
+/// (метку, малую сумму), недоступность.
 pub fn retry_button(
     key: &str,
     id: &str,
     (v, to): (&str, &str),
     (sum, unit): (Decimal, &str),
     human: &str,
-    token: Option<i64>,
+    (token, small): (Option<i64>, Option<String>),
     block: Option<String>,
 ) -> ManualButton {
-    let act = |not_sent| A::UsdtRetry { deal_id: key.to_string(), not_sent };
+    let act = |not_sent, small| A::UsdtRetry { deal_id: key.to_string(), not_sent, small };
     let (a, b) = (venue(v), venue(to));
     let ask = match token {
         None => format!("Перегнать {unit} сделки {id} с {v} на {to}? Сумма — {sum} (выручка этой части; свободно меньше — перегон не отправится).{human}"),
         Some(_) => format!("Перевод {sum} {unit} сделки {id} с {a} на {b} мог уйти. Вы проверили {a} и {b}, и он не ушёл?{human}"),
     };
-    let mut out = btn("usdt_retry", retry_words(token.is_some()).0, act(None), ask, block, false);
-    out.second = token.map(|t| SecondAsk {
-        action: act(Some(t)),
-        question: format!("Второе подтверждение: перегнать {sum} {unit} с {a} на {b}? Если прошлый перевод ушёл, эти деньги уйдут второй раз."),
+    let mut out = btn("usdt_retry", retry_words(token.is_some()).0, act(None, false), ask, block, false);
+    let risk = token.map_or("", |_| " Если прошлый перевод ушёл, эти деньги уйдут второй раз.");
+    let less = small.as_ref().map(|words| format!(" {words} — сумма может пропасть.")).unwrap_or_default();
+    out.second = (token.is_some() || small.is_some()).then(|| SecondAsk {
+        action: act(token, small.is_some()),
+        question: format!("Второе подтверждение: перегнать {sum} {unit} с {a} на {b}?{risk}{less}"),
     });
     out
 }

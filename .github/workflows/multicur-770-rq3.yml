@@ -1,5 +1,5 @@
-# Временная ветка test/multicur-snap-770 решения 770 (не вливать): снимок прежней сборки 3f590460e.
-name: Multicur 770 mold
+# Временная ветка test/multicur-snap-770 решения 770 (не вливать): снимок прежней сборки для multicur_group_single_770.
+name: Multicur 770 rq3
 on:
   push:
     branches: ["test/multicur-snap-770"]
@@ -18,4 +18,4 @@ jobs:
         with:
           shared-key: multicur-770
       - run: sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
-      - run: MULTICUR_770_WRITE=1 cargo test --locked --no-fail-fast --test multicur_manual_single_770 -- --nocapture --test-threads=1
+      - run: cargo test --locked --no-fail-fast --test multicur_wired_770 --test multicur_relay_770

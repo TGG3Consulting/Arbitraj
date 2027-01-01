@@ -9,7 +9,7 @@ mod wkc_751;
 use arb::core::deal::Step;
 use arb::core::stuck_reason::StuckReason;
 use arb::core::trade_ops;
-use arb::core::types::Side;
+use arb::core::types::{Cash, Side};
 use arb::gateway::errors::ErrorCode;
 use deod_661_common::shop::Reply;
 use deod_661_common::*;
@@ -57,7 +57,7 @@ fn gateway_retry_returns_the_first_refusal() {
         let (_, q, book) = trade_ops::sell_quote(&s.core, None, &v("bingx"), &asset(), d(ALL)).await.unwrap();
         let floor = arb::core::types::Remeasure { floor: d("0"), tax_seen_pct: None, any_executor: false, limit: Some(d("0.00000004")) };
         let mut seen = None;
-        let e = trade_ops::trade_seen(&s.core, "751-RETRY", &v("bingx"), &asset(), Side::Sell, d(ALL), None, q.avg_price, None, None, book, &mut seen, None, Some(floor), false)
+        let e = trade_ops::trade_seen(&s.core, "751-RETRY", &v("bingx"), &asset(), Side::Sell, d(ALL), &Cash::Base, None, q.avg_price, None, None, book, &mut seen, None, Some(floor), false)
             .await
             .unwrap_err();
         assert_eq!(e.code, Some(ErrorCode::OrderNotFilled), "{}", e.message);

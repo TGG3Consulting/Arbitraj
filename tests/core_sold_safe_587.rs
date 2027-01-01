@@ -52,7 +52,7 @@ async fn note_does_not_erase_accepted_transfer() {
         };
         let notes = [say("раз"), say("два"), say("три")];
         let (c, i, f) = (core.clone(), id.clone(), from.clone());
-        let sent = tokio::spawn(async move { cash_accepted::mark(&c, &i, &f, d("44.88")).await });
+        let sent = tokio::spawn(async move { cash_accepted::mark(&c, &i, &f, d("44.88"), Default::default()).await });
         for t in notes {
             t.await.unwrap();
         }
@@ -84,7 +84,7 @@ async fn two_parts_do_not_erase_each_other() {
         }
         save(&core, &x).await;
         let (c, i, f) = (core.clone(), id.clone(), a.clone());
-        let sent = tokio::spawn(async move { cash_accepted::mark(&c, &i, &f, d("335")).await });
+        let sent = tokio::spawn(async move { cash_accepted::mark(&c, &i, &f, d("335"), Default::default()).await });
         let (c, i, at) = (core.clone(), id.clone(), b.clone());
         let lost = UsdtReturn::NotReturned { amount: d("136.96"), at, result_at_failure: None, maybe_sent: None, why: "отказ".into(), cur: None, no: None };
         let other = tokio::spawn(async move { set(&c, &i, lost, "часть не вернулась").await });

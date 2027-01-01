@@ -72,6 +72,11 @@ pub(super) fn after<'a>(d: &'a Deal, spot: &Spot, cur: &str) -> Option<&'a SwapP
     own.or_else(plan).filter(|b| b.cur == cur)?.after.as_ref().filter(|x| x.give == cur)
 }
 
+/// План — продать на этой площадке DEX за R, а дома нужна не валюта сети: выручке в валюте сети (sell_for.rs) там нужен обмен. Ошибок нет.
+fn instead(d: &Deal, at: &VenueId) -> bool {
+    at == &d.direction.sell_on && d.cash.as_ref().is_some_and(|c| c.dex_out.is_some() && c.goes == Some(Goes::Route) && c.buy != c.unit)
+}
+
 /// Дома ли деньги: на площадке покупки и в валюте покупки. Снимок прежней сборки маршрута не знает — дома, как раньше. Ошибок нет.
 pub(super) fn home(d: &Deal, at: &VenueId, cur: &str) -> bool {
     at == &d.direction.buy_on && d.cash.as_ref().is_none_or(|c| c.goes.is_none() || c.buy == cur)
@@ -90,6 +95,13 @@ pub(super) async fn choose(core: &Core, d: &Deal, spot: &Spot, (cur, amount): (&
         return Ok(Way { take: back.before.as_ref().map(|x| x.take.clone()), ..Way::straight() });
     }
     if cur == cash.unit {
+        // Продали за валюту сети вместо R плана: маршрут — каким был бы план с такой продажей. Сейчас его нет — едет прямо, как всякая валюта сети.
+        if instead(d, &spot.at)
+            && let Ok((back, cost)) = search(core, d, &spot.at, (cur, amount)).await
+            && back.after.is_some()
+        {
+            return Ok(Way { take: None, new: Some(back), cost: cost.ok().flatten() });
+        }
         return Ok(Way::straight());
     }
     fresh(core, d, &spot.at, (cur, amount)).await
@@ -131,11 +143,13 @@ fn routes(core: &Core, d: &Deal, at: &VenueId, cur: &str) -> Result<Found, No> {
     let chain = super::cash_chain::of_deal(core, d)?;
     let money = super::cash_route::Money { buy: &cash.buy, sell: cur, d: &cash.unit, chain: chain.as_ref() };
     let dir = Direction { sell_on: at.clone(), ..d.direction.clone() };
-    let mut routes = super::cash_route::seek(core, &dir, &money, &unit)?;
-    if super::daily_venue::is_dex(core, &at.0) {
+    let routes = if super::daily_venue::is_dex(core, &at.0) {
         // Монета уже продана: валюта на кошельке та, что есть.
-        routes.retain(|r| r.asset.ticker == cur);
-    }
+        let all = super::cash_route::every(core, &dir, &money, &unit)?;
+        all.into_iter().filter(|r| r.asset.ticker == cur).collect()
+    } else {
+        super::cash_route::seek(core, &dir, &money, &unit)?
+    };
     if routes.is_empty() {
         return Err(format!("{cur} с {} не вывести, а обмена на кошельке до вывода нет", h::venue(&at.0)).into());
     }
@@ -254,7 +268,14 @@ pub(super) async fn price(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (O
     if at == &d.direction.buy_on {
         return if home(d, at, cur) { None } else { Some(here(core, d, at, (cur, amount)).await) };
     }
-    let cur = Some(cur).filter(|c| *c != cash.unit)?;
+    if cur == cash.unit {
+        // Вместо R плана: обмен дома — тоже её затраты. Маршрута или цены сейчас нет — затраты, как раньше.
+        if !instead(d, at) {
+            return None;
+        }
+        let (_, cost) = search(core, d, at, (cur, amount)).await.ok()?;
+        return cost.ok().flatten().map(Ok);
+    }
     let spot = Spot::from(at);
     if of(d, &spot, cur).is_none() && as_is(core, d, at, cur) {
         let cargo = super::cash_return::Cargo { own: super::cex_net::Own::Coin(super::cex_net::of_deal(&core.inner.deps.settings, d)), cur: Some(cur) };

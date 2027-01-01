@@ -296,6 +296,11 @@ impl std::fmt::Display for No {
 
 /// То же, с ответом, чего ждать: валют несколько — то, что появится скорее. Ошибки: как у find.
 pub(super) fn seek(core: &Core, dir: &Direction, m: &Money, unit: &Unit) -> Result<Vec<Route>, No> {
+    every(core, dir, m, unit).map(|all| keep(all, LOCKED))
+}
+
+/// Все годные маршруты, без отбора keep: он сравнивает валюты продажи, а с кошелька DEX едет та, что уже получена. Ошибки: как у seek.
+pub(super) fn every(core: &Core, dir: &Direction, m: &Money, unit: &Unit) -> Result<Vec<Route>, No> {
     let dex = |v: &VenueId| super::daily_venue::is_dex(core, &v.0);
     let (from_dex, to_dex) = (dex(&dir.sell_on), dex(&dir.buy_on));
     let mut all = match (from_dex, to_dex) {
@@ -324,7 +329,7 @@ pub(super) fn seek(core: &Core, dir: &Direction, m: &Money, unit: &Unit) -> Resu
         return Err(No { why: format!("выручку не вернуть {} → {} (сеть {net}): {why}", name(&dir.sell_on.0), name(&dir.buy_on.0)), lack });
     }
     good.sort_by_key(|r| r.swaps().count());
-    Ok(keep(good, LOCKED))
+    Ok(good)
 }
 
 /// Маршрут через одну валюту. Ошибки: чем она не годится.

@@ -71,7 +71,7 @@ src/core/sell.rs | sell_or_stuck_guarded | 1 | 0 | котировка: прод�
 src/core/sell_here_ok.rs | try_sell_if | 2 | 0 | котировка: продажа здесь, от двери
 src/core/sell_range_run.rs | branch_lot | 1 | 0 | текст: оценка выручки части
 src/core/size_rules.rs | quote | 1 | 0 | котировка: источник расчёта
-src/core/trade_ops.rs | sell_quote_unit | 2 | 0 | котировка: выручка от двери — в валюте сделки
+src/core/trade_ops.rs | sell_quote_miss | 2 | 0 | котировка: выручка от двери — в валюте сделки
 src/core/types/rubicon.rs | plan | 0 | 1 | не сумма: план займа
 src/core/types/trade.rs | from | 1 | 0 | не сумма: чтение записи
 src/core/types/trade.rs | own_price | 2 | 0 | сырое: цена пары по определению

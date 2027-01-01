@@ -10,7 +10,7 @@
 //! (manual_own/partial_wait.rs): ответ человека кончает ожидание — ни один путь не выбирается (Neither), сделка
 //! остановлена, дальше её ведёт команда кнопки. Без нажатия выбор прежний.
 //! Решение 771: сделка, которая ждала разбора чужой (сколько угодно), перед «довезти» один раз смотрит в справочник сетей ядра, не закрылись ли за это время вывод монеты на A и ввод на B
-//! (shut, без запросов). Закрыты — «довезти» нет, а «продать на A» — в пределах stuck.relay_max_loss_pct, иначе решает человек. Не ждавшая и ждавшая только ордер в полёте — без проверки.
+//! (shut, без запросов). Закрыты, записи больше нет или она устарела — «довезти» нет, а «продать на A» — в пределах stuck.relay_max_loss_pct, иначе решает человек. Не ждавшая и ждавшая только ордер в полёте — без проверки.
 //! Кто вызывает: core/executor.rs.
 //! От чего зависит: dirctx.rs, costs.rs, trade_ops.rs, deal.rs, sale_marks.rs, ride_cross.rs (held), cash_route_sale.rs (held), relay_here.rs (decide), sell.rs (profitable).
 //! Настройки: через costs.rs и dirctx.rs; stuck.relay_max_loss_pct (решение 771).
@@ -19,7 +19,7 @@
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Direction, Side};
+use crate::core::types::{CoinNetworkInfo, Direction, Side};
 use crate::gateway::contract::{LocalSellOrder, LocalSellRules};
 use crate::settings::read::At;
 
@@ -74,20 +74,15 @@ async fn deliver_value(core: &Core, deal: &mut Deal) -> Result<Result<Decimal, N
             }
             Err(e) => Err(e),
         };
-        let e = match r {
-            Ok(x) => {
-                let shut = if waited { shut(core, &deal.direction) } else { None };
-                if let Some(why) = leave(deal, wait) {
-                    return Err(why);
-                }
-                let Some(why) = shut else { return Ok(Ok(x)) };
-                deal.note(format!("Частичная покупка: пока сделка ждала разбора, {why} — «довезти» нельзя (решение 771)"));
-                return Ok(Err(No::Shut(why)));
+        if !r.as_ref().is_err_and(|e| e.contains(super::sale_marks::MARK)) {
+            // И когда расчёт отказал: биржа снимает монету с торгов — закрыт ввод и нет цены, причина одна.
+            let shut = if waited { shut(core, &deal.direction) } else { None };
+            if let Some(why) = leave(deal, wait) {
+                return Err(why);
             }
-            Err(e) => e,
-        };
-        if !e.contains(super::sale_marks::MARK) {
-            return leave(deal, wait).map_or(Ok(Err(No::Other(e))), Err);
+            let Some(why) = shut else { return Ok(r.map_err(No::Other)) };
+            deal.note(format!("Частичная покупка: пока сделка ждала разбора — {why}; «довезти» нельзя (решение 771)"));
+            return Ok(Err(No::Shut(why)));
         }
         // По монете, а не по паре (решение 770): неизвестно, сколько монет ушло со счёта, а он у пар один. Расчёт отказывает тоже по монете (ride_settled.rs unsure): ожидание по паре не нашло бы, кого ждать, — круг без остановки.
         if let Some(id) = super::sale_marks::unsure_of(core, &v, &a) {
@@ -135,14 +130,19 @@ enum No {
 }
 
 /// Решение 771: закрыт ли вывод монеты на A или ввод на B — по справочнику сетей в памяти ядра, по сети и адресу монеты, как перед покупкой (precheck.rs transfer_open), но без запроса.
-/// Возвращает: что закрыто и где; None — открыто, сторона DEX или записи в справочнике нет. Ошибок нет.
+/// Перед покупкой запись была: её больше нет или она старше venue.networks_stale_s — открытым не считается. Возвращает: что не так и где; None — открыто или сторона DEX. Ошибок нет.
 fn shut(core: &Core, d: &Direction) -> Option<String> {
     let all = super::engine::rd(&core.inner.networks);
     [(&d.buy_on, true), (&d.sell_on, false)].into_iter().filter(|(v, _)| !super::daily_venue::is_dex(core, &v.0)).find_map(|(v, out)| {
         let on = super::venue_ticker::ticker_on(core, &d.asset, v);
-        let row = all.get(v)?.iter().find(|i| i.asset.ticker == on && i.asset.contract.is_some() && i.asset.contract == d.asset.contract && i.asset.chain == d.asset.chain)?;
-        let open = if out { row.withdraw_enabled } else { row.deposit_enabled };
-        (!open).then(|| format!("{}: {} {} закрыт", v.0, d.asset.ticker, if out { "вывод" } else { "ввод" }))
+        let mine = |i: &&CoinNetworkInfo| i.asset.ticker == on && i.asset.contract.is_some() && i.asset.contract == d.asset.contract && i.asset.chain == d.asset.chain;
+        let Some(row) = all.get(v).and_then(|rows| rows.iter().find(mine)) else {
+            return Some(format!("{}: записи сети {} в справочнике больше нет", v.0, d.asset.ticker));
+        };
+        if !(if out { row.withdraw_enabled } else { row.deposit_enabled }) {
+            return Some(format!("{}: {} {} закрыт", v.0, if out { "вывод" } else { "ввод" }, d.asset.ticker));
+        }
+        super::dirctx_venue::fresh(core, row).err()
     })
 }
 

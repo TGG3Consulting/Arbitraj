@@ -97,8 +97,8 @@ pub struct Asked {
     pub quiet: bool,
 }
 
-/// Придержанный вопрос: валюта цены, «пришёл» и «отпустить».
-type Hold = (&'static str, oneshot::Sender<()>, oneshot::Receiver<()>);
+/// Придержанный вопрос: валюта цены, сколько таких пропустить, «пришёл» и «отпустить».
+type Hold = (&'static str, usize, oneshot::Sender<()>, oneshot::Receiver<()>);
 
 /// Цены площадок (покупатель, продавец); сколько монеты продаёт площадка; комиссии, пределы и записи вопросов.
 #[derive(Default)]
@@ -190,8 +190,15 @@ impl Shop {
     /// Придержанный вопрос о цене монеты ждёт разрешения теста.
     async fn held(&self, on: &Pair) {
         let cur = self.row(on).2;
-        let mine = self.shelf.hold.lock().unwrap().take_if(|(at, ..)| on.ticker == X && *at == cur);
-        if let Some((_, came, go)) = mine {
+        let mine = self.shelf.hold.lock().unwrap().take_if(|(at, skip, ..)| {
+            if on.ticker != X || *at != cur {
+                return false;
+            }
+            let now = *skip == 0;
+            *skip = skip.saturating_sub(1);
+            now
+        });
+        if let Some((_, _, came, go)) = mine {
             let _ = came.send(());
             let _ = go.await;
         }
@@ -499,10 +506,10 @@ impl Desk {
         *self.shelf.nets_asked.lock().unwrap()
     }
 
-    /// Придержать следующую цену монеты за `cur`. Возвращает: «вопрос пришёл» и «отпустить».
-    pub fn hold(&self, cur: &'static str) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
+    /// Придержать цену монеты за `cur`, пропустив `skip` таких вопросов. Возвращает: «вопрос пришёл» и «отпустить».
+    pub fn hold(&self, cur: &'static str, skip: usize) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
         let ((came, arrived), (go, gate)) = (oneshot::channel(), oneshot::channel());
-        *self.shelf.hold.lock().unwrap() = Some((cur, came, gate));
+        *self.shelf.hold.lock().unwrap() = Some((cur, skip, came, gate));
         (arrived, go)
     }
 

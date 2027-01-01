@@ -273,11 +273,16 @@ async fn neighbours(name: &str) -> (Desk, Deal, Deal, Deal) {
 fn only_the_order_of_own_pair_is_waited_for() {
     timed(async {
         let (t, x, f, a) = neighbours("pair").await;
+        let count = || t.asked().iter().filter(|q| q.at == "bingx" && q.coin == X && q.cur == "USDC").count();
+        // Сколько вопросов задаёт один расчёт.
+        count();
+        choose(&t.core, &mut x.clone()).await;
+        let one = count();
         let (foreign, foreign_job) = order(&t, &f);
         a_while().await;
-        let (came, go) = t.hold("USDC");
+        // Первый вопрос о цене за USDC — глубина, второй — сама продажа на bingx: счёт своих продаж взят перед ним, сверяется после.
+        let (came, go) = t.hold("USDC", 1);
         let job = choosing(&t, &x);
-        // Первый вопрос о цене за USDC — продажа на bingx.
         came.await.unwrap();
         let (own, own_job) = order(&t, &a);
         a_while().await;
@@ -286,21 +291,23 @@ fn only_the_order_of_own_pair_is_waited_for() {
         go.send(()).unwrap();
         let (got, _) = tokio::time::timeout(Duration::from_secs(10), job).await.expect("чужой ордер не держит").unwrap();
         assert!(matches!(got, Choice::Deliver(_) | Choice::SellBack(_)), "{got:?}");
-        assert!(!foreign_job.is_finished());
+        let asked = count();
+        assert!(!foreign_job.is_finished() && one > 1 && asked == 2 * one, "расчётов два, второй — после своей продажи: вопросов {asked}, в одном {one}");
+        drop(foreign);
+        foreign_job.abort();
+        let _ = foreign_job.await;
 
+        // Чужого ордера нет: ждать заставляет только свой.
         let (own, own_job) = order(&t, &a);
         a_while().await;
-        t.asked();
         let job = choosing(&t, &x);
         a_while().await;
         // Пока ордер идёт, расчёт был один: он отказывает до вопроса о цене продажи.
-        let asked = t.asked().iter().filter(|q| q.at == "bingx" && q.coin == X).count();
+        let asked = count();
         assert!(!job.is_finished() && asked <= 1, "ордер своей пары ещё идёт: вопросов {asked}");
         assert!(own.send(Ok(())).is_ok());
         own_job.await.unwrap();
         tokio::time::timeout(Duration::from_secs(10), job).await.expect("ордер кончился").unwrap();
-        drop(foreign);
-        foreign_job.abort();
     });
 }
 
@@ -354,8 +361,9 @@ async fn after_the_wait(t: &Desk, x: &Deal, z: &Deal, f: impl FnOnce()) -> (Choi
 }
 
 /// Решение 771. Пока частичная покупка ждала разбора чужой сделки, биржа закрыла вывод монеты на mexc или ввод на bingx: не довозят. На mexc дают 0,99 — убыток 5,48401 из 499, это 1,099 %:
-/// при пороге 1,1 — продают, при 1,09 и без порога решает человек; в плюс (по 1,01 — 4,48601) продают и без порога. Открыто, записи нет, закрыто не то (вывод на bingx, ввод на mexc) — довозят.
-/// Бирж ни о чём не спрашивают. Так же у бота без списка валют.
+/// при пороге 1,1 — продают, при 1,09 и без порога решает человек; в плюс (по 1,01 — 4,48601) продают и без порога. То же, когда записи сети больше нет, справочник старше срока и когда вместе со
+/// вводом пропала цена на bingx. Открыто, закрыто не то (вывод на bingx, ввод на mexc), закрыт чужой токен с тем же тикером — довозят. Цены нет, а ввод открыт — продают, как и раньше, при любом
+/// убытке. Бирж ни о чём не спрашивают. Так же у бота без списка валют.
 #[test]
 fn closed_transfer_after_a_long_wait_is_seen() {
     timed(async {
@@ -367,9 +375,16 @@ fn closed_transfer_after_a_long_wait_is_seen() {
                 ("вывод", "0.99", Some("1.09"), "человек"),
                 ("ввод", "0.99", None, "человек"),
                 ("ввод", "1.01", None, "назад"),
+                ("нет записи", "0.99", Some("1.1"), "назад"),
+                ("нет записи", "0.99", Some("1.09"), "человек"),
+                ("старый", "0.99", Some("1.1"), "назад"),
+                ("старый", "0.99", Some("1.09"), "человек"),
+                ("ввод и цена", "0.99", Some("1.1"), "назад"),
+                ("ввод и цена", "0.99", Some("1.09"), "человек"),
+                ("цена", "0.99", Some("1.09"), "как раньше"),
                 ("открыто", "0.99", Some("1.1"), "довезти"),
-                ("нет записи", "0.99", Some("1.1"), "довезти"),
                 ("не то", "0.99", Some("1.1"), "довезти"),
+                ("чужой", "0.99", Some("1.1"), "довезти"),
             ] {
                 let t = Desk::new(&format!("part-shut-{cur}-{n}-{back}-{max:?}"), BSC, "USDT", &list).await;
                 let k = if cur == "USDC" { Decimal::ONE } else { d("0.998") };
@@ -388,7 +403,20 @@ fn closed_transfer_after_a_long_wait_is_seen() {
                 let (got, x) = after_the_wait(&t, &x, &z, || match n {
                     "ввод" => t.edit("bingx", X, |i| i.deposit_enabled = false),
                     "вывод" => t.edit("mexc", X, |i| i.withdraw_enabled = false),
-                    "нет записи" => t.edit("bingx", X, |i| (i.deposit_enabled, i.asset.contract) = (false, None)),
+                    "нет записи" => t.edit("bingx", X, |i| i.asset.contract = None),
+                    "старый" => t.edit("bingx", X, |i| i.updated_at -= chrono::Duration::hours(5)),
+                    "ввод и цена" => {
+                        t.edit("bingx", X, |i| i.deposit_enabled = false);
+                        t.no_price("bingx", X, "USDT");
+                    }
+                    "цена" => t.no_price("bingx", X, "USDT"),
+                    "чужой" => {
+                        let mut nets = t.core.inner.networks.write().unwrap();
+                        let rows = std::sync::Arc::make_mut(nets.get_mut(&v("bingx")).unwrap());
+                        let mut other = rows.iter().find(|i| i.asset.ticker == X).unwrap().clone();
+                        (other.asset.contract, other.deposit_enabled) = (Some(alloy_primitives::Address::repeat_byte(0x11)), false);
+                        rows.insert(0, other);
+                    }
                     "не то" => {
                         t.edit("bingx", X, |i| i.withdraw_enabled = false);
                         t.edit("mexc", X, |i| i.deposit_enabled = false);
@@ -398,7 +426,12 @@ fn closed_transfer_after_a_long_wait_is_seen() {
                 .await;
                 let what = format!("{cur}, {n}, {back}, {max:?}: {got:?}");
                 assert_eq!(t.nets_asked(), had, "{what}");
-                let shut = if n == "ввод" { "bingx: ввод XCOIN закрыт" } else { "mexc: вывод XCOIN закрыт" };
+                let shut = match n {
+                    "вывод" => "mexc: вывод XCOIN закрыт",
+                    "нет записи" => "bingx: записи сети XCOIN в справочнике больше нет",
+                    "старый" => "старше venue.networks_stale_s",
+                    _ => "bingx: ввод XCOIN закрыт",
+                };
                 let said = x.timeline.iter().any(|(_, l)| l.contains(shut));
                 match (want, got) {
                     ("назад", Choice::SellBack(sum)) => assert!(said && sum == if back == "0.99" { d("-5.48401") } else { d("4.486010") }, "{what}"),
@@ -406,11 +439,55 @@ fn closed_transfer_after_a_long_wait_is_seen() {
                         let over = if max.is_some() { "выше порога" } else { "не задана настройка stuck.relay_max_loss_pct" };
                         assert!(said && why.contains(shut) && why.contains(over), "{what}");
                     }
+                    ("как раньше", Choice::SellBack(sum)) => assert!(!said && sum == d("-5.48401"), "{what}"),
                     ("довезти", Choice::Deliver(_)) => assert!(!said, "{what}"),
                     _ => panic!("{what}: ждали «{want}»"),
                 }
             }
         }
+    });
+}
+
+/// Разобрали одну чужую сделку, а неизвестна ещё вторая: ждут и её, и проверка после обеих — одна.
+#[test]
+fn two_unknown_outcomes_in_a_row() {
+    timed(async {
+        let t = exchanges("two").await;
+        set(&t.core, "stuck.relay_max_loss_pct", Scope::Global, json!("1.09")).await;
+        let plan = t.plan(&t.way(("mexc", "USDC"), ("bingx", "USDT")), "1000").await;
+        let x = bought(&t, &plan, "s1", "1").await;
+        let z = lost_deal(&t, &plan).await;
+        let mut other = z.clone();
+        other.id = "z2".into();
+        t.price("mexc", X, "USDC", "0.99");
+        let (core, second) = (t.core.clone(), other.clone());
+        let (got, x) = {
+            // Вторая становится неизвестной раньше, чем разобрана первая.
+            ledger::save(&core, &second).await;
+            let job = choosing(&t, &x);
+            let waits = |id: &str| t.core.deals().into_iter().find(|y| y.id == "s1").is_some_and(|y| y.timeline.iter().any(|(_, l)| l.contains(&format!("ждёт разбора сделки {id}"))));
+            let mut left = vec![z, other];
+            while !left.is_empty() {
+                for _ in 0..500 {
+                    if left.iter().any(|z| waits(&z.id)) {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                let i = left.iter().position(|z| waits(&z.id)).expect("ждёт одну из них");
+                let mut z = left.remove(i);
+                if left.is_empty() {
+                    t.edit("bingx", X, |i| i.deposit_enabled = false);
+                }
+                assert!(!job.is_finished());
+                z.sale_unsure = false;
+                ledger::save(&t.core, &z).await;
+            }
+            tokio::time::timeout(Duration::from_secs(10), job).await.expect("разобраны обе").unwrap()
+        };
+        let Choice::Neither(why) = got else { panic!("{got:?}") };
+        assert!(why.contains("bingx: ввод XCOIN закрыт") && why.contains("выше порога"), "{why}");
+        assert_eq!(x.timeline.iter().filter(|(_, l)| l.contains("(решение 771)")).count(), 1, "{:?}", x.timeline);
     });
 }
 

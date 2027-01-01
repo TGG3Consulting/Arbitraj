@@ -138,7 +138,7 @@ async fn sell_or_stuck_guarded(core: &Core, mut deal: Deal, g: Guard) {
             .await
             .filter(|_| lot.is_none());
             let quote = (q, b, turn, Some(cash));
-            sell(core, deal, quote, "выгодно", f, Rule::Entry, lot).await
+            sell_boxed(core, deal, quote, "выгодно", f, Rule::Entry, lot).await
         }
         Err(e) => {
             drop(turn);
@@ -222,7 +222,7 @@ pub async fn market_guarded(core: &Core, deal: Deal, why: &str, g: Guard) {
                 let tip_proceeds =
                     (!super::manual_price::needs_individual_return(core, &deal)).then_some(v);
                 super::sell_for::valued(&mut deal, v);
-                sell(core, deal, (q, b, turn, tip_proceeds), why, f, rule, lot).await
+                sell_boxed(core, deal, (q, b, turn, tip_proceeds), why, f, rule, lot).await
             }
             Err(e) => {
                 drop(turn);
@@ -285,6 +285,19 @@ fn quote_note(q: &Quote, qty: Decimal, w: Option<&super::trade_ops::Worst>, age:
         q.own_price(),
         q.fillable_qty
     )
+}
+
+/// sell — в куче; собирается здесь, а не в кадре того, кто ждёт (trade_ops.rs sell_quote_boxed).
+fn sell_boxed<'a>(
+    core: &'a Core,
+    deal: Deal,
+    quote: (Quote, Option<super::exec_book::Book>, super::sell_turn::Turn, Option<Decimal>),
+    why: &'a str,
+    floor: Option<crate::core::types::Remeasure>,
+    rule: Rule,
+    lot: Option<Box<Lot>>,
+) -> std::pin::Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
+    Box::pin(sell(core, deal, quote, why, floor, rule, lot))
 }
 
 /// Продажа всего количества по котировке q. Принимает: сделку, (котировку, стакан котировки — решение 238, ревью п. 3:

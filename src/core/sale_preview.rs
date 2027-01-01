@@ -35,9 +35,7 @@ pub(super) async fn rest_book(
         .map_err(|e| e.message)?;
     let asset = super::venue_ticker::on_venue(core, deal.held_asset(), &deal.at);
     // Решение 513: нет локальной предпосылки (ставки комиссии пары) — HTTP не отправляется.
-    // Решение 770: стакан той пары, за которую сделка продаёт.
-    let cash = super::deal_cash::sold_at(deal);
-    let ask = super::ask::Ask::of_coin(adapter.as_ref(), asset, &cash, None);
+    let ask = super::ask::Ask::of_coin(adapter.as_ref(), asset, &crate::core::types::Cash::Base, None);
     ask.rest_ready()
         .map_err(|e| format!("REST-стакан не запрошен: {}", e.message))?;
     let snap = crate::gateway::patience::exec_scope(
@@ -46,7 +44,7 @@ pub(super) async fn rest_book(
     .await
     .map_err(|e| e.message)?;
     let first = super::exec_book::Book { snap, rest: true };
-    Ok(Some(super::deep_book::enough(core, &deal.at, deal.held_asset(), &cash, deal.qty, first, true).await))
+    Ok(Some(super::deep_book::enough(core, &deal.at, deal.held_asset(), &crate::core::types::Cash::Base, deal.qty, first, true).await))
 }
 
 /// Что делает: решение 661 — сколько из q монет уйдёт дешевле цены покупки (E из sell_rest.rs, после комиссии продажи).
@@ -121,7 +119,7 @@ impl Core {
             return Err("Состояние сделки изменилось. Обновите оценку.".into());
         }
         // Решение 516: валюта сети — единица её учёта, прошлые продажи складываются как есть (курса USDC↔USDT нет).
-        let prior_cash = manual_price::prior(&position, &past)?;
+        let prior_cash: Decimal = past.iter().map(|(_, a)| *a).sum();
         let settlement = if with_return {
             "с возвратом на площадку покупки"
         } else {

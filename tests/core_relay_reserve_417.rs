@@ -256,8 +256,8 @@ async fn profitable_here_sells_here_without_search() {
     for what in [
         "super::recovery_route::assets(core, &deal)",
         "targets_for(core, &deal, &asset)",
-        // Решения 528, 770: оценка цели — relay_target::price (внутри — relay_part_target::parts и relay_value::value_in).
-        "relay_target::price(",
+        // Решение 528: оценка цели — relay_part_target::parts (внутри — relay_value::value_parts).
+        "relay_part_target::parts(",
         "transfers::send_trade(",
         "transfers::send_route(",
     ] {

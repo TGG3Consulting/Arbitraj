@@ -31,6 +31,7 @@ const PLACES: &[(&str, &str, usize, &str)] = &[
     ("src/core/deep_book_rule.rs", OWN, 1, "цена порога биржи (Remeasure.limit)"),
     ("src/core/gas_buy_plan.rs", OWN, 1, "уровень стакана биржи в валюте пары"),
     ("src/core/proceeds_deal.rs", OWN, 1, "продажа выручки круга за монету сети"),
+    ("src/core/sell_split.rs", OWN, 1, "уровень этого стакана; номер уровня вместо цены — пакет П7.2"),
     ("src/core/types/trade.rs", OWN, 1, "цена котировки до перевода"),
     ("src/core/uncapped_replay.rs", OWN, 1, "запись реплея"),
     ("src/core/uncapped_replay.rs", OWN_BOOK, 1, "запись реплея"),

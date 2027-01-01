@@ -111,7 +111,7 @@ fn sent(cex: &Replay) -> Vec<Decimal> {
 
 /// «Перегнать»; возвращает, когда вернулись.
 async fn again(core: &Core, id: &str) {
-    press(core, ManualAction::UsdtRetry { deal_id: id.into(), not_sent: None, small: false }).await.unwrap();
+    press(core, ManualAction::UsdtRetry { deal_id: id.into(), not_sent: None }).await.unwrap();
     let x = wait_deal(core, id, |x| matches!(x.usdt_return, Some(UsdtReturn::Done { .. }))).await;
     assert!(matches!(x.usdt_return, Some(UsdtReturn::Done { .. })), "{:?}", x.usdt_return);
 }
@@ -166,7 +166,7 @@ async fn single_return_and_press_wait_for_record() {
     block(&path, "s1JCT", Some("1"));
     finish(&core, &mut x, Step::Closed, "продано").await;
     assert!(lost(&core, "s1JCT").await.0.contains("база не приняла запись"));
-    press(&core, ManualAction::UsdtRetry { deal_id: "s1JCT".into(), not_sent: None, small: false }).await.unwrap();
+    press(&core, ManualAction::UsdtRetry { deal_id: "s1JCT".into(), not_sent: None }).await.unwrap();
     let y = wait_deal(&core, "s1JCT", |x| matches!(&x.usdt_return, Some(UsdtReturn::NotReturned { why, .. }) if why.starts_with("«Перегнать»"))).await;
     assert!(matches!(&y.usdt_return, Some(UsdtReturn::NotReturned { why, .. }) if why.contains("база не приняла запись")));
     assert!(sent(&cex).is_empty(), "без записи вывода нет");

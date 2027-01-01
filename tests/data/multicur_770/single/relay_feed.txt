@@ -1,6 +1,0 @@
-Transfer bingx: [("770-P1", "DEOD", Base)], валюты []
-Transfer poloniex: [], валюты []
-Transfer bsc_dex: [("770-P1", "DEOD", Base)], валюты []
-Selling bingx: [("770-P1", "DEOD", Base)], валюты []
-Selling poloniex: [("770-P1", "DEOD", Base)], валюты []
-Selling bsc_dex: [("770-P1", "DEOD", Base)], валюты []

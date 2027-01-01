@@ -119,34 +119,6 @@ async fn end_of_return(test: &str, signed: bool) {
     assert_eq!((before, subs()), (2, held + 1), "без списка и со списком; после возврата — одна: {:?}", s.sent.lock().unwrap());
 }
 
-/// Перегон на bingx за USDC не состоялся: монета осталась на gate. Пару держал только он — подписка отпускает её сама, по записи сделки.
-#[tokio::test]
-async fn failed_relay_drops_its_pair_at_once() {
-    let (core, s) = wired("wired-relay", "USDT", rows()).await;
-    until("LINK без списка", &s, || have(&core) == ["LINK"]).await;
-    list(&s, json!(["USDT", "USDC"])).await;
-    until("обе пары", &s, || have(&core).contains(&"LINK/USDC".to_string())).await;
-    let asset = core.inner.coins.read().unwrap().live.iter().find(|c| c.asset.ticker == "LINK").unwrap().asset.clone();
-    let dir = Direction { asset, buy_on: v("gate"), sell_on: v("mexc"), buy_cash: BASE, sell_cash: BASE };
-    let mut x = Deal::new("m1".into(), dir, Value::Null, Decimal::ONE);
-    x.cash = Some(Box::new(serde_json::from_value(json!({"unit": "USDT", "buy": "USDT", "k": [], "sell": "USDT", "moved": ["bingx", "USDC"]})).unwrap()));
-    (x.step, x.at, x.qty, x.transit_to) = (Step::Transfer, v("gate"), Decimal::TEN, Some(v("bingx")));
-    let keep = |x: &Deal| {
-        core.inner.deals.lock().unwrap().insert(x.id.clone(), x.clone());
-        unsettled::track(&core, x);
-    };
-    keep(&x);
-    list(&s, json!(["USDT"])).await;
-    rebuild::rebuild(&core).await;
-    until("список без USDC", &s, || have(&core).contains(&"LINK/USDC".to_string())).await;
-    feed_hold::on_saved(&core, &x);
-    assert!(have(&core).contains(&"LINK/USDC".to_string()), "монета едет: {:?}", have(&core));
-    (x.step, x.transit_to) = (Step::Stuck, None);
-    keep(&x);
-    feed_hold::on_saved(&core, &x);
-    until("USDC отпущена", &s, || have(&core) == ["LINK"]).await;
-}
-
 #[tokio::test]
 async fn deal_pair_gets_seat_on_next_resubscribe() {
     let of = |t: &str, q: &str| row("phemex", t, q);

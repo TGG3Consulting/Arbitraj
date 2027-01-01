@@ -12,7 +12,6 @@ fn prices(here: Result<Decimal, String>, targets: &[(&str, i64)]) -> Comparison 
         here_rest_error: None,
         near: HashMap::new(),
         routes: HashMap::new(),
-        then: HashMap::new(),
         wallets: HashMap::new(),
     }
 }

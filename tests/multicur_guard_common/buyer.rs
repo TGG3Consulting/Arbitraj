@@ -45,6 +45,10 @@ pub struct Till {
     pub subs: Mutex<Vec<Vec<String>>>,
     /// Котировки по порядку, общие у всех площадок стенда: площадка, сторона, объём.
     pub asked: Asked,
+    /// DEX: маршрут и затраты каждой котировки.
+    pub plan: Mutex<Option<(DexRoute, Vec<Cost>)>>,
+    /// DEX: квитанция и комиссии каждой продажи.
+    pub mined: Mutex<Option<(ChainTx, Vec<Fee>)>>,
 }
 
 #[derive(Clone)]
@@ -116,7 +120,12 @@ impl Venue for Buyer {
     }
     async fn quote(&self, a: &On, side: Side, qty: Decimal) -> GatewayResult<Quote> {
         self.till.asked.lock().unwrap().push((self.id().0, side, qty));
-        Ok(self.frozen(a, side).price(qty))
+        let mut q = self.frozen(a, side).price(qty);
+        if let Some((route, costs)) = self.till.plan.lock().unwrap().clone() {
+            q.route = Some(route);
+            q.costs.extend(costs);
+        }
+        Ok(q)
     }
     async fn quote_snapshot(&self, a: &On, side: Side) -> GatewayResult<QuoteSnapshot> {
         if self.till.stale.load(Ordering::SeqCst) {
@@ -135,7 +144,12 @@ impl Venue for Buyer {
     }
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         if req.side == Side::Sell {
-            return self.lane.trade(req).await;
+            let mut r = self.lane.trade(req).await?;
+            if let Some((tx, fees)) = self.till.mined.lock().unwrap().clone() {
+                r.chain = Some(tx);
+                r.fees = fees;
+            }
+            return Ok(r);
         }
         let gate = self.till.gate.lock().unwrap().take();
         if let Some((came, go)) = gate {

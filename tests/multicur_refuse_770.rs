@@ -164,7 +164,7 @@ async fn running_and_old_deals_are_not_refused() {
     (d.at, d.step) = (v("bingx"), Step::Closed);
     core.inner.deals.lock().unwrap().insert(d.id.clone(), d.clone());
     let (from, to) = (v("bingx"), v("mexc"));
-    Box::pin(cash_return_attempt::attempt(&core, &d.id, Decimal::from(SUM), (&from, &to), "u")).await.unwrap_err();
+    Box::pin(cash_return_attempt::attempt(&core, &d.id, Decimal::from(SUM), (&from, &to), "u", arb::core::cash_return::Who::Bot)).await.unwrap_err();
     let rows = asked.lock().unwrap().clone();
     assert_eq!(rows, [("вывод", "bingx".to_string(), "BEP20".to_string(), None)]);
 }

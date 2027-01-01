@@ -1,0 +1,11 @@
+--- a/src/core/partial.rs
++++ b/src/core/partial.rs
+@@ -86,7 +86,7 @@
+         }
+         // По монете, а не по паре (решение 770): неизвестно, сколько монет ушло со счёта, а он у пар один. Расчёт отказывает тоже по монете (ride_settled.rs unsure): ожидание по паре не нашло бы, кого ждать, — круг без остановки.
+         if let Some(id) = super::sale_marks::unsure_of(core, &v, &a) {
+-            waited = true;
++            waited = id.is_empty();
+             let new = noted.as_deref() != Some(id.as_str());
+             if new {
+                 deal.note(format!(

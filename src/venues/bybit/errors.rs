@@ -122,16 +122,28 @@ pub fn low(e: &GatewayError) -> Low {
     if ours { after(e, "lower than") } else { Low::No }
 }
 
-/// Решение 770: отказ ордера обмена по существу: 10002 и −1 — время запроса (from_code). Минимум, шаг и статус пары подготовка проверяет сама, а кодов
-/// таблицы у них здесь не названо. Остальное — незнакомый код: ордер ищут. Ошибок нет.
+/// Коды «мало денег» и «цена вне предела», которых from_code не выделяет: https://bybit-exchange.github.io/docs/v5/error
+const SHORT: [&str; 1] = ["170033"];
+const PRICE: [&str; 5] = ["170132", "170133", "110003", "110120", "110121"];
+
+/// Решение 770: отказ ордера обмена по существу (та же страница): время запроса 10002 и −1, минимум, предел, шаг, пара, параметр, «New order rejected» 170210.
+/// Коды, чей текст не говорит, что ордер не принят (170149, 10014, 110079, 700021), отказом не считаются: ордер ищут, как и при незнакомом коде. Ошибок нет.
 pub fn firm(e: &GatewayError) -> bool {
-    crate::venues::own_id::named(e, "Bybit, код ", &["10002", "-1"])
+    let codes = [
+        "10002", "-1", "170136", "170140", "110094", "110017", "170124", "170381", "170382", "170341", "170134", "170137", "170148", "170121", "170151", "170157",
+        "10029", "170130", "170210",
+    ];
+    crate::venues::own_id::named(e, "Bybit, код ", &codes)
 }
 
-/// Решение 770: код 429 «high server load» у ордера обмена — не отказ: принят ли ордер, документы не говорят. Пауза и обычный ордер — как раньше. Ошибок нет.
+/// Решение 770, только ордер обмена. Код 429 «high server load» — не отказ: принят ли ордер, документы не говорят. «Мало денег» и «цена вне предела» — свои единые
+/// коды: от них зависит, какого события ждать. Пауза и обычный ордер — как раньше. Ошибок нет.
 pub fn exact(e: GatewayError, req: &crate::core::types::TradeRequest) -> GatewayError {
-    let murky = crate::venues::own_id::named(&e, "Bybit, код ", &["429"]);
-    crate::venues::own_id::vague(e, req, murky)
+    let is = |codes: &[&str]| crate::venues::own_id::named(&e, "Bybit, код ", codes);
+    let murky = is(&["429"]);
+    let own = e.code == ErrorCode::OrderRejected && crate::venues::own_id::fixed(req);
+    let code = if own && is(&SHORT) { ErrorCode::InsufficientBalance } else if own && is(&PRICE) { ErrorCode::PriceOutOfRange } else { e.code };
+    crate::venues::own_id::vague(GatewayError { code, ..e }, req, murky)
 }
 
 /// Код отказа по операции: ордер — OrderRejected, вывод — WithdrawRejected, остальное — BadResponse. Ошибок нет.

@@ -63,7 +63,7 @@ async fn saved_hash_survives_two_restarts_and_lifts_quarantine() {
     let x = deal(&core, "h1JCT");
     assert!(checking(&x) && matches!(x.usdt_return, Some(UsdtReturn::Pending { .. })), "{:?}", x.usdt_return);
     assert!(usdt_records(&core, &x).is_empty());
-    let said = press(&core, ManualAction::UsdtRetry { deal_id: "h1JCT".into(), not_sent: None }).await.unwrap();
+    let said = press(&core, ManualAction::UsdtRetry { deal_id: "h1JCT".into(), not_sent: None, small: false }).await.unwrap();
     assert!(said.contains("проигнорирована"), "{said}");
     nothing_sent([&cex, &dex]);
     drop(core);

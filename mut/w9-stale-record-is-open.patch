@@ -1,0 +1,11 @@
+--- a/src/core/partial.rs
++++ b/src/core/partial.rs
+@@ -142,7 +142,7 @@
+         if !(if out { row.withdraw_enabled } else { row.deposit_enabled }) {
+             return Some(format!("{}: {} {} закрыт", v.0, if out { "вывод" } else { "ввод" }, d.asset.ticker));
+         }
+-        super::dirctx_venue::fresh(core, row).err()
++        super::dirctx_venue::fresh(core, row).err().filter(|e| e.is_empty())
+     })
+ }
+ 

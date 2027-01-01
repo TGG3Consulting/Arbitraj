@@ -748,11 +748,11 @@ fn limit_of_the_button_is_not_the_threshold_of_the_bot() {
     });
 }
 
-/// То же, но на повторе D (90) откатилась: снова за R — и слова те же.
+/// То же, но на повторе D откатилась: 91,08, с обменом дома 90,989 — выше предела 89,991. Снова за R — и слова те же.
 #[test]
 fn button_says_it_after_a_broken_route_too() {
     alone(async {
-        let t = desk("in-button-back", "0.0100", "0.0202").await;
+        let t = desk("in-button-back", "0.01012", "0.0202").await;
         let mut x = gain("X2");
         home(&t, &mut x, "0.5").await;
         for i in t.s.core.inner.networks.write().unwrap().values_mut().flat_map(|rows| std::sync::Arc::make_mut(rows).iter_mut()).filter(|i| i.asset.ticker == "USDC") {

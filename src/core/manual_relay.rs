@@ -82,6 +82,7 @@ pub async fn run(core: &Core, deal: Deal) {
     let a = deal.held_asset().clone();
     let raw = super::trade_ops::deal_quote(core, &deal).await;
     let upper_here = raw.as_ref().ok().map(|(amount, _, _)| *amount);
+    let in_net = raw.as_ref().is_ok_and(|(_, q, _)| super::relay_target::in_net(q));
     // Решение 526: валовой выход той же котировки — база для недостачи пробы (relay_probe.rs).
     let gross = raw.as_ref().ok().map(|(_, q, _)| deal.qty * q.avg_price);
     // Решение 528: глубины здесь не на всё — доступная часть (relay_part.rs); при полной глубине — None, как раньше.
@@ -107,12 +108,15 @@ pub async fn run(core: &Core, deal: Deal) {
         list.clear();
         skipped.push(w);
     }
-    let (d, a, here_now) = (&deal, &a, here.as_ref().ok().copied());
+    // Решение 770: путь домой выручки — у обеих сторон (relay_target.rs Back).
+    let back = super::relay_target::Back::of(core, &deal, list.iter().map(|to| (to, &a)), in_net);
+    let here_now = Box::pin(back.here(core, &deal, here.as_ref().ok().copied())).await;
+    let (d, a) = (&deal, &a);
     // Решение 528 (Б1): глубины здесь или на цели не на всё — цель и «здесь» на одном S (relay_part_target.rs).
     let f_h = part.as_ref().map(|p| p.qty);
     let vals = join_all(list.iter().map(|to| async move {
         let acc = super::dex_account::for_relay(core, d, to).ok().flatten();
-        let (pr, ht, went) = super::relay_target::price(core, d, to, a, acc.as_ref(), f_h, here_now).await;
+        let (pr, ht, went) = super::relay_target::price(core, d, to, a, acc.as_ref(), f_h, back, here_now).await;
         let r = if super::manual_price::needs_individual_return(core, d) {
             match pr {
                 Ok(p) if p.net > Decimal::ZERO => {
@@ -130,6 +134,7 @@ pub async fn run(core: &Core, deal: Deal) {
                 None => pr.map(|p| p.net),
             }
         };
+        let r = r.and_then(|v| went.way.clone().map(|_| v));
         (to.clone(), r, ht, went)
     }))
     .await;
@@ -174,25 +179,22 @@ pub async fn run(core: &Core, deal: Deal) {
             hu::usd(l.rest)
         ));
     }
-    for (to, r, ht, _) in &vals {
+    for (to, r, ht, went) in &vals {
         let at_s = ht.map_or(String::new(), |(s, h)| {
             format!(" (на доступной части {s} из {}; здесь на ней {})", deal.qty, hu::usd(h))
         });
         lines.push(match r {
-            Ok(v) => format!("{}: {} после затрат перевода{at_s}", to.0, hu::usd(*v)),
+            Ok(v) => format!("{}: {} после затрат перевода{}{at_s}", to.0, hu::usd(*v), went.told()),
             Err(e) => format!("{}: не оценена — {e}", to.0),
         });
     }
-    // Решение 528 (Б1): «здесь» на S у целей, оценённых на части.
+    // Решение 528 (Б1): «здесь» на S у целей, оценённых на части. Сравнивают за вычетом пути домой (went).
     let on_s: Vec<(VenueId, Decimal, Option<Decimal>)> = vals
         .iter()
-        .filter_map(|(t, r, ht, _)| r.as_ref().ok().map(|v| (t.clone(), *v, ht.map(|x| x.1))))
+        .filter_map(|(t, r, _, went)| Some((t.clone(), *r.as_ref().ok()? - *went.way.as_ref().ok()?, went.here)))
         .collect();
     lines.extend(skipped);
-    let ok: Vec<(VenueId, Decimal)> = vals
-        .iter()
-        .filter_map(|(t, r, ..)| r.as_ref().ok().map(|v| (t.clone(), *v)))
-        .collect();
+    let ok: Vec<(VenueId, Decimal)> = on_s.iter().map(|(t, v, _)| (t.clone(), *v)).collect();
     let here_pick = match &probed {
         super::relay_probe::Here::Model | super::relay_probe::Here::ModelNote(_) => lot
             .as_ref()
@@ -203,6 +205,8 @@ pub async fn run(core: &Core, deal: Deal) {
         super::relay_probe::Here::Capped(v, _) => Some(*v),
         super::relay_probe::Here::Excluded(_) => None,
     };
+    // Откуда бы ни взялась выручка здесь — её путь домой вычитается один раз, тут.
+    let here_pick = Box::pin(back.here(core, &deal, here_pick)).await;
     // К1 (решение 526): «здесь» исключено и целей с выручкой нет — не продажа здесь (тот же откат по кругу), а остановка.
     if matches!(probed, super::relay_probe::Here::Excluded(_))
         && !ok.iter().any(|(_, v)| *v > Decimal::ZERO)

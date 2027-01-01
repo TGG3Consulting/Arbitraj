@@ -6,6 +6,9 @@
 //!   больше чистыми; нет K, глубины, рынка — пары нет, причина в журнале; не посчиталась ни одна — цель не оценена;
 //! - Went — что записать в сделку, если цель выбрана: тот же снимок (deal_cash.rs went), а не посчитанный заново;
 //! - reserve — запас на ход цены за дорогу: ряд той же пары;
+//! - Back — путь домой выручки у обеих сторон, здесь и на цели (cash_return_way.rs home_from). Вся выручка едет прямо в валюте сети — его не спрашивают ни у кого, числа прежние; хоть одна
+//!   не прямо — спрашивают у всех, вместе с комиссией вывода прямой: иначе она выиграла бы на ней. Порог убытка и пыль — по числам до пути: продажу здесь ими меряют так же. Путь цели не
+//!   посчитать, его нет или он с обменом, а замок стоит, — не цель. Путь отсюда не посчитать — цель со своим путём против полной выручки здесь;
 //! - returned — у отдельной сделки группы — за вычетом возврата её выручки, каждой валюты отдельно.
 //!
 //! Снимка валют нет и списков нет — пара одна, основная, и расчёт прежний, вопрос в вопрос.
@@ -19,9 +22,10 @@ use std::sync::Arc;
 use rust_decimal::Decimal;
 use tokio::sync::OnceCell;
 
-use crate::core::types::{Asset, Cash, Cost, DexAccountId, Unit, VenueId};
+use crate::core::types::{Asset, Cash, Cost, DexAccountId, Quote, Unit, VenueId};
 use crate::storage::journal::Level;
 
+use super::cash_return_way::Home;
 use super::deal::Deal;
 use super::engine::{Core, rd};
 use super::registry::Presence;
@@ -74,15 +78,82 @@ impl Leg {
     }
 }
 
+/// Заплатят ли по этой котировке основной валютой площадки; у кошелька DEX это валюта сети. Ошибок нет.
+pub(super) fn in_net(q: &Quote) -> bool {
+    q.raw.as_ref().is_some_and(|r| r.cash.is_base())
+}
+
+/// Спрашивают ли путь домой (шапка).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Back {
+    asks: bool,
+    /// В выручке здесь он уже учтён: DEX продаёт за валюту сети вместо R плана (sell_for.rs).
+    counted: bool,
+}
+
+impl Back {
+    /// Принимает: ядро, сделку, цели с монетой на них, заплатят ли здесь валютой сети (in_net). Возврата нет или его затраты уже в оценке (отдельная сделка группы) — не спрашивают. Только память. Ошибок нет.
+    pub fn of<'a>(core: &Core, deal: &Deal, mut targets: impl Iterator<Item = (&'a VenueId, &'a Asset)>, net: bool) -> Back {
+        if (deal.cash.is_none() && super::cash_rate::listed(core).is_none()) || !super::cash_return_deal::wanted(core, deal) || super::manual_price::needs_individual_return(core, deal) {
+            return Back::default();
+        }
+        let own = super::deal_cash::sold_at(deal);
+        let counted = net && matches!(own, Cash::Token(_));
+        let plain = |d: &Deal, at: &VenueId, cash: &Cash| d.cash.is_none() || super::deal_cash::name(d, at, cash).is_some_and(|cur| super::cash_return_way::plain(d, at, &cur));
+        let straight = |to: &VenueId, a: &Asset| legs(core, deal, to, a, super::cash_route::LOCKED).iter().all(|leg| plain(leg.deal(deal), to, &leg.cash));
+        Back { asks: counted || !plain(deal, &deal.at, &own) || !targets.all(|(to, a)| straight(to, a)), counted }
+    }
+
+    /// Выручка здесь `v` (на любое количество, в валюте сети) за вычетом пути домой; пути нет или его не посчитать — как есть. Ошибок нет.
+    pub async fn here(self, core: &Core, deal: &Deal, v: Option<Decimal>) -> Option<Decimal> {
+        let sum = v?;
+        if !self.asks || self.counted {
+            return v;
+        }
+        let way = Box::pin(async {
+            let cur = super::deal_cash::name(deal, &deal.at, &super::deal_cash::sold_at(deal))?;
+            let rate = super::deal_cash::sold_rate(core, deal).ok()?;
+            let wallet = super::manual_price_exec::wallet(core, deal, &deal.at).ok()?;
+            let (way, _) = super::cash_return_way::home_from(core, deal, &deal.at, (&cur, sum.checked_div(rate)?), wallet.as_ref()).await;
+            if let Home::Costs(cost) = way { Some(cost) } else { None }
+        });
+        Some(sum - way.await.unwrap_or_default())
+    }
+
+    /// Путь домой выручки `cash` с цели. Ошибки: цель не годится — почему.
+    async fn there(self, core: &Core, to: &VenueId, leg: &Leg, cash: Decimal, locked: bool) -> Result<Decimal, String> {
+        let Some(then) = leg.then.as_deref().filter(|_| self.asks) else { return Ok(Decimal::ZERO) };
+        let cur = leg.cur(then, to).ok_or("валюта выручки там не известна")?;
+        let wallet = super::manual_price_exec::wallet(core, then, to)?;
+        let at = crate::notify::human::venue(&to.0);
+        match super::cash_return_way::home_from(core, then, to, (&cur, cash), wallet.as_ref()).await {
+            (Home::Costs(_), true) if locked => Err(format!("выручку {cur} с {at} без обмена домой не вернуть, а обмены ещё не включены (решение 770)")),
+            (Home::Costs(cost), _) => Ok(cost),
+            (Home::NoWay(why), _) => Err(format!("выручке {cur} с {at} домой пути нет: {why}")),
+            (Home::Unknown, _) => Err(format!("затраты возврата {cur} с {at} сейчас не посчитать")),
+        }
+    }
+}
+
 /// Оценённая цель.
 pub struct Went {
     /// Пара и снимок, с которыми она посчитана.
     pub leg: Leg,
+    /// Путь домой выручки с цели, в валюте сети; 0 — его не спрашивают. Ошибка — цель не годится.
+    pub way: Result<Decimal, String>,
+    /// «Здесь» на том же количестве S, за вычетом своего пути домой. None — цель посчитана на всё.
+    pub here: Option<Decimal>,
     /// Сколько останется у отдельной сделки группы (returned), если пары сравнивали с возвратом. None — ещё не считали.
     own: Option<Result<Decimal, String>>,
 }
 
 impl Went {
+    /// Путь домой словами — к строке оценки; его не спрашивали — пусто. Ошибок нет.
+    pub(super) fn told(&self) -> String {
+        let way = self.way.as_ref().ok().filter(|x| !x.is_zero());
+        way.map_or(String::new(), |x| format!("; путь домой выручки — ещё {}", x.round_dp(4).normalize()))
+    }
+
     /// Запас на ход цены за дорогу — по ряду пары, за которую монету там продадут. Ошибки: как у relay_reserve.rs params_at.
     pub(super) fn reserve(&self, core: &Core, deal: &Deal, to: &VenueId, a: &Asset) -> Result<super::relay_reserve::Params, String> {
         let here = super::deal_cash::sold_at(deal);
@@ -135,21 +206,22 @@ pub fn legs(core: &Core, deal: &Deal, to: &VenueId, a: &Asset, locked: bool) -> 
     all.into_iter().map(leg).collect()
 }
 
-/// Что делает: оценка цели в лучшей её паре (шапка). Принимает: ядро, сделку, цель, монету, кошелёк цели, глубину здесь F_h (None — на всё), выручку здесь — ею мерят пары, посчитанные на разных
-/// количествах. Ошибок сверх оценки нет.
-pub fn price<'a>(core: &'a Core, deal: &'a Deal, to: &'a VenueId, a: &'a Asset, acc: Option<&'a DexAccountId>, f_h: Option<Decimal>, here: Option<Decimal>) -> Ask<'a> {
-    price_as(core, deal, to, a, acc, (f_h, here), super::cash_route::LOCKED)
+/// Что делает: оценка цели в лучшей её паре (шапка). Принимает: ядро, сделку, цель, монету, кошелёк цели, глубину здесь F_h (None — на всё), путь домой и выручку здесь за его вычетом — ею мерят пары,
+/// посчитанные на разных количествах. Ошибок сверх оценки нет.
+#[allow(clippy::too_many_arguments)]
+pub fn price<'a>(core: &'a Core, deal: &'a Deal, to: &'a VenueId, a: &'a Asset, acc: Option<&'a DexAccountId>, f_h: Option<Decimal>, back: Back, here: Option<Decimal>) -> Ask<'a> {
+    price_as(core, deal, to, a, acc, (f_h, back, here), super::cash_route::LOCKED)
 }
 
 /// То же; `locked` — стоит ли замок обменов. Ошибок нет.
-pub fn price_as<'a>(core: &'a Core, deal: &'a Deal, to: &'a VenueId, a: &'a Asset, acc: Option<&'a DexAccountId>, (f_h, here): (Option<Decimal>, Option<Decimal>), locked: bool) -> Ask<'a> {
+pub fn price_as<'a>(core: &'a Core, deal: &'a Deal, to: &'a VenueId, a: &'a Asset, acc: Option<&'a DexAccountId>, (f_h, back, here): (Option<Decimal>, Back, Option<Decimal>), locked: bool) -> Ask<'a> {
     Box::pin(async move {
         let mut all = legs(core, deal, to, a, locked);
         if all.len() == 1 {
             let leg = all.remove(0);
-            return one(core, deal, to, a, acc, f_h, leg).await;
+            return one(core, deal, to, a, acc, f_h, (back, locked), leg).await;
         }
-        let asked = all.into_iter().map(|leg| one(core, deal, to, a, acc, f_h, leg));
+        let asked = all.into_iter().map(|leg| one(core, deal, to, a, acc, f_h, (back, locked), leg));
         let mut got = futures_util::future::join_all(asked).await;
         for (r, _, went) in &mut got {
             let Ok(p) = r else { continue };
@@ -163,20 +235,27 @@ pub fn price_as<'a>(core: &'a Core, deal: &'a Deal, to: &'a VenueId, a: &'a Asse
 }
 
 /// Одна пара. Ошибок сверх оценки нет.
-fn one<'a>(core: &'a Core, deal: &'a Deal, to: &'a VenueId, a: &'a Asset, acc: Option<&'a DexAccountId>, f_h: Option<Decimal>, leg: Leg) -> Ask<'a> {
+#[allow(clippy::too_many_arguments)]
+fn one<'a>(core: &'a Core, deal: &'a Deal, to: &'a VenueId, a: &'a Asset, acc: Option<&'a DexAccountId>, f_h: Option<Decimal>, (back, locked): (Back, bool), leg: Leg) -> Ask<'a> {
     Box::pin(async move {
         let (r, at) = super::relay_part_target::parts(core, deal, to, a, acc, f_h, &leg).await;
-        (r, at, Box::new(Went { leg, own: None }))
+        let way = match &r {
+            Ok(p) if p.net > Decimal::ZERO => back.there(core, to, &leg, p.cash, locked).await,
+            _ => Ok(Decimal::ZERO),
+        };
+        let own = at.map(|x| x.1);
+        let here = back.here(core, deal, own).await;
+        (r, at, Box::new(Went { leg, way, here, own: None }))
     })
 }
 
-/// Сколько даст пара сверх продажи здесь. None — не посчиталась. Ошибок нет.
-fn gain((r, at, went): &Priced, here: Option<Decimal>) -> Option<Decimal> {
+/// Сколько даст пара сверх продажи здесь, с путём домой у обеих. None — не посчиталась или не годится. Ошибок нет.
+fn gain((r, _, went): &Priced, here: Option<Decimal>) -> Option<Decimal> {
     let net = match &went.own {
         Some(own) => *own.as_ref().ok()?,
         None => r.as_ref().ok()?.net,
     };
-    Some(net - at.map(|x| x.1).or(here).unwrap_or_default())
+    Some(net - went.way.as_ref().ok()? - went.here.or(here).unwrap_or_default())
 }
 
 /// Лучшая пара; при равенстве — что раньше, то есть основная. Отпавшие — строкой журнала. Ошибок нет.
@@ -189,8 +268,8 @@ async fn best(core: &Core, deal: &Deal, to: &VenueId, here: Option<Decimal>, mut
     }
     let out = got.swap_remove(i);
     for (r, _, went) in got {
-        let why = match (r, went.own) {
-            (Err(e), _) | (_, Some(Err(e))) => e,
+        let why = match (r, went.own, went.way) {
+            (Err(e), ..) | (_, Some(Err(e)), _) | (.., Err(e)) => e,
             _ => continue,
         };
         let cur = went.leg.cur(deal, to).unwrap_or_default();

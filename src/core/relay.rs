@@ -332,6 +332,8 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
         .ok()
         .and_then(|(_, q, _)| q.fillable_qty.checked_mul(q.avg_price));
     let had_quote = quote.is_ok();
+    // Решение 770: DEX продаёт за валюту сети вместо валюты плана — путь домой в выручке уже учтён.
+    let in_net = quote.as_ref().is_ok_and(|(_, q, _)| super::relay_target::in_net(q));
     let quote = Box::pin(super::sell_turn_fresh::settled(core, &deal, quote)).await;
     let return_unknown_here = had_quote && quote.is_err();
     // Решение 528: глубины здесь хватает не на всё — доступная часть (relay_part.rs): «здесь» = выручка части F_h
@@ -470,11 +472,14 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
     // Решение 417: «здесь» для сравнения (вынесено до оценки целей — решение 528, ключ выбора лучшей).
     // When local settlement cannot be priced, only a target beating even the local
     // cash before any return fees is provably better.
-    let comparison_here = if return_unknown_here {
+    let whole_here = if return_unknown_here {
         physical_here
     } else {
         here
     };
+    // Решение 770: путь домой выручки — у обеих сторон (relay_target.rs Back).
+    let back = super::relay_target::Back::of(core, &deal, list.iter().map(|x| (&x.0, &x.1)), in_net);
+    let comparison_here = Box::pin(back.here(core, &deal, whole_here)).await;
     for (to, a, route) in list {
         // Решение 220: продажа на цели котируется кошельком, которым пойдёт (решение 185: for_relay).
         let acc = super::dex_account::for_relay(core, &deal, &to)
@@ -483,7 +488,7 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
         // Решение 528 (Б1): глубины здесь или на цели не на всё — цель и «здесь» на одном S = min(F_h, F_t)
         // (relay_part_target.rs); при полной глубине — прежняя оценка, байт в байт.
         let f_h = cap.as_ref().map(super::relay_part::Cap::limit);
-        let (r, here_t, went) = super::relay_target::price(core, &deal, &to, &a, acc.as_ref(), f_h, comparison_here).await;
+        let (r, here_t, went) = super::relay_target::price(core, &deal, &to, &a, acc.as_ref(), f_h, back, comparison_here).await;
         match r.map(|p| (p.net, p)) {
             Ok((v, p)) if v <= Decimal::ZERO => {
                 // Решение 682: глубину цели займут наши же сделки — это не пыль.
@@ -505,6 +510,14 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
                     deal.note(format!("Перегон на {}: {why}", to.0));
                     continue;
                 }
+                let way = match &went.way {
+                    Ok(way) => *way,
+                    Err(why) => {
+                        target_quote_unknown = true;
+                        deal.note(format!("Перегон на {}: {why}", to.0));
+                        continue;
+                    }
+                };
                 raw_best = Some(raw_best.map_or(v, |b| b.max(v)));
                 let v = if super::manual_price::needs_individual_return(core, &deal) {
                     match Box::pin(super::relay_target::returned(core, &deal, &to, &p, &went)).await
@@ -524,12 +537,13 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
                     Ok(rp) => {
                         let e = super::relay_reserve::estimate(v, p.proceeds, p.avg, here_avg, rp);
                         let t = format!(
-                            "{}: перегон {} {} на {}: {}; продажа здесь {}{}",
+                            "{}: перегон {} {} на {}: {}{}; продажа здесь {}{}",
                             deal.id,
                             deal.qty,
                             a.ticker,
                             to.0,
                             super::relay_reserve::text(&e),
+                            went.told(),
                             here_t.map(|x| x.1).or(here).map_or(
                                 "— нет котировки".to_string(),
                                 crate::notify::human::signed_usd
@@ -562,7 +576,7 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
                         }
                         // Решение 528 (Б1): лучшая — по разнице «цель − здесь» на своём S; у всех без S «здесь» общая —
                         // тот же порядок, что по e.net().
-                        let ht = here_t.map(|x| x.1);
+                        let (e, ht) = (e.less(way), went.here);
                         let key = |n: Decimal, h: Option<Decimal>| {
                             n - h.or(comparison_here).unwrap_or(Decimal::ZERO)
                         };
@@ -629,7 +643,9 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
             // Решение 661 (СД1): остаток, оценены все цели, порог задан — под ходом выручка не ниже лучшей из них.
             let full = !partial && !target_quote_unknown && no_reserve.is_empty();
             if full && profit_first && max_loss.is_some() && super::sell_rest::is_rest(&deal) {
-                let f = super::relay_here::sell_compared(core, deal, &why, e.net());
+                // Там выручка здесь — без пути домой: к оценке цели он прибавлен, чтобы сравнить то же.
+                let own = whole_here.zip(comparison_here).map_or(Decimal::ZERO, |(whole, left)| whole - left);
+                let f = super::relay_here::sell_compared(core, deal, &why, e.net() + own);
                 return Box::pin(super::relay_part::scoped(cap, f)).await;
             }
             let f = super::relay_here::sell_here_as(core, deal, &why, profit_first);

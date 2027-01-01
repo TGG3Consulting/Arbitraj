@@ -116,6 +116,11 @@ pub struct Est {
 }
 
 impl Est {
+    /// Решение 770: то же за вычетом пути домой выручки — для сравнения с продажей здесь, у которой он тоже вычтен. Ошибок нет.
+    pub fn less(self, way: Decimal) -> Est {
+        Est { raw: self.raw - way, ..self }
+    }
+
     /// Оценка с запасом: без запаса минус запас. Ошибок нет.
     pub fn net(&self) -> Decimal {
         self.raw - self.reserve

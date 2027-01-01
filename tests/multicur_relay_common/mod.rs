@@ -41,10 +41,12 @@ type Gate = Option<(oneshot::Sender<()>, oneshot::Receiver<()>)>;
 #[derive(Clone)]
 pub struct Mix {
     lane: Lane,
-    second: Shop,
+    pub second: Shop,
     /// Сколько раз спросили, во что обойдётся перевод с кошелька.
     asked: Arc<Mutex<usize>>,
     gate: Arc<Mutex<Gate>>,
+    /// Почём продают USDC за USDT (пара обмена). None — пары нет.
+    swap: Arc<Mutex<Option<Decimal>>>,
 }
 
 impl Mix {
@@ -68,9 +70,15 @@ impl Venue for Mix {
         self.lane.quote(a, side, qty).await
     }
     async fn quote_snapshot(&self, a: &Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
+        if let (Some(price), "USDC") = (*self.swap.lock().unwrap(), a.asset().ticker.as_str()) {
+            let mut b = self.lane.shop.frozen(a.asset(), side);
+            (b.book.bids, b.book.asks) = (vec![], vec![PriceLevel { price, qty: Decimal::from(1_000_000) }]);
+            return Ok(Arc::new(b));
+        }
         if a.cash().is_base() {
             return self.lane.quote_snapshot(a, side).await;
         }
+        self.lane.way.fire("second", self.lane.shop.0.id);
         let gate = self.gate.lock().unwrap().take();
         if let Some((came, go)) = gate {
             let _ = came.send(());
@@ -174,7 +182,7 @@ pub async fn trip(name: &str, here: (Bids, Bids), there: (Bids, Bids), there_k: 
     *r.s.bingx.0.bids.lock().unwrap() = here.0;
     *r.s.polo.0.bids.lock().unwrap() = there.0;
     *r.s.bingx.0.coin.lock().unwrap() = d(QTY);
-    let mix = |shop: &Shop, more| Mix { lane: Lane { shop: shop.clone(), way: r.way.clone() }, second: second(shop, more), asked: Default::default(), gate: Default::default() };
+    let mix = |shop: &Shop, more| Mix { lane: Lane { shop: shop.clone(), way: r.way.clone() }, second: second(shop, more), asked: Default::default(), gate: Default::default(), swap: Default::default() };
     let (here, there, dex) = (mix(&r.s.bingx, here.1), mix(&r.s.polo, there.1), mix(&r.s.dex, vec![]));
     for x in [&here, &there, &dex] {
         r.s.core.inner.deps.gw.register(Arc::new(x.clone())).await;
@@ -275,6 +283,19 @@ impl Trip {
         let ((came, seen), (go, wait)) = (oneshot::channel(), oneshot::channel());
         *self.there.gate.lock().unwrap() = Some((came, wait));
         (seen, go)
+    }
+
+    /// На бирже меняют USDT на USDC по `ask`: правила и кадр пары обмена — в памяти рынка. Шаг 0,001 USDC, комиссия — 0,1 % в USDT.
+    pub fn swap(&self, at: &str, ask: &str) {
+        let mix = if at == "bingx" { &self.here } else { &self.there };
+        *mix.swap.lock().unwrap() = Some(d(ask));
+        let asset = Asset { chain: None, ticker: "USDC".into(), contract: None };
+        let rules = arb::gateway::events::SpotPairState { ticker: "USDC".into(), step_size: d("0.001"), ..pair(None) };
+        let side = |p: &str| bids(&[(p, "1000000")]);
+        let book = OrderBook { venue: v(at), asset, bids: side("0.4"), asks: side(ask), exchange_time: None, received_at: Utc::now(), cash: BASE };
+        let mut m = self.core().inner.market.write().unwrap();
+        m.apply(MarketEvent::SpotPairs { venue: v(at), tickers: vec!["USDC".into()], pairs: vec![rules], loaded_at: Utc::now(), cut: vec![] });
+        m.apply(MarketEvent::Book(book));
     }
 
     /// USDC у обеих бирж выводится на сеть сделки, комиссия 1 USDC; адрес известен.

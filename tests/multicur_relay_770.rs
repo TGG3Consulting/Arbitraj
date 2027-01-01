@@ -10,7 +10,7 @@ mod multicur_relay_common;
 
 use arb::core::deal::{Deal, Step};
 use arb::core::deal_group::DealGroup;
-use arb::core::relay_target::{self, Priced};
+use arb::core::relay_target::{self, Back, Priced};
 use arb::core::stuck_reason::StuckReason;
 use arb::core::types::*;
 use arb::core::{deal_cash, feed_hold, ledger, manual_relay, return_depth, stuck};
@@ -35,7 +35,12 @@ fn planned(id: &str) -> Deal {
 
 /// Оценка poloniex; `locked` — стоит ли замок обменов.
 async fn price(t: &Trip, x: &Deal, locked: bool) -> Priced {
-    relay_target::price_as(t.core(), x, &v("poloniex"), &asset(), None, (None, Some(d("71.928"))), locked).await
+    relay_target::price_as(t.core(), x, &v("poloniex"), &asset(), None, (None, back(t, x), Some(d("71.928"))), locked).await
+}
+
+/// Спрашивают ли у этой сделки путь домой, когда цель — poloniex.
+fn back(t: &Trip, x: &Deal) -> Back {
+    Back::of(t.core(), x, [(&v("poloniex"), &asset())].into_iter(), false)
 }
 
 fn moved(x: &Deal) -> Option<(String, String)> {
@@ -330,10 +335,148 @@ fn straight_money_is_counted_as_without_a_list() {
     alone(async {
         let t = usual("same").await;
         let old = deal("Q1", QTY, "70");
-        let (a, _, one) = relay_target::price_as(t.core(), &old, &v("poloniex"), &asset(), None, (None, None), true).await;
+        let (a, _, one) = relay_target::price_as(t.core(), &old, &v("poloniex"), &asset(), None, (None, Back::default(), None), true).await;
         let (b, _, two) = price(&t, &third("Q1"), true).await;
         assert_eq!(a, b);
         // У сделки без снимка он появится: у цели задан список.
         assert!(one.leg.then.is_some() && two.leg.then.is_some());
+    });
+}
+
+/// Сеть считает в USDC, обе биржи продают за USDT, и выручку у обеих меняют: 0,5 за USDC, комиссия 0,1 %, вывод 1 USDC. Здесь 143,856: куплено 143,712, домой придёт 142,712. Там 143,328528 —
+/// больше 142,712, но после своего пути меньше: перегона нет. Пока стоит замок обменов, такая цель не годится вовсе. Путь считают на ту сумму, которую продают: половина — 70,856.
+#[test]
+fn way_home_is_taken_from_both_sides() {
+    alone(async {
+        let (t, x) = straight("both", "W2").await;
+        let mut x = listed(x, ("bingx", BASE), "USDC", "0.5");
+        x.cash.as_mut().unwrap().goes = Some(deal_cash::Goes::Straight);
+        *t.r.s.polo.0.bids.lock().unwrap() = bids(&[("0.0080", "500000")]);
+        (t.swap("bingx", "0.5"), t.swap("poloniex", "0.5"));
+        let back = back(&t, &x);
+        let here = back.here(t.core(), &x, Some(d("143.856"))).await.unwrap();
+        assert!((here - d("142.712")).abs() < d("0.001"), "{here}");
+        let half = back.here(t.core(), &x, Some(d("71.928"))).await.unwrap();
+        assert!((half - d("70.856")).abs() < d("0.001"), "{half}");
+        let there = async |locked| {
+            let to = v("poloniex");
+            let a = asset();
+            let (r, _, went) = relay_target::price_as(t.core(), &x, &to, &a, None, (None, back, Some(here)), locked).await;
+            (r.unwrap().net, went.way)
+        };
+        let (net, way) = there(false).await;
+        assert_eq!(net, d("143.328528"));
+        let way = way.unwrap();
+        assert!(way > d("1.14") && way < d("1.15") && net > here && net - way < here, "{net} {way} {here}");
+        assert!(there(true).await.1.unwrap_err().contains("обмены ещё не включены"));
+    });
+}
+
+/// Деньги уже дома — на площадке покупки и в валюте покупки: пути у них нет, хотя валюта и не сети.
+#[test]
+fn money_at_home_has_no_way() {
+    alone(async {
+        let (t, mut x) = straight("at-home", "W3").await;
+        t.swap("bingx", "0.5");
+        (x.direction.buy_on, x.direction.sell_on, x.direction.sell_cash) = (v("bingx"), v("bsc_dex"), BASE);
+        let cash = x.cash.as_mut().unwrap();
+        cash.buy = "USDT".into();
+        cash.main.push((v("bingx"), "USDT".into()));
+        let back = back(&t, &x);
+        assert_ne!(back, Back::default(), "путь с цели спрашивают");
+        assert_eq!(back.here(t.core(), &x, Some(d("143.856"))).await, Some(d("143.856")));
+    });
+}
+
+/// Обмена здесь нет, и путь домой отсюда не посчитать: цель — за вычетом своего вывода — против полной выручки здесь. Здесь 9000 × 0,010038 × 2 = 180,684 − 0,180684 = 180,503316; там 180,9522666, но
+/// после вывода 179,9522666: остаёмся.
+#[test]
+fn unknown_way_from_here_does_not_help_the_target() {
+    alone(async {
+        let (t, mut x) = straight("here-unknown", "W4").await;
+        x.invested = d("170");
+        *t.r.s.bingx.0.bids.lock().unwrap() = bids(&[("0.010038", "500000")]);
+        let lines = relay(&t, &x).await;
+        assert!(t.r.sent().is_empty() && t.sold_here(&BASE) == [(d(QTY), d("0.010038"))], "{lines:#?}");
+        // Дешевле 179,95 — перегон: 9000 × 0,0099 × 2 за вычетом комиссии = 178,0218.
+        let (t, mut x) = straight("here-less", "W5").await;
+        x.invested = d("170");
+        *t.r.s.bingx.0.bids.lock().unwrap() = bids(&[("0.0099", "500000")]);
+        let lines = relay(&t, &x).await;
+        assert_eq!(t.sold(&usdc()), [(d("8967"), d("0.0202"))], "{lines:#?}");
+    });
+}
+
+/// Порог убытка меряют по выручке до пути домой, как и у продажи здесь: вложено 170 и 18, на цели 180,9522666 — убыток 4,15 %, а после вывода — 4,73 %. Порог 4,5 — цель годится.
+#[test]
+fn threshold_is_measured_before_the_way_home() {
+    alone(async {
+        let (t, mut x) = straight("limit", "W6").await;
+        t.r.s.set("stuck.relay_max_loss_pct", None, serde_json::json!("4.5")).await;
+        (t.calm().await, t.cash_nets());
+        x.invested = d("170");
+        let lines = relay(&t, &x).await;
+        assert_eq!(t.sold(&usdc()), [(d("8967"), d("0.0202"))], "{lines:#?}");
+    });
+}
+
+/// Выручке с цели домой пути нет: валюта не та, обмена там нет — не цель, и человеку сказано почему. Возврат выключен — выручка там и останется: цель годится, число — по K.
+#[test]
+fn target_without_a_way_home_is_not_a_target() {
+    alone(async {
+        for off in [false, true] {
+            let (t, mut x) = straight(&format!("no-way-{off}"), "W7").await;
+            (x.direction.sell_on, x.direction.sell_cash) = (v("bingx"), BASE);
+            let cash = x.cash.as_mut().unwrap();
+            cash.main.push((v("bingx"), "USDT".into()));
+            if off {
+                cash.goes = Some(deal_cash::Goes::Off);
+            }
+            let lines = relay(&t, &x).await;
+            let sold = t.sold(&BASE);
+            assert_eq!(sold, if off { vec![(d("8967"), d("0.0100"))] } else { vec![] }, "{lines:#?}");
+            assert_eq!(has(&lines, "Перегон на poloniex: выручке USDT с Poloniex домой пути нет") || has(&lines, "Перегон на poloniex: затраты возврата USDT"), !off, "{lines:#?}");
+        }
+    });
+}
+
+/// Остаток сравнили со всеми: цель 8967 × 0,0199 = 178,4433 − 0,1784433 − вывод 1 = 177,2649 хуже, чем здесь 179,82 − 1,18 (обмен и вывод). Под ходом здесь должно быть не меньше 177,2649 + 1,18: путь домой в
+/// той выручке не вычтен. Пока оценивали, цена здесь упала до 178,0218 — условие не подтвердилось.
+#[test]
+fn rest_is_compared_with_its_own_way_home() {
+    alone(async {
+        let (t, mut x) = straight("rest", "W8").await;
+        t.swap("bingx", "0.5");
+        *t.r.s.bingx.0.bids.lock().unwrap() = bids(&[("0.0100", "500000")]);
+        *t.there.second.0.bids.lock().unwrap() = bids(&[("0.0199", "500000")]);
+        let shop = t.r.s.bingx.clone();
+        t.r.way.on("second poloniex", Box::new(move || *shop.0.bids.lock().unwrap() = bids(&[("0.0099", "500000")])));
+        let mut r = x.buy.clone().unwrap();
+        (r.request.side, r.request.venue, r.request.cash, r.filled_qty, r.avg_price) = (Side::Sell, v("poloniex"), usdc(), d("1000"), d("0.02"));
+        x.sells.push(r);
+        (x.invested, x.proceeds) = (d("220"), d("20"));
+        let b = x.buy.as_mut().unwrap();
+        (b.filled_qty, b.avg_price) = (d("10000"), d("0.022"));
+        let lines = relay(&t, &x).await;
+        assert!(t.r.sent().is_empty() && has(&lines, "условие не подтвердилось"), "{lines:#?}");
+    });
+}
+
+/// Кнопка: здесь 9000 × 0,01006 × 2 = 181,08 − 0,18108 = 180,89892, но обмен и вывод стоят 1,18; там 180,9522666 и вывод 1: 179,95 больше 179,72. То же, когда здесь видна только часть, 8990:
+/// 180,698 − 1,18 = 179,52.
+#[test]
+fn button_compares_after_the_way_home() {
+    alone(async {
+        for deep in ["500000", "8990"] {
+            let (t, mut x) = straight(&format!("press-{deep}"), "W9").await;
+            t.swap("bingx", "0.5");
+            x.return_usdt = true;
+            *t.r.s.bingx.0.bids.lock().unwrap() = bids(&[("0.010060", deep)]);
+            ledger::save(t.core(), &x).await;
+            manual_relay::run(t.core(), x).await;
+            let lines = t.r.s.lines("W9");
+            assert!(has(&lines, "выбор — перегон на poloniex"), "{deep}: {lines:#?}");
+            assert_eq!(t.sold(&usdc()), [(d("8967"), d("0.0202"))], "{deep}: {lines:#?}");
+        }
     });
 }

@@ -12,14 +12,15 @@ use std::time::Duration;
 use arb::core::costs::Calc;
 use arb::core::deal::{Deal, Step};
 use arb::core::deal_group::DealGroup;
+use arb::core::dry::Mode;
 use arb::core::op_error::OpError;
 use arb::core::partial::{Choice, choose};
+use arb::core::profit::{Verdict, decide};
 use arb::core::types::*;
-use arb::core::{coin_ride, credit_lock, deal_cash, fills, ledger};
+use arb::core::{coin_ride, credit_lock, deal_cash, dex_account, fills, ledger};
 use arb::gateway::errors::ErrorCode;
 use arb::settings::scope::Scope;
 use multicur_cases_common::{BSC, Desk, X, big, d};
-use rust_decimal::Decimal;
 use serde_json::json;
 use t533_common::{set, v};
 use tokio::sync::oneshot;
@@ -56,11 +57,19 @@ async fn bought(t: &Desk, plan: &Calc, id: &str, price: &str) -> Deal {
     let way = &plan.direction;
     let mut x = Deal::new(id.into(), way.clone(), serde_json::to_value(plan).unwrap(), plan.profit_usd);
     x.cash = deal_cash::entry(&t.core, way, plan).unwrap();
+    x.dex_account = dex_account::of_direction_now(&t.core, way);
     let r = fill(&way.buy_on, &way.asset, &way.buy_cash, Side::Buy, "500", price);
     fills::trade(&t.core, &mut x, &r).await;
     x.buy = Some(r);
     ledger::save(&t.core, &x).await;
     x
+}
+
+async fn planned(t: &Desk, way: &Direction) -> Calc {
+    match decide(&t.core, way, &Mode::Live).await {
+        Verdict::Accept(c) => c,
+        Verdict::Reject { reason, .. } => panic!("{reason}"),
+    }
 }
 
 /// Биржа покупки mexc, продажи bingx: обе с парами к USDT и USDC. K у mexc — 0,998, у bingx — 0,999.
@@ -75,7 +84,7 @@ async fn exchanges(name: &str) -> Desk {
     t
 }
 
-/// Куплено 500 по 1 USDC — 499 USDT. Монету на bingx не принимают, на mexc за неё дают 0,99 USDC: 500 × 0,99 × 0,998 = 494,01, комиссия 0,1 % — 0,49401, итог −5,48401. В основной паре
+/// Куплено 500 по 1 USDC — 499 USDT. На bingx монету продать некому, на mexc за неё дают 0,99 USDC: 500 × 0,99 × 0,998 = 494,01, комиссия 0,1 % — 0,49401, итог −5,48401. В основной паре
 /// по 0,98802 — то же. Минимум ордера биржа сверяет с 495 USDC, а не с 494,01 USDT. Курс сделки не записан — пути нет, и сказано почему.
 #[test]
 fn selling_back_is_counted_in_the_pair_of_the_buy() {
@@ -85,7 +94,7 @@ fn selling_back_is_counted_in_the_pair_of_the_buy() {
             let plan = t.plan(&t.way(("mexc", cur), ("bingx", "USDT")), "1000").await;
             let mut x = bought(&t, &plan, "b1", buy).await;
             assert_eq!(x.invested, d("499"));
-            t.edit("bingx", X, |i| i.deposit_enabled = false);
+            t.no_price("bingx", X, "USDT");
             t.price("mexc", X, cur, back);
             assert_eq!(choose(&t.core, &mut x).await, Choice::SellBack(d("-5.48401")), "{cur}");
             let sum = d("500") * d(back);
@@ -96,6 +105,16 @@ fn selling_back_is_counted_in_the_pair_of_the_buy() {
             let Choice::Neither(why) = choose(&t.core, &mut x).await else { panic!("меньше минимума") };
             assert!(why.contains(&format!("продать на A: стенд: сумма {sum} меньше минимума 496")), "{why}");
             if cur == "USDC" {
+                // K сменился после покупки: итог — по курсу сделки.
+                set(&t.core, "venue.quote_k", Scope::Venue("mexc".into()), json!(["USDC 0.9"])).await;
+                let now = || t.core.inner.cash_rates.all().get(&v("mexc")).and_then(|m| m.get("USDC")).is_some_and(|r| r.k == d("0.9"));
+                for _ in 0..500 {
+                    if now() {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                assert!(now(), "новый K виден");
                 t.least("494.5");
                 assert_eq!(choose(&t.core, &mut x).await, Choice::SellBack(d("-5.48401")), "495 USDC проходит, хотя это 494,01 USDT");
                 x.cash.as_mut().unwrap().k.clear();
@@ -128,7 +147,7 @@ fn swap_on_the_wallet_is_asked_for_the_bought_amount() {
 }
 
 /// Довезти дороже, чем продать на mexc (−5,48), но домой идёт только USDT: 498 × 1,011 = 503,478, комиссия 0,503478, вывод 0,30 — дойдёт 502,674522. Минимум депозита 502,68 — деньги
-/// остались бы на bingx: продают на mexc. Минимум 502,67 — довозят.
+/// остались бы на bingx: продают на mexc. Минимум 502,67 — довозят: 3,674522 без потери обмена дома; 503,37 USDC стоят 502,664804, а по K — 502,36326, потеря 0,301544, итог 3,372978.
 #[test]
 fn money_that_would_not_come_home_does_not_win() {
     big(async {
@@ -140,10 +159,40 @@ fn money_that_would_not_come_home_does_not_win() {
         for (min, home) in [("502.67", true), ("502.68", false)] {
             t.edit("mexc", "USDT", |i| i.deposit_min = Some(d(min)));
             match choose(&t.core, &mut x).await {
-                Choice::Deliver(sum) => assert!(home && sum > Decimal::ZERO, "{min}: {sum}"),
+                Choice::Deliver(sum) => assert_eq!((home, sum.round_dp(6)), (true, d("3.372978")), "{min}"),
                 other => assert_eq!((home, other), (false, Choice::SellBack(d("-5.48401"))), "{min}"),
             }
         }
+    });
+}
+
+/// Монету на DEX продают и за USDC, и за USDT; прямой маршрут — за USDC, он первый. Но пул у неё только к USDT, и план продаёт за USDT с обменом дома. «Довезти» судят по плану:
+/// 498 × 1,011 = 503,478, газ перевода и обмена 0,07; дома на них купят 504,18 USDC по 0,9981 с комиссией 0,05 % — 503,473669, а стоят они по K 503,17164: потеря 0,302029.
+/// Вложено 499 — итог 4,105971. План за USDC, пулы есть к обеим — цену спрашивают за USDC, хотя за USDT дают больше.
+#[test]
+fn delivery_is_counted_for_the_currency_of_the_plan() {
+    big(async {
+        let t = Desk::new("part-dex", BSC, "USDT", &["USDT", "USDC"]).await;
+        t.wallet(&["USDC"]).await;
+        t.price("mexc", X, "USDC", "1");
+        t.price("mexc", "USDC", "USDT", "0.9981");
+        t.price("bsc_dex", X, "USDT", "1.0110");
+        let plan = planned(&t, &t.way(("mexc", "USDC"), ("bsc_dex", ""))).await;
+        let mut x = bought(&t, &plan, "d1", "1").await;
+        assert!(x.cash.as_ref().unwrap().dex_out.is_none(), "план — за USDT");
+        t.asked();
+        let Choice::Deliver(sum) = choose(&t.core, &mut x).await else { panic!("довезти") };
+        let asked = |t: &Desk| t.asked().into_iter().filter(|q| q.at == "bsc_dex" && q.coin == X).map(|q| q.cur).collect::<std::collections::BTreeSet<_>>();
+        assert_eq!((sum.round_dp(6), asked(&t)), (d("4.105971"), ["USDT".to_string()].into()));
+
+        t.price("bsc_dex", X, "USDC", "1.0200");
+        let plan = planned(&t, &t.way(("mexc", "USDC"), ("bsc_dex", ""))).await;
+        let mut x = bought(&t, &plan, "d2", "1").await;
+        assert_eq!(x.cash.as_ref().unwrap().dex_out.as_ref().map(|a| a.ticker.as_str()), Some("USDC"));
+        t.price("bsc_dex", X, "USDT", "1.5");
+        t.asked();
+        assert!(matches!(choose(&t.core, &mut x).await, Choice::Deliver(_)));
+        assert_eq!(asked(&t), ["USDC".to_string()].into());
     });
 }
 
@@ -176,6 +225,18 @@ fn choosing(t: &Desk, x: &Deal) -> JoinHandle<(Choice, Deal)> {
     tokio::spawn(async move { (choose(&core, &mut x).await, x) })
 }
 
+/// То же, что big, но со сроком снаружи: пустой круг выбора не отдаёт поток, и срок внутри его не остановит.
+fn timed<F: Future<Output = ()> + Send + 'static>(body: F) {
+    let (done, wait) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        big(body);
+        let _ = done.send(());
+    });
+    if let Err(e) = wait.recv_timeout(Duration::from_secs(90)) {
+        panic!("тест упал или крутится вхолостую: {e}");
+    }
+}
+
 async fn a_while() {
     tokio::time::sleep(Duration::from_millis(300)).await;
 }
@@ -194,7 +255,7 @@ async fn neighbours(name: &str) -> (Desk, Deal, Deal, Deal) {
 /// Пока шла котировка, своя пара продала — расчёт повторяется сразу, хотя ордер за USDT ещё в полёте: у той пары другой стакан. Ордер своей пары в полёте — ждут его конца.
 #[test]
 fn only_the_order_of_own_pair_is_waited_for() {
-    big(async {
+    timed(async {
         let (t, x, f, a) = neighbours("pair").await;
         let (foreign, foreign_job) = order(&t, &f);
         a_while().await;
@@ -213,9 +274,12 @@ fn only_the_order_of_own_pair_is_waited_for() {
 
         let (own, own_job) = order(&t, &a);
         a_while().await;
+        t.asked();
         let job = choosing(&t, &x);
         a_while().await;
-        assert!(!job.is_finished(), "ордер своей пары ещё идёт");
+        // Пока ордер идёт, расчёт был один: он отказывает до вопроса о цене продажи.
+        let asked = t.asked().iter().filter(|q| q.at == "bingx" && q.coin == X).count();
+        assert!(!job.is_finished() && asked <= 1, "ордер своей пары ещё идёт: вопросов {asked}");
         assert!(own.send(Ok(())).is_ok());
         own_job.await.unwrap();
         tokio::time::timeout(Duration::from_secs(10), job).await.expect("ордер кончился").unwrap();
@@ -227,7 +291,7 @@ fn only_the_order_of_own_pair_is_waited_for() {
 /// Чем кончилась чужая продажа за USDT, неизвестно: сколько монет ушло со счёта, не знает никто, а счёт у пар один — сделка за USDC ждёт разбора, и это записано.
 #[test]
 fn unknown_outcome_of_another_pair_holds_the_coin() {
-    big(async {
+    timed(async {
         let (t, x, f, _) = neighbours("lost").await;
         let (end, job) = order(&t, &f);
         a_while().await;

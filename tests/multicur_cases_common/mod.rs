@@ -97,6 +97,9 @@ pub struct Asked {
     pub quiet: bool,
 }
 
+/// Придержанный вопрос: валюта цены, «пришёл» и «отпустить».
+type Hold = (&'static str, oneshot::Sender<()>, oneshot::Receiver<()>);
+
 /// Цены площадок (покупатель, продавец); сколько монеты продаёт площадка; комиссии, пределы и записи вопросов.
 #[derive(Default)]
 struct Shelf {
@@ -134,7 +137,7 @@ struct Shelf {
     least: Mutex<Option<Decimal>>,
     judged: Mutex<Vec<(String, Decimal)>>,
     /// Следующая цена монеты за эту валюту: вопрос пришёл (первый конец) и ждёт разрешения (второй).
-    hold: Mutex<Option<(&'static str, oneshot::Sender<()>, oneshot::Receiver<()>)>>,
+    hold: Mutex<Option<Hold>>,
 }
 
 #[derive(Clone)]

@@ -11,7 +11,7 @@ mod t533_common;
 
 use arb::core::deal::Deal;
 use arb::core::types::*;
-use arb::core::{deal_cash, fills, ledger, partial};
+use arb::core::{deal_cash, dex_account, fills, ledger, partial};
 use multicur_cases_common::{BASE, BSC, Desk, X, big, d};
 use multicur_guard_common::same;
 
@@ -20,6 +20,7 @@ async fn bought(t: &Desk, way: &Direction, id: &str) -> Deal {
     let plan = t.plan(way, "1000").await;
     let mut x = Deal::new(id.into(), way.clone(), serde_json::to_value(&plan).unwrap(), plan.profit_usd);
     x.cash = deal_cash::entry(&t.core, way, &plan).unwrap();
+    x.dex_account = dex_account::of_direction_now(&t.core, way);
     let request = TradeRequest {
         venue: way.buy_on.clone(),
         asset: way.asset.clone(),
@@ -61,8 +62,9 @@ fn single_currency_partial_buy_is_as_before() {
                 t.price("mexc", X, main, "1");
                 t.price("bingx", X, main, "1.0110");
                 let way = t.way(buy, sell);
-                for (k, back, step) in [("всё открыто", "1", 0), ("на площадке покупки дороже", "1.0200", 0), ("монету не принимают", "0.9900", 1), ("и здесь цены нет", "", 2), ("возврат мал", "0.9900", 3)] {
+                for (k, back, step) in [("всё открыто", "1", 0), ("на площадке покупки дороже", "1.0200", 0), ("продать на площадке продажи некому", "0.9900", 1), ("и здесь цены нет", "", 2), ("возврат мал", "0.9900", 3)] {
                     t.price(buy.0, X, if buy.0 == net.dex { net.d } else { main }, "1");
+                    t.price(sell.0, X, if sell.0 == net.dex { net.d } else { main }, "1.0110");
                     t.nets(&["USDT", "USDC", "FDUSD"]);
                     let mut x = bought(&t, &way, &format!("p{step}{}", rows.len())).await;
                     if back.is_empty() {
@@ -71,17 +73,14 @@ fn single_currency_partial_buy_is_as_before() {
                         t.price(buy.0, X, if buy.0 == net.dex { net.d } else { main }, back);
                     }
                     if (1..3).contains(&step) {
-                        // Вывод с биржи покупки или приём на бирже продажи закрыт.
-                        for id in ["mexc", "bingx"] {
-                            t.edit(id, X, |i| (i.deposit_enabled, i.withdraw_enabled) = (false, false));
-                        }
+                        t.no_price(sell.0, X, if sell.0 == net.dex { net.d } else { main });
                     }
                     if step == 3 {
                         for id in ["mexc", "bingx"] {
                             t.edit(id, main, |i| (i.withdraw_min, i.deposit_min) = (Some(d("600")), Some(d("600"))));
                         }
                     }
-                    (t.asked(), t.sized());
+                    let _ = (t.asked(), t.sized());
                     let lines = x.timeline.len();
                     let got = partial::choose(&t.core, &mut x).await;
                     let asked: Vec<_> = t.asked().into_iter().map(|q| format!("{} {} {} {}", q.at, q.coin, q.cur, if q.last { "итог" } else { "подбор" })).collect();

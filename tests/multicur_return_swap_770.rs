@@ -1200,8 +1200,6 @@ fn swap_is_not_started_for_money_that_would_not_arrive() {
             ("p2", false, false, true, "10", Some("10 USDC после обмена — возврат 8.9990 USDT на BingX меньше минимального депозита 9.5")),
             ("p3", true, true, true, "10", Some("из 10 USDC дойдёт 9, а BingX зачисляет от 9.5")),
             ("p4", true, false, true, "11", None),
-            // Цены обмена нет, а саму USDC биржа принимает: план остаётся планом — обмен, а не другой маршрут.
-            ("p6", true, true, false, "11", None),
             ("p5", true, false, false, "10", Some("из 9.999 USDT дойдёт 8.999, а BingX зачисляет от 9.5")),
         ] {
             let (core, mexc, _, tills) = both(&format!("770-rs-swapped-{n}")).await;
@@ -1228,6 +1226,26 @@ fn swap_is_not_started_for_money_that_would_not_arrive() {
             let cur = if price { "USDC" } else { "USDT" };
             assert_eq!(state(&core, n, "mexc").cur(), Some(cur), "{n}");
         }
+    });
+}
+
+/// Стакан обмена в памяти ядра есть — маршрут плана находится, — а на вопрос о цене биржа отвечает «устарел». Саму USDC биржа покупки принимает, но план остаётся планом: обмен и вывод USDT.
+#[test]
+fn plan_without_a_price_stays_the_plan() {
+    big(async {
+        let (core, mexc, _, tills) = both("770-rs-dark").await;
+        deposit_from(&core, Some("9.5"));
+        book(&core, "mexc");
+        mexc.put("USDC", "11");
+        mexc.st().stream = multicur_swap_common::Stream::Stale;
+        let mut x = sold(&core, "a1", &[("mexc", "USDC", "11")]).await;
+        planned(&core, &mut x);
+        close(&core, x).await;
+        until("решение", &core, || of(&core, "a1").timeline.iter().any(|(_, t)| t.starts_with("Сделка a1: ") && (t.contains("начат") || t.contains("ждёт маршрута")))).await;
+        assert!(of(&core, "a1").timeline.iter().any(|(_, t)| t.contains("обмен выручки 11 USDC → USDT на mexc начат")), "{:?}", of(&core, "a1").timeline);
+        mexc.st().stream = multicur_swap_common::Stream::Live;
+        until("обмен и вывод", &core, || back(&core, "a1", "mexc")).await;
+        assert_eq!((mexc.sent().len(), tills.sent().len(), tills.sent()[0].1.as_str()), (1, 1, "USDT"));
     });
 }
 

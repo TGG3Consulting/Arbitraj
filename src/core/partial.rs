@@ -10,7 +10,7 @@
 //! (manual_own/partial_wait.rs): ответ человека кончает ожидание — ни один путь не выбирается (Neither), сделка
 //! остановлена, дальше её ведёт команда кнопки. Без нажатия выбор прежний.
 //! Кто вызывает: core/executor.rs.
-//! От чего зависит: dirctx.rs, costs.rs, trade_ops.rs, deal.rs, sale_marks.rs, ride_cross.rs (held).
+//! От чего зависит: dirctx.rs, costs.rs, trade_ops.rs, deal.rs, sale_marks.rs, ride_cross.rs (held), cash_route_sale.rs (held).
 //! Настройки: через costs.rs и dirctx.rs.
 //!
 //! Довоз — с остатка deal.qty после комиссий; понесённые расходы и выручка обоих путей — из учёта (deal.result_if).
@@ -52,11 +52,8 @@ async fn deliver_value(core: &Core, deal: &mut Deal) -> Result<Result<Decimal, S
         // Будильник — до расчёта: конец ордера или снятие блокировки во время расчёта не теряются.
         let wake = core.inner.sales.done.notified();
         let r = match super::dirctx::DirCtx::build_held(core, deal) {
-            Ok(mut cx) => {
-                // Решение 770: объём уже куплен — обмен выручки на кошельке спрашивают на её сумму, а не на верхний объём подбора: там цена хуже настоящей.
-                if let Some(routes) = &mut cx.cash {
-                    routes.wallet = super::cash_route_cost::Wallet::last();
-                }
+            Ok(cx) => {
+                let cx = super::cash_route_sale::held(cx, deal);
                 // Решение 594: отказ сдвига от чужих монет «довезти» не закрывает — монета уже куплена.
                 let work = super::costs::held_value(&cx, deal.qty, buy_avg, &src);
                 let (value, cut) = super::ride_cross::held(work).await;
@@ -79,7 +76,7 @@ async fn deliver_value(core: &Core, deal: &mut Deal) -> Result<Result<Decimal, S
         if !e.contains(super::sale_marks::MARK) {
             return leave(deal, wait).map_or(Ok(Err(e)), Err);
         }
-        // По монете, а не по паре (решение 770): неизвестно, сколько монет ушло со счёта, а он у пар один — и расчёт отказывает так же (ride_settled.rs unsure).
+        // По монете, а не по паре (решение 770): неизвестно, сколько монет ушло со счёта, а он у пар один. Расчёт отказывает тоже по монете (ride_settled.rs unsure): ожидание по паре не нашло бы, кого ждать, — круг без остановки.
         if let Some(id) = super::sale_marks::unsure_of(core, &v, &a) {
             let new = noted.as_deref() != Some(id.as_str());
             if new {

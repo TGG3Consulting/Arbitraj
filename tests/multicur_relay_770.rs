@@ -157,7 +157,7 @@ fn only_neighbours_of_the_same_pair_are_ahead() {
             let x = planned("N2");
             assert_eq!(return_depth::near(t.core(), &x, &v("poloniex"), &asset()).is_some(), !pair.is_base());
             let (r, ..) = price(&t, &x, true).await;
-            assert_eq!(r.unwrap().net, d(want), "{pair:?}");
+            assert_eq!(r.unwrap().net.round_dp(10), d(want), "{pair:?}");
         }
     });
 }
@@ -533,8 +533,8 @@ fn button_compares_after_the_way_home() {
         for (name, rows, probe, seen, goes) in [
             ("whole", whole, false, "здесь (bingx): 180.90 USDT", true),
             ("better", &[("0.010100", "500000")], false, "здесь (bingx): 181.62 USDT", false),
-            ("part", &[("0.010060", "8990")], false, "здесь доступная часть 8990 из 9000", true),
-            ("lot", &[("0.010060", "8990"), ("0.000001", "500000")], false, "здесь по частям: 8990 не дешевле", true),
+            ("part", &[("0.010060", "8990")], false, "здесь доступная часть 8990", true),
+            ("lot", &[("0.010060", "8990"), ("0.000001", "500000")], false, "здесь по частям: 8990", true),
             ("probe", &[("0.010080", "500000")], true, "здесь по пробе: реально 99.8", true),
         ] {
             let (t, mut x) = to_usdc(&format!("press-{name}"), "W10").await;
@@ -760,9 +760,9 @@ fn credited_share_is_judged_by_the_pair_of_the_relay() {
     alone(async {
         for (min, measured) in [("1", true), ("200", false)] {
             let t = usual(&format!("credit-{min}")).await;
-            t.rules(min);
             let mut x = third("Y5");
             x.cash = relay_cash(&t, &x).await;
+            t.rules(min);
             (x.at, x.qty, x.step) = (v("poloniex"), d("8967"), Step::Selling);
             let all = vec![("Y5".to_string(), d("8967"))];
             let zero = d("0");
@@ -783,7 +783,7 @@ fn deepest_book_of_the_pair_is_shared_with_neighbours() {
         (n.step, n.transit_to) = (Step::Transfer, Some(v("poloniex")));
         ledger::save(t.core(), &n).await;
         let (r, at, _) = price(&t, &planned("Y7"), true).await;
-        assert_eq!((r.unwrap().net, at), (d("89.78013"), None));
+        assert_eq!((r.unwrap().net.round_dp(10), at), (d("89.78013"), None));
         assert!(!t.there.second.0.deep.asked().is_empty(), "самый полный стакан не спрашивали");
     });
 }

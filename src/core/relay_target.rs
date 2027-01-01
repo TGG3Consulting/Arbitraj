@@ -278,12 +278,15 @@ fn one<'a>(core: &'a Core, deal: &'a Deal, to: &'a VenueId, a: &'a Asset, acc: O
     })
 }
 
-/// Сколько даст пара сверх продажи здесь, с путём домой у обеих. None — не посчиталась или не годится. Ошибок нет.
+/// Сколько даст пара сверх продажи здесь, с путём домой у обеих. None — не посчиталась, не годится или не даёт ничего: стакан пуст, приход — пыль. Ошибок нет.
 fn gain((r, _, went): &Priced, here: Option<Decimal>) -> Option<Decimal> {
     let net = match &went.own {
         Some(own) => *own.as_ref().ok()?,
         None => r.as_ref().ok()?.net,
     };
+    if net <= Decimal::ZERO {
+        return None;
+    }
     Some(net - went.way.as_ref().ok()? - went.here.or(here).unwrap_or_default())
 }
 

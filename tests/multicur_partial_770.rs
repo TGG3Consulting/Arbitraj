@@ -117,17 +117,7 @@ fn selling_back_is_counted_in_the_pair_of_the_buy() {
                 assert!(now(), "новый K виден");
                 t.least("494.5");
                 assert_eq!(choose(&t.core, &mut x).await, Choice::SellBack(d("-5.48401")), "495 USDC проходит, хотя это 494,01 USDT");
-                // Курс не записан в сделку и не задан сейчас.
                 x.cash.as_mut().unwrap().k.clear();
-                t.core.inner.deps.settings.set("venue.quote_k", Scope::Venue("mexc".into()), None, "тест").await.unwrap();
-                let gone = || t.core.inner.cash_rates.all().get(&v("mexc")).is_none_or(|m| !m.contains_key("USDC"));
-                for _ in 0..500 {
-                    if gone() {
-                        break;
-                    }
-                    tokio::time::sleep(Duration::from_millis(10)).await;
-                }
-                assert!(gone(), "K снят");
                 let Choice::Neither(why) = choose(&t.core, &mut x).await else { panic!("без курса") };
                 assert!(why.contains("продать на A: курсы сделки не записаны (USDC на MEXC)"), "{why}");
             }
@@ -176,38 +166,33 @@ fn money_that_would_not_come_home_does_not_win() {
     });
 }
 
-/// Куплено за FDUSD (K 0,997 — 498,5 вложено), ввод FDUSD на mexc закрыт: монету на DEX продают за USDT или за USDC, дома меняют. Первой в расчёте идёт USDT, а план взял USDC — она выгоднее. «Довезти»
-/// судят по плану: 498 × 1,017 = 506,466 USDC — 505,453068; газ 0,07; дома 506,46 USDC станут 505,953667 FDUSD по 0,9995 за вычетом 0,05 % — потеря 1,011274. Итог 5,871794.
-/// Пула к USDT больше нет — это плану не мешает. План за USDT — спрашивают USDT, хотя за USDC теперь дают больше.
+/// Монету на DEX продают и за USDC, и за USDT; прямой маршрут — за USDC, он первый. Но пул у неё только к USDT, и план продаёт за USDT с обменом дома. «Довезти» судят по плану:
+/// 498 × 1,011 = 503,478, газ перевода и обмена 0,07; дома на них купят 504,18 USDC по 0,9981 с комиссией 0,05 % — 503,473669, а стоят они по K 503,17164: потеря 0,302029.
+/// Вложено 499 — итог 4,105971. План за USDC, пулы есть к обеим — цену спрашивают за USDC, хотя за USDT дают больше.
 #[test]
 fn delivery_is_counted_for_the_currency_of_the_plan() {
     big(async {
-        for (usdc, cur) in [("1.0170", "USDC"), ("1.0140", "USDT")] {
-            let t = Desk::new(&format!("part-dex-{cur}"), BSC, "USDT", &["USDT", "USDC", "FDUSD"]).await;
-            t.wallet(&["USDC"]).await;
-            t.depth("1000");
-            t.price("mexc", X, "FDUSD", "1");
-            t.price("mexc", "FDUSD", "USDT", "0.9975");
-            t.price("mexc", "USDC", "FDUSD", "0.9995");
-            t.price("bsc_dex", X, "USDT", "1.0130");
-            t.price("bsc_dex", X, "USDC", usdc);
-            let way = t.way(("mexc", "FDUSD"), ("bsc_dex", ""));
-            t.edit("mexc", "FDUSD", |i| i.deposit_enabled = false);
-            let plan = planned(&t, &way).await;
-            let mut x = bought(&t, &plan, "d1", "1").await;
-            assert_eq!((x.invested, x.cash.as_ref().unwrap().sell.as_str()), (d("498.5"), cur));
-            if cur == "USDC" {
-                t.no_price("bsc_dex", X, "USDT");
-            } else {
-                t.price("bsc_dex", X, "USDC", "1.5");
-            }
-            t.asked();
-            let got = choose(&t.core, &mut x).await;
-            let asked: Vec<_> = t.asked().into_iter().filter(|q| q.at == "bsc_dex" && q.coin == X).map(|q| q.cur).collect();
-            let Choice::Deliver(sum) = got else { panic!("{cur}: {got:?}, вопросы {asked:?}") };
-            assert!(!asked.is_empty() && asked.iter().all(|c| c == cur), "{cur}: {asked:?}");
-            assert!(cur != "USDC" || sum.round_dp(6) == d("5.871794"), "{sum}");
-        }
+        let t = Desk::new("part-dex", BSC, "USDT", &["USDT", "USDC"]).await;
+        t.wallet(&["USDC"]).await;
+        t.price("mexc", X, "USDC", "1");
+        t.price("mexc", "USDC", "USDT", "0.9981");
+        t.price("bsc_dex", X, "USDT", "1.0110");
+        let plan = planned(&t, &t.way(("mexc", "USDC"), ("bsc_dex", ""))).await;
+        let mut x = bought(&t, &plan, "d1", "1").await;
+        assert!(x.cash.as_ref().unwrap().dex_out.is_none(), "план — за USDT");
+        t.asked();
+        let Choice::Deliver(sum) = choose(&t.core, &mut x).await else { panic!("довезти") };
+        let asked = |t: &Desk| t.asked().into_iter().filter(|q| q.at == "bsc_dex" && q.coin == X).map(|q| q.cur).collect::<std::collections::BTreeSet<_>>();
+        assert_eq!((sum.round_dp(6), asked(&t)), (d("4.105971"), ["USDT".to_string()].into()));
+
+        t.price("bsc_dex", X, "USDC", "1.0200");
+        let plan = planned(&t, &t.way(("mexc", "USDC"), ("bsc_dex", ""))).await;
+        let mut x = bought(&t, &plan, "d2", "1").await;
+        assert_eq!(x.cash.as_ref().unwrap().dex_out.as_ref().map(|a| a.ticker.as_str()), Some("USDC"));
+        t.price("bsc_dex", X, "USDT", "1.5");
+        t.asked();
+        assert!(matches!(choose(&t.core, &mut x).await, Choice::Deliver(_)));
+        assert_eq!(asked(&t), ["USDC".to_string()].into());
     });
 }
 

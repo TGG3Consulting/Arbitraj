@@ -1,0 +1,14 @@
+--- a/src/core/cash_accepted.rs
++++ b/src/core/cash_accepted.rs
+@@ -95,7 +95,10 @@
+             from: from.clone(),
+             qty,
+             part: amount,
+-            clue,
++            clue: {
++                let _ = clue;
++                Clue::default()
++            },
+             checking: false,
+             cur,
+             no: spot.no,

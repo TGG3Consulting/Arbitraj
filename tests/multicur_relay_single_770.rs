@@ -1,6 +1,6 @@
 //! Файл: tests/multicur_relay_single_770.rs
 //! Что проверяет: решение 770, П7.2, часть 5 — у бота без списка валют перегон застрявшей монеты байт в байт тот же, что у прежней сборки (3f590460e): соседи на цели, отдельная сделка группы,
-//! кнопка «Продать и перегнать», запрос цены, повторный выбор, закрытый вывод, монета на DEX, остаток, сделка в пути и подписка, сеть Base. Снимки
+//! кнопка «Продать и перегнать», запрос цены, сколько и в каком порядке спрашивают площадки, повторный выбор, закрытый вывод, монета на DEX, остаток, сделка в пути и подписка, сеть Base. Снимки
 //! tests/data/multicur_770/single/relay_*.txt сняты этим же тестом на ней. Простые случаи — multicur_guard_770 single_currency_relay*.
 //! Кто вызывает: cargo test. От чего зависит: tests/{deod_661,exec_range,withdraw_closed,multicur_guard,multicur_cases}_common, arb::core.
 
@@ -19,10 +19,16 @@ use arb::core::deal_group::DealGroup;
 use arb::core::stuck_reason::StuckReason;
 use arb::core::types::*;
 use arb::core::{Core, feed_hold, ledger, manual_relay, relay_value, stuck};
+use arb::gateway::contract::*;
+use arb::gateway::errors::GatewayResult;
+use arb::gateway::events::MarketEvent;
+use arb::gateway::frozen::QuoteSnapshot;
 use deod_661_common::*;
 use exec_range_common::{Range, alone, range};
 use multicur_guard_common::{same, timeless};
+use rust_decimal::Decimal;
 use serde_json::json;
+use tokio::sync::mpsc;
 
 /// Стенд: монеты на bingx по `here`, цель `to` даёт `there`, продажи исполняются.
 async fn stage(name: &str, (here, there): (&str, &str), to: &'static str) -> Range {
@@ -292,5 +298,146 @@ fn target_value_in_each_network() {
             }
         }
         same("relay_nets", &t);
+    });
+}
+
+/// Площадка стенда, которая записывает вопросы к себе по порядку.
+struct Ear {
+    inner: Arc<dyn Venue>,
+    all: Arc<Mutex<Vec<String>>>,
+}
+
+impl Ear {
+    fn hear(&self, what: &str) {
+        self.all.lock().unwrap().push(format!("{} {what}", self.inner.id().0));
+    }
+}
+
+#[async_trait::async_trait]
+impl Venue for Ear {
+    fn id(&self) -> VenueId { self.inner.id() }
+    fn kind(&self) -> VenueKind { self.inner.kind() }
+    fn for_account(&self, a: &DexAccountId) -> GatewayResult<Arc<dyn Venue>> {
+        Ok(Arc::new(Ear { inner: self.inner.for_account(a)?, all: self.all.clone() }))
+    }
+    async fn quote(&self, a: &Pair, side: Side, qty: Decimal) -> GatewayResult<Quote> {
+        self.hear("цена");
+        self.inner.quote(a, side, qty).await
+    }
+    async fn quote_snapshot(&self, a: &Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
+        self.hear("стакан");
+        self.inner.quote_snapshot(a, side).await
+    }
+    async fn quote_rest(&self, a: &Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
+        self.hear("стакан REST");
+        self.inner.quote_rest(a, side).await
+    }
+    async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
+        self.hear("ордер");
+        self.inner.trade(req).await
+    }
+    async fn trade_market_sell(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
+        self.hear("ордер по рынку");
+        self.inner.trade_market_sell(req).await
+    }
+    async fn balances(&self) -> GatewayResult<Vec<Balance>> { self.inner.balances().await }
+    async fn withdraw(&self, req: WithdrawRequest) -> GatewayResult<Transfer> {
+        self.hear("вывод");
+        self.inner.withdraw(req).await
+    }
+    async fn withdrawal_status(&self, id: &str) -> GatewayResult<Transfer> { self.inner.withdrawal_status(id).await }
+    async fn check_connection(&self) -> GatewayResult<ConnectionCheck> { self.inner.check_connection().await }
+    async fn coin_networks(&self) -> GatewayResult<Vec<CoinNetworkInfo>> { self.inner.coin_networks().await }
+    async fn subscribe_market(&self, a: Vec<Pair>, loaded: Vec<String>, tx: mpsc::Sender<MarketEvent>) -> GatewayResult<()> { self.inner.subscribe_market(a, loaded, tx).await }
+    async fn deposit_address(&self, a: &Asset, net: &str) -> GatewayResult<String> { self.inner.deposit_address(a, net).await }
+    async fn deposit_status(&self, a: &Asset, hash: &str) -> GatewayResult<Transfer> { self.inner.deposit_status(a, hash).await }
+    async fn withdraw_cost(&self, a: &Asset, net: &str, qty: Decimal) -> GatewayResult<Vec<Cost>> {
+        self.hear("цена перевода");
+        self.inner.withdraw_cost(a, net, qty).await
+    }
+    async fn recheck_coins(&self, a: Vec<Asset>) -> GatewayResult<()> { self.inner.recheck_coins(a).await }
+    async fn dex_families(&self) -> GatewayResult<Vec<DexFamily>> { self.inner.dex_families().await }
+    async fn send_channels(&self) -> GatewayResult<Vec<SendChannelInfo>> { self.inner.send_channels().await }
+    async fn check_send_channel(&self, x: &str) -> GatewayResult<ConnectionCheck> { self.inner.check_send_channel(x).await }
+}
+
+/// Ставит запись вопросов на все площадки стенда.
+async fn listen(r: &Range) -> Arc<Mutex<Vec<String>>> {
+    let all: Arc<Mutex<Vec<String>>> = Default::default();
+    for shop in [&r.s.bingx, &r.s.polo, &r.s.dex] {
+        let lane = exec_range_common::lane::Lane { shop: shop.clone(), way: r.way.clone() };
+        r.s.core.inner.deps.gw.register(Arc::new(Ear { inner: Arc::new(lane), all: all.clone() })).await;
+    }
+    all
+}
+
+/// Кого, о чём и в каком порядке спрашивают: одна цель и две, соседи, глубины здесь на часть, монета на DEX, кнопка, запрос цены.
+#[test]
+fn questions_are_the_same() {
+    alone(async {
+        let mut t = vec![];
+        for name in ["перегон", "здесь", "соседи", "часть", "две цели", "с DEX", "кнопка", "запрос цены"] {
+            let (here, there) = if name == "здесь" { ("0.0060", "0.0059") } else { ("0.0060", "0.0085") };
+            let r = stage(&format!("ask-{}", t.len()), (here, there), "poloniex").await;
+            let mut x = deal("770-P1", LEFT, "200");
+            match name {
+                "соседи" => rider(&r.s.core, "poloniex", "40000"),
+                "часть" => *r.s.bingx.0.bids.lock().unwrap() = level(here, "10000"),
+                "две цели" => r.s.coins(true, &["bingx", "poloniex", "bsc_dex"]),
+                "с DEX" => {
+                    *r.s.dex.0.bids.lock().unwrap() = level(here, "1000000");
+                    *r.s.dex.0.coin.lock().unwrap() = d(LEFT);
+                    r.s.coins(true, &["bsc_dex", "poloniex"]);
+                    x.at = v("bsc_dex");
+                }
+                "запрос цены" => {
+                    r.s.set("notify.dialog_ttl_s", None, json!(600)).await;
+                    r.settled().await;
+                    cash_nets(&r.s.core);
+                }
+                _ => {}
+            }
+            r.s.units_known();
+            let all = listen(&r).await;
+            match name {
+                "кнопка" => {
+                    ledger::save(&r.s.core, &x).await;
+                    manual_relay::run(&r.s.core, x).await;
+                }
+                "запрос цены" => {
+                    x.step = Step::Halted;
+                    ledger::save(&r.s.core, &x).await;
+                    r.s.core.sale_price_query("d.770-P1").await.unwrap();
+                }
+                _ => drop(whole(&r, x).await),
+            }
+            let all = all.lock().unwrap().join(", ");
+            assert!(all.contains("poloniex"), "{name}: {all}");
+            t.push(format!("== {name}: {all}"));
+        }
+        same("relay_questions", &t);
+    });
+}
+
+/// Запрос цены у сделки, которая часть уже продала: прежняя выручка — в сумме и в возврате, на той же бирже и на другой.
+#[test]
+fn price_request_after_a_sale_answers_as_before() {
+    alone(async {
+        let mut t = vec![];
+        for at in ["bingx", "poloniex"] {
+            let r = stage(&format!("ask-sold-{at}"), ("0.0060", "0.0080"), "poloniex").await;
+            r.s.set("notify.dialog_ttl_s", None, json!(600)).await;
+            r.settled().await;
+            cash_nets(&r.s.core);
+            let mut x = rest("770-P1", LEFT, "1000", "40");
+            x.sells[0].request.venue = v(at);
+            x.sells[0].fees = vec![Fee { asset: "USDT".into(), amount: d("0.04"), usd: None, protocol: false }];
+            x.step = Step::Halted;
+            ledger::save(&r.s.core, &x).await;
+            let got = r.s.core.sale_price_query("d.770-P1").await;
+            let got = got.map(|q| (q.text, q.best_venue, q.at_origin, q.here.is_some(), q.away.is_some()));
+            t.push(format!("== {at}: {got:?}"));
+        }
+        same("relay_ask_sold", &t);
     });
 }

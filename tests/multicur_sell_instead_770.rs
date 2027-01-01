@@ -14,7 +14,7 @@ use arb::core::deal_cash::{Back, Goes, planned, sold_at};
 use arb::core::deal_group::DealGroup;
 use arb::core::remeasure::Guard;
 use arb::core::types::*;
-use arb::core::{ledger, trade_ops};
+use arb::core::{ledger, relay_target, trade_ops};
 use arb::gateway::errors::ErrorCode;
 use arb::gateway::events::MarketEvent;
 use arb::settings::value::Scope;
@@ -172,6 +172,37 @@ fn swap_at_home_is_counted_once() {
             t.dex.no.lock().unwrap().insert("USDC".into(), ErrorCode::NoRoute);
             let (value, _) = arb::core::sell_turn_fresh::value(&t.s.core, &x).await.unwrap();
             assert_eq!(value.round_dp(4), d("90.4467"), "отдельная: {left}");
+        }
+    });
+}
+
+/// То же при сравнении с целью перегона, и после первой части, проданной за валюту сети: путь домой в выручке уже вычтен — второй раз его не вычитают. Заплатят за R — не вычтен.
+#[test]
+fn way_home_is_counted_once_in_the_relay_choice() {
+    alone(async {
+        for net in [true, false] {
+            let t = desk(&format!("in-back-{net}"), "0.01012", "0.0202").await;
+            let mut x = gain("O2");
+            home(&t, &mut x, "0.503").await;
+            x.sale_for.net = net;
+            if net {
+                t.dex.no.lock().unwrap().insert("USDC".into(), ErrorCode::NoRoute);
+            }
+            let (value, q) = arb::core::sell_turn_fresh::value(&t.s.core, &x).await.unwrap();
+            let paid = relay_target::paid(&x, Some(&q));
+            assert_eq!(paid.as_ref().is_some_and(|c| c.is_base()), net);
+            let to = (&v("bingx"), &asset());
+            let back = relay_target::Back::of(&t.s.core, &x, [to].into_iter(), paid.as_ref());
+            assert_ne!(back, relay_target::Back::default());
+            let left = back.here(&t.s.core, &x, Some(value), paid.as_ref()).await.unwrap();
+            if net {
+                assert_eq!((value.round_dp(4), left), (d("90.4467"), value));
+            } else {
+                assert!(left <= value, "{value} {left}");
+            }
+            // Какой была новая котировка, не видно: выручка — как есть.
+            assert_eq!(relay_target::paid(&x, None), None);
+            assert_eq!(back.here(&t.s.core, &x, Some(value), None).await, Some(value));
         }
     });
 }

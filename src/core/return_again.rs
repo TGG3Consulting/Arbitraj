@@ -16,7 +16,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
-use crate::core::types::{Asset, VenueId};
+use crate::core::types::{Asset, Cash, VenueId};
 use crate::storage::journal::Level;
 
 use super::deal::{Deal, Step};
@@ -117,7 +117,8 @@ pub(super) fn job(core: &Core, deal: Deal, profit_first: bool) -> Job {
 }
 
 /// Ядро (у тестов их несколько в процессе), сделка, цель.
-type Key = (usize, String, VenueId);
+/// Ядро, сделка, площадка-цель, пара на ней: соседи у пар разные (решение 770).
+type Key = (usize, String, VenueId, Cash);
 
 /// Кого видела последняя оценка цели; записи нет — соседей не было.
 static SEEN: LazyLock<Mutex<HashMap<Key, Vec<String>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -133,8 +134,8 @@ fn of(core: &Core) -> usize {
 }
 
 /// Записывает, кого видела оценка: прежняя запись снимается всегда, новая — только при соседях (шапка). Ошибок нет.
-pub(super) fn seen(core: &Core, deal: &str, to: &VenueId, ids: Vec<String>) {
-    let key = (of(core), deal.to_string(), to.clone());
+pub(super) fn seen(core: &Core, deal: &Deal, to: &VenueId, ids: Vec<String>) {
+    let key = (of(core), deal.id.clone(), to.clone(), super::deal_cash::planned_at(deal, to));
     if ids.is_empty() {
         met().remove(&key);
         return;
@@ -149,10 +150,10 @@ pub(super) fn seen(core: &Core, deal: &str, to: &VenueId, ids: Vec<String>) {
 /// Принимает: ядро, сделку, выбранную цель, монету на ней. Возвращает: ID новых соседей; None — их нет или пересчёт уже
 /// был. Записи сделки о всех целях снимаются. Ошибок нет.
 pub fn rival(core: &Core, deal: &Deal, to: &VenueId, a: &Asset) -> Option<String> {
-    let mut known = Vec::new();
+    let (mut known, pair) = (Vec::new(), super::deal_cash::planned_at(deal, to));
     met().retain(|k, ids| {
         let mine = k.0 == of(core) && k.1 == deal.id;
-        if mine && k.2 == *to {
+        if mine && k.2 == *to && k.3 == pair {
             known = std::mem::take(ids);
         }
         !mine

@@ -332,8 +332,8 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
         .ok()
         .and_then(|(_, q, _)| q.fillable_qty.checked_mul(q.avg_price));
     let had_quote = quote.is_ok();
-    // Решение 770: DEX продаёт за валюту сети вместо валюты плана — путь домой в выручке уже учтён.
-    let in_net = quote.as_ref().is_ok_and(|(_, q, _)| super::relay_target::in_net(q));
+    // Решение 770: за что здесь заплатят — для пути домой.
+    let mut paid = super::relay_target::paid(&deal, quote.as_ref().ok().map(|x| &x.1));
     let quote = Box::pin(super::sell_turn_fresh::settled(core, &deal, quote)).await;
     let return_unknown_here = had_quote && quote.is_err();
     // Решение 528: глубины здесь хватает не на всё — доступная часть (relay_part.rs): «здесь» = выручка части F_h
@@ -405,6 +405,8 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
             super::sell_here_ok::HereOk::NotNow(d, q) => {
                 deal = *d;
                 if let Some((v, avg)) = q {
+                    // Котировки под ходом здесь нет: она могла быть уже за другую валюту.
+                    paid = super::relay_target::paid(&deal, None);
                     here = Some(v);
                     here_avg = Some(avg);
                 }
@@ -472,8 +474,8 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
         here
     };
     // Решение 770: путь домой выручки — у обеих сторон (relay_target.rs Back).
-    let back = super::relay_target::Back::of(core, &deal, list.iter().map(|x| (&x.0, &x.1)), in_net);
-    let comparison_here = Box::pin(back.here(core, &deal, whole_here)).await;
+    let back = super::relay_target::Back::of(core, &deal, list.iter().map(|x| (&x.0, &x.1)), paid.as_ref());
+    let comparison_here = Box::pin(back.here(core, &deal, whole_here, paid.as_ref())).await;
     for (to, a, route) in list {
         // Решение 220: продажа на цели котируется кошельком, которым пойдёт (решение 185: for_relay).
         let acc = super::dex_account::for_relay(core, &deal, &to)
@@ -531,7 +533,7 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
                     Ok(rp) => {
                         let e = super::relay_reserve::estimate(v, p.proceeds, p.avg, here_avg, rp);
                         let t = format!(
-                            "{}: перегон {} {} на {}: {}{}; продажа здесь {}{}",
+                            "{}: перегон {} {} на {}: {}{}; продажа здесь {}{}{}",
                             deal.id,
                             deal.qty,
                             a.ticker,
@@ -542,6 +544,7 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
                                 "— нет котировки".to_string(),
                                 crate::notify::human::signed_usd
                             ),
+                            super::relay_target::told_here(here_t.map(|x| x.1).or(whole_here), went.here.or(comparison_here)),
                             here_t.map_or(String::new(), |x| format!(
                                 " (обе стороны на доступной части {} из {}, решение 528)",
                                 x.0, deal.qty

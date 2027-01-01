@@ -98,7 +98,7 @@ pub struct Near {
 /// Что делает: соседи для оценки цели; кого она видела — в return_again.rs. Возвращает: None — соседей нет. Ошибок нет.
 pub fn near(core: &Core, deal: &Deal, to: &VenueId, a: &Asset) -> Option<Near> {
     let list = beside(core, deal, to, a);
-    super::return_again::seen(core, &deal.id, to, list.iter().map(|r| r.id.clone()).collect());
+    super::return_again::seen(core, deal, to, list.iter().map(|r| r.id.clone()).collect());
     all(core, &list, to)
 }
 

@@ -82,7 +82,8 @@ pub async fn run(core: &Core, deal: Deal) {
     let a = deal.held_asset().clone();
     let raw = super::trade_ops::deal_quote(core, &deal).await;
     let upper_here = raw.as_ref().ok().map(|(amount, _, _)| *amount);
-    let in_net = raw.as_ref().is_ok_and(|(_, q, _)| super::relay_target::in_net(q));
+    // Решение 770: за что здесь заплатят — для пути домой.
+    let paid = super::relay_target::paid(&deal, raw.as_ref().ok().map(|x| &x.1));
     // Решение 526: валовой выход той же котировки — база для недостачи пробы (relay_probe.rs).
     let gross = raw.as_ref().ok().map(|(_, q, _)| deal.qty * q.avg_price);
     // Решение 528: глубины здесь не на всё — доступная часть (relay_part.rs); при полной глубине — None, как раньше.
@@ -109,8 +110,8 @@ pub async fn run(core: &Core, deal: Deal) {
         skipped.push(w);
     }
     // Решение 770: путь домой выручки — у обеих сторон (relay_target.rs Back).
-    let back = super::relay_target::Back::of(core, &deal, list.iter().map(|to| (to, &a)), in_net);
-    let here_now = Box::pin(back.here(core, &deal, here.as_ref().ok().copied())).await;
+    let back = super::relay_target::Back::of(core, &deal, list.iter().map(|to| (to, &a)), paid.as_ref());
+    let here_now = Box::pin(back.here(core, &deal, here.as_ref().ok().copied(), paid.as_ref())).await;
     let (d, a) = (&deal, &a);
     // Решение 528 (Б1): глубины здесь или на цели не на всё — цель и «здесь» на одном S (relay_part_target.rs).
     let f_h = part.as_ref().map(|p| p.qty);
@@ -152,7 +153,7 @@ pub async fn run(core: &Core, deal: Deal) {
     let cash = super::net_cash::of_deal(core, &deal, &deal.at).ok(); // перенос в линию 1218: валюта сети вместо LEDGER_QUOTE
     let probed = super::relay_probe::here(probe.as_ref(), here.as_ref().ok().copied(), gross, cash.as_deref());
     let mut lines = vec![match &here {
-        Ok(v) => format!("здесь ({}): {}{mark}", deal.at.0, hu::usd(*v)),
+        Ok(v) => format!("здесь ({}): {}{}{mark}", deal.at.0, hu::usd(*v), super::relay_target::told_here(Some(*v), here_now)),
         Err(e) => format!("здесь ({}): нет котировки — {e}", deal.at.0),
     }];
     match &probed {
@@ -206,7 +207,7 @@ pub async fn run(core: &Core, deal: Deal) {
         super::relay_probe::Here::Excluded(_) => None,
     };
     // Откуда бы ни взялась выручка здесь — её путь домой вычитается один раз, тут.
-    let here_pick = Box::pin(back.here(core, &deal, here_pick)).await;
+    let here_pick = Box::pin(back.here(core, &deal, here_pick, paid.as_ref())).await;
     // К1 (решение 526): «здесь» исключено и целей с выручкой нет — не продажа здесь (тот же откат по кругу), а остановка.
     if matches!(probed, super::relay_probe::Here::Excluded(_))
         && !ok.iter().any(|(_, v)| *v > Decimal::ZERO)

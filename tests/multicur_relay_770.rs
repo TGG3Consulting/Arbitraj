@@ -9,14 +9,17 @@ mod exec_range_common;
 mod multicur_relay_common;
 
 use arb::core::deal::{Deal, Step};
+use arb::core::deal_cash::Goes;
 use arb::core::deal_group::DealGroup;
 use arb::core::relay_target::{self, Back, Priced};
 use arb::core::stuck_reason::StuckReason;
 use arb::core::types::*;
+use arb::gateway::sell_probe::SellProbe;
 use arb::core::{deal_cash, feed_hold, ledger, manual_relay, return_depth, stuck};
 use deod_661_common::{asset, d, deal, v};
 use exec_range_common::alone;
 use multicur_relay_common::*;
+use serde_json::json;
 
 /// Здесь 0,0080 USDT; там 0,0100 USDT и 0,0202 USDC — при K 0,5 это 0,0101.
 async fn usual(name: &str) -> Trip {
@@ -40,7 +43,7 @@ async fn price(t: &Trip, x: &Deal, locked: bool) -> Priced {
 
 /// Спрашивают ли у этой сделки путь домой, когда цель — poloniex.
 fn back(t: &Trip, x: &Deal) -> Back {
-    Back::of(t.core(), x, [(&v("poloniex"), &asset())].into_iter(), false)
+    Back::of(t.core(), x, [(&v("poloniex"), &asset())].into_iter(), Some(&BASE))
 }
 
 fn moved(x: &Deal) -> Option<(String, String)> {
@@ -265,17 +268,34 @@ fn pair_of_the_target_is_held_on_the_way() {
     });
 }
 
-/// Сеть считает в USDC, и на poloniex план продать за него: выручка едет домой прямо, вывод — 1 USDC.
+/// Сеть считает в USDC, возврат включён, вывод валют — по 1. План — продать на poloniex за USDC: выручка оттуда едет домой прямо. Основная валюта poloniex — USDT.
 async fn straight(name: &str, id: &str) -> (Trip, Deal) {
     let t = usual(name).await;
-    t.r.s.set("dex.net_currency", Some("bsc_dex"), serde_json::json!("USDC")).await;
-    t.r.s.set("usdt_return.mode", None, serde_json::json!("per_trade")).await;
-    t.r.s.set("notify.dialog_ttl_s", None, serde_json::json!(600)).await;
-    t.calm().await;
+    t.r.s.set("usdt_return.mode", None, json!("per_trade")).await;
+    t.r.s.set("notify.dialog_ttl_s", None, json!(600)).await;
+    t.in_usdc(false).await;
     t.cash_nets();
-    let mut x = listed(deal(id, QTY, "140"), ("poloniex", usdc()), "USDC", "0.5");
-    x.cash.as_mut().unwrap().goes = Some(deal_cash::Goes::Straight);
-    (t, x)
+    (t, goes(listed(deal(id, QTY, "140"), ("poloniex", usdc()), "USDC", "0.5")))
+}
+
+/// То же, но план — продать на bingx за USDT, где монеты и лежат, а у poloniex, третьей биржи, основная валюта — USDC: выручка оттуда едет домой прямо, а здешнюю надо менять.
+async fn to_usdc(name: &str, id: &str) -> (Trip, Deal) {
+    let t = usual(name).await;
+    t.r.s.set("usdt_return.mode", None, json!("per_trade")).await;
+    t.in_usdc(true).await;
+    t.cash_nets();
+    (t, goes(listed(deal(id, QTY, "140"), ("bingx", BASE), "USDC", "0.5")))
+}
+
+/// Возврат — в каждой сделке, прямо.
+fn goes(mut x: Deal) -> Deal {
+    x.cash.as_mut().unwrap().goes = Some(Goes::Straight);
+    x
+}
+
+/// Биржа bingx покупает монету за USDT по этой цене.
+fn here_at(t: &Trip, rows: &[(&str, &str)]) {
+    *t.r.s.bingx.0.bids.lock().unwrap() = bids(rows);
 }
 
 /// Отдельная сделка группы платит за возврат каждой выручки: прежние 100 USDC лежат на bingx — 1 USDC; новая, на цели, — ещё 1: 180,9522666 − 2 = 178,9522666.
@@ -349,18 +369,17 @@ fn straight_money_is_counted_as_without_a_list() {
 fn way_home_is_taken_from_both_sides() {
     alone(async {
         let (t, x) = straight("both", "W2").await;
-        let mut x = listed(x, ("bingx", BASE), "USDC", "0.5");
-        x.cash.as_mut().unwrap().goes = Some(deal_cash::Goes::Straight);
+        let x = goes(listed(x, ("bingx", BASE), "USDC", "0.5"));
         *t.r.s.polo.0.bids.lock().unwrap() = bids(&[("0.0080", "500000")]);
-        (t.swap("bingx", "0.5"), t.swap("poloniex", "0.5"));
+        t.swap("bingx", "0.5");
+        t.swap("poloniex", "0.5");
         let back = back(&t, &x);
-        let here = back.here(t.core(), &x, Some(d("143.856"))).await.unwrap();
+        let here = back.here(t.core(), &x, Some(d("143.856")), Some(&BASE)).await.unwrap();
         assert!((here - d("142.712")).abs() < d("0.001"), "{here}");
-        let half = back.here(t.core(), &x, Some(d("71.928"))).await.unwrap();
+        let half = back.here(t.core(), &x, Some(d("71.928")), Some(&BASE)).await.unwrap();
         assert!((half - d("70.856")).abs() < d("0.001"), "{half}");
         let there = async |locked| {
-            let to = v("poloniex");
-            let a = asset();
+            let (to, a) = (v("poloniex"), asset());
             let (r, _, went) = relay_target::price_as(t.core(), &x, &to, &a, None, (None, back, Some(here)), locked).await;
             (r.unwrap().net, went.way)
         };
@@ -376,34 +395,33 @@ fn way_home_is_taken_from_both_sides() {
 #[test]
 fn money_at_home_has_no_way() {
     alone(async {
-        let (t, mut x) = straight("at-home", "W3").await;
+        let (t, mut x) = to_usdc("at-home", "W3").await;
         t.swap("bingx", "0.5");
-        (x.direction.buy_on, x.direction.sell_on, x.direction.sell_cash) = (v("bingx"), v("bsc_dex"), BASE);
-        let cash = x.cash.as_mut().unwrap();
-        cash.buy = "USDT".into();
-        cash.main.push((v("bingx"), "USDT".into()));
+        (x.direction.buy_on, x.direction.sell_on) = (v("bingx"), v("bsc_dex"));
+        x.cash.as_mut().unwrap().buy = "USDT".into();
         let back = back(&t, &x);
         assert_ne!(back, Back::default(), "путь с цели спрашивают");
-        assert_eq!(back.here(t.core(), &x, Some(d("143.856"))).await, Some(d("143.856")));
+        assert_eq!(back.here(t.core(), &x, Some(d("143.856")), Some(&BASE)).await, Some(d("143.856")));
     });
 }
 
 /// Обмена здесь нет, и путь домой отсюда не посчитать: цель — за вычетом своего вывода — против полной выручки здесь. Здесь 9000 × 0,010038 × 2 = 180,684 − 0,180684 = 180,503316; там 180,9522666, но
-/// после вывода 179,9522666: остаёмся.
+/// после вывода 179,9522666: остаёмся. Здесь 178,0218 — перегон.
 #[test]
 fn unknown_way_from_here_does_not_help_the_target() {
     alone(async {
-        let (t, mut x) = straight("here-unknown", "W4").await;
-        x.invested = d("170");
-        *t.r.s.bingx.0.bids.lock().unwrap() = bids(&[("0.010038", "500000")]);
-        let lines = relay(&t, &x).await;
-        assert!(t.r.sent().is_empty() && t.sold_here(&BASE) == [(d(QTY), d("0.010038"))], "{lines:#?}");
-        // Дешевле 179,95 — перегон: 9000 × 0,0099 × 2 за вычетом комиссии = 178,0218.
-        let (t, mut x) = straight("here-less", "W5").await;
-        x.invested = d("170");
-        *t.r.s.bingx.0.bids.lock().unwrap() = bids(&[("0.0099", "500000")]);
-        let lines = relay(&t, &x).await;
-        assert_eq!(t.sold(&usdc()), [(d("8967"), d("0.0202"))], "{lines:#?}");
+        for (price, goes) in [("0.010038", false), ("0.0099", true)] {
+            let (t, mut x) = to_usdc(&format!("unknown-{goes}"), "W4").await;
+            x.invested = d("170");
+            here_at(&t, &[(price, "500000")]);
+            // Причина — обмен: сама валюта и её курс известны.
+            let named = deal_cash::name(&x, &v("bingx"), &BASE);
+            let back = back(&t, &x);
+            assert!(named.as_deref() == Some("USDT") && back != Back::default());
+            assert_eq!(back.here(t.core(), &x, Some(d("100")), Some(&BASE)).await, Some(d("100")));
+            let lines = relay(&t, &x).await;
+            assert_eq!((t.sold(&BASE).len(), t.sold_here(&BASE).len()), if goes { (1, 0) } else { (0, 1) }, "{price}: {lines:#?}");
+        }
     });
 }
 
@@ -411,31 +429,29 @@ fn unknown_way_from_here_does_not_help_the_target() {
 #[test]
 fn threshold_is_measured_before_the_way_home() {
     alone(async {
-        let (t, mut x) = straight("limit", "W6").await;
-        t.r.s.set("stuck.relay_max_loss_pct", None, serde_json::json!("4.5")).await;
-        (t.calm().await, t.cash_nets());
+        let (t, mut x) = to_usdc("limit", "W6").await;
+        t.r.s.set("stuck.relay_max_loss_pct", None, json!("4.5")).await;
+        t.calm().await;
+        t.cash_nets();
         x.invested = d("170");
         let lines = relay(&t, &x).await;
-        assert_eq!(t.sold(&usdc()), [(d("8967"), d("0.0202"))], "{lines:#?}");
+        assert_eq!(t.sold(&BASE), [(d("8967"), d("0.0202"))], "{lines:#?}");
     });
 }
 
-/// Выручке с цели домой пути нет: валюта не та, обмена там нет — не цель, и человеку сказано почему. Возврат выключен — выручка там и останется: цель годится, число — по K.
+/// Основная валюта третьей биржи — не та, что нужна дома, а обмены под замком: не цель, и человеку сказано почему. Возврат выключен — выручка там и останется: цель годится, число — по K.
 #[test]
 fn target_without_a_way_home_is_not_a_target() {
     alone(async {
         for off in [false, true] {
-            let (t, mut x) = straight(&format!("no-way-{off}"), "W7").await;
-            (x.direction.sell_on, x.direction.sell_cash) = (v("bingx"), BASE);
-            let cash = x.cash.as_mut().unwrap();
-            cash.main.push((v("bingx"), "USDT".into()));
+            let (t, x) = straight(&format!("no-way-{off}"), "W7").await;
+            let mut x = goes(listed(x, ("bingx", BASE), "USDC", "0.5"));
             if off {
-                cash.goes = Some(deal_cash::Goes::Off);
+                x.cash.as_mut().unwrap().goes = Some(Goes::Off);
             }
             let lines = relay(&t, &x).await;
-            let sold = t.sold(&BASE);
-            assert_eq!(sold, if off { vec![(d("8967"), d("0.0100"))] } else { vec![] }, "{lines:#?}");
-            assert_eq!(has(&lines, "Перегон на poloniex: выручке USDT с Poloniex домой пути нет") || has(&lines, "Перегон на poloniex: затраты возврата USDT"), !off, "{lines:#?}");
+            assert_eq!(t.sold(&BASE), if off { vec![(d("8967"), d("0.0100"))] } else { vec![] }, "{lines:#?}");
+            assert_eq!(has(&lines, "Перегон на poloniex: возврат выручки USDT с poloniex на bsc_dex (USDC) невозможен"), !off, "{lines:#?}");
         }
     });
 }
@@ -445,14 +461,14 @@ fn target_without_a_way_home_is_not_a_target() {
 #[test]
 fn rest_is_compared_with_its_own_way_home() {
     alone(async {
-        let (t, mut x) = straight("rest", "W8").await;
+        let (t, mut x) = to_usdc("rest", "W8").await;
         t.swap("bingx", "0.5");
-        *t.r.s.bingx.0.bids.lock().unwrap() = bids(&[("0.0100", "500000")]);
-        *t.there.second.0.bids.lock().unwrap() = bids(&[("0.0199", "500000")]);
+        here_at(&t, &[("0.0100", "500000")]);
+        *t.r.s.polo.0.bids.lock().unwrap() = bids(&[("0.0199", "500000")]);
         let shop = t.r.s.bingx.clone();
-        t.r.way.on("second poloniex", Box::new(move || *shop.0.bids.lock().unwrap() = bids(&[("0.0099", "500000")])));
+        t.r.way.on("quote poloniex", Box::new(move || *shop.0.bids.lock().unwrap() = bids(&[("0.0099", "500000")])));
         let mut r = x.buy.clone().unwrap();
-        (r.request.side, r.request.venue, r.request.cash, r.filled_qty, r.avg_price) = (Side::Sell, v("poloniex"), usdc(), d("1000"), d("0.02"));
+        (r.request.side, r.request.venue, r.filled_qty, r.avg_price) = (Side::Sell, v("bingx"), d("1000"), d("0.01"));
         x.sells.push(r);
         (x.invested, x.proceeds) = (d("220"), d("20"));
         let b = x.buy.as_mut().unwrap();
@@ -462,21 +478,210 @@ fn rest_is_compared_with_its_own_way_home() {
     });
 }
 
-/// Кнопка: здесь 9000 × 0,01006 × 2 = 181,08 − 0,18108 = 180,89892, но обмен и вывод стоят 1,18; там 180,9522666 и вывод 1: 179,95 больше 179,72. То же, когда здесь видна только часть, 8990:
-/// 180,698 − 1,18 = 179,52.
+/// Вывод отсюда закрыт биржей на 2 с. Там 179,9522666 после вывода, здесь 9000 × 0,0100 × 2 − 0,18 = 179,82, а с обменом и выводом — 178,64: цель лучше на 1,31, обычный ход цены за это время — около 0,25: ждём и
+/// едем. Без пути домой отсюда выигрыш был бы 0,13 — не ждали бы.
+#[test]
+fn closed_withdrawal_is_judged_after_the_way_home() {
+    alone(async {
+        let (t, mut x) = to_usdc("gate", "W9").await;
+        t.swap("bingx", "0.5");
+        x.invested = d("170");
+        here_at(&t, &[("0.0100", "500000")]);
+        t.shut(std::time::Duration::from_secs(2));
+        let lines = relay(&t, &x).await;
+        assert_eq!((t.sold(&BASE), t.sold_here(&BASE)), (vec![(d("8967"), d("0.0202"))], vec![]), "{lines:#?}");
+    });
+}
+
+/// Кнопка: там 180,9522666 и вывод 1 — 179,95. Здесь больше, пока не вычесть обмен и вывод, 1,18 — откуда бы ни взялось число здесь:
+/// - котировка на всё: 9000 × 0,01006 × 2 = 181,08 − 0,18108 = 180,90, останется 179,72;
+/// - видна часть, 8990: 180,70, останется 179,52;
+/// - хвост в 10 монет почти ничего не стоит, он — по оценке: те же 180,70 и до 0,16 за хвост;
+/// - проба продажи показала на 0,2 % меньше модели: 9000 × 0,01008 × 2 = 181,44 − 0,18144 − 0,36288 = 180,90, останется 179,72.
 #[test]
 fn button_compares_after_the_way_home() {
     alone(async {
-        for deep in ["500000", "8990"] {
-            let (t, mut x) = straight(&format!("press-{deep}"), "W9").await;
+        let whole: &[(&str, &str)] = &[("0.010060", "500000")];
+        for (name, rows, probe, seen) in [
+            ("whole", whole, false, "здесь (bingx): 180.90 USDT"),
+            ("part", &[("0.010060", "8990")], false, "здесь доступная часть 8990 из 9000"),
+            ("lot", &[("0.010060", "8990"), ("0.000001", "500000")], false, "здесь по частям: 8990 не дешевле"),
+            ("probe", &[("0.010080", "500000")], true, "здесь по пробе: реально 99.8"),
+        ] {
+            let (t, mut x) = to_usdc(&format!("press-{name}"), "W10").await;
             t.swap("bingx", "0.5");
             x.return_usdt = true;
-            *t.r.s.bingx.0.bids.lock().unwrap() = bids(&[("0.010060", deep)]);
+            if probe {
+                let p = SellProbe { min_out: true, real_out: Some(d("99.8")), model: d("100"), unit: "USDC".into(), block: 1, ts: 1 };
+                let alert = json!({"id": "1", "deal_id": "W10", "venue": "bingx", "asset": asset(), "qty": QTY, "loss_pct": null, "at": chrono::Utc::now(), "error": p.text(&[])});
+                x.alert_was = Some(serde_json::from_value(alert).unwrap());
+            }
+            here_at(&t, rows);
             ledger::save(t.core(), &x).await;
             manual_relay::run(t.core(), x).await;
-            let lines = t.r.s.lines("W9");
-            assert!(has(&lines, "выбор — перегон на poloniex"), "{deep}: {lines:#?}");
-            assert_eq!(t.sold(&usdc()), [(d("8967"), d("0.0202"))], "{deep}: {lines:#?}");
+            let lines = t.r.s.lines("W10");
+            assert!(has(&lines, seen) && has(&lines, "выбор — перегон на poloniex"), "{name}: {lines:#?}");
+            assert_eq!(t.sold(&BASE), [(d("8967"), d("0.0202"))], "{name}: {lines:#?}");
         }
     });
+}
+
+/// Вся выручка едет в валюте сети прямо: путь домой не спрашивают ни у кого — и решение то же, что до решения 770. Биржа, которую под замком не возьмут (основная валюта — USDC), ничего не меняет;
+/// снимок у сделки есть или нет — тоже. Вывод с бирж — 1 USDT, продажа на DEX — уже дома.
+/// - poloniex 89,58033 против 89,0109 здесь — едем;
+/// - DEX 8967 × 0,0100 = 89,67 против 9000 × 0,0100 − 0,09 = 89,91 здесь — остаёмся, хотя с выводом здесь вышло бы 88,91.
+#[test]
+fn straight_money_is_decided_as_before() {
+    alone(async {
+        for (fourth, snapshot) in [(false, false), (false, true), (true, false), (true, true)] {
+            for (here, there, dex, goes_there) in [("0.0099", "0.0100", "0.0001", true), ("0.0100", "0.0001", "0.0100", false)] {
+                let name = format!("as-was-{fourth}-{snapshot}-{goes_there}");
+                let t = usual(&name).await;
+                t.r.s.set("usdt_return.mode", None, json!("per_trade")).await;
+                t.calm().await;
+                if fourth {
+                    t.fourth().await;
+                }
+                t.cash_nets();
+                here_at(&t, &[(here, "500000")]);
+                *t.r.s.polo.0.bids.lock().unwrap() = bids(&[(there, "500000")]);
+                *t.r.s.dex.0.bids.lock().unwrap() = bids(&[(dex, "500000")]);
+                let x = deal("Z1", QTY, "80");
+                let x = if snapshot { goes(listed(x, ("bingx", BASE), "USDT", "0.5")) } else { x };
+                let all = ["poloniex", "bsc_dex", "mexc"].map(v);
+                assert_eq!(Back::of(t.core(), &x, all.iter().take(if fourth { 3 } else { 2 }).map(|to| (to, &x.direction.asset)), Some(&BASE)), Back::default(), "{name}");
+                let lines = relay(&t, &x).await;
+                let want = if goes_there { (vec![(d("8967"), d(there))], vec![]) } else { (vec![], vec![(d(QTY), d(here))]) };
+                assert_eq!((t.sold(&BASE), t.sold_here(&BASE)), want, "{name}: {lines:#?}");
+            }
+        }
+    });
+}
+
+/// Остаток, за который нигде ничего не дают, списывают в пыль — но не тогда, когда одну из целей просто не взяли: вывод USDC с poloniex закрыт, и путь домой оттуда не посчитать.
+#[test]
+fn rest_is_not_dust_while_a_target_has_no_way_home() {
+    alone(async {
+        for shut in [false, true] {
+            let (t, x) = to_usdc(&format!("dust-{shut}"), "Z2").await;
+            here_at(&t, &[("0", "500000")]);
+            *t.r.s.dex.0.bids.lock().unwrap() = bids(&[("0", "500000")]);
+            if shut {
+                let mut nets = t.core().inner.networks.write().unwrap();
+                let rows = std::sync::Arc::make_mut(nets.get_mut(&v("poloniex")).unwrap());
+                rows.iter_mut().filter(|i| i.asset.ticker == "USDC").for_each(|i| i.withdraw_enabled = false);
+            } else {
+                *t.r.s.polo.0.bids.lock().unwrap() = bids(&[("0", "500000")]);
+            }
+            let lines = relay(&t, &x).await;
+            assert_eq!(has(&lines, "остаток — пыль"), !shut, "{lines:#?}");
+            assert_eq!(has(&lines, "Перегон на poloniex: затраты возврата USDC с Poloniex сейчас не посчитать"), shut, "{lines:#?}");
+        }
+    });
+}
+
+/// Сумма ордера на цели — в валюте её пары и по правилам её пары: у пары к USDC минимум 200, а выручка — 181 USDC. Там не продать: выручка 0. Минимум пары к USDT, 1, ни при чём.
+#[test]
+fn order_minimum_of_the_target_is_of_its_pair() {
+    alone(async {
+        let t = usual("least").await;
+        t.rules("200");
+        let (r, ..) = price(&t, &planned("Z3"), true).await;
+        assert_eq!(r.map(|p| (p.net, p.proceeds)), Ok((d("0"), d("0"))));
+        t.rules("181");
+        assert_eq!(price(&t, &planned("Z3"), true).await.0.unwrap().net, d("90.4761333"));
+    });
+}
+
+/// Запас на движение цены — по ряду той пары, в которой продадут: у пары к USDC он свой.
+#[test]
+fn reserve_is_of_the_pair_of_the_target() {
+    alone(async {
+        let sigma = async |name: &str, x: Deal| {
+            let t = usual(name).await;
+            let lines = relay(&t, &x).await;
+            let line = lines.iter().find(|l| l.contains("σ=")).unwrap_or_else(|| panic!("{lines:#?}")).clone();
+            line.split("σ=").nth(1).unwrap().split("/с").next().unwrap().parse::<f64>().unwrap()
+        };
+        let (main, second) = (sigma("sigma-main", third("Z4")).await, sigma("sigma-second", planned("Z5")).await);
+        // Ход цены пары к USDC вдвое больше: 0,6 % против 0,3 %.
+        assert!((second / main - 2.0).abs() < 0.01, "{main} {second}");
+    });
+}
+
+/// Пока цель считали, туда же поехала другая наша сделка: продаст в другой паре — не помеха, в той же — считаем ещё раз.
+#[test]
+fn only_a_rival_of_the_same_pair_restarts_the_choice() {
+    alone(async {
+        for (pair, again) in [(BASE, false), (usdc(), true)] {
+            let t = usual(&format!("rival-{again}")).await;
+            let (x, core) = (planned("Z6"), t.core().clone());
+            let (came, go) = t.hold();
+            let job = { let (core, mut x) = (core.clone(), x.clone()); tokio::spawn(async move {
+                x.step = Step::Stuck;
+                ledger::save(&core, &x).await;
+                stuck::handle_as_is(&core, x, StuckReason::Unprofitable).await;
+            }) };
+            came.await.unwrap();
+            let mut n = listed(deal("Z7", "3000", "20"), ("poloniex", pair), "USDT", "0.5");
+            (n.step, n.transit_to) = (Step::Transfer, Some(v("poloniex")));
+            ledger::save(&core, &n).await;
+            go.send(()).unwrap();
+            job.await.unwrap();
+            let lines = t.r.s.lines("Z6");
+            assert_eq!(has(&lines, "считаем ещё раз (решение 682)"), again, "{lines:#?}");
+            assert!(has(&lines, "Перегон на Poloniex"), "{lines:#?}");
+        }
+    });
+}
+
+/// Монету, перегнанную на третью биржу в USDC, новая сделка той же пары там считает раньше себя; сделка в паре к USDT — нет.
+#[test]
+fn moved_deal_is_ahead_of_new_deals_of_its_pair() {
+    alone(async {
+        let t = usual("moved-ahead").await;
+        t.r.s.set("exec.top_up", None, json!(true)).await;
+        t.calm().await;
+        let mut x = third("Z8");
+        (x.direction.buy_on, x.step, x.at, x.relays) = (v("bingx"), Step::Selling, v("poloniex"), 1);
+        x.cash = relay_cash(&t, &third("Z8")).await;
+        ledger::save(t.core(), &x).await;
+        arb::core::coin_ride::board(t.core(), &x.direction, &x.id, Some(x.id.clone()));
+        let new = |sell_cash| Direction { asset: asset(), buy_on: v("bingx"), sell_on: v("poloniex"), buy_cash: BASE, sell_cash };
+        assert_eq!(arb::core::ride_quote::sell_ahead(t.core(), &new(usdc())), Ok(d(QTY)));
+        assert_eq!(arb::core::ride_quote::sell_ahead(t.core(), &new(BASE)), Ok(d("0")));
+    });
+}
+
+/// Площадка цели, её K и пара — в первой же записи «перевод»: бот, упавший в пути, продаст там же и по тому же.
+#[test]
+fn first_record_of_the_transfer_knows_the_target() {
+    alone(async {
+        let t = usual("record").await;
+        let x = third("Z9");
+        let (core, mut y) = (t.core().clone(), x.clone());
+        y.cash.as_mut().unwrap().moved = Some((v("poloniex"), "USDC".into()));
+        let job = tokio::spawn(async move {
+            y.step = Step::Stuck;
+            ledger::save(&core, &y).await;
+            stuck::handle_as_is(&core, y, StuckReason::Unprofitable).await;
+        });
+        let row = loop {
+            let all = arb::core::persist::load::<serde_json::Value>(&t.core().inner.deps.db, "deal").await.unwrap();
+            if let Some(row) = all.into_iter().find(|r| r["step"] == "Transfer") {
+                break row;
+            }
+            assert!(!job.is_finished(), "{:#?}", t.r.s.lines("Z9"));
+            tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+        };
+        assert!(row["cash"]["main"].to_string().contains("poloniex") && row["cash"]["k"].to_string().contains("poloniex"), "{row}");
+        assert!(row["cash"].get("moved").is_none(), "едет в основной паре: {row}");
+        job.await.unwrap();
+    });
+    // Вывод другим контрактом монеты пишет сделку раньше, отдельной записью: и в ней снимок уже должен быть.
+    for file in ["relay.rs", "manual_relay.rs"] {
+        let s = std::fs::read_to_string(format!("{}/src/core/{file}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        let (went, save) = (s.find("deal_cash::went(").unwrap(), s.find("persist::save_deal(").unwrap());
+        assert!(went < save, "{file}");
+    }
 }

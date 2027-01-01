@@ -5,7 +5,7 @@
 #![allow(dead_code)]
 
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use alloy_primitives::Address;
 use arb::core::cash_rate_job;
@@ -34,6 +34,10 @@ pub fn usdc() -> Cash {
     Cash::Named("USDC".into())
 }
 
+fn contract(cur: &str) -> Address {
+    Address::repeat_byte(if cur == "USDT" { 0xaa } else { 0xcc })
+}
+
 /// Вопрос о стакане пришёл (первый конец) и ждёт разрешения (второй).
 type Gate = Option<(oneshot::Sender<()>, oneshot::Receiver<()>)>;
 
@@ -47,6 +51,8 @@ pub struct Mix {
     gate: Arc<Mutex<Gate>>,
     /// Почём продают USDC за USDT (пара обмена). None — пары нет.
     swap: Arc<Mutex<Option<Decimal>>>,
+    /// Вывод закрыт биржей до этого мига.
+    shut: Arc<Mutex<Option<Instant>>>,
 }
 
 impl Mix {
@@ -106,6 +112,10 @@ impl Venue for Mix {
     async fn balances(&self) -> GatewayResult<Vec<Balance>> {
         self.lane.balances().await
     }
+    fn withdraw_closed(&self) -> Option<WithdrawClosed> {
+        let left = self.shut.lock().unwrap().as_ref()?.saturating_duration_since(Instant::now());
+        (!left.is_zero()).then_some(WithdrawClosed { left, gap: Duration::from_millis(100) })
+    }
     async fn withdraw(&self, req: WithdrawRequest) -> GatewayResult<Transfer> {
         self.lane.withdraw(req).await
     }
@@ -127,6 +137,9 @@ impl Venue for Mix {
     async fn deposit_status(&self, a: &Asset, hash: &str) -> GatewayResult<Transfer> {
         self.lane.deposit_status(a, hash).await
     }
+    async fn settlement_profile(&self, _: Address) -> GatewayResult<(u64, u8, Option<Decimal>)> {
+        Ok((1, 18, None))
+    }
     async fn withdraw_cost(&self, a: &Asset, net: &str, qty: Decimal) -> GatewayResult<Vec<Cost>> {
         *self.asked.lock().unwrap() += 1;
         self.lane.withdraw_cost(a, net, qty).await
@@ -147,6 +160,10 @@ impl Venue for Mix {
 
 pub struct Trip {
     pub r: Range,
+    /// Основная валюта poloniex — USDC.
+    main_usdc: Mutex<bool>,
+    /// Валюта сети — USDC.
+    in_usdc: Mutex<bool>,
     pub here: Mix,
     pub there: Mix,
     pub dex: Mix,
@@ -182,7 +199,7 @@ pub async fn trip(name: &str, here: (Bids, Bids), there: (Bids, Bids), there_k: 
     *r.s.bingx.0.bids.lock().unwrap() = here.0;
     *r.s.polo.0.bids.lock().unwrap() = there.0;
     *r.s.bingx.0.coin.lock().unwrap() = d(QTY);
-    let mix = |shop: &Shop, more| Mix { lane: Lane { shop: shop.clone(), way: r.way.clone() }, second: second(shop, more), asked: Default::default(), gate: Default::default(), swap: Default::default() };
+    let mix = |shop: &Shop, more| Mix { lane: Lane { shop: shop.clone(), way: r.way.clone() }, second: second(shop, more), asked: Default::default(), gate: Default::default(), swap: Default::default(), shut: Default::default() };
     let (here, there, dex) = (mix(&r.s.bingx, here.1), mix(&r.s.polo, there.1), mix(&r.s.dex, vec![]));
     for x in [&here, &there, &dex] {
         r.s.core.inner.deps.gw.register(Arc::new(x.clone())).await;
@@ -200,7 +217,7 @@ pub async fn trip(name: &str, here: (Bids, Bids), there: (Bids, Bids), there_k: 
         }
     }
     cash_rate_job::start(&r.s.core).await;
-    let t = Trip { r, here, there, dex };
+    let t = Trip { r, main_usdc: Mutex::new(false), in_usdc: Mutex::new(false), here, there, dex };
     t.k("bingx", "0.5").await;
     if !there_k.is_empty() {
         t.k("poloniex", there_k).await;
@@ -209,7 +226,9 @@ pub async fn trip(name: &str, here: (Bids, Bids), there: (Bids, Bids), there_k: 
     for (from, to) in [("bingx", "poloniex"), ("poloniex", "bingx"), ("bsc_dex", "poloniex"), ("bsc_dex", "bingx")] {
         for cash in [BASE, usdc()] {
             for i in 0..60 {
-                let (p, at) = (if i % 2 == 0 { d("0.0078") } else { d("0.0078234") }, Utc::now() - chrono::Duration::seconds(600 - i * 10));
+                // Ряды пар — разные: у пары к USDC цена ходит вдвое сильнее.
+                let up = if cash.is_base() { "0.0078234" } else { "0.0078468" };
+                let (p, at) = (d(if i % 2 == 0 { "0.0078" } else { up }), Utc::now() - chrono::Duration::seconds(600 - i * 10));
                 t.core().inner.vol.lock().unwrap().sample(&v(to), &asset(), &cash, Side::Sell, &v(from), p, at, Some(60));
             }
         }
@@ -239,16 +258,33 @@ impl Trip {
         self.r.settled().await;
         self.coins();
         self.rules("1");
+        // Адрес валюты сети у стенда — адрес монеты (units_known): здесь у денег адреса свои, а единицы монеты подтверждает чтение контракта.
+        let d = if *self.in_usdc.lock().unwrap() { "USDC" } else { "USDT" };
+        *self.core().inner.usdt.write().unwrap() = Ok(contract(d));
+        *self.core().inner.cash_addr.write().unwrap() = ["USDT", "USDC"].into_iter().filter(|t| *t != d).map(|t| ((None, t.to_string()), contract(t))).collect();
+        let dir = Direction { asset: asset(), buy_on: v("bingx"), sell_on: v("poloniex"), buy_cash: BASE, sell_cash: BASE };
+        for _ in 0..500 {
+            let _ = arb::core::settlement_unit::ratio(self.core(), &dir);
+            let got = arb::core::relay_value::value_parts(self.core(), &dir.buy_on, &dir.sell_on, &asset(), d(QTY), None).await;
+            if !got.is_err_and(|e| e.contains("снимк")) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("единицы монеты не подтверждены");
     }
 
     /// Вторая пара монеты открыта на обеих биржах; монета есть и на DEX.
     pub fn coins(&self) {
         self.r.s.coins(true, &["bingx", "poloniex", "bsc_dex"]);
-        self.r.s.units_known();
         let mut coins = self.core().inner.coins.write().unwrap();
         let mut rows = coins.live.as_ref().clone();
         for p in rows.iter_mut().flat_map(|c| c.presence.iter_mut()).filter(|p| p.info.is_some()) {
             p.more = vec![PairSide { cash: usdc(), can_buy: true, can_sell: true, excluded: vec![] }];
+            // Основная валюта — уже USDC: вторая пара была бы той же самой.
+            if *self.main_usdc.lock().unwrap() && p.venue == v("poloniex") {
+                p.more.clear();
+            }
         }
         coins.live = Arc::new(rows);
     }
@@ -298,17 +334,63 @@ impl Trip {
         m.apply(MarketEvent::Book(book));
     }
 
-    /// USDC у обеих бирж выводится на сеть сделки, комиссия 1 USDC; адрес известен.
+    /// USDT и USDC у бирж выводятся на сеть сделки, комиссия — 1; адреса — свои (calm).
     pub fn cash_nets(&self) {
-        let token = Asset { chain: None, ticker: "USDC".into(), contract: Some(Address::repeat_byte(0xcc)) };
         let mut all = self.core().inner.networks.write().unwrap();
-        for x in ["bingx", "poloniex"] {
-            let rows = all.get_mut(&v(x)).unwrap();
-            let mut row = rows[0].clone();
-            (row.asset, row.withdraw_fee, row.withdraw_min) = (token.clone(), Some(Decimal::ONE), Some(Decimal::ONE));
-            Arc::make_mut(rows).push(row);
+        for rows in all.values_mut() {
+            for t in ["USDT", "USDC"] {
+                let t = Asset { chain: None, ticker: t.into(), contract: Some(contract(t)) };
+                let mut row = rows[0].clone();
+                (row.asset, row.withdraw_fee, row.withdraw_min) = (t, Some(Decimal::ONE), Some(Decimal::ONE));
+                Arc::make_mut(rows).push(row);
+            }
         }
-        self.core().inner.cash_addr.write().unwrap().insert((None, "USDC".into()), token.contract.unwrap());
+    }
+}
+
+impl Trip {
+    /// Сеть сделки считает в USDC: у DEX это и валюта сети, и основная. `there` — основная валюта poloniex тоже USDC, и её основной стакан — USDC.
+    pub async fn in_usdc(&self, there: bool) {
+        for at in ["bsc_dex", "poloniex"].into_iter().take(if there { 2 } else { 1 }) {
+            self.r.s.set("venue.quote_asset", Some(at), json!("USDC")).await;
+        }
+        self.r.s.set("dex.net_currency", Some("bsc_dex"), json!("USDC")).await;
+        *self.r.s.dex.0.cur.lock().unwrap() = "USDC";
+        *self.in_usdc.lock().unwrap() = true;
+        if there {
+            *self.main_usdc.lock().unwrap() = true;
+            *self.r.s.polo.0.cur.lock().unwrap() = "USDC";
+            *self.r.s.polo.0.bids.lock().unwrap() = self.there.second.0.bids.lock().unwrap().clone();
+        }
+        self.calm().await;
+    }
+
+    /// Ещё одна третья биржа, mexc, с основной валютой USDC: со списком, монета и сети есть, цен нет.
+    pub async fn fourth(&self) {
+        for (name, val) in [("venue.quote_asset", json!("USDC")), ("venue.quote_list", json!(["USDT", "USDC"])), ("venue.quote_k_manual", json!(true)), ("venue.networks_stale_s", json!(3600)), ("venue.enabled", json!(true))] {
+            self.r.s.set(name, Some("mexc"), val).await;
+        }
+        self.core().inner.kinds.write().unwrap().push((v("mexc"), VenueKind::Cex));
+        self.k("mexc", "0.5").await;
+        self.calm().await;
+        let mut coins = self.core().inner.coins.write().unwrap();
+        let mut rows = coins.live.as_ref().clone();
+        for c in &mut rows {
+            let mut p = c.presence.iter().find(|p| p.venue == v("poloniex")).unwrap().clone();
+            p.venue = v("mexc");
+            p.info.as_mut().unwrap().venue = v("mexc");
+            c.presence.push(p);
+        }
+        coins.live = Arc::new(rows);
+        drop(coins);
+        let mut nets = self.core().inner.networks.write().unwrap();
+        let rows = nets.get(&v("poloniex")).unwrap().iter().cloned().map(|i| CoinNetworkInfo { venue: v("mexc"), ..i }).collect();
+        nets.insert(v("mexc"), Arc::new(rows));
+    }
+
+    /// Вывод с bingx закрыт биржей на столько.
+    pub fn shut(&self, long: Duration) {
+        *self.here.shut.lock().unwrap() = Some(Instant::now() + long);
     }
 }
 

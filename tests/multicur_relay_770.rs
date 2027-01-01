@@ -397,7 +397,8 @@ fn way_home_is_taken_from_both_sides() {
         let half = back.here(t.core(), &x, Some(d("71.928")), Some(&BASE)).await.unwrap();
         assert!((half - d("70.856")).abs() < d("0.001"), "{half}");
         // Снимка у сделки нет или в нём нет биржи, где лежит монета: путь отсюда — тот же.
-        let bare = Deal { cash: None, ..x.clone() };
+        let mut bare = x.clone();
+        bare.cash = None;
         for y in [&bare, &goes(listed(x.clone(), ("poloniex", BASE), "USDC", "0.5"))] {
             assert_eq!(back.here(t.core(), y, Some(d("143.856")), Some(&BASE)).await, Some(here));
         }
@@ -746,7 +747,7 @@ fn neighbours_are_remembered_by_pair() {
         let x = third("Y4");
         let pair = |cash: Cash| relay_target::legs(t.core(), &x, &v("poloniex"), &asset(), false).into_iter().find(|l| l.cash == cash).unwrap();
         let rival = |cash: Cash| arb::core::return_again::rival(t.core(), pair(cash).deal(&x), &v("poloniex"), &asset());
-        price(&t, &x, false).await;
+        assert!(price(&t, &x, false).await.0.is_ok());
         assert_eq!(rival(BASE), None);
         // Записи снимаются сверкой: теперь он — новый, а паре к USDC по-прежнему не сосед.
         assert_eq!((rival(BASE), rival(usdc())), (Some("Y3".into()), None));

@@ -41,6 +41,9 @@ fn contract(cur: &str) -> Address {
 /// Вопрос о стакане пришёл (первый конец) и ждёт разрешения (второй).
 type Gate = Option<(oneshot::Sender<()>, oneshot::Receiver<()>)>;
 
+/// Во что обойдётся перевод: (что везут, валюта затраты, сколько). None — ничего.
+type Toll = Option<(&'static str, &'static str, Decimal)>;
+
 /// Площадка стенда со второй парой монеты.
 #[derive(Clone)]
 pub struct Mix {
@@ -51,8 +54,8 @@ pub struct Mix {
     gate: Arc<Mutex<Gate>>,
     /// Почём продают USDC за USDT (пара обмена). None — пары нет.
     swap: Arc<Mutex<Option<Decimal>>>,
-    /// Во что обойдётся перевод с этой площадки DEX: (что везут, валюта затраты, сколько). None — ничего.
-    pub toll: Arc<Mutex<Option<(&'static str, &'static str, Decimal)>>>,
+    /// Цена перевода с этой площадки DEX.
+    pub toll: Arc<Mutex<Toll>>,
     /// Вывод закрыт биржей до этого мига.
     shut: Arc<Mutex<Option<Instant>>>,
 }

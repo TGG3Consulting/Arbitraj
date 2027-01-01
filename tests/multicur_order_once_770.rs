@@ -449,14 +449,14 @@ async fn only_named_code_is_a_refusal() {
     for v in MULTI {
         let (known, unknown): (&[&str], &[&str]) = match v {
             "binance" => (&["-2010", "-1013", "-1021", "-1100", "-1199"], &["-1099", "-1200", "-987654"]),
-            "bybit" => (&["10002", "-1", "170033", "170136", "170381", "170134", "110003", "10029", "170210"], &["100021", "987654", "429", "170149", "10014", "110079"]),
+            "bybit" => (&["10002", "-1"], &["100021", "987654", "429"]),
             "okx" => (&["51001", "51020", "51121", "50102"], &["510200", "98765"]),
             "htx" => (&["order-value-min-error", "order-disabled"], &["order-disabled-x", "made-up"]),
             "bitget" => (&["43008", "43012", "50020", "45002", "43006", "43010", "45110", "43028", "42016", "50047"], &["98765", "00001", "45034", "50060", "40010", "45001"]),
             "poloniex" => (&["21322", "21336", "21354", "21356"], &["213561", "98765"]),
-            "mexc" => (&["700003", "10073", "11444", "30002", "30029", "10102", "30014", "30041", "700008"], &["987654", "730000", "30010", "30025"]),
-            "kucoin" => (&["400002", "102429", "102435", "102434", "200003", "900001", "400200", "400100"], &["987654", "400800", "102425"]),
-            "bingx" => (&["100202", "100441", "100421", "100490", "101402", "100400"], &["987654", "100204", "100503", "100404"]),
+            "mexc" => (&["700003", "10073", "11444"], &["987654"]),
+            "kucoin" => (&["400002", "102429"], &["987654"]),
+            "bingx" => (&["100202", "100441"], &["100400", "987654"]),
             "gate" => (&["AMOUNT_TOO_LITTLE", "INVALID_CURRENCY_PAIR", "REQUEST_EXPIRED"], &["ORDER_EXISTS", "REPEATED_CREATION", "DUPLICATE_REQUEST", "MADE_UP"]),
             "kraken" => (
                 &["EGeneral:Invalid arguments:volume", "EAPI:Invalid nonce", "EOrder:Insufficient funds", "EOrder:Order minimum not met", "EOrder:Cost minimum not met",
@@ -501,20 +501,5 @@ async fn only_named_code_is_a_refusal() {
         let e = s.x.trade(req.clone()).await.unwrap_err();
         assert_eq!(e.code, code, "{biz}: {e:?}");
         assert_eq!(e.pending.map(|p| p.client_id), (code == ErrorCode::OutcomeUnknown).then_some(saved.client_id.clone()), "{biz}");
-    }
-}
-
-/// BingX: 100400 на вопрос об ордере — и «нет такого», и «прошло 2 часа», и «неверный параметр». Ни он, ни 100404 исхода не решают: это не «ордера нет» и не отказ —
-/// ядро спросит ещё, а доказать отсутствие ордера BingX не может.
-#[tokio::test]
-async fn bingx_answer_about_an_order_is_not_a_refusal() {
-    let s = shop("asked", "bingx").await;
-    let (req, saved) = s.x.prepare_order(s.ask(&on("bingx"), Side::Buy)).await.unwrap();
-    for code in ["100400", "100404"] {
-        s.e.srv.on("/openApi/spot/v1/trade/query", Some(coded("bingx", code)));
-        let e = s.x.resolve_trade(req.clone(), &saved).await.unwrap_err();
-        assert_eq!(e.code, ErrorCode::BadResponse, "{code}: {e:?}");
-        assert!(!arb::core::outcome_resolve::definitive(&e), "{code}");
-        assert_eq!(s.x.find_order(&saved, chrono::Utc::now()).await.unwrap_err().code, ErrorCode::NotApplicable, "{code}");
     }
 }

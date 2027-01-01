@@ -196,7 +196,7 @@ pub fn not_returned_text(
         crate::notify::human::amount(amount, unit),
         crate::notify::human::venue(&at.0),
         why.text,
-        super::manual_cash_credit::by_hand(why)
+        super::manual_cash_credit::by_hand(why.maybe)
     )
 }
 
@@ -236,7 +236,7 @@ async fn told(core: &Core, deal: &str, amount: Decimal, at: &VenueId, why: Why<'
     let tg = h::Msg::new(h::WARN, format!("{unit} не вернулись на площадку покупки"))
         .kv("Сумма", format!("{} — лежат на {}", h::amount(amount, unit), h::venue(&at.0)))
         .reason(why.text)
-        .todo(super::manual_cash_credit::by_hand(why))
+        .todo(super::manual_cash_credit::by_hand(why.maybe))
         .id(deal)
         .render();
     core.inner.deps.notify("usdt.not_returned", Some(&at.0), &tg).await;

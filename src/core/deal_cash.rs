@@ -3,14 +3,12 @@
 //! план возврата с обменами. Возврат, повтор, ручная кнопка и восстановление берут валюту, адрес, сеть и K только отсюда:
 //! смена настроек идущую сделку не меняет. None — у обеих сторон валюта одна, запись сделки прежняя.
 //! - entry — снимок при открытии сделки: K обеих бирж из плана (или из памяти), в той же записи, что и сама сделка, до ордера; K нет — отказ;
-//! - keep_rate — K, которого в снимке нет, — из котировки продажи, до ордера;
-//! - learn — биржа, которой в плане не было: её основная валюта и K дописываются один раз; уже записанное не меняется;
-//! - sent — перегон: снимок, каким он станет на цели, — с ним цель считают (relay_target.rs); went — его же в сделку, той же записью, что и «перевод».
+//! - learn — биржа, которой в плане не было: её основная валюта и K дописываются один раз; уже записанное не меняется.
 //!
 //! Факт исполнения в валюте сети по этому снимку — deal_cash/fact.rs.
 //!
 //! Кошелёк DEX берёт K биржи направления: при записи снимка её строки повторяются под именем площадки DEX.
-//! Кто вызывает: core/deal.rs (поле Deal.cash); executor.rs (open, renew), relay_target.rs (sent), relay.rs, manual_relay.rs (went), fills.rs, proceeds_ledger.rs (learn).
+//! Кто вызывает: core/deal.rs (поле Deal.cash); executor.rs (open, renew), relay.rs, manual_relay.rs, fills.rs, proceeds_ledger.rs (learn).
 //! `back` — маршрут возврата плана (cash_route.rs); `dex_out` — он же: продажа на DEX за валюту возврата (cash_route_sale.rs).
 //! Замок (до П7.5): план, у которого деньги не в валюте сети, сделку не открывает (cash_route.rs unready).
 //! От чего зависит: core/types (Asset, VenueId, Cash), cash_unit.rs (перевод), cash_rate.rs (память K), net_cash.rs (валюта сети).
@@ -69,9 +67,6 @@ pub struct DealCash {
     /// Маршруты частей, которые едут не по плану `back`: деньги оказались не там или не в той валюте, либо вывод по плану закрылся (cash_return_way.rs).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ways: Vec<PartWay>,
-    /// Перегон на третью биржу за пару не к основной валюте: биржа и тикер валюты. Пишется при каждом перегоне; прочие площадки — None: их пары говорит направление.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub moved: Option<(VenueId, String)>,
 }
 
 /// Свой маршрут части возврата.
@@ -247,8 +242,7 @@ pub fn entry(core: &Core, d: &crate::core::types::Direction, plan: &Calc) -> Res
         unpriced: Decimal::ZERO,
         closing: None,
         steps: vec![],
-        ways: vec![],
-        moved: None,
+            ways: vec![],
     };
     let cex = exchange(core, d);
     for v in [&d.buy_on, &d.sell_on] {
@@ -304,38 +298,6 @@ pub fn renew(core: &Core, deal: &mut Deal, plan: &Calc) {
     }
 }
 
-/// Что делает: сделка, какой она станет, перегнав монету на `to` за пару `pair`: в снимке — эта площадка, K, по которому её сейчас посчитают, и пара (moved). Сама сделка не меняется. None — снимка
-/// нет и не появится: валюта одна. Запросов нет. Ошибок нет: K нет — откажет котировка.
-pub(super) fn sent(core: &Core, deal: &Deal, to: &VenueId, pair: &Cash) -> Option<Box<Deal>> {
-    if deal.cash.is_none() && cash_rate::listed(core).is_none() {
-        return None;
-    }
-    let mut then = Box::new(deal.clone());
-    learn(core, &mut then, to);
-    let third = ![&deal.direction.buy_on, &deal.direction.sell_on].contains(&to);
-    let cash = then.cash.as_mut()?;
-    cash.moved = match pair {
-        Cash::Named(cur) if third => Some((to.clone(), cur.to_string())),
-        _ => None,
-    };
-    Some(then)
-}
-
-/// Перегон выбран: снимок, по которому цель посчитали (sent), — в сделку. Записанное раньше не меняется, пара — всегда его: прежний перегон мог быть в другой. Ошибок нет.
-pub(super) fn went(deal: &mut Deal, then: Option<&Deal>) {
-    let now = then.and_then(|d| d.cash.as_ref());
-    if deal.cash.is_none() {
-        deal.cash = now.cloned();
-        return;
-    }
-    if let Some(now) = then {
-        learned(deal, now);
-    }
-    if let Some(cash) = deal.cash.as_mut() {
-        cash.moved = now.and_then(|c| c.moved.clone());
-    }
-}
-
 /// Что узнал `learn` на копии сделки — в её запись; записанное не меняется. Ошибок нет.
 pub(super) fn learned(deal: &mut Deal, now: &Deal) {
     let (Some(cash), Some(new)) = (deal.cash.as_mut(), now.cash.as_ref()) else { return };
@@ -348,20 +310,6 @@ pub(super) fn learned(deal: &mut Deal, now: &Deal) {
         if !cash.k.iter().any(|x| x.venue == r.venue && x.cur == r.cur) {
             cash.k.push(r.clone());
         }
-    }
-}
-
-/// Что делает: до ордера продажи пишет в снимок K, по которому решили продавать, — из самой котировки, а не из памяти заново: сменится он за время ордера, а
-/// выручка посчитана по тому же. Обычно K уже в снимке, он не меняется; нет его, только если его не было и при переводе сюда. Снимка нет — ничего. Запись — в
-/// памяти сделки, в базу ляжет с итогом продажи. Принимает: сделку, котировку её продажи. Ошибок нет.
-pub(super) fn keep_rate(deal: &mut Deal, q: &crate::core::types::Quote) {
-    let Some(cash) = deal.cash.as_mut() else { return };
-    let Some((cur, unit)) = q.raw.as_ref().and_then(|r| Some((&r.cur, r.unit.as_ref()?))) else { return };
-    if cash.to_unit(&deal.at, cur, Decimal::ONE).is_ok() {
-        return;
-    }
-    if let Some(main) = unit.base.get(&deal.at) {
-        cash.add(&deal.at, &deal.at, main.name.clone(), unit);
     }
 }
 
@@ -404,7 +352,6 @@ pub fn learn(core: &Core, deal: &mut Deal, venue: &VenueId) {
             closing: None,
             steps: vec![],
             ways: vec![],
-            moved: None,
         };
         for v in sides {
             if let Some((main, from)) = source(core, v, &net, cex, &unit.base) {

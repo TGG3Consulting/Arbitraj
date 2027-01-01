@@ -76,11 +76,7 @@ async fn deal_before(id: &str, reserve: Option<&str>) -> PathBuf {
         save(&core, &going_sum(&format!("{id}held"), d(sum))).await;
     }
     let relay = format!("{id}u");
-    mark(&core, &relay, &v("bsc_dex"), d("58.84"), clue::of(&sent(), (&usdt(), &usdt()))).await;
-    // След — в той же записи, что и «принят»: процесс, упавший сразу после неё, вывод найдёт.
-    let all: Vec<Deal> = persist::load(&core.inner.deps.db, "deal").await.unwrap();
-    let was = &all.iter().find(|x| x.id == id).unwrap().usdt_accepted[0].clue;
-    assert!(was.known() && was.sent.as_ref().is_some_and(|t| t.venue_ref == HASH) && was.tx.is_none(), "{was:?}");
+    mark(&core, &relay, &v("bsc_dex"), d("58.84")).await;
     clue::sent(&core, &relay, &sent(), (&usdt(), &usdt()));
     stage(&core, &relay, Stage::OnChain { tx: HASH.into() });
     for _ in 0..200 {

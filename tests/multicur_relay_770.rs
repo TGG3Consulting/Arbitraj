@@ -418,6 +418,24 @@ fn way_home_is_taken_from_both_sides() {
     });
 }
 
+/// Перевод с кошелька стоит 2 USDT, сделка считает в USDT: 9000 × 0,0100 = 90 − 0,09 − 2. Основную валюту площадки DEX посреди сделки сменили на USDC — счёт тот же: затраты меряют валютой сделки, а не
+/// нынешней настройкой, по которой эти USDT пришлось бы покупать.
+#[test]
+fn cost_of_the_way_is_in_the_currency_of_the_deal() {
+    alone(async {
+        for cur in ["USDT", "USDC"] {
+            let t = usual(&format!("toll-{cur}")).await;
+            t.r.s.set("venue.quote_asset", Some("bsc_dex"), json!(cur)).await;
+            t.calm().await;
+            *t.dex.toll.lock().unwrap() = Some((deod_661_common::COIN, "USDT", d("2")));
+            let mut x = listed(deal("T1", QTY, "70"), ("poloniex", BASE), "USDT", "0.5");
+            x.at = v("bsc_dex");
+            let (r, ..) = price(&t, &x, true).await;
+            assert_eq!(r.map(|p| p.net), Ok(d("87.91")), "{cur}");
+        }
+    });
+}
+
 /// Деньги уже дома — на площадке покупки и в валюте покупки: пути у них нет, хотя валюта и не сети.
 #[test]
 fn money_at_home_has_no_way() {
@@ -813,4 +831,179 @@ fn own_part_has_own_price_in_the_pair() {
     let raw = q.raw.unwrap();
     assert_eq!((q.avg_price, q.costs[0].amount), (d("0.0095"), d("0.0019")));
     assert_eq!((raw.avg_price, raw.costs[0].amount), (d("0.019"), d("0.0038")));
+}
+
+/// Основная пара цели не даёт ничего, а вторую не посчитать: K для неё нет — цель не оценена; выручку видно, а вывод USDC закрыт — пути домой нет. «Выручка 0» первой пары не ответ: по ней
+/// остаток списали бы в пыль. Обе пусты — тогда ноль.
+#[test]
+fn empty_pair_does_not_hide_an_unseen_one() {
+    alone(async {
+        let none = || bids(&[("0", "500000")]);
+        let t = trip("hidden", (bids(&[("0.0080", "500000")]), vec![]), (none(), bids(&[("0.0202", "500000")])), "").await;
+        let (r, _, went) = price(&t, &third("H1"), false).await;
+        assert!(r.as_ref().is_err_and(|e| e.contains("курсы сделки не записаны")), "{r:?}");
+        assert_eq!(went.leg.cash, usdc());
+
+        let (t, x) = straight("hidden-way", "H2").await;
+        let x = goes(listed(x, ("bingx", BASE), "USDC", "0.5"));
+        *t.r.s.polo.0.bids.lock().unwrap() = none();
+        {
+            let mut nets = t.core().inner.networks.write().unwrap();
+            let rows = std::sync::Arc::make_mut(nets.get_mut(&v("poloniex")).unwrap());
+            rows.iter_mut().filter(|i| i.asset.ticker == "USDC").for_each(|i| i.withdraw_enabled = false);
+        }
+        let (r, _, went) = price(&t, &x, false).await;
+        assert_eq!((r.unwrap().net, went.way.is_err(), went.leg.cash), (d("180.9522666"), true, usdc()));
+
+        *t.there.second.0.bids.lock().unwrap() = none();
+        let (r, _, went) = price(&t, &x, false).await;
+        assert_eq!((r.unwrap().net, went.way, went.leg.cash), (d("0"), Ok(d("0")), BASE));
+    });
+}
+
+/// Здесь цены нет. Вывод USDC с цели стоит 9,5, а запас на ход цены за 1600 с — больше 4 %. Выручка 8967 × 0,0011 = 9,8637 − 0,0098637: после пути и запаса — меньше нуля, не едем; 8967 × 0,0022 = 19,7077 —
+/// едем. Остаток: пока оценивали, здесь появилась цена, 3,6 при стоимости 8,01 — убыток больше порога 20 %: это решает человек, а не сравнение с целью, которая ничего не даёт.
+#[test]
+fn target_that_gives_nothing_is_not_better_than_unknown_here() {
+    alone(async {
+        for (price, rest, goes_there) in [("0.0011", false, false), ("0.0022", false, true), ("0.0011", true, false)] {
+            let (t, mut x) = to_usdc(&format!("nothing-{price}-{rest}"), "N1").await;
+            t.r.s.set("profit.price_move_k", None, json!("3")).await;
+            t.r.s.set("profit.transit_manual_s", Some("bingx"), json!(1600)).await;
+            t.calm().await;
+            t.cash_nets();
+            {
+                let mut nets = t.core().inner.networks.write().unwrap();
+                let rows = std::sync::Arc::make_mut(nets.get_mut(&v("poloniex")).unwrap());
+                rows.iter_mut().filter(|i| i.asset.ticker == "USDC").for_each(|i| i.withdraw_fee = Some(d("9.5")));
+            }
+            here_at(&t, &[]);
+            *t.r.s.dex.0.bids.lock().unwrap() = vec![];
+            *t.r.s.polo.0.bids.lock().unwrap() = bids(&[(price, "500000")]);
+            (x.invested, x.spent) = (d("8"), d("0"));
+            if rest {
+                let shop = t.r.s.bingx.clone();
+                t.r.way.on("quote poloniex", Box::new(move || *shop.0.bids.lock().unwrap() = bids(&[("0.0002", "500000")])));
+                let mut r = x.buy.clone().unwrap();
+                (r.request.side, r.request.venue, r.filled_qty, r.avg_price) = (Side::Sell, v("bingx"), d("1000"), d("0.0004"));
+                x.sells.push(r);
+                (x.invested, x.proceeds) = (d("8.9"), d("0.8"));
+                let b = x.buy.as_mut().unwrap();
+                (b.filled_qty, b.avg_price) = (d("10000"), d("0.00089"));
+            }
+            let lines = relay(&t, &x).await;
+            let want = if goes_there { vec![(d("8967"), d(price))] } else { vec![] };
+            assert_eq!((t.sold(&BASE), t.sold_here(&BASE)), (want, vec![]), "{price} {rest}: {lines:#?}\n{:#?}", t.r.journal().await);
+            assert_eq!(has(&lines, "перегон после пути домой ничего не даёт"), !goes_there, "{price} {rest}: {lines:#?}");
+        }
+    });
+}
+
+/// Запрос цены: куплено на poloniex за USDC, там же и продать дороже — деньги сразу дома. K биржи сменился, пока по нажатию считали заново: выручка — по тому K, с которым цель посчитали,
+/// 8967 × 0,0202 × 0,5.
+#[test]
+fn pressed_price_keeps_its_rate() {
+    alone(async {
+        let t = usual("pressed").await;
+        t.r.s.set("notify.dialog_ttl_s", None, json!(600)).await;
+        t.calm().await;
+        t.cash_nets();
+        let mut x = listed(deal("P3", QTY, "70"), ("bingx", BASE), "USDT", "0.5");
+        (x.direction.buy_on, x.direction.buy_cash, x.step) = (v("poloniex"), usdc(), Step::Halted);
+        x.cash.as_mut().unwrap().buy = "USDC".into();
+        let bought = &mut x.buy.as_mut().unwrap().request;
+        (bought.venue, bought.cash) = (v("poloniex"), usdc());
+        ledger::save(t.core(), &x).await;
+        let asked = t.core().sale_price_query("d.P3").await.unwrap();
+        assert_eq!(asked.best_venue.as_deref(), Some("Poloniex"), "{}", asked.text);
+        let action = asked.away.unwrap_or_else(|| panic!("{}", asked.text));
+        let pressed = ManualCommand { action, source: CommandSource::Ui, by: None, at: chrono::Utc::now() };
+        let (came, go) = t.hold();
+        let core = t.core().clone();
+        let job = tokio::spawn(async move { core.command(pressed).await });
+        came.await.unwrap();
+        t.k("poloniex", "0.4").await;
+        t.calm().await;
+        go.send(()).unwrap();
+        job.await.unwrap().unwrap();
+        for _ in 0..500 {
+            if t.r.s.saved("P3").step == Step::Closed {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert_eq!(t.r.s.saved("P3").proceeds, d("90.5667"), "{:#?}", t.r.s.lines("P3"));
+    });
+}
+
+/// Монета на DEX, по плану — за USDC: 9000 × 0,0202 × 0,5 = 90,9 при затратах 90 — продаём здесь; под ходом очереди уже 89,1, а за какую валюту — не видно. Путь домой вычитать не из чего: 89,1 против
+/// 87,1118 на poloniex (88,2 − 0,0882 − вывод 1) — остаёмся. По валюте прежней котировки вычли бы 2,5 за вывод USDC с кошелька, и монета уехала бы.
+#[test]
+fn currency_of_an_old_quote_is_not_used_after_the_turn() {
+    alone(async {
+        let t = usual("old-quote").await;
+        let usdc_at = alloy_primitives::Address::repeat_byte(0xcc);
+        t.r.s.set("usdt_return.mode", None, json!("per_trade")).await;
+        t.r.s.set("dex.intermediate_tokens", Some("bsc_dex"), json!([usdc_at.to_string()])).await;
+        t.r.s.set("dex.intermediate_enabled", Some("bsc_dex"), json!(true)).await;
+        t.r.s.set("venue.bsc_network", Some("bsc_dex"), json!("BEP20")).await;
+        t.calm().await;
+        t.cash_nets();
+        *t.dex.toll.lock().unwrap() = Some(("USDC", "USDC", d("5")));
+        *t.r.s.polo.0.bids.lock().unwrap() = bids(&[("0.0098", "500000")]);
+        *t.dex.second.0.bids.lock().unwrap() = bids(&[("0.0202", "500000")]);
+        for shop in [&t.r.s.dex, &t.dex.second] {
+            *shop.0.coin.lock().unwrap() = d(QTY);
+        }
+        let mut x = goes(listed(deal("N2", QTY, "72"), ("bingx", BASE), "USDT", "0.5"));
+        (x.direction.buy_on, x.direction.sell_on, x.at) = (v("bingx"), v("bsc_dex"), v("bsc_dex"));
+        let token = Asset { chain: None, ticker: "USDC".into(), contract: Some(usdc_at) };
+        let cash = x.cash.as_mut().unwrap();
+        (cash.dex_out, cash.sell) = (Some(token.clone()), "USDC".into());
+        let paid = Cash::Token(Box::new((token.ticker.as_str().into(), token.contract.unwrap())));
+        let asks = Back::of(t.core(), &x, [(&v("poloniex"), &asset())].into_iter(), Some(&paid));
+        assert_eq!(asks.here(t.core(), &x, Some(d("89.1")), Some(&paid)).await, Some(d("86.6")), "вывод USDC с кошелька");
+        // До решения продать здесь котировку берут дважды: срок venue.book_stale_ms у площадки DEX стенда не задан. Третья — уже под ходом очереди.
+        t.dex.second.0.after_quote.lock().unwrap().extend([bids(&[("0.0202", "500000")]), bids(&[("0.0198", "500000")])]);
+        let lines = relay(&t, &x).await;
+        assert!(has(&lines, "условие не подтвердилось"), "{lines:#?}");
+        assert!(t.sold(&BASE).is_empty() && t.r.sent().is_empty(), "{lines:#?}\n{:#?}", t.r.journal().await);
+    });
+}
+
+/// Монета на DEX, по плану — за USDC: куплено за USDC на bingx. За USDC не продать — продают за USDT, 9000 × 0,01012 = 91,08, и дома их меняют на USDC по 0,503: останется 90,45. Это уже за вычетом
+/// пути. Там, на poloniex, 89,1 − 0,0891 − 1 за вывод = 88,01 — остаёмся. Вычли бы путь второй раз, 5 за вывод USDT с кошелька, — здесь стало бы 85,45, и монета уехала бы зря.
+#[test]
+fn way_home_of_money_of_the_network_is_not_taken_twice() {
+    alone(async {
+        let t = usual("twice").await;
+        let usdc_at = alloy_primitives::Address::repeat_byte(0xcc);
+        t.r.s.set("usdt_return.mode", None, json!("per_trade")).await;
+        t.r.s.set("dex.intermediate_tokens", Some("bsc_dex"), json!([usdc_at.to_string()])).await;
+        t.r.s.set("dex.intermediate_enabled", Some("bsc_dex"), json!(true)).await;
+        t.r.s.set("venue.bsc_network", Some("bsc_dex"), json!("BEP20")).await;
+        t.calm().await;
+        t.cash_nets();
+        t.swap("bingx", "0.503");
+        *t.dex.toll.lock().unwrap() = Some(("USDT", "USDT", d("5")));
+        *t.r.s.polo.0.bids.lock().unwrap() = bids(&[("0.0099", "500000")]);
+        *t.r.s.dex.0.bids.lock().unwrap() = bids(&[("0.01012", "500000")]);
+        *t.r.s.dex.0.coin.lock().unwrap() = d(QTY);
+        let mut x = listed(deal("N3", QTY, "75"), ("bingx", BASE), "USDT", "0.5");
+        (x.direction.buy_on, x.direction.buy_cash, x.direction.sell_on, x.at) = (v("bingx"), usdc(), v("bsc_dex"), v("bsc_dex"));
+        let token = Asset { chain: None, ticker: "USDC".into(), contract: Some(usdc_at) };
+        let cash = x.cash.as_mut().unwrap();
+        (cash.buy, cash.sell, cash.dex_out, cash.goes) = ("USDC".into(), "USDC".into(), Some(token.clone()), Some(Goes::Route));
+        cash.back = Some(deal_cash::Back { cur: "USDC".into(), asset: token, net: "BEP20".into(), before: None, after: None });
+        let lines = relay(&t, &x).await;
+        let told = t.r.journal().await;
+        assert!(told.iter().any(|(_, l)| l.contains("N3: перегон") && l.contains("продажа здесь +90.45")), "{told:#?}");
+        assert!(t.sold(&BASE).is_empty() && !has(&lines, "Перегон на Poloniex"), "{lines:#?}");
+        assert_eq!(orders_of(&t), 1, "{lines:#?}");
+    });
+}
+
+/// Ордеров за валюту сети на DEX.
+fn orders_of(t: &Trip) -> usize {
+    t.r.s.dex.0.orders.lock().unwrap().len()
 }

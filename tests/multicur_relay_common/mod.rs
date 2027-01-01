@@ -41,6 +41,9 @@ fn contract(cur: &str) -> Address {
 /// Вопрос о стакане пришёл (первый конец) и ждёт разрешения (второй).
 type Gate = Option<(oneshot::Sender<()>, oneshot::Receiver<()>)>;
 
+/// Во что обойдётся перевод: (что везут, валюта затраты, сколько). None — ничего.
+type Toll = Option<(&'static str, &'static str, Decimal)>;
+
 /// Площадка стенда со второй парой монеты.
 #[derive(Clone)]
 pub struct Mix {
@@ -51,6 +54,8 @@ pub struct Mix {
     gate: Arc<Mutex<Gate>>,
     /// Почём продают USDC за USDT (пара обмена). None — пары нет.
     swap: Arc<Mutex<Option<Decimal>>>,
+    /// Цена перевода с этой площадки DEX.
+    pub toll: Arc<Mutex<Toll>>,
     /// Вывод закрыт биржей до этого мига.
     shut: Arc<Mutex<Option<Instant>>>,
 }
@@ -75,6 +80,9 @@ impl Venue for Mix {
     async fn quote(&self, a: &Pair, side: Side, qty: Decimal) -> GatewayResult<Quote> {
         let mut b = self.shop(a.cash()).frozen(a.asset(), side);
         b.book.cash = a.cash().clone();
+        if let Some(next) = self.second.0.after_quote.lock().unwrap().pop_front() {
+            *self.second.0.bids.lock().unwrap() = next;
+        }
         Ok(b.price(qty))
     }
     async fn quote_snapshot(&self, a: &Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
@@ -155,6 +163,9 @@ impl Venue for Mix {
     }
     async fn withdraw_cost(&self, a: &Asset, net: &str, qty: Decimal) -> GatewayResult<Vec<Cost>> {
         *self.asked.lock().unwrap() += 1;
+        if let Some((_, cur, amount)) = self.toll.lock().unwrap().filter(|x| x.0 == a.ticker) {
+            return Ok(vec![Cost::new(CostKind::TransferGas, amount, cur, false)]);
+        }
         self.lane.withdraw_cost(a, net, qty).await
     }
     async fn recheck_coins(&self, a: Vec<Asset>) -> GatewayResult<()> {
@@ -224,7 +235,7 @@ pub async fn trip_of(name: &str, here: (Bids, Bids), there: (Bids, Bids), there_
     *r.s.bingx.0.bids.lock().unwrap() = here.0;
     *r.s.polo.0.bids.lock().unwrap() = there.0;
     *r.s.bingx.0.coin.lock().unwrap() = d(QTY);
-    let mix = |shop: &Shop, more| Mix { lane: Lane { shop: shop.clone(), way: r.way.clone() }, second: second(shop, more), asked: Default::default(), gate: Default::default(), swap: Default::default(), shut: Default::default() };
+    let mix = |shop: &Shop, more| Mix { lane: Lane { shop: shop.clone(), way: r.way.clone() }, second: second(shop, more), asked: Default::default(), gate: Default::default(), swap: Default::default(), toll: Default::default(), shut: Default::default() };
     let (here, there, dex) = (mix(&r.s.bingx, here.1), mix(&r.s.polo, there.1), mix(&r.s.dex, vec![]));
     for x in [&here, &there, &dex] {
         r.s.core.inner.deps.gw.register(Arc::new(x.clone())).await;

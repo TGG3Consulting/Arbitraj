@@ -93,6 +93,8 @@ pub struct Pairs {
     pub fail: Arc<Mutex<HashMap<String, VecDeque<ErrorCode>>>>,
     /// Цена, по которой биржа продаёт USDC за USDT (пара обмена). None — пары нет.
     pub swap: Arc<Mutex<Option<Decimal>>>,
+    /// Газ каждой продажи на DEX, в USDT. None — не называется.
+    pub gas: Arc<Mutex<Option<Decimal>>>,
 }
 
 impl Pairs {
@@ -112,7 +114,7 @@ impl Pairs {
             withdrawals: Default::default(),
             deep: Default::default(),
         }));
-        Pairs { main: main.clone(), second, frame: Default::default(), floor: Default::default(), gate: Default::default(), look: Default::default(), mined: Default::default(), asked: Default::default(), no: Default::default(), fail: Default::default(), swap: Default::default() }
+        Pairs { main: main.clone(), second, frame: Default::default(), floor: Default::default(), gate: Default::default(), look: Default::default(), mined: Default::default(), asked: Default::default(), no: Default::default(), fail: Default::default(), swap: Default::default(), gas: Default::default() }
     }
 
     pub fn of(&self, c: &Cash) -> &Shop {
@@ -156,7 +158,9 @@ impl Venue for Pairs {
             return Err(GatewayError::new(code, Some(self.id()), "составлено: котировки нет"));
         }
         let route = self.mined.lock().unwrap().as_ref().map(|x| x.0.clone());
-        Ok(Quote { route, ..self.frozen(a, side).price(qty) })
+        let mut q = self.frozen(a, side).price(qty);
+        q.costs.extend(self.gas.lock().unwrap().map(|x| Cost::new(CostKind::Gas, x, "USDT".into(), false)));
+        Ok(Quote { route, ..q })
     }
     fn deeper(&self, seen: usize, rest: bool) -> arb::gateway::deep_book::Deeper {
         self.main.0.deep.deeper(seen, rest)
@@ -168,7 +172,9 @@ impl Venue for Pairs {
     async fn quote_snapshot(&self, a: &Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
         if let (Some(price), "USDC") = (*self.swap.lock().unwrap(), a.asset().ticker.as_str()) {
             let mut b = self.main.frozen(a.asset(), side);
-            (b.book.bids, b.book.asks) = (vec![], vec![PriceLevel { price, qty: Decimal::from(1_000_000) }]);
+            // Ноль — продавцов нет: цены обмена не назвать.
+            let asks = (!price.is_zero()).then(|| PriceLevel { price, qty: Decimal::from(1_000_000) });
+            (b.book.bids, b.book.asks) = (vec![], asks.into_iter().collect());
             return Ok(Arc::new(b));
         }
         held(&self.look).await;

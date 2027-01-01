@@ -219,6 +219,7 @@ pub async fn market_guarded(core: &Core, deal: Deal, why: &str, g: Guard) {
                 // proceeds is unpriced. Only a fully costed sale can fund a tip.
                 let tip_proceeds =
                     (!super::manual_price::needs_individual_return(core, &deal)).then_some(v);
+                super::sell_for::valued(&mut deal, v);
                 sell(core, deal, (q, b, turn, tip_proceeds), why, f, rule, lot).await
             }
             Err(e) => {
@@ -490,7 +491,7 @@ pub(super) async fn sell(
           deal.refused_worst = (e.code == Some(ErrorCode::QuoteMismatch) && !e.sent)
               .then(|| seen.as_ref().map(|w| w.price.get()))
               .flatten();
-          super::sell_for::refused(&mut deal, &e, seen.as_ref().map(|w| w.price.get()));
+          super::sell_for::refused(&mut deal, &q, &e, seen.as_ref().map(|w| w.price.get()));
           match super::sell_unsent::decide(core, &deal, &e, why) {
             // Решение 235: повтор кнопки — снова продажа по рынку кнопкой (manual_sell.rs), не режим застрявшей
             // монеты с его порогами; признак задачи остаётся ручным, итог кнопки — один, в конце.

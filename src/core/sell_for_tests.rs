@@ -33,6 +33,11 @@ fn deal() -> Deal {
     x
 }
 
+/// Котировка за валюту сети: монета по 1.
+fn quote() -> Quote {
+    serde_json::from_value(serde_json::json!({"venue": "bsc_dex", "asset": deal().direction.asset, "side": "Sell", "qty": "1", "fillable_qty": "1", "avg_price": "1", "costs": [], "route": null, "at": chrono::Utc::now()})).unwrap()
+}
+
 fn token() -> Cash {
     Cash::Token(Box::new(("USDC".into(), Address::repeat_byte(2))))
 }
@@ -55,14 +60,14 @@ fn only_refusals_of_the_currency_are_remembered() {
     ] {
         let mut x = deal();
         let e = OpError { code: Some(code), sent, ..OpError::from("составлено".to_string()) };
-        refused(&mut x, &e, Some(Decimal::ONE));
+        refused(&mut x, &quote(), &e, Some(Decimal::ONE));
         assert_eq!(!x.sale_for.refused.is_empty(), kept, "{code:?}, ушла: {sent}");
         assert_eq!(x.sale_for.broken(false), kept && code != QuoteMismatch, "{code:?}");
     }
     let mut plain = deal();
     plain.cash.as_mut().unwrap().dex_out = None;
     let e = OpError { code: Some(QuoteMismatch), ..OpError::from("составлено".to_string()) };
-    refused(&mut plain, &e, Some(Decimal::ONE));
+    refused(&mut plain, &quote(), &e, Some(Decimal::ONE));
     assert_eq!(plain.sale_for, SaleFor::default(), "валюта продажи одна — памяти нет");
 }
 
@@ -76,4 +81,94 @@ fn filled_order_sets_the_currency_of_the_rest() {
     assert_eq!((sold_at(&x), &x.sale_for.refused), (Cash::Base, &all[..1].to_vec()));
     sold(&mut x, &token());
     assert_eq!((sold_at(&x), x.sale_for.refused.len()), (token(), 0));
+}
+
+/// Таблица выбора (sell_for.rs choose): каждая строка, в обе стороны. Порог — 88; R — 90,9, D — 90 или 86,4.
+#[test]
+fn table_of_choice() {
+    use State::*;
+    let n = |x: &str| x.parse::<Decimal>().unwrap();
+    let mut deal = deal();
+    deal.sale_for.limit = Limit::Least(n("88"));
+    let (free, closed, dark) = (Home::Costs(Decimal::ZERO), Home::NoWay("закрыто".into()), Home::Unknown);
+    let c = |net: bool, way, state, broken, left: &str| Choice { net, way, state, broken, left: n(left) };
+    let rows = [
+        // Домой.
+        ("D не доедет", c(false, &free, Same, false, "90.9"), c(true, &closed, Free, false, "91.08"), true),
+        ("D не доедет, а R не исполняется", c(false, &free, Same, true, "90.9"), c(true, &closed, Free, false, "91.08"), false),
+        ("R не доедет", c(false, &closed, Free, false, "90.9"), c(true, &free, Free, false, "86.4"), false),
+        ("не доедет никто", c(false, &closed, Free, false, "90.9"), c(true, &closed, Free, false, "90"), true),
+        // Отказ по цене, цена та же.
+        ("R отказана, D проходит", c(false, &free, Same, false, "90.9"), c(true, &free, Free, false, "90"), false),
+        ("R отказана, D не проходит", c(false, &free, Same, false, "90.9"), c(true, &free, Free, false, "86.4"), true),
+        ("D отказана, R проходит", c(false, &free, Free, false, "88.5"), c(true, &free, Same, false, "90"), true),
+        ("D отказана, R не проходит", c(false, &free, Free, false, "86"), c(true, &free, Same, false, "90"), false),
+        // Маршрут не исполнился.
+        ("R не исполнилась, цена та же", c(false, &free, Same, true, "90.9"), c(true, &free, Free, false, "86.4"), false),
+        ("R не исполнилась, цена новая, D проходит", c(false, &free, Moved, true, "90.9"), c(true, &free, Free, false, "90"), false),
+        ("R не исполнилась, цена новая, D не проходит", c(false, &free, Moved, true, "90.945"), c(true, &free, Free, false, "86.4"), true),
+        ("R не исполнилась, цена новая, не проходит никто", c(false, &free, Moved, true, "87"), c(true, &free, Free, false, "86.4"), false),
+        ("D не исполнилась", c(false, &free, Free, false, "86"), c(true, &free, Same, true, "90"), true),
+        ("обе не исполнились, новая цена у R", c(false, &free, Moved, true, "88.5"), c(true, &free, Same, true, "90"), true),
+        ("обе не исполнились, новая цена у D", c(false, &free, Same, true, "90.9"), c(true, &free, Moved, true, "88.5"), false),
+        // Поровну.
+        ("выгоднее D", c(false, &free, Free, false, "90.9"), c(true, &free, Free, false, "91"), false),
+        ("поровну — R", c(false, &free, Free, false, "90"), c(true, &free, Free, false, "90"), true),
+        ("обе отказаны — выгоднее D", c(false, &free, Same, false, "89"), c(true, &free, Same, false, "90"), false),
+        ("путь D не посчитан", c(false, &free, Free, false, "90.945"), c(true, &dark, Free, false, "91.08"), true),
+        ("путь D не посчитан, R не проходит", c(false, &free, Free, false, "87"), c(true, &dark, Free, false, "91.08"), false),
+        ("путь не посчитан у обеих", c(false, &dark, Free, false, "90.9"), c(true, &dark, Free, false, "91.08"), false),
+    ];
+    for (what, x, y, r) in rows {
+        let (sum_x, sum_y) = (x.left, y.left);
+        assert_eq!(pick(&deal, "USDC", (&x, sum_x), (&y, sum_y)).0, r, "{what}");
+    }
+}
+
+/// Кнопка порога не знает: D — не хуже худшей цены отказанного ордера за R после его пути домой. 90,9 − 1 % = 89,991.
+#[test]
+fn button_takes_net_money_down_to_the_worst_price_of_the_refused_order() {
+    let n = |x: &str| x.parse::<Decimal>().unwrap();
+    let mut x = deal();
+    x.qty = Decimal::ONE;
+    let q = Quote { avg_price: n("90.9"), qty: Decimal::ONE, ..quote() };
+    let any = Remeasure { floor: Decimal::ZERO, tax_seen_pct: None, any_executor: false, limit: None };
+    take(&mut x, &q, Some(&any), Some(n("90.9")));
+    x.sale_for.net = false;
+    let e = OpError { code: Some(ErrorCode::QuoteMismatch), ..OpError::from("составлено".to_string()) };
+    refused(&mut x, &q, &e, Some(n("89.991")));
+    assert_eq!(x.sale_for.limit, Limit::Any(Some(n("89.991"))));
+    for (left, r, want) in [("89.991", None, true), ("89.99", None, false), ("89.5", Some(n("0.5")), true), ("50", None, false)] {
+        assert_eq!(passes(&x, true, n(left), r), want, "{left}");
+    }
+    assert!(passes(&x, false, n("50"), None), "сама R у кнопки порога не знает");
+}
+
+/// Порог — чистая выручка: затраты продажи вычтены, откуда бы их ни назвали. Граница 89 при затратах 1 — это 88. Остаток после продажи прежнего порога не держит.
+#[test]
+fn threshold_is_net_of_the_sale_costs() {
+    let n = |x: &str| x.parse::<Decimal>().unwrap();
+    let mut x = deal();
+    x.qty = Decimal::ONE;
+    let q = Quote { avg_price: n("90"), ..quote() };
+    let bound = Remeasure { floor: n("89"), tax_seen_pct: None, any_executor: false, limit: None };
+    take(&mut x, &q, Some(&bound), Some(n("89")));
+    assert_eq!(x.sale_for.limit, Limit::Least(n("88")));
+    valued(&mut x, n("89"));
+    take(&mut x, &q, Some(&bound), None);
+    assert_eq!(x.sale_for.limit, Limit::Least(n("88")), "выручку назвала продажа по рынку");
+    sold(&mut x, &Cash::Base);
+    assert_eq!(x.sale_for.limit, Limit::Profit);
+}
+
+/// «Не настроено» — только если так ответили обе.
+#[test]
+fn sale_stops_only_when_both_are_not_configured() {
+    let set = || OpError::not_configured("нет в списке".into());
+    let old = || OpError::from("данные устарели".to_string());
+    for (no, e, stops) in [(set(), set(), true), (set(), old(), false), (old(), set(), false)] {
+        let both = neither(&deal(), no, e);
+        assert_eq!(both.code == Some(ErrorCode::NotConfigured), stops);
+        assert!(both.message.contains("; за USDT: "), "{}", both.message);
+    }
 }

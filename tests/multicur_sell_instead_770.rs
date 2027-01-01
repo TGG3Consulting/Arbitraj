@@ -12,6 +12,7 @@ use std::time::Duration;
 use arb::core::deal::{Deal, Step};
 use arb::core::deal_cash::{Back, Goes, planned, sold_at};
 use arb::core::deal_group::DealGroup;
+use arb::core::remeasure::Guard;
 use arb::core::types::*;
 use arb::core::{ledger, trade_ops};
 use arb::gateway::errors::ErrorCode;
@@ -201,45 +202,119 @@ fn refused_price_gives_way_only_to_money_above_the_threshold() {
     });
 }
 
-/// После отказа R узел за неё не отвечает: это сбой, а не отказ валюты, — за D не продают, хотя она и прошла бы порог. Ответил — продажа по новой цене R.
+/// После отказа R узел за неё не отвечает — это сбой, а не отказ валюты. D проходит порог — продаётся сразу; не проходит — ждут ответа за R.
 #[test]
-fn silent_node_is_not_a_reason_to_sell_for_net_money() {
+fn silent_node_gives_way_only_to_money_above_the_threshold() {
     alone(async {
-        let t = desk("in-silent", "0.0096", "0.0202").await;
-        fail(&t, "USDC", &[ErrorCode::QuoteMismatch]);
-        let job = start(&t, &gain("S1"));
-        until("отказ", &t, || orders(&t).0 == 1).await;
-        t.dex.no.lock().unwrap().insert("USDC".into(), ErrorCode::Timeout);
-        price(&t, Some("0.0100"), Some("0.0201"));
+        for (n, usdt, net) in [("S1", "0.0100", true), ("S2", "0.0097", false)] {
+            let t = desk(&format!("in-silent-{n}"), "0.0096", "0.0202").await;
+            fail(&t, "USDC", &[ErrorCode::QuoteMismatch]);
+            let job = start(&t, &gain(n));
+            until("отказ", &t, || orders(&t).0 == 1).await;
+            a_while().await;
+            t.dex.no.lock().unwrap().insert("USDC".into(), ErrorCode::Timeout);
+            price(&t, Some(usdt), Some("0.0201"));
+            if !net {
+                a_while().await;
+                assert_eq!(orders(&t), (1, 0), "{:#?}", t.s.lines(n));
+                t.dex.no.lock().unwrap().clear();
+                price(&t, None, None);
+            }
+            until("продажа", &t, || orders(&t) == if net { (1, 1) } else { (2, 0) }).await;
+            job.await.unwrap();
+        }
+    });
+}
+
+/// За R — «не настроено», а за D данные устарели: сделка не останавливается — ждёт, и продаётся, как только за D ответили.
+#[test]
+fn stale_net_money_does_not_stop_the_sale() {
+    alone(async {
+        let t = desk("in-stale", "0.0100", "0.0202").await;
+        t.dex.no.lock().unwrap().extend([("USDC".to_string(), ErrorCode::NotConfigured), ("USDT".to_string(), ErrorCode::StaleData)]);
+        let job = start(&t, &gain("D1"));
         a_while().await;
-        assert_eq!(orders(&t), (1, 0), "{:#?}", t.s.lines("S1"));
-        t.dex.no.lock().unwrap().clear();
+        assert_eq!((orders(&t), t.s.saved("D1").step == Step::Halted), ((0, 0), false), "{:#?}", t.s.lines("D1"));
+        t.dex.no.lock().unwrap().remove("USDT");
         price(&t, None, None);
-        until("за R", &t, || orders(&t) == (2, 0)).await;
+        until("за D", &t, || orders(&t) == (0, 1)).await;
         job.await.unwrap();
     });
 }
 
-/// Отказ R, за ним отказ D — без новой цены ордеров больше нет, сколько бы тиков ни пришло (урок ETH 04.12). Новая цена D — один ордер.
+/// Кнопка порога не знает, но и вторую валюту по любой цене не берёт: ордер за R (90,9) отклонён по цене, худшая его выручка — 89,991. За D 50 не продают: R повторяют до предела, как раньше.
+/// За D 90 — продают.
 #[test]
-fn refusals_do_not_alternate() {
+fn button_does_not_sell_for_net_money_at_any_price() {
     alone(async {
-        let t = desk("in-cycle", "0.0100", "0.0198").await;
-        for cur in ["USDC", "USDT"] {
-            fail(&t, cur, &[ErrorCode::QuoteMismatch; 20]);
+        for (n, usdt, want) in [("A1", "0.005555", (3, 0)), ("A2", "0.00999", (3, 0)), ("A3", "0.0100", (1, 1))] {
+            let t = desk(&format!("in-button-{n}"), usdt, "0.0202").await;
+            fail(&t, "USDC", &[ErrorCode::QuoteMismatch; 20]);
+            let x = gain(n);
+            ledger::save(&t.s.core, &x).await;
+            tokio::time::timeout(Duration::from_secs(20), arb::core::sell::market(&t.s.core, x, arb::core::sell::BUTTON)).await.expect("повторы кончились");
+            assert_eq!(orders(&t), want, "{n}: {:#?}", t.s.lines(n));
         }
-        let job = start(&t, &gain("C1"));
-        until("оба отказа", &t, || orders(&t) == (1, 1)).await;
-        for _ in 0..20 {
-            price(&t, None, None);
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-        assert_eq!(orders(&t), (1, 1), "та же цена — ни за R, ни за D");
-        t.dex.fail.lock().unwrap().clear();
-        price(&t, Some("0.0101"), None);
-        until("новая цена D", &t, || orders(&t) == (1, 2)).await;
+    });
+}
+
+/// Порог режима, а не входа: продажа при пороге убытка 5 % от вложенных 70 — от 84,5. R отклонена по цене, D 86,4 проходит.
+#[test]
+fn second_currency_is_judged_by_the_same_sale() {
+    alone(async {
+        let t = desk("in-mode", "0.0096", "0.0202").await;
+        fail(&t, "USDC", &[ErrorCode::QuoteMismatch]);
+        let x = gain("E1");
+        ledger::save(&t.s.core, &x).await;
+        let (core, t_) = (t.s.core.clone(), &t);
+        let job = tokio::spawn(async move { arb::core::sell::market_guarded(&core, x, "порог убытка", Guard::MaxLoss(d("5"))).await });
+        until("за D", t_, || orders(t_) == (1, 1)).await;
         job.await.unwrap();
-        assert_eq!(t.s.saved("C1").proceeds, d("90.9"));
+        assert_eq!(t.s.saved("E1").proceeds, d("86.4"));
+    });
+}
+
+/// Отдельная сделка группы: порог — без газа продажи. Газ 1,5: граница выхода 89,5, порог 88; D — 90 − 1,5 − 0,09 (обмен дома по 0,5) = 88,41 — проходит.
+#[test]
+fn threshold_of_a_separate_sale_has_no_gas_in_it() {
+    alone(async {
+        let t = desk("in-gas", "0.0100", "0.0202").await;
+        let mut x = gain("F1");
+        home(&t, &mut x, "0.5").await;
+        x.group = Some(Box::new(DealGroup { left: true, ..DealGroup::new("F1") }));
+        *t.dex.gas.lock().unwrap() = Some(d("1.5"));
+        fail(&t, "USDC", &[ErrorCode::QuoteMismatch]);
+        ledger::save(&t.s.core, &x).await;
+        let (core, t_) = (t.s.core.clone(), &t);
+        let job = tokio::spawn(async move { arb::core::sell::market_guarded(&core, x, "проверка", arb::core::remeasure::PROFITABLE_OPEN).await });
+        until("за D", t_, || orders(t_) == (1, 1)).await;
+        job.await.unwrap();
+    });
+}
+
+/// Граница пере-замера ордера за D — с обменом дома: 88 + 0,6333, а не 88.
+#[test]
+fn bound_of_the_order_covers_the_way_home() {
+    alone(async {
+        let t = desk("in-bound", "0.01012", "0.0202").await;
+        let mut x = gain("G1");
+        home(&t, &mut x, "0.503").await;
+        t.dex.no.lock().unwrap().insert("USDC".into(), ErrorCode::NoRoute);
+        t.sell(&x).await;
+        let bound = t.dex.main.0.orders.lock().unwrap().first().expect("ордер за USDT").0.remeasure.clone().unwrap();
+        assert_eq!(bound.floor.round_dp(4), d("88.6333"));
+    });
+}
+
+/// R отклонена по цене, за D исполнилось 8000 из 9000. Остаток на 10 прежнему порогу 88 не обязан: продаётся за D, без лишнего ордера за R по отказанной цене.
+#[test]
+fn rest_is_not_held_by_the_old_threshold() {
+    alone(async {
+        let t = desk("in-rest", "0.0100", "0.0202").await;
+        fail(&t, "USDC", &[ErrorCode::QuoteMismatch]);
+        t.dex.main.0.replies.lock().unwrap().push_back(Reply::Upto("8000"));
+        t.sell(&gain("R1")).await;
+        assert_eq!((orders(&t), t.s.saved("R1").proceeds), ((1, 2), d("90")), "{:#?}", t.s.lines("R1"));
     });
 }
 
@@ -263,7 +338,8 @@ fn price_refusal_is_remembered_after_a_broken_route() {
     });
 }
 
-/// Маршрут за R не исполняется (проба откатилась): D — сразу, хотя R дороже и даже если её цена за это время сдвинулась. Откатилась и D — дальше решает счётчик повторов (2), а не круг R — D.
+/// Маршрут за R не исполняется (проба откатилась): D — сразу, хотя R дороже и даже если её цена за это время сдвинулась. Но если D порога не проходит, а цена R другая и проходит — снова R.
+/// Откатились обе — дальше решает счётчик повторов (2), а не круг R — D.
 #[test]
 fn broken_route_gives_way_at_once() {
     alone(async {
@@ -278,6 +354,11 @@ fn broken_route_gives_way_at_once() {
             assert_eq!((orders(&t), t.s.saved("B1").proceeds), ((1, 1), d("90")), "{lines:#?}");
             assert!(lines.iter().any(|l| l.contains("как в плане: ордер за USDC не исполнился")), "{lines:#?}");
         }
+        let t = desk("in-broken-low", "0.0096", "0.0202").await;
+        fail(&t, "USDC", &[ErrorCode::SwapReverted]);
+        t.dex.second.0.after_order.lock().unwrap().push_back(level("0.02021", "500000"));
+        t.sell(&gain("B3")).await;
+        assert_eq!((orders(&t), t.s.saved("B3").proceeds), ((2, 0), d("90.945")), "{:#?}", t.s.lines("B3"));
         let t = desk("in-broken-both", "0.0100", "0.0202").await;
         for cur in ["USDC", "USDT"] {
             fail(&t, cur, &[ErrorCode::SwapReverted; 20]);
@@ -360,6 +441,8 @@ async fn home(t: &Two, x: &mut Deal, ask: &str) {
     let rules = arb::gateway::events::SpotPairState { ticker: "USDC".into(), step_size: d("0.1"), ..pair(None) };
     let mut m = core.inner.market.write().unwrap();
     m.apply(MarketEvent::SpotPairs { venue: v("bingx"), tickers: vec!["USDC".into()], pairs: vec![rules], loaded_at: Utc::now(), cut: vec![] });
+    // Ноль — продавцов у самой биржи уже нет, а кадр в памяти ещё прежний.
+    let ask = if ask == "0" { "0.5" } else { ask };
     let level = |p| vec![PriceLevel { price: p, qty: d("1000000") }];
     m.apply(MarketEvent::Book(OrderBook { venue: v("bingx"), asset, bids: level(d("0.4")), asks: level(d(ask)), exchange_time: None, received_at: Utc::now(), cash: Cash::Base }));
     drop(m);
@@ -373,10 +456,14 @@ async fn home(t: &Two, x: &mut Deal, ask: &str) {
 #[test]
 fn sales_are_compared_after_the_return() {
     alone(async {
-        for (n, ask, net) in [("H1", "0.503", false), ("H2", "0.5", true)] {
+        // H3 — продавцов обмена нет, путь D не посчитать: выручки не сравнить, R проходит порог — она. H4 — возврат выключен: затрат нет ни у одной, выгоднее D.
+        for (n, ask, net) in [("H1", "0.503", false), ("H2", "0.5", true), ("H3", "0", false), ("H4", "0.503", true)] {
             let t = desk(&format!("in-home-{n}"), "0.01012", "0.0202").await;
             let mut x = gain(n);
             home(&t, &mut x, ask).await;
+            if n == "H4" {
+                x.cash.as_mut().unwrap().goes = Some(Goes::Off);
+            }
             fail(&t, "USDC", &[ErrorCode::QuoteMismatch]);
             t.dex.second.0.after_order.lock().unwrap().push_back(level("0.02021", "500000"));
             t.sell(&x).await;
@@ -387,11 +474,33 @@ fn sales_are_compared_after_the_return() {
                 continue;
             }
             assert_eq!(orders(&t), (1, 1), "{lines:#?}");
+            if n == "H4" {
+                assert!(lines.iter().any(|l| l.contains("как в плане: с возвратом выйдет 91.08 против 90.945;")), "{lines:#?}");
+                continue;
+            }
             assert!(lines.iter().any(|l| l.contains("как в плане: с возвратом выйдет 90.989 против 90.945; обмен и путь домой — 0.091")), "{lines:#?}");
             let after = cash.ways.first().and_then(|w| w.back.after.clone()).unwrap_or_else(|| panic!("{lines:#?}"));
             assert_eq!((after.at, after.give.as_str(), after.take.as_str()), (v("bingx"), "USDT", "USDC"));
             assert!(cash.back.as_ref().is_some_and(|b| b.cur == "USDC") && cash.goes == Some(Goes::Route) && cash.dex_out.is_some());
         }
+    });
+}
+
+/// Биржа покупки закрыла вход USDC — R домой не уедет, D доедет: продажа за D, хотя она дешевле и R только отклонили по цене.
+#[test]
+fn return_currency_without_a_way_home_gives_way() {
+    alone(async {
+        let t = desk("in-shut", "0.0100", "0.0202").await;
+        let mut x = gain("V1");
+        home(&t, &mut x, "0.5").await;
+        for i in t.s.core.inner.networks.write().unwrap().values_mut().flat_map(|rows| std::sync::Arc::make_mut(rows).iter_mut()).filter(|i| i.asset.ticker == "USDC") {
+            i.deposit_enabled = false;
+        }
+        fail(&t, "USDC", &[ErrorCode::QuoteMismatch]);
+        t.sell(&x).await;
+        let lines = t.s.lines("V1");
+        assert_eq!(orders(&t), (1, 1), "{lines:#?}");
+        assert!(lines.iter().any(|l| l.contains("как в плане: USDC домой не уедет: ")), "{lines:#?}");
     });
 }
 

@@ -1150,7 +1150,7 @@ fn arrival_is_judged_by_what_is_known() {
         for (n, sum, edit, no) in cases {
             let (core, mexc, _, tills) = both(&format!("770-rs-known-{n}")).await;
             deposit_from(&core, Some("5"));
-            core.inner.networks.write().unwrap().values_mut().flat_map(|rows| std::sync::Arc::make_mut(rows).iter_mut()).for_each(|i| edit(i));
+            core.inner.networks.write().unwrap().values_mut().flat_map(|rows| std::sync::Arc::make_mut(rows).iter_mut()).for_each(edit);
             mexc.put("USDT", sum);
             close(&core, sold(&core, n, &[("mexc", "USDT", sum)]).await).await;
             match no {
@@ -1235,7 +1235,8 @@ async fn third_currency(core: &Core, x: &mut Deal) {
     core.inner.cash_addr.write().unwrap().insert((Some(ETHEREUM.chain()), "FDUSD".into()), token);
     for rows in core.inner.networks.write().unwrap().values_mut() {
         let rows = std::sync::Arc::make_mut(rows);
-        let mut new: Vec<CoinNetworkInfo> = rows.iter().filter(|i| i.asset.ticker == "USDT" && i.network == "ETH").cloned().collect();
+        let mut new: Vec<CoinNetworkInfo> = rows.iter().filter(|i| i.asset.ticker == "USDT" && i.asset.chain == Some(ETHEREUM.chain())).cloned().collect();
+        assert!(!new.is_empty(), "сеть USDT есть у обеих бирж");
         new.iter_mut().for_each(|i| (i.asset.ticker, i.asset.contract) = ("FDUSD".into(), Some(token)));
         rows.extend(new);
     }

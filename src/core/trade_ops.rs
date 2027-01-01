@@ -444,7 +444,7 @@ pub async fn deal_quote(
 ) -> Result<(Decimal, Quote, Option<super::exec_book::Book>), OpError> {
     // Решение 770: план — продажа на DEX за валюту возврата; не выходит за неё — за валюту сети (sell_for.rs).
     match super::deal_cash::planned(deal) {
-        r @ crate::core::types::Cash::Token(_) => Box::pin(super::sell_for::quote(core, deal, &r)).await,
+        r @ crate::core::types::Cash::Token(_) => super::sell_for::quote(core, deal, r).await,
         cash => quote_in(core, deal, &cash).await.map_err(|no| no.e),
     }
 }

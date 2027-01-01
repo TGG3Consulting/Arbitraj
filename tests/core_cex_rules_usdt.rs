@@ -153,7 +153,7 @@ async fn manual_retry_rechecks_rule() {
         .command(ManualCommand {
             action: ManualAction::UsdtRetry {
                 deal_id: "c4DOGE".into(),
-                not_sent: None, small: false,
+                not_sent: None,
             },
             source: CommandSource::Ui,
             by: Some("тест".into()),

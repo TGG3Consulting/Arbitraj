@@ -52,11 +52,7 @@ async fn deliver_value(core: &Core, deal: &mut Deal) -> Result<Result<Decimal, S
         // Будильник — до расчёта: конец ордера или снятие блокировки во время расчёта не теряются.
         let wake = core.inner.sales.done.notified();
         let r = match super::dirctx::DirCtx::build_held(core, deal) {
-            Ok(mut cx) => {
-                // Решение 770: объём уже куплен — обмен выручки на кошельке спрашивают на её сумму, а не на верхний объём подбора: там цена хуже настоящей.
-                if let Some(routes) = &mut cx.cash {
-                    routes.wallet = super::cash_route_cost::Wallet::last();
-                }
+            Ok(cx) => {
                 // Решение 594: отказ сдвига от чужих монет «довезти» не закрывает — монета уже куплена.
                 let work = super::costs::held_value(&cx, deal.qty, buy_avg, &src);
                 let (value, cut) = super::ride_cross::held(work).await;
@@ -79,7 +75,6 @@ async fn deliver_value(core: &Core, deal: &mut Deal) -> Result<Result<Decimal, S
         if !e.contains(super::sale_marks::MARK) {
             return leave(deal, wait).map_or(Ok(Err(e)), Err);
         }
-        // По монете, а не по паре (решение 770): неизвестно, сколько монет ушло со счёта, а он у пар один — и расчёт отказывает так же (ride_settled.rs unsure).
         if let Some(id) = super::sale_marks::unsure_of(core, &v, &a) {
             let new = noted.as_deref() != Some(id.as_str());
             if new {
@@ -109,8 +104,8 @@ async fn deliver_value(core: &Core, deal: &mut Deal) -> Result<Result<Decimal, S
         if let Some(why) = leave(deal, wait.take()) {
             return Err(why);
         }
-        // Ордер в полёте — ждём итога; кончился за время расчёта — сразу считаем снова. Ордер в другой паре расчёту не мешал (ride_settled.rs in_flight) — его не ждём.
-        if super::sale_marks::busy_in(core, &v, &a, Some(&deal.direction.sell_cash)) {
+        // Ордер в полёте — ждём итога; кончился за время расчёта — сразу считаем снова.
+        if super::sale_marks::busy(core, &v, &a) {
             wake.await;
         }
     }
@@ -151,11 +146,10 @@ pub async fn choose(core: &Core, deal: &mut Deal) -> Choice {
         Err(why) => return Choice::Neither(why),
     };
     let deal = &*deal;
-    // Решение 220: котировка продажи на A — кошельком сделки (им пойдёт продажа). Решение 770: в паре покупки, а число — в валюте сети, по курсам сделки.
-    let unit = super::cash_rate::unit_of_deal(core, deal);
+    // Решение 220: котировка продажи на A — кошельком сделки (им пойдёт продажа).
     let back = match super::dex_account::of(core, deal) {
         // Решение 751: выбор — по обычному стакану, как раньше: у продажи обратно порога убытка нет.
-        Ok(acc) => super::deep_book_rule::off(super::trade_ops::sell_quote_unit(core, acc.as_ref(), &deal.direction.buy_on, &deal.direction.asset, &deal.direction.buy_cash, deal.qty, None, None, unit.as_ref()))
+        Ok(acc) => super::deep_book_rule::off(super::trade_ops::sell_quote_of(core, acc.as_ref(), &deal.direction.buy_on, &deal.direction.asset, &deal.direction.buy_cash, deal.qty, None))
         .await
         .map(|(adapter, (v, _, book))| {
             let rules =

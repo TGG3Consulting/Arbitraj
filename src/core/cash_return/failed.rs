@@ -48,9 +48,7 @@ pub async fn tell(
 ) {
     let deps = &core.inner.deps;
     let maybe = doubt::maybe(e);
-    let todo = if !maybe && e.message.starts_with(crate::core::cash_return::LITTLE) {
-        format!("деньги остались на {} — {}", hu::venue(&from.0), crate::core::cash_return::TOGETHER)
-    } else if deal && !maybe {
+    let todo = if deal && !maybe {
         let at = hu::venue(&from.0);
         format!("деньги остались на {at}; запись «USDT не вернулись» («Ручное управление») — кнопка «Перегнать»")
     } else {

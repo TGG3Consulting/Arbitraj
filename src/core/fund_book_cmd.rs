@@ -116,8 +116,7 @@ async fn resume(core: &Core, key: &Key, who: &str) -> String {
     for deal_id in ids {
         // Решение 611: итог вывода выяснен книгой по бирже (деньги на счёте вывода) — второе подтверждение не нужно.
         let not_sent = super::manual_cash_credit::token_of(core, &deal_id);
-        // Согласия на сумму меньше минимума депозита книга не даёт: о нём спросит сама кнопка (решение 770).
-        let a = ManualAction::UsdtRetry { deal_id, not_sent, small: false };
+        let a = ManualAction::UsdtRetry { deal_id, not_sent };
         if let Some(r) = super::manual_cash::command(core, &a, who).await {
             return format!("; продолжение: {}", r.unwrap_or_else(|e| e));
         }

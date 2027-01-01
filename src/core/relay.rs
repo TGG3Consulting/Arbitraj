@@ -411,14 +411,8 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
             }
         }
     }
-    // Решение 528 (Б1): у цели, оценённой на доступной части S, — своя «здесь» на S (четвёртое поле); None — общая.
-    let mut best: Option<(
-        VenueId,
-        super::relay_reserve::Est,
-        Option<super::recovery_route::Route>,
-        Option<Decimal>,
-        Box<super::relay_target::Went>,
-    )> = None;
+    // Решение 528 (Б1): у цели, оценённой на доступной части S, — своя «здесь» на S (Went.here); None — общая.
+    let mut best: Option<(VenueId, super::relay_reserve::Est, Box<super::relay_target::Went>)> = None;
     // Решение 222: лучшая оценка без запаса — для признака пыли, как до решения 417.
     let mut raw_best: Option<Decimal> = None;
     // Ревью t201 (М-1): цели, не оценённые из-за запаса (σ / настройки), — «площадка: причина».
@@ -488,7 +482,7 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
         // Решение 528 (Б1): глубины здесь или на цели не на всё — цель и «здесь» на одном S = min(F_h, F_t)
         // (relay_part_target.rs); при полной глубине — прежняя оценка, байт в байт.
         let f_h = cap.as_ref().map(super::relay_part::Cap::limit);
-        let (r, here_t, went) = super::relay_target::price(core, &deal, &to, &a, acc.as_ref(), f_h, back, comparison_here).await;
+        let (r, here_t, mut went) = super::relay_target::price(core, &deal, &to, &a, acc.as_ref(), f_h, back, comparison_here).await;
         match r.map(|p| (p.net, p)) {
             Ok((v, p)) if v <= Decimal::ZERO => {
                 // Решение 682: глубину цели займут наши же сделки — это не пыль.
@@ -582,9 +576,10 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
                         };
                         if best
                             .as_ref()
-                            .is_none_or(|(_, b, _, bh, _)| key(e.net(), ht) > key(b.net(), *bh))
+                            .is_none_or(|(_, b, had)| key(e.net(), ht) > key(b.net(), had.here))
                         {
-                            best = Some((to, e, route, ht, went));
+                            went.route = route;
+                            best = Some((to, e, went));
                         }
                     }
                     Err(err) => {
@@ -630,10 +625,8 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
     // When local settlement cannot be priced, only a target beating even the local
     // cash before any return fees is provably better. Otherwise the normal local
     // decision reports the missing quote, retaining the operator's manual sale.
-    let (to, e, route, ht, went) = match best {
-        Some((to, e, route, ht, went)) if super::relay_reserve::better(ht.or(comparison_here), &e) => {
-            (to, e, route, ht, went)
-        }
+    let (to, e, mut went) = match best {
+        Some((to, e, went)) if super::relay_reserve::better(went.here.or(comparison_here), &e) => (to, e, went),
         Some((to, e, ..)) => {
             let why = format!(
                 "перегон не выгоднее продажи здесь: лучшая цель {} — {} (решение 417)",
@@ -678,10 +671,11 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
         }
     };
     // Решение 685: вывод отсюда закрыт до срока — ждать его или продать здесь; «здесь» — на том же количестве, что и цель.
-    let on = ht.or(comparison_here);
+    let on = went.here.or(comparison_here);
     if let Some(job) = super::withdraw_closed_turn::gate(core, &deal, on, (&to, &e), &cap, profit_first) {
         return job.await;
     }
+    let route = went.route.take();
     let a = route.as_ref().map(|r| r.asset.clone()).unwrap_or(a);
     // Решение 682: пока считали, ту же площадку выбрала другая наша сделка — один пересчёт до записи «перевод».
     if let Some(who) = super::return_again::rival(core, went.leg.deal(&deal), &to, &a) {

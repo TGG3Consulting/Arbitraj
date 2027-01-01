@@ -143,6 +143,8 @@ pub struct Went {
     pub way: Result<Decimal, String>,
     /// «Здесь» на том же количестве S, за вычетом своего пути домой. None — цель посчитана на всё.
     pub here: Option<Decimal>,
+    /// Маршрут вывода другим контрактом монеты (recovery_route.rs). Ставит relay.rs у лучшей цели.
+    pub(super) route: Option<super::recovery_route::Route>,
     /// Сколько останется у отдельной сделки группы (returned), если пары сравнивали с возвратом. None — ещё не считали.
     own: Option<Result<Decimal, String>>,
 }
@@ -245,7 +247,7 @@ fn one<'a>(core: &'a Core, deal: &'a Deal, to: &'a VenueId, a: &'a Asset, acc: O
         };
         let own = at.map(|x| x.1);
         let here = back.here(core, deal, own).await;
-        (r, at, Box::new(Went { leg, way, here, own: None }))
+        (r, at, Box::new(Went { leg, way, here, route: None, own: None }))
     })
 }
 

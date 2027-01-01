@@ -1042,7 +1042,7 @@ async fn retry_clears_stale_accepted_and_old_record_reads() {
     let r = core
         .command(arb::core::types::ManualCommand {
             action: arb::core::types::ManualAction::UsdtRetry {
-                deal_id: "X1".into(), not_sent: Some(arb::core::cash_return_state::doubt::token(&after, &bingx)), small: false,
+                deal_id: "X1".into(), not_sent: Some(arb::core::cash_return_state::doubt::token(&after, &bingx)),
             },
             source: arb::core::types::CommandSource::Ui,
             by: None,

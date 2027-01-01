@@ -17,7 +17,7 @@ use crate::core::cash_unit::NoRate;
 use crate::core::deal::Deal;
 use crate::core::engine::{Core, lk};
 use crate::core::types::{Cash, Side, TradeResult, Unit, VenueId};
-use crate::settings::venue_quotes::K_MEASURE;
+use crate::settings::venue_quotes::{K_MEASURE, label};
 
 /// Единица сделки, которой принадлежит перегон с этим ID (relay_owner.rs). None — сделки нет или валюта у неё одна. Замок сделок — коротко. Ошибок нет.
 pub fn unit_of_relay(core: &Core, id: &str) -> Option<Unit> {
@@ -68,11 +68,16 @@ pub fn sold_at(deal: &Deal) -> Cash {
 
 /// То же по плану сделки, что бы ни вышло с ордером. Ошибок нет.
 pub fn planned(deal: &Deal) -> Cash {
+    planned_at(deal, &deal.at)
+}
+
+/// За что сделка продаст монету на площадке `venue`, когда монета будет там. Ошибок нет.
+pub fn planned_at(deal: &Deal, venue: &VenueId) -> Cash {
     let Some(cash) = deal.cash.as_ref() else { return Cash::Base };
-    let r = cash.dex_out.as_ref().filter(|_| deal.at == deal.direction.sell_on);
+    let r = cash.dex_out.as_ref().filter(|_| *venue == deal.direction.sell_on);
     match r.and_then(|r| Some((r.ticker.as_str(), r.contract?))) {
         Some((t, contract)) => Cash::Token(Box::new((t.into(), contract))),
-        None => pair_at(deal, &deal.at),
+        None => pair_at(deal, venue),
     }
 }
 
@@ -96,16 +101,20 @@ pub fn floor_in_pair(core: &Core, deal: &Deal, q: &crate::core::types::Quote, fl
     rate.map(|x| Some(floor.paid_in(x))).map_err(no)
 }
 
-/// Пара сделки на этой площадке: на площадке покупки — валюта покупки, на площадке продажи — валюта продажи, на прочих — основная. Ошибок нет.
+/// Пара сделки на этой площадке: на площадке покупки — валюта покупки, на площадке продажи — валюта продажи, на третьей — та, за которую туда перегнали (DealCash.moved);
+/// иначе основная. Ошибок нет.
 pub fn pair_at(deal: &Deal, venue: &VenueId) -> Cash {
     let d = &deal.direction;
     if venue == &d.sell_on {
-        d.sell_cash.clone()
-    } else if venue == &d.buy_on {
-        d.buy_cash.clone()
-    } else {
-        Cash::Base
+        return d.sell_cash.clone();
     }
+    if venue == &d.buy_on {
+        return d.buy_cash.clone();
+    }
+    let Some(cash) = &deal.cash else { return Cash::Base };
+    let moved = cash.moved.as_ref().filter(|(at, _)| at == venue);
+    // Подпись — по основной валюте из снимка сделки: она и есть та, с которой туда везли.
+    moved.map_or(Cash::Base, |(_, cur)| label(cash.main(venue).unwrap_or_default(), cur))
 }
 
 /// Цена покупки в валюте пары `cash` площадки — для правил биржи: минимум ордера у пары в её валюте. None — факта покупки нет. K нет — цена

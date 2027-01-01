@@ -11,7 +11,8 @@
 //! Решение 682: туда уже едут или там продаются наши монеты — цель оценивается после них (after, return_depth.rs). Глубины на
 //! всех нет — S из того, что осталось; соседи забрали всё — выручка ≤ 0 с отметкой crowded (оценена, не лучшая, не пыль). Каждая
 //! такая оценка — строкой core.relay с ID соседей. Соседа нет или с ним не посчиталось — прежний путь.
-//! Кто вызывает: core/relay.rs, core/manual_relay.rs.
+//! Решение 770: всё это — в паре, за которую монету там продадут, и по курсам сделки (relay_target.rs Leg).
+//! Кто вызывает: core/relay_target.rs.
 //! От чего зависит: relay_value.rs (arrival, value_parts_s), шлюз (quote_fills), deep_book.rs (fill, решение 751), venue_ticker.rs, sell_turn_fresh.rs.
 //! Настройки: нет.
 
@@ -26,7 +27,8 @@ use crate::storage::journal::Level;
 
 use super::deal::Deal;
 use super::engine::Core;
-use super::relay_value::{Parts, value_parts_s};
+use super::relay_target::Leg;
+use super::relay_value::{Parts, value_in};
 use super::return_depth::Near;
 
 /// Оценка цели на одном количестве.
@@ -58,12 +60,13 @@ pub fn eval<'a>(
     a: &'a Asset,
     acc: Option<&'a DexAccountId>,
     f_h: Option<Decimal>,
+    leg: &'a Leg,
 ) -> Pin<Box<dyn Future<Output = Option<AtS>> + Send + 'a>> {
     Box::pin(async move {
         let q = deal.qty;
-        let f_t = depth(core, deal, to, a, acc).await;
+        let f_t = depth(core, deal, to, a, acc, leg).await;
         let s = s_of(q, f_h, f_t)?;
-        let there = value_parts_s(core, &deal.at, to, a, q, acc, Some(s), None)
+        let there = value_in(core, &deal.at, to, a, q, acc, Some(s), None, leg)
             .await
             .ok()?
             .0;
@@ -80,16 +83,15 @@ async fn depth(
     to: &VenueId,
     a: &Asset,
     acc: Option<&DexAccountId>,
+    leg: &Leg,
 ) -> Option<Decimal> {
     let q = deal.qty;
-    let (arrive, _, units) = super::relay_value::arrival(core, &deal.at, to, a, q, None)
-        .await
-        .ok()?;
+    let (arrive, _, units) = leg.arrival(core, (&deal.at, to), a, q).await.ok()?;
     let gw = core.inner.deps.gw.get_as(to, acc).await.ok()?;
     let on = super::venue_ticker::on_venue(core, a, to);
-    let fill = super::ask::Ask::of_coin(gw.as_ref(), on, &crate::core::types::Cash::Base, None).fillable(Side::Sell, arrive).await.ok()?;
+    let fill = super::ask::Ask::of_coin(gw.as_ref(), on, &leg.cash, None).fillable(Side::Sell, arrive).await.ok()?;
     // Решение 751: у биржи — лучший стакан.
-    let fill = super::deep_book_rule::for_deal(deal, super::deep_book::fill(core, to, a, &crate::core::types::Cash::Base, arrive, fill)).await;
+    let fill = super::deep_book_rule::for_deal(deal, super::deep_book::fill(core, to, a, &leg.cash, arrive, fill)).await;
     if fill >= arrive || arrive <= Decimal::ZERO {
         return None;
     }
@@ -100,7 +102,7 @@ async fn depth(
 
 /// Оценка цели для выбора (автомат и кнопка): глубины здесь (F_h) или на цели не на всё — на S (eval), иначе — как
 /// раньше value_parts на всё количество. Принимает: ядро, сделку, цель, монету, кошелёк цели, F_h (None — здесь на
-/// всё). Возвращает: (оценка или причина, (S, «здесь» на S) — если на части). Ошибок сверх оценки нет.
+/// всё), пару цели. Возвращает: (оценка или причина, (S, «здесь» на S) — если на части). Ошибок сверх оценки нет.
 pub async fn parts(
     core: &Core,
     deal: &Deal,
@@ -108,18 +110,19 @@ pub async fn parts(
     a: &Asset,
     acc: Option<&DexAccountId>,
     f_h: Option<Decimal>,
+    leg: &Leg,
 ) -> (Result<Parts, String>, Option<(Decimal, Decimal)>) {
-    if let Some(near) = super::return_depth::near(core, deal, to, a)
-        && let Some(x) = after(core, deal, to, a, acc, f_h, near).await
+    if let Some(near) = super::return_depth::near(core, leg.deal(deal), to, a)
+        && let Some(x) = after(core, deal, to, a, acc, f_h, near, leg).await
     {
         return x;
     }
-    let r = super::relay_value::value_parts(core, &deal.at, to, a, deal.qty, acc);
-    let r = Box::pin(r).await;
+    let r = value_in(core, &deal.at, to, a, deal.qty, acc, None, None, leg);
+    let r = Box::pin(r).await.map(|(p, _)| p);
     if f_h.is_none() && r.is_ok() {
         return (r, None);
     }
-    match eval(core, deal, to, a, acc, f_h).await {
+    match eval(core, deal, to, a, acc, f_h, leg).await {
         Some(x) => (Ok(x.there), Some((x.s, x.here))),
         None if f_h.is_some() => (
             Err("оценка на доступной части не получена (решение 528)".to_string()),
@@ -135,21 +138,22 @@ type Boxed<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 type Priced = (Result<Parts, String>, Option<(Decimal, Decimal)>);
 
 /// Что делает: оценка цели после соседей, в куче. Принимает: как parts и соседей. Возвращает: None — прежним путём.
-pub fn after<'a>(core: &'a Core, deal: &'a Deal, to: &'a VenueId, a: &'a Asset, acc: Option<&'a DexAccountId>, f_h: Option<Decimal>, near: Near) -> Boxed<'a, Option<Priced>> {
+#[allow(clippy::too_many_arguments)]
+pub fn after<'a>(core: &'a Core, deal: &'a Deal, to: &'a VenueId, a: &'a Asset, acc: Option<&'a DexAccountId>, f_h: Option<Decimal>, near: Near, leg: &'a Leg) -> Boxed<'a, Option<Priced>> {
     Box::pin(async move {
-        let x = near.off.clone().map(super::return_depth::Ahead::new);
-        let first = match &x { Ok(x) => priced(core, deal, to, a, acc, f_h, x).await, Err(e) => Err(e.clone()) };
+        let x = near.off.clone().map(|off| super::return_depth::Ahead::new(off, leg));
+        let first = match &x { Ok(x) => priced(core, deal, to, a, acc, f_h, x, leg).await, Err(e) => Err(e.clone()) };
         let (got, text) = match first {
             Ok((Ok(p), at)) => {
                 let left = if p.crowded { ", нам там ничего не осталось".to_string() } else { format!(", наших {} из {}", at.map_or(deal.qty, |x| x.0), deal.qty) };
-                let text = format!("выручка после них {}{left}", super::quote_unit::amount(core, to, p.net));
+                let text = format!("выручка после них {}{left}", leg.d().map_or_else(|| super::quote_unit::amount(core, to, p.net), |d| crate::notify::human::amount(p.net, d)));
                 (Some((Ok(p), at)), text)
             }
             Ok((Err(e), at)) => (Some((Err(e.clone()), at)), format!("оценки нет: {e}")),
             Err(e) => {
                 // Снимок биржи уже взят — оценка без соседей по нему же, второго запроса нет.
                 let same = match x.ok().filter(|x| !x.no_book()) {
-                    Some(x) => Some(priced(core, deal, to, a, acc, f_h, &x.alone()).await.unwrap_or_else(|e| (Err(e), None))),
+                    Some(x) => Some(priced(core, deal, to, a, acc, f_h, &x.alone(), leg).await.unwrap_or_else(|e| (Err(e), None))),
                     None => None,
                 };
                 (same, format!("посчитать с ними не вышло ({e}) — оценка как без них"))
@@ -163,8 +167,9 @@ pub fn after<'a>(core: &'a Core, deal: &'a Deal, to: &'a VenueId, a: &'a Asset, 
 }
 
 /// Тело after. Ошибка — посчитать не вышло.
-async fn priced(core: &Core, deal: &Deal, to: &VenueId, a: &Asset, acc: Option<&DexAccountId>, f_h: Option<Decimal>, x: &super::return_depth::Ahead) -> Result<Priced, String> {
-    let (mut p, part) = match value_parts_s(core, &deal.at, to, a, deal.qty, acc, f_h, Some(x)).await {
+#[allow(clippy::too_many_arguments)]
+async fn priced(core: &Core, deal: &Deal, to: &VenueId, a: &Asset, acc: Option<&DexAccountId>, f_h: Option<Decimal>, x: &super::return_depth::Ahead, leg: &Leg) -> Result<Priced, String> {
+    let (mut p, part) = match value_in(core, &deal.at, to, a, deal.qty, acc, f_h, Some(x), leg).await {
         Ok(got) => got,
         // Биржа без снимка (сеть, минимум, стакана нет): причина та же, что без соседей, второго запроса нет.
         Err(e) if x.no_book() && super::trade_ops::kind(core, to) == Ok(VenueKind::Cex) => return Ok((Err(e), None)),
@@ -172,7 +177,7 @@ async fn priced(core: &Core, deal: &Deal, to: &VenueId, a: &Asset, acc: Option<&
     };
     if p.net <= Decimal::ZERO {
         // Виноваты ли соседи: та же оценка по тому же снимку без них.
-        let (own, _) = value_parts_s(core, &deal.at, to, a, deal.qty, acc, f_h, Some(&x.alone())).await?;
+        let (own, _) = value_in(core, &deal.at, to, a, deal.qty, acc, f_h, Some(&x.alone()), leg).await?;
         p.crowded = own.net > Decimal::ZERO;
         return Ok((Ok(p), None));
     }

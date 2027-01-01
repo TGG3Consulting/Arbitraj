@@ -39,8 +39,8 @@ src/core/gas_buy_plan.rs | plan | 3 | 0 | сырое: покупка газа: �
 src/core/manual_outcome.rs | sold | 1 | 0 | текст: цена исполнения
 src/core/manual_own/late_ask.rs | first | 1 | 0 | сырое: порог пыли — в валюте пары продажи
 src/core/manual_own/sold_check.rs | check | 1 | 0 | котировка: ввод человека и котировка — в монете площадки
-src/core/manual_price.rs | scenario_for | 2 | 0 | котировка: оценка продажи кнопкой; продажа по двум парам — пакет П7.3
-src/core/manual_price.rs | sold_cash | 1 | 0 | котировка: снимка валют нет — валюта одна
+src/core/manual_price.rs | scenario_for | 1 | 0 | котировка: оценка продажи кнопкой, от двери — в валюте сделки
+src/core/manual_price.rs | paid_cash | 1 | 0 | котировка: снимка валют нет — валюта одна
 src/core/manual_relay.rs | run | 1 | 0 | котировка: оценка продажи здесь, от двери
 src/core/manual_return.rs | return_locked | 0 | 2 | в D: доля вложенного и затрат прежней сделки
 src/core/precheck_dex_sell.rs | apply | 0 | 1 | не сумма: поле плана (Calc), а не сделки
@@ -61,8 +61,9 @@ src/core/relay.rs | run_as | 3 | 0 | котировка: продажа здес
 src/core/relay_part.rs | here_in | 1 | 0 | котировка: часть продажи здесь, от двери
 src/core/relay_value.rs | value_in | 3 | 0 | котировка: продажа на цели, от двери
 src/core/reserve_check.rs | prepare | 2 | 0 | котировка: цены плана, в D
-src/core/return_depth.rs | pair | 5 | 0 | котировка: замер глубины — доли, не деньги сделки
+src/core/return_depth.rs | pair | 2 | 0 | котировка: замер глубины — доли, не деньги сделки
 src/core/ride_cross_log.rs | note | 3 | 0 | не сумма: отношение двух цен одной котировки
+src/core/ride_marginal.rs | later | 5 | 0 | котировка: наша часть после соседей; raw — цена и затраты той же части в валюте пары
 src/core/ride_marginal.rs | marginal | 2 | 0 | котировка: часть котировки за вычетом соседей — в её же валюте
 src/core/sell.rs | filled_as | 2 | 0 | текст: цена исполнения; порог пыли — в валюте пары продажи
 src/core/sell.rs | market_guarded | 1 | 0 | котировка: продажа здесь, от двери

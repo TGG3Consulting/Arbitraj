@@ -20,7 +20,7 @@ fn nothing_waits_between_the_check_and_the_transfer_record() {
     let s = code("relay.rs");
     let check = at(&s, "return_again::rival(");
     let step = at(&s, "deal.step = Step::Transfer;");
-    assert!(at(&s, "relay_part_target::parts(") < check && check < step);
+    assert!(at(&s, "relay_target::price(") < check && check < step);
     let gap = &s[check..step];
     // Единственное ожидание — уход на пересчёт.
     assert_eq!(gap.matches(".await").count(), 1, "{gap}");

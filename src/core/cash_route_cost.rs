@@ -39,6 +39,14 @@ use super::engine::Core;
 use super::ride_quote::marginal;
 use super::size::Fail;
 
+/// Слова отказа «дойдёт меньше минимума депозита»: по ним scant отличает его от минимума вывода и ордера.
+const SCANT: &str = "меньше минимального депозита";
+
+/// Отказ — из-за минимума депозита биржи покупки. Ошибок нет.
+pub(super) fn scant(e: &Fail) -> bool {
+    matches!(e, Fail::TooSmall(t) if t.contains(SCANT))
+}
+
 /// Котировки обмена на кошельке одного расчёта: валюта → ответ на наибольший спрошенный объём.
 #[derive(Default)]
 pub(super) struct Wallet {
@@ -274,7 +282,7 @@ async fn one(core: &Core, cx: Terms<'_>, r: &Route, wallet: &Wallet, amount: Amo
     }
     let come = p.ahead + p.low;
     if let Some(min) = r.into.as_ref().and_then(|i| i.deposit_min).filter(|min| come < *min) {
-        let t = format!("возврат {} {} на {} меньше минимального депозита {min}", come.round_dp(4), r.asset.ticker, name(&cx.dir.buy_on.0));
+        let t = format!("возврат {} {} на {} {SCANT} {min}", come.round_dp(4), r.asset.ticker, name(&cx.dir.buy_on.0));
         return Err(Fail::TooSmall(t));
     }
     if let Some(x) = &r.after {

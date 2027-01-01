@@ -103,20 +103,19 @@ pub(super) async fn cost(
 }
 
 /// Решение 770, судья 31.12 (критик П7.2, В4): сколько монет дойдёт на биржу и её минимум депозита, если дойдёт меньше: вывод такая сумма прошла бы, а получатель мог бы её не
-/// зачислить. None — дойдёт достаточно, получатель — кошелёк DEX или правил нет (комиссия, минимум не известны, справочник устарел): тогда, как раньше, решает биржа.
-/// Принимает: отправителя, получателя, монету перевода, сумму. Только память. Ошибок нет.
-pub(super) fn below_deposit(core: &Core, from: &VenueId, to: &VenueId, asset: &crate::core::types::Asset, budget: Decimal) -> Option<(Decimal, Decimal)> {
-    let arrives = if super::trade_ops::kind(core, from).ok()? == VenueKind::Cex {
+/// зачислить. Комиссия отправителя не известна или его справочник устарел — сверяется вся сумма: дойти больше отправленного не может (первый ответ — None). None — дойдёт
+/// достаточно, получатель — кошелёк DEX или его минимум не известен: тогда, как раньше, решает биржа. Принимает: отправителя, получателя, монету перевода, сумму. Только память. Ошибок нет.
+pub(super) fn below_deposit(core: &Core, from: &VenueId, to: &VenueId, asset: &crate::core::types::Asset, budget: Decimal) -> Option<(Option<Decimal>, Decimal)> {
+    let min = deposit_min(core, to, asset)?;
+    let fee = || {
         let net = super::transfers::network(core, asset, from).ok()?;
         let info = quote_network(core, from, &asset.ticker, &net)?;
         super::dirctx_venue::fresh(core, &info).ok()?;
-        projected_cex_receipt(&info, budget).ok()?
-    } else {
-        // Перевод с кошелька монет не удерживает: газ — отдельно.
-        budget
+        projected_cex_receipt(&info, budget).ok()
     };
-    let min = deposit_min(core, to, asset)?;
-    (arrives < min).then_some((arrives, min))
+    // Перевод с кошелька монет не удерживает: газ — отдельно.
+    let arrives = if super::trade_ops::kind(core, from).ok()? == VenueKind::Cex { fee() } else { Some(budget) };
+    (arrives.unwrap_or(budget) < min).then_some((arrives, min))
 }
 
 /// Минимум депозита монеты на бирже. None — получатель не биржа, строки нет, она устарела или минимума в ней нет. Ошибок нет.

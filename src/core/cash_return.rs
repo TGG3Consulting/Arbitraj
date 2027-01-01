@@ -153,7 +153,8 @@ impl<'a> From<Own<'a>> for Cargo<'a> {
     }
 }
 
-/// Кто просит перевод. Человек решает сам: предупреждение о минимуме депозита он видит до подтверждения (cash_transfer_check.rs deposit_min_manual).
+/// Кто просит перевод. Человек решает сам: о минимуме депозита его спрашивают до перевода — у «Перегнать» вторым подтверждением (manual_cash.rs), у ручного перевода — в сводке
+/// (cash_transfer_check.rs deposit_min_manual).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Who {
     Bot,
@@ -163,20 +164,28 @@ pub enum Who {
 /// Начало отказа бота слать сумму меньше минимума депозита получателя: повтор откажет так же (cash_return_retry.rs fail).
 pub(super) const LITTLE: &str = "меньше минимума депозита";
 
+/// Что делать с такой суммой.
+pub(super) const TOGETHER: &str = "отдельно эту сумму не переводите: отправьте её вместе с другими деньгами, чтобы дошло не меньше минимума";
+
 /// Почему бот эту сумму не отправит: дойдёт меньше минимума депозита получателя, и она могла бы пропасть. None — отправит. Только память. Ошибок нет.
 pub(super) fn little(core: &Core, (from, to): (&VenueId, &VenueId), amount: Decimal, cargo: Cargo<'_>) -> Option<String> {
+    let words = less(core, (from, to), amount, cargo)?;
+    Some(format!("{LITTLE}: {words} — сумма могла бы пропасть; вывод не запрошен, деньги на {}", crate::notify::human::venue(&from.0)))
+}
+
+/// То же числами: «из 5.5 USDT дойдёт 4.5, а BingX зачисляет от 5». None — дойдёт достаточно или минимум не известен. Ошибок нет.
+pub(super) fn less(core: &Core, (from, to): (&VenueId, &VenueId), amount: Decimal, cargo: Cargo<'_>) -> Option<String> {
     let asset = route_in(core, from, to, cargo.own, cargo.cur).ok()?;
     let (arrives, min) = super::cash_return_quote::below_deposit(core, from, to, &asset, amount)?;
-    let (t, at) = (&asset.ticker, |v: &VenueId| crate::notify::human::venue(&v.0));
-    Some(format!(
-        "{LITTLE}: из {} {t} дойдёт {}, а {} зачисляет от {} — сумма могла бы пропасть; вывод не запрошен, деньги на {}",
-        amount.normalize(), arrives.normalize(), at(to), min.normalize(), at(from)
-    ))
+    let sum = amount.normalize();
+    let come = arrives.map_or_else(|| format!("не больше {sum} (комиссия вывода неизвестна)"), |x| x.normalize().to_string());
+    Some(format!("из {sum} {} дойдёт {come}, а {} зачисляет от {}", asset.ticker, crate::notify::human::venue(&to.0), min.normalize()))
 }
 
 /// Перегон USDT с from на to. Принимает: …, счёт DEX перегона (решение 132; None — DEX не участвует), сумму, что едет (Cargo).
 /// Возвращает: итог перегона (решение 236: ушло, зачислено, газ в USDT). Ошибки: перегон не состоялся (OpError; уже в
 /// журнале и usdt.relay_failed).
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn relay(
     core: &Core,
     id: &str,

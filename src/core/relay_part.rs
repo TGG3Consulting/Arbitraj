@@ -77,7 +77,7 @@ pub fn here<'a>(
     deal: &'a Deal,
 ) -> Pin<Box<dyn Future<Output = Option<Part>> + Send + 'a>> {
     // Будущее в куче, собирается вне кадра вызывающего (стек CI core_manual_sell_235).
-    Box::pin(here_as(core, deal, super::cash_route::LOCKED))
+    here_as(core, deal, super::cash_route::LOCKED)
 }
 
 /// Решение 528 (Б1): «здесь» на количестве s — котировка продажи s кошельком сделки (непроданное = 0). Принимает:
@@ -98,8 +98,8 @@ async fn here_of(core: &Core, deal: &Deal, own: Cash, others: Vec<Cash>) -> Opti
     let (v, a) = (&deal.at, deal.held_asset());
     let ticker = super::venue_ticker::ticker_on(core, a, v);
     let mut best: Option<Part> = None;
-    for cash in std::iter::once(own.clone()).chain(others) {
-        let fill = if cash == own {
+    for (i, cash) in std::iter::once(own.clone()).chain(others).enumerate() {
+        let fill = if i == 0 {
             let gw = core.inner.deps.gw.get(v).await.ok()?;
             let on = super::venue_ticker::on_venue(core, a, v);
             let fill = super::ask::Ask::of_coin(gw.as_ref(), on, &cash, None).fillable(Side::Sell, deal.qty).await.unwrap_or_default();
@@ -118,7 +118,7 @@ async fn here_of(core: &Core, deal: &Deal, own: Cash, others: Vec<Cash>) -> Opti
         }
         let mut part = deal.clone();
         part.qty = qty;
-        let raw = if cash == own {
+        let raw = if i == 0 {
             Box::pin(super::sell_turn_fresh::once(core, &part)).await
         } else {
             let Some((net, q, book)) = super::sell_pair::second(core, &part, &cash) else { continue };
@@ -133,11 +133,11 @@ async fn here_of(core: &Core, deal: &Deal, own: Cash, others: Vec<Cash>) -> Opti
     best
 }
 
-/// То же, что here; `locked` — стоит ли замок обменов. Ошибок нет.
-pub async fn here_as(core: &Core, deal: &Deal, locked: bool) -> Option<Part> {
+/// То же, что here; `locked` — стоит ли замок обменов. Выбор — до коробки: своего кадра на пути продажи у него нет. Ошибок нет.
+pub fn here_as<'a>(core: &'a Core, deal: &'a Deal, locked: bool) -> Pin<Box<dyn Future<Output = Option<Part>> + Send + 'a>> {
     let own = super::deal_cash::planned(deal);
     let others = super::sell_pair::seconds(core, deal, &own, locked);
-    if others.is_empty() { Box::pin(here_in(core, deal)).await } else { Box::pin(here_of(core, deal, own, others)).await }
+    if others.is_empty() { Box::pin(here_in(core, deal)) } else { Box::pin(here_of(core, deal, own, others)) }
 }
 
 /// Тело here. Принимает и возвращает: как here. Ошибок нет.

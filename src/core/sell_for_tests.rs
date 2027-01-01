@@ -61,14 +61,14 @@ fn only_refusals_of_the_currency_are_remembered() {
     ] {
         let mut x = deal();
         let e = OpError { code: Some(code), sent, ..OpError::from("составлено".to_string()) };
-        refused(&mut x, &quote(), &e, Some(Decimal::ONE));
+        assert!(!refused(&mut x, &quote(), &e, Some(Decimal::ONE)));
         assert_eq!(!x.sale_for.refused.is_empty(), kept, "{code:?}, ушла: {sent}");
         assert_eq!(x.sale_for.broken(false), kept && code != QuoteMismatch, "{code:?}");
     }
     let mut plain = deal();
     plain.cash.as_mut().unwrap().dex_out = None;
     let e = OpError { code: Some(QuoteMismatch), ..OpError::from("составлено".to_string()) };
-    refused(&mut plain, &quote(), &e, Some(Decimal::ONE));
+    assert!(!refused(&mut plain, &quote(), &e, Some(Decimal::ONE)));
     assert_eq!(plain.sale_for, SaleFor::default(), "валюта продажи одна — памяти нет");
 }
 
@@ -142,7 +142,7 @@ fn button_takes_net_money_down_to_the_worst_price_of_the_refused_order() {
     take(&mut x, &q, Some(&any), Some(n("90.9")), true);
     x.sale_for.net = false;
     let e = OpError { code: Some(ErrorCode::QuoteMismatch), ..OpError::from("составлено".to_string()) };
-    refused(&mut x, &q, &e, Some(n("89.991")));
+    assert!(!refused(&mut x, &q, &e, Some(n("89.991"))));
     assert_eq!(x.sale_for.limit, Limit::Any(Some(n("89.991"))));
     for (left, r, want) in [("89.991", None, true), ("89.99", None, false), ("89.5", Some(n("0.5")), true), ("50", None, false)] {
         assert_eq!(passes(&x, true, n(left), r), want, "{left}");
@@ -152,7 +152,7 @@ fn button_takes_net_money_down_to_the_worst_price_of_the_refused_order() {
     let d = Quote { avg_price: n("90"), qty: Decimal::ONE, ..quote() };
     take(&mut x, &d, Some(&any), Some(n("90")), true);
     assert!(x.sale_for.net);
-    refused(&mut x, &d, &e, Some(n("89.1")));
+    assert!(!refused(&mut x, &d, &e, Some(n("89.1"))));
     assert_eq!(x.sale_for.limit, Limit::Any(Some(n("89.991"))));
     assert!(!passes(&x, true, n("50"), None));
     // Путь R домой стоит 0,5 — и D можно дешевле на столько же.
@@ -302,7 +302,7 @@ fn order_goes_to_the_pair_of_its_quote() {
     assert_eq!(sold_at(&there), Cash::Base, "монету увезли");
     head_for(&mut x, &quote());
     assert_eq!(sold_at(&x), Cash::Base);
-    for end in [|x: &mut Deal| sold(x, &Cash::Named("USDC".into())), |x: &mut Deal| refused(x, &in_usdc(), &OpError::from("отказ".to_string()), None)] {
+    for end in [|x: &mut Deal| sold(x, &Cash::Named("USDC".into())), |x: &mut Deal| assert!(!refused(x, &in_usdc(), &OpError::from("отказ".to_string()), None))] {
         head_for(&mut x, &in_usdc());
         end(&mut x);
         assert_eq!((sold_at(&x), &x.sale_for.pair), (Cash::Base, &None));
@@ -315,4 +315,56 @@ fn order_goes_to_the_pair_of_its_quote() {
     own.direction.sell_cash = usdc.clone();
     take(&mut own, &in_usdc(), None, None, false);
     assert_eq!((sold_at(&own), own.sale_for == SaleFor::default()), (usdc, true));
+}
+
+/// Своя пара — USDC, другая — к USDT, а USDT и есть валюта сети: перевода у её котировки нет, и пару называет метка самой котировки. Основная валюта, названная тикером, — та же пара.
+#[test]
+fn pair_of_the_network_currency_is_named_by_the_quote() {
+    let (usdc, usdt) = (Cash::Named("USDC".into()), Cash::Named("USDT".into()));
+    let mut x = on_exchange();
+    x.direction.sell_cash = usdc.clone();
+    x.cash.as_mut().unwrap().main = vec![(x.at.clone(), "USDT".into())];
+    take(&mut x, &quote(), None, None, false);
+    assert_eq!((sold_at(&x), &x.sale_for.pair), (Cash::Base, &Some((x.at.clone(), Cash::Base))));
+    assert!(same(&x, &Cash::Base, &usdt) && same(&x, &usdt, &Cash::Base) && !same(&x, &usdt, &usdc) && !same(&x, &Cash::Base, &usdc));
+    x.direction.sell_cash = Cash::Base;
+    head_for(&mut x, &Quote { cash: usdt, ..quote() });
+    assert_eq!((sold_at(&x), &x.sale_for.pair), (Cash::Base, &None));
+}
+
+/// Биржа отклонила ордер в другой паре — пара больше не берётся, и новое нажатие кнопки этого не стирает. Сбой, лимит, ключ, нехватка, ушедший ордер и отказ в своей паре — не о ней.
+#[test]
+fn pair_turned_down_by_the_exchange_is_remembered() {
+    use ErrorCode::*;
+    let usdc = Cash::Named("USDC".into());
+    for (code, sent, kept) in [
+        (Some(OrderRejected), false, true),
+        (Some(PriceOutOfRange), false, true),
+        (Some(InsufficientPermissions), false, true),
+        (Some(NotApplicable), false, true),
+        (Some(OrderRejected), true, false),
+        (Some(RateLimited), false, false),
+        (Some(StaleData), false, false),
+        (Some(Timeout), false, false),
+        (Some(InvalidCredentials), false, false),
+        (Some(InsufficientBalance), false, false),
+        (Some(OrderNotFilled), false, false),
+        (Some(OutcomeUnknown), false, false),
+        (None, false, false),
+    ] {
+        let e = OpError { code, sent, ..OpError::from("составлено".to_string()) };
+        let mut x = on_exchange();
+        take(&mut x, &in_usdc(), None, None, false);
+        assert_eq!(refused(&mut x, &in_usdc(), &e, None), kept, "{code:?}, ушёл: {sent}");
+        assert_eq!(x.sale_for.denied(&x.at, &usdc), kept, "{code:?}, ушёл: {sent}");
+        pressed(&mut x);
+        assert_eq!(x.sale_for.denied(&x.at, &usdc), kept, "{code:?}: кнопка");
+        assert!(!x.sale_for.denied(&x.at, &Cash::Base) && !x.sale_for.denied(&VenueId("bingx".into()), &usdc));
+        // Своя пара.
+        let mut own = on_exchange();
+        take(&mut own, &quote(), None, None, false);
+        assert!(!refused(&mut own, &quote(), &e, None));
+        pressed(&mut own);
+        assert_eq!(own.sale_for, SaleFor::default(), "{code:?}: памяти нет");
+    }
 }

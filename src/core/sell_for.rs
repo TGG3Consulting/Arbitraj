@@ -30,7 +30,7 @@ use super::op_error::OpError;
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SaleFor(Option<Box<Memory>>);
 
-static EMPTY: Memory = Memory { pair: None, button: false, net: false, value: None, limit: Limit::Profit, stays: None, refused: Vec::new() };
+static EMPTY: Memory = Memory { pair: None, denied: Vec::new(), button: false, net: false, value: None, limit: Limit::Profit, stays: None, refused: Vec::new() };
 
 impl std::ops::Deref for SaleFor {
     type Target = Memory;
@@ -50,6 +50,8 @@ impl std::ops::DerefMut for SaleFor {
 pub struct Memory {
     /// Биржа: ордер идёт не в свою пару сделки, а в эту (sell_pair.rs). Пишет каждый ордер заново, исполненный — стирает.
     pub pair: Option<(VenueId, Cash)>,
+    /// Другие пары, в которых биржа отклонила ордер этой сделки, и её ответ: в них больше не продаём.
+    denied: Vec<(VenueId, Cash, String)>,
     /// Продаёт кнопка человека (who): память — её, а не автоматики.
     button: bool,
     /// Ордер — за валюту сети вместо R плана.
@@ -95,6 +97,11 @@ enum State {
 }
 
 impl Memory {
+    /// Отклоняла ли биржа ордер этой сделки в паре. Ошибок нет.
+    pub(super) fn denied(&self, at: &VenueId, cash: &Cash) -> bool {
+        self.denied.iter().any(|(v, c, _)| v == at && c == cash)
+    }
+
     fn state(&self, net: bool, worst: Option<Decimal>) -> State {
         match self.refused.iter().find(|x| x.net == net) {
             Some(x) if x.worst == worst => State::Same,
@@ -156,15 +163,25 @@ pub(super) fn paid(q: &Quote) -> Cash {
     q.raw.as_ref().map_or(Cash::Base, |r| r.cash.clone())
 }
 
-/// Пара, в которой посчитана котировка продажи сделки: своя или другая (sell_pair.rs). Котировка её не назвала — своя. Ошибок нет.
+/// Пара, в которой посчитана котировка продажи сделки: своя или другая (sell_pair.rs). Валюта пары — сама валюта сети: перевода не было, и её называет метка котировки. Снимка валют
+/// нет — своя. Ошибок нет.
 pub(super) fn pair(deal: &Deal, q: &Quote) -> Cash {
-    q.raw.as_ref().map_or_else(|| super::deal_cash::planned(deal), |r| r.cash.clone())
+    if deal.cash.is_none() {
+        return super::deal_cash::planned(deal);
+    }
+    q.raw.as_ref().map_or(&q.cash, |r| &r.cash).clone()
+}
+
+/// Одна ли это пара там, где монета лежит: основная валюта, названная тикером, — та же (основная — из снимка сделки). Ошибок нет.
+pub(super) fn same(deal: &Deal, a: &Cash, b: &Cash) -> bool {
+    let name = |x| deal.cash.as_ref()?.name(&deal.at, x).ok();
+    super::coin_ride::same_pair(a, b) || name(a).is_some_and(|x| name(b) == Some(x))
 }
 
 /// Ордер биржи идёт в пару котировки: её узнают отметка ордера, правила и запрос (sold_at). DEX — ничего: там решает take. Ошибок нет.
-pub(super) fn head_for(deal: &mut Deal, q: &Quote) {
+pub fn head_for(deal: &mut Deal, q: &Quote) {
     let own = super::deal_cash::planned(deal);
-    let other = Some(pair(deal, q)).filter(|cash| !matches!(own, Cash::Token(_)) && *cash != own).map(|cash| (deal.at.clone(), cash));
+    let other = Some(pair(deal, q)).filter(|cash| !same(deal, cash, &own)).map(|cash| (deal.at.clone(), cash));
     if deal.sale_for.pair != other {
         deal.sale_for.pair = other;
     }
@@ -456,7 +473,7 @@ pub(super) fn who(deal: &mut Deal, button: bool) {
         return;
     }
     if button {
-        deal.sale_for = SaleFor::default();
+        pressed(deal);
         deal.sale_for.limit = Limit::Any(None);
     } else if matches!(deal.sale_for.limit, Limit::Any(_)) {
         deal.sale_for.limit = Limit::Profit;
@@ -481,6 +498,15 @@ pub(super) fn told(deal: &Deal, r: &TradeResult) -> String {
     format!("; продано за {}, а не за {}, как в плане: цена {} {}", cash.unit, name(&plan), crate::notify::human::qty(r.avg_price), cash.unit)
 }
 
+/// К отказу в своей паре — что биржа ответила раньше в другой (refused): человек видит обе причины. Отказов не было — ничего. Ошибок нет.
+pub(super) fn earlier(deal: &Deal, mut e: OpError) -> OpError {
+    for (_, cash, why) in deal.sale_for.denied.iter().filter(|x| x.0 == deal.at) {
+        let cur = deal.cash.as_ref().and_then(|c| c.name(&deal.at, cash).ok()).unwrap_or_default();
+        e.message.push_str(&format!("; до этого биржа отклонила ордер за {cur}: {why}"));
+    }
+    e
+}
+
 /// К отказу ордера за R — почему бот не продал за валюту сети: её цена ниже той, на которую соглашался человек. Ошибок нет.
 pub(super) fn explained(deal: &Deal, q: &Quote, e: &mut OpError) {
     let why = q.raw.as_ref().and_then(|r| r.why.as_ref()).filter(|_| planned(deal).is_some() && !deal.sale_for.net);
@@ -489,11 +515,36 @@ pub(super) fn explained(deal: &Deal, q: &Quote, e: &mut OpError) {
     }
 }
 
+/// Новое нажатие кнопки: отказы и порог прежней продажи забыты. Пары, которые отклонила биржа, — нет: она отклонит их снова. Ошибок нет.
+pub(super) fn pressed(deal: &mut Deal) {
+    let denied = if deal.sale_for.denied.is_empty() { vec![] } else { std::mem::take(&mut deal.sale_for.denied) };
+    deal.sale_for = SaleFor::default();
+    if !denied.is_empty() {
+        deal.sale_for.denied = denied;
+    }
+}
+
+/// Биржа отклонила сам ордер: такой же она отклонит снова. Сбой, лимит запросов, ключ, нехватка монет и неизвестный исход о паре не говорят. Ошибок нет.
+fn turned_down(e: &OpError) -> bool {
+    !e.sent && matches!(e.code, Some(ErrorCode::OrderRejected | ErrorCode::PriceOutOfRange | ErrorCode::InsufficientPermissions | ErrorCode::NotApplicable))
+}
+
 /// Ордер отклонён до отправки: память отказа его валюты. Сбой, лимит, остановленная очередь и неизвестный исход о валюте не говорят. Принимает: сделку, котировку ордера, ошибку, худшую цену
-/// ордера. Ошибок нет.
-pub(super) fn refused(deal: &mut Deal, q: &Quote, e: &OpError, worst: Option<Decimal>) {
+/// ордера. Возвращает: биржа отклонила другую пару монеты — продавать надо снова, уже без неё. Ошибок нет.
+#[must_use]
+pub fn refused(deal: &mut Deal, q: &Quote, e: &OpError, worst: Option<Decimal>) -> bool {
     // Ордера нет: пару следующего выберут заново. Исход неизвестен — сюда не приходят: ордер ищут по его же записи.
-    forget(deal);
+    let other = if deal.sale_for.pair.is_some() { deal.sale_for.pair.take() } else { None };
+    if let Some((at, cash)) = other.filter(|_| turned_down(e)) {
+        deal.sale_for.denied.push((at, cash, e.message.clone()));
+        return true;
+    }
+    refused_for(deal, q, e, worst);
+    false
+}
+
+/// То же у продажи на DEX за R или D. Ошибок нет.
+fn refused_for(deal: &mut Deal, q: &Quote, e: &OpError, worst: Option<Decimal>) {
     if planned(deal).is_none() {
         return;
     }

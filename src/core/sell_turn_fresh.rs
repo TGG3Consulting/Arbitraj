@@ -137,7 +137,7 @@ where
         let q = f().await;
         let fresh = match &q {
             // Другая пара, чем та, чьего кадра ждём: её кадр уже сверен с её продажей (sell_pair.rs frame).
-            Ok((_, x, _)) => after(core, v, &last, early, x) || pair.as_ref().is_some_and(|own| super::sell_for::pair(deal, x) != *own),
+            Ok((_, x, _)) => after(core, v, &last, early, x) || pair.as_ref().is_some_and(|own| !super::sell_for::same(deal, &super::sell_for::pair(deal, x), own)),
             Err(_) => return q,
         };
         if fresh {

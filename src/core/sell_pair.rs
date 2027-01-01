@@ -11,6 +11,7 @@
 //!   следующим кругом. Не вмещает никто — так же.
 //! - Ордер меньше минимума или больше предела другой пары — её нет. Идущие продажи той же монеты из стакана не вычитаются ни у своей, ни у другой: их разводит очередь продаж счёта (sell_turn.rs).
 //! - Ордер уходит в пару котировки: её помнит sell_for.rs (take, head_for). Память — в процессе: после перезапуска — своя пара.
+//! - Биржа отклонила ордер в другой паре (sell_for.rs refused) — в этой сделке её больше нет, и продажа сразу идёт снова, без неё (sell.rs). Сбой, лимит запросов и неизвестный исход — не отказ.
 //!
 //! Пара одна, снимка валют нет, это DEX или стоит замок (cash_route.rs LOCKED) — другие пары не читаются вовсе: путь прежний.
 //! Кто вызывает: trade_ops.rs (deal_quote), sell_split.rs (even), relay_part.rs (seconds, second), partial.rs (better). От чего зависит: ask.rs, trade_ops.rs, cash_return_way.rs, manual_price.rs,
@@ -41,13 +42,13 @@ pub fn quote<'a>(core: &'a Core, deal: &'a Deal, own: Cash, locked: bool) -> Ask
     let first = Box::pin(super::trade_ops::quote_in(core, deal, own.clone()));
     let all = seconds(core, deal, &own, locked);
     if all.is_empty() {
-        return Box::pin(async move { first.await.map_err(|no| no.e) });
+        return Box::pin(async move { first.await.map_err(|no| super::sell_for::earlier(deal, no.e)) });
     }
     Box::pin(async move {
         match first.await {
             Ok(got) if !shut(core, deal, &own) => Ok(chosen(core, deal, &own, got, all)),
             Ok(got) => Ok(instead(core, deal, &own, all).unwrap_or(got)),
-            Err(no) => other(core, deal, &own, no, all),
+            Err(no) => other(core, deal, &own, no, all).map_err(|e| super::sell_for::earlier(deal, e)),
         }
     })
 }
@@ -105,7 +106,22 @@ pub fn seconds(core: &Core, deal: &Deal, own: &Cash, locked: bool) -> Vec<Cash> 
     let coins = rd(&core.inner.coins);
     let Some(p) = super::ticker_index::find(core, &coins, deal.held_asset()).and_then(|e| e.at(&deal.at)) else { return vec![] };
     let all = std::iter::once(Cash::Base).chain(p.more.iter().map(|x| x.cash.clone()));
-    all.filter(|c| p.sells(c) && !super::coin_ride::same_pair(c, own)).collect()
+    all.filter(|c| p.sells(c) && !super::sell_for::same(deal, c, own) && !deal.sale_for.denied(&deal.at, c)).collect()
+}
+
+/// Биржа отклонила ордер в другой паре (sell_for.rs refused): продажа заново, уже без неё, — кнопка кнопкой, часть «Продать и перегнать» новой оценкой площадок, остальное режимом застрявшей монеты.
+/// Принимает: ядро, сделку, отказ, причину продажи, часть ли это кнопки. Возвращает: продолжение. Ошибок нет.
+#[inline(never)]
+pub fn without(core: &Core, mut deal: Deal, e: &OpError, why: &str, part: bool) -> super::sell_loop::Job {
+    use super::sell_next as next;
+    deal.note(format!("Биржа отклонила ордер в другой паре монеты: {e} — продаём без неё (решение 770)"));
+    if part {
+        return next::button_relay(core, deal, Some(e.to_string()));
+    }
+    if why == super::sell::BUTTON {
+        return next::button_retry(core, deal, e, 0);
+    }
+    next::stuck(core, deal, super::stuck_reason::StuckReason::Unsent(e.message.clone()), true)
 }
 
 /// Закрыта ли своя пара самой биржей: монета на бирже есть, а пары нет или продажа в ней закрыта. Ошибок нет: монеты в справочнике нет — не известно, нет.
@@ -138,15 +154,19 @@ pub(super) fn second(core: &Core, deal: &Deal, cash: &Cash) -> Option<Got> {
 /// Котировка `qty` монет по кадру `snap` пары `cash`. None — как у second. Ошибок нет.
 fn on(core: &Core, deal: &Deal, cash: &Cash, snap: super::ask::View, qty: Decimal) -> Option<Got> {
     let (v, a) = (&deal.at, deal.held_asset());
+    let p = rules(core, deal, cash)?;
+    // Шаг у пар разный: сверх него ордер не уйдёт, и выручки за это нет.
+    let qty = super::costs_quote::floor_step(qty, Some(&p));
+    if qty <= Decimal::ZERO {
+        return None;
+    }
     let unit = super::cash_rate::unit_of_deal(core, deal);
     let book = super::exec_book::Book { snap, rest: false };
     let work = super::trade_ops::sell_quote_unit(core, None, v, a, cash, qty, Some(&deal.id), Some(book), unit.as_ref());
     let (_, (net, q, book)) = ready(work)?.ok()?;
-    let (p, price) = (rules(core, deal, cash)?, q.own_price().get());
-    let over = |max: Option<Decimal>, x: Decimal| max.is_some_and(|m| m > Decimal::ZERO && x > m);
-    if super::dust::below_order(&p, qty, price) || over(p.max_qty, qty) || over(p.max_notional, qty * price) {
-        return None;
-    }
+    // Пределы — по худшей цене: с ней ордер и уйдёт.
+    let worst = super::worst::worst_of(v, book.as_ref()?, Side::Sell, qty).ok()?.price.get();
+    super::costs_quote::order_limits(&v.0, Some(&p), qty, worst).ok()?;
     Some((net, q.by(unit.as_ref()), book))
 }
 
@@ -172,7 +192,7 @@ pub(super) fn frame(core: &Core, deal: &Deal, cash: &Cash) -> Option<super::ask:
 
 /// Выручка `net` котировки `q` в мерках своей пары: за вычетом разницы путей домой. Пара своя или возврат вычтут отдельно (группа) — как есть. None — пути не посчитать. Ошибок нет.
 pub(super) fn even(core: &Core, deal: &Deal, own: &Cash, q: &Quote, net: Decimal) -> Option<Decimal> {
-    if super::coin_ride::same_pair(&super::sell_for::pair(deal, q), own) || super::manual_price::needs_individual_return(core, deal) {
+    if super::sell_for::same(deal, &super::sell_for::pair(deal, q), own) || super::manual_price::needs_individual_return(core, deal) {
         return Some(net);
     }
     let home = way(core, deal, q, net)?;

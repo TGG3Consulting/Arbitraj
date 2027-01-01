@@ -12,14 +12,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use alloy_primitives::Address;
-use arb::core::deal::Deal;
+use arb::core::deal::{Deal, Step};
 use arb::core::deal_cash::Goes;
 use arb::core::deal_group::DealGroup;
 use arb::core::op_error::OpError;
 use arb::core::registry::PairSide;
 use arb::core::sell_for::Got;
 use arb::core::types::*;
-use arb::core::{ledger, relay_part, sell_pair};
+use arb::core::{ledger, relay_part, sale_marks, sell_for, sell_loop, sell_pair};
 use arb::gateway::errors::{ErrorCode, GatewayError};
 use arb::gateway::events::{MarketEvent, SpotPairState};
 use chrono::Utc;
@@ -106,7 +106,7 @@ async fn quote(t: &Two, x: &Deal, locked: bool) -> Result<Got, OpError> {
 /// В какой паре и сколько.
 fn told(x: Result<Got, OpError>) -> (Cash, Decimal) {
     let (net, q, _) = x.unwrap();
-    (q.raw.map_or(BASE, |r| r.cash), net.round_dp(4))
+    (q.raw.map_or(q.cash, |r| r.cash), net.round_dp(4))
 }
 
 fn looks(t: &Two) -> (usize, usize) {
@@ -199,6 +199,8 @@ fn foreign_pair_minimum_is_not_used() {
             (Some(set(|p| p.min_qty = Some(d("1001")))), BASE),
             (Some(set(|p| p.max_qty = Some(d("999")))), BASE),
             (Some(set(|p| p.max_notional = Some(d("998")))), BASE),
+            // Шаг 600: в ней ушло бы только 600 монет.
+            (Some(set(|p| p.step_size = d("600"))), BASE),
             (None, BASE),
             (Some(set(|p| p.min_notional = Some(d("999")))), usdc()),
         ] {
@@ -207,6 +209,119 @@ fn foreign_pair_minimum_is_not_used() {
             assert_eq!(told(quote(&t, &at_home("M1"), false).await).0, want, "{why}");
         }
     });
+}
+
+/// Своя пара — USDC, а USDT — валюта сети: 998,001 за USDT против 995,004 USDC. Котировка — в паре USDT, и ордер уйдёт в неё. Домой USDT едут за 1, те же 998,001 в USDC (999) — через обмен: 996,9032
+/// и тот же вывод 1. Наружу — с разницей путей: 998,001 + 1,0978.
+#[test]
+fn other_pair_may_be_the_network_currency() {
+    alone(async {
+        let t = desk("net", &[("0.9990", "500000")], &[("0.9960", "500000")]).await;
+        let mut x = sold_there("N1");
+        x.direction.sell_cash = usdc();
+        x.cash.as_mut().unwrap().sell = "USDC".into();
+        let got = quote(&t, &x, false).await.unwrap();
+        sell_for::head_for(&mut x, &got.1);
+        assert_eq!(told(Ok(got)), (BASE, d("999.0988")));
+        assert_eq!(arb::core::deal_cash::sold_at(&x), BASE);
+        let got = quote(&t, &x, true).await.unwrap();
+        sell_for::head_for(&mut x, &got.1);
+        assert_eq!((told(Ok(got)).0, arb::core::deal_cash::sold_at(&x)), (usdc(), usdc()));
+    });
+}
+
+/// Та же валюта под именем — та же пара: справочник назвал основную тикером, второй пары нет.
+#[test]
+fn main_currency_by_name_is_not_another_pair() {
+    alone(async {
+        let t = desk("named", &[("0.9960", "500000")], &[("0.9990", "500000")]).await;
+        let usdt = Cash::Named("USDT".into());
+        {
+            let mut coins = t.s.core.inner.coins.write().unwrap();
+            let mut all = coins.live.as_ref().clone();
+            for p in all.iter_mut().flat_map(|c| c.presence.iter_mut()).filter(|p| p.venue == v("bingx")) {
+                p.more = vec![PairSide { cash: usdt.clone(), can_buy: true, can_sell: true, excluded: vec![] }];
+            }
+            coins.live = Arc::new(all);
+        }
+        assert!(sell_pair::seconds(&t.s.core, &at_home("E1"), &BASE, false).is_empty());
+    });
+}
+
+/// Вторая пара дороже, но биржа отклонила в ней ордер: следующий — сразу в своей, и отклонённую больше не читают. Лимит запросов — не отказ: пара остаётся. Другая сделка с той же монетой и эта же,
+/// поднятая из базы, об отказе не знают.
+#[test]
+fn pair_refused_by_the_exchange_is_left() {
+    alone(async {
+        let t = desk("refused", &[("1.0060", "500000")], &[("1.0090", "500000")]).await;
+        let mut x = at_home("Z1");
+        let got = quote(&t, &x, false).await.unwrap();
+        assert!(!refuse(&mut x, got, ErrorCode::RateLimited));
+        let got = quote(&t, &x, false).await.unwrap();
+        assert_eq!(got.1.raw.as_ref().unwrap().cash, usdc());
+        sell_for::head_for(&mut x, &got.1);
+        // Ордер во второй паре кончился отказом под своей отметкой.
+        t.ends(&x, Err(denied())).await;
+        assert!(!sale_marks::busy(&t.s.core, &v("bingx"), &asset()));
+        assert!(refuse(&mut x, got, ErrorCode::OrderRejected));
+        looks(&t);
+        assert_eq!(told(quote(&t, &x, false).await), (BASE, d("1004.9940")));
+        assert_eq!(looks(&t).1, 0);
+        let others = |x: &Deal| sell_pair::seconds(&t.s.core, x, &BASE, false);
+        let again: Deal = serde_json::from_value(serde_json::to_value(&x).unwrap()).unwrap();
+        assert_eq!((others(&x), others(&at_home("Z2")), others(&again)), (vec![], vec![usdc()], vec![usdc()]));
+        // Продажа продолжается сама, без человека: новая котировка, один ордер, в своей паре, по цене её стакана.
+        ledger::save(&t.s.core, &x).await;
+        sell_loop::hop(sell_pair::without(&t.s.core, x, &denied(), "продажа", false)).await;
+        assert_eq!(t.sent(&BASE), [(false, d(QTY), d("1.0060"), BASE)], "{:#?}", t.s.lines("Z1"));
+        assert!(t.sent(&usdc()).is_empty() && looks(&t).0 > 0);
+        assert_eq!(t.s.saved("Z1").step, Step::Closed);
+    });
+}
+
+/// После отказа второй пары своя продаёт по прежнему порогу: 995,004 за 1001 — убыток, ордера нет.
+#[test]
+fn own_pair_keeps_its_threshold_after_the_refusal() {
+    alone(async {
+        let t = desk("refused-loss", &[("0.9960", "500000")], &[("0.9990", "500000")]).await;
+        let mut x = at_home("Y1");
+        let got = quote(&t, &x, false).await.unwrap();
+        assert!(refuse(&mut x, got, ErrorCode::OrderRejected));
+        ledger::save(&t.s.core, &x).await;
+        let job = sell_loop::hop(sell_pair::without(&t.s.core, x, &denied(), "продажа", false));
+        let _ = tokio::time::timeout(Duration::from_secs(2), job).await;
+        assert!(t.sent(&BASE).is_empty() && t.sent(&usdc()).is_empty(), "{:#?}", t.s.lines("Y1"));
+    });
+}
+
+/// Отклонили и вторую пару, и свою: круга нет — прежний путь, к человеку, и он видит обе причины.
+#[test]
+fn both_pairs_refused_go_to_the_human() {
+    alone(async {
+        let t = desk("refused-both", &[("1.0060", "500000")], &[("1.0090", "500000")]).await;
+        t.at.fail.lock().unwrap().insert("USDT".into(), [ErrorCode::OrderRejected].into());
+        let mut x = at_home("X1");
+        let got = quote(&t, &x, false).await.unwrap();
+        assert!(refuse(&mut x, got, ErrorCode::OrderRejected));
+        ledger::save(&t.s.core, &x).await;
+        let job = sell_loop::hop(sell_pair::without(&t.s.core, x, &denied(), "продажа", false));
+        tokio::time::timeout(Duration::from_secs(20), job).await.expect("круг не кончился");
+        assert_eq!((t.sent(&BASE).len(), t.sent(&usdc()).len()), (1, 0));
+        let why: Vec<String> = t.s.core.inner.alerts.lock().unwrap().values().filter_map(|(a, _)| a.reason.clone()).collect();
+        assert_eq!(why.len(), 1, "{why:?}");
+        assert!(why[0].contains("составлено: до отправки") && why[0].contains("отклонила ордер за USDC: составлено: отказ"), "{why:?}");
+    });
+}
+
+/// Отказ биржи на ордер.
+fn denied() -> OpError {
+    OpError::from(&GatewayError::new(ErrorCode::OrderRejected, Some(v("bingx")), "составлено: отказ"))
+}
+
+/// Ордер по котировке `got` кончился этим кодом. Возвращает: отклонена ли другая пара.
+fn refuse(x: &mut Deal, got: Got, code: ErrorCode) -> bool {
+    sell_for::head_for(x, &got.1);
+    sell_for::refused(x, &got.1, &OpError { code: Some(code), ..denied() }, None)
 }
 
 /// Своя пара не ответила на час — лимит запросов: ответ прежний, вторую не читают.

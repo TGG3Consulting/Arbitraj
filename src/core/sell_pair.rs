@@ -2,12 +2,14 @@
 //! Что делает: решение 770, П7.2, часть 6 (Д11, Д12, О19) — монета лежит на бирже, где она торгуется в нескольких валютах: продать в своей паре сделки или в другой.
 //! - Своя пара котируется как всегда. Другие — только из памяти: кадр стакана адаптера, не старше venue.book_stale_ms и новее последней нашей продажи в этой паре. Ни запроса, ни ожидания, ни
 //!   повтора (слова владельца — docs/DECISIONS.md, решение 770): не готово сразу — пары нет, продаём в своей.
-//! - Сравнивают то, что останется после пути домой (cash_return_way.rs home_from, тоже из памяти). Пути другой пары не посчитать — её нет; пути своей не посчитать — своя берётся целиком.
+//! - Сравнивают то, что останется после пути домой (cash_return_way.rs home_quiet, тоже из памяти). Пути другой пары не посчитать — её нет; пути своей не посчитать — своя берётся целиком.
 //!   Равны — своя.
 //! - Наружу выручка другой пары отдаётся за вычетом РАЗНИЦЫ путей: порог своей меряют до пути домой, и другую он мерит так же. «Здесь» в выборе перегона (relay_target.rs Back) вычитает путь
 //!   своей пары, как и раньше, — выходит ровно остаток после пути. У отдельной сделки группы возврат вычтет own_return (sell_turn_fresh.rs settled), здесь — нет.
 //! - Своя не котируется. Временно (стакан устарел, лимит, срок, связь) — ответ прежний. Дело в самой паре (биржа её сняла или закрыла продажу, глубины на всё нет, K нет) — другая, если она вмещает
-//!   всё; порог ей считает тот, кто продаёт. Не вмещает никто — часть продаст relay_part.rs, остальное — следующим кругом.
+//!   всё; порог ей считает тот, кто продаёт. Глубины в своей на часть есть — сверяют с дроблением: часть в своей и остаток в другой дают больше — ответ прежний, часть продаст relay_part.rs, остальное —
+//!   следующим кругом. Не вмещает никто — так же.
+//! - Ордер меньше минимума или больше предела другой пары — её нет. Идущие продажи той же монеты из стакана не вычитаются ни у своей, ни у другой: их разводит очередь продаж счёта (sell_turn.rs).
 //! - Ордер уходит в пару котировки: её помнит sell_for.rs (take, pick). Память — в процессе: после перезапуска — своя пара.
 //!
 //! Пара одна, снимка валют нет, это DEX или стоит замок (cash_route.rs LOCKED) — другие пары не читаются вовсе: путь прежний.
@@ -55,7 +57,10 @@ fn other(core: &Core, deal: &Deal, own: &Cash, no: Miss, all: Vec<Cash>) -> Resu
     if !no.no_way && !shut(core, deal, own) {
         return Err(no.e);
     }
-    instead(core, deal, own, all).ok_or(no.e)
+    let Some((left, got)) = best(core, deal, own, all) else { return Err(no.e) };
+    // Своя закрыта — дробить не с чем.
+    let parts = if shut(core, deal, own) { None } else { split(core, deal, own, &got) };
+    if parts.is_some_and(|parts| parts > left) { Err(no.e) } else { Ok(got) }
 }
 
 /// Котировка `got` своей пары или другая, где останется больше. Пары одной сделки нет, стоит замок — `got` как есть. Ошибок нет.
@@ -110,16 +115,45 @@ fn shut(core: &Core, deal: &Deal, own: &Cash) -> bool {
     at.is_some_and(|p| !p.sells(own))
 }
 
-/// Котировка в другой паре на количество ордера — из памяти (шапка). None — кадра нет, он старый, глубины или K нет, ответ не готов сразу. Ошибок нет.
+/// Сколько останется, если продать в своей паре, что она вмещает, а остаток — в паре котировки `whole` (она вмещает всё), из тех же кадров. None — дробить нечего: своей глубины нет, часть или
+/// остаток меньше минимума ордера, не посчитать. Ошибок нет.
+fn split(core: &Core, deal: &Deal, own: &Cash, whole: &Got) -> Option<Decimal> {
+    let snap = frame(core, deal, own)?;
+    let qty = super::relay_part::qty(deal);
+    let fill = super::deep_book_rows::coins(snap.own()?);
+    let part = super::costs_quote::floor_step(fill, Some(&rules(core, deal, own)?));
+    if part <= Decimal::ZERO || part >= qty {
+        return None;
+    }
+    let raw = whole.2.as_ref()?.snap.raw();
+    let left = |(net, q, _): Got| Some(net - way(core, deal, &q, net)?);
+    Some(left(on(core, deal, own, snap, part)?)? + left(on(core, deal, &super::sell_for::pair(deal, &whole.1), raw, qty - part)?)?)
+}
+
+/// Котировка в другой паре на количество ордера — из памяти (шапка). None — кадра нет, он старый, глубины или K нет, ордер не по правилам пары, ответ не готов сразу. Ошибок нет.
 pub(super) fn second(core: &Core, deal: &Deal, cash: &Cash) -> Option<Got> {
+    on(core, deal, cash, frame(core, deal, cash)?, super::relay_part::qty(deal))
+}
+
+/// Котировка `qty` монет по кадру `snap` пары `cash`. None — как у second. Ошибок нет.
+fn on(core: &Core, deal: &Deal, cash: &Cash, snap: super::ask::View, qty: Decimal) -> Option<Got> {
     let (v, a) = (&deal.at, deal.held_asset());
-    let snap = frame(core, deal, cash)?;
     let unit = super::cash_rate::unit_of_deal(core, deal);
     let book = super::exec_book::Book { snap, rest: false };
-    let qty = super::relay_part::qty(deal);
     let work = super::trade_ops::sell_quote_unit(core, None, v, a, cash, qty, Some(&deal.id), Some(Some(book)), unit.as_ref());
     let (_, (net, q, book)) = ready(work)?.ok()?;
+    let (p, price) = (rules(core, deal, cash)?, q.own_price().get());
+    let over = |max: Option<Decimal>, x: Decimal| max.is_some_and(|m| m > Decimal::ZERO && x > m);
+    if super::dust::below_order(&p, qty, price) || over(p.max_qty, qty) || over(p.max_notional, qty * price) {
+        return None;
+    }
     Some((net, q.by(unit.as_ref()), book))
+}
+
+/// Правила пары монеты сделки там, где монета лежит. Ошибок нет.
+fn rules(core: &Core, deal: &Deal, cash: &Cash) -> Option<crate::gateway::events::SpotPairState> {
+    let ticker = super::venue_ticker::ticker_on(core, deal.held_asset(), &deal.at);
+    crate::market_rd!(core.inner.market).pair(&deal.at, &ticker, cash).cloned()
 }
 
 /// Кадр стакана другой пары из памяти адаптера — той же меры свежести, что у ордера. None — его нет. Ошибок нет.
@@ -153,7 +187,7 @@ pub(super) fn even(core: &Core, deal: &Deal, own: &Cash, q: &Quote, net: Decimal
 
 /// Путь домой выручки по котировке `q`; `net` — она же в валюте сети. Возврата нет — 0. None — пути нет, его не посчитать или ответ не готов сразу. Ошибок нет.
 fn way(core: &Core, deal: &Deal, q: &Quote, net: Decimal) -> Option<Decimal> {
-    let qty = super::relay_part::qty(deal);
+    let qty = q.qty;
     if super::manual_price::needs_individual_return(core, deal) {
         let left = ready(super::manual_price::own_return(core, deal, q, qty, net))?.ok()?;
         return Some(net - left);
@@ -167,7 +201,7 @@ fn home_of(core: &Core, deal: &Deal, cur: &str, sum: Decimal) -> Option<Decimal>
     if !super::cash_return_deal::wanted(core, deal) {
         return Some(Decimal::ZERO);
     }
-    match ready(super::cash_return_way::home_from(core, deal, &deal.at, (cur, sum), None))?.0 {
+    match ready(super::cash_return_way::home_quiet(core, deal, &deal.at, (cur, sum)))? {
         Home::Costs(cost) => Some(cost),
         Home::NoWay(_) | Home::Unknown => None,
     }

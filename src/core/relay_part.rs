@@ -77,7 +77,7 @@ pub fn here<'a>(
     deal: &'a Deal,
 ) -> Pin<Box<dyn Future<Output = Option<Part>> + Send + 'a>> {
     // Будущее в куче, собирается вне кадра вызывающего (стек CI core_manual_sell_235).
-    Box::pin(here_in(core, deal))
+    Box::pin(here_as(core, deal, super::cash_route::LOCKED))
 }
 
 /// Решение 528 (Б1): «здесь» на количестве s — котировка продажи s кошельком сделки (непроданное = 0). Принимает:
@@ -118,15 +118,26 @@ async fn here_of(core: &Core, deal: &Deal, own: Cash, others: Vec<Cash>) -> Opti
         }
         let mut part = deal.clone();
         part.qty = qty;
-        let raw = Box::pin(super::sell_turn_fresh::once(core, &part)).await;
+        let raw = if cash == own {
+            Box::pin(super::sell_turn_fresh::once(core, &part)).await
+        } else {
+            let Some((net, q, book)) = super::sell_pair::second(core, &part, &cash) else { continue };
+            let Some(net) = super::sell_pair::even(core, &part, &own, &q, net) else { continue };
+            Ok((net, q, book))
+        };
         let Ok((net, q, _)) = Box::pin(super::sell_turn_fresh::settled(core, &part, raw)).await else { continue };
-        let took = super::sell_for::pair(deal, &q);
-        let Some(rules) = crate::market_rd!(core.inner.market).pair(v, &ticker, &took).cloned() else { continue };
-        if !super::dust::below_order(&rules, qty, q.own_price().get()) && best.as_ref().is_none_or(|x| net > x.net) {
+        if !super::dust::below_order(&pair, qty, q.own_price().get()) && best.as_ref().is_none_or(|x| net > x.net) {
             best = Some(Part { qty, net, avg: q.avg_price });
         }
     }
     best
+}
+
+/// То же, что here; `locked` — стоит ли замок обменов. Ошибок нет.
+pub async fn here_as(core: &Core, deal: &Deal, locked: bool) -> Option<Part> {
+    let own = super::deal_cash::planned(deal);
+    let others = super::sell_pair::seconds(core, deal, &own, locked);
+    if others.is_empty() { Box::pin(here_in(core, deal)).await } else { Box::pin(here_of(core, deal, own, others)).await }
 }
 
 /// Тело here. Принимает и возвращает: как here. Ошибок нет.
@@ -137,10 +148,6 @@ async fn here_in(core: &Core, deal: &Deal) -> Option<Part> {
     let on = super::venue_ticker::on_venue(core, a, v);
     // Решение 770: глубина, стакан и правила — той пары, за которую сделка продаёт.
     let cash = super::deal_cash::planned(deal);
-    let others = super::sell_pair::seconds(core, deal, &cash, super::cash_route::LOCKED);
-    if !others.is_empty() {
-        return here_of(core, deal, cash, others).await;
-    }
     let fill = super::ask::Ask::of_coin(gw.as_ref(), on, &cash, None).fillable(Side::Sell, deal.qty).await.ok()?;
     // Решение 751: у биржи — глубина лучшего стакана (не хватило и в самом полном — часть по нему, не по обычному).
     let fill = super::deep_book_rule::for_deal(deal, super::deep_book::fill(core, v, a, &cash, deal.qty, fill)).await;

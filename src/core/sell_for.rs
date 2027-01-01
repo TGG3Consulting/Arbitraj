@@ -170,6 +170,13 @@ pub(super) fn pick(deal: &mut Deal, q: &Quote) {
     }
 }
 
+/// Ордера в другой паре больше нет. Ошибок нет.
+fn forget(deal: &mut Deal) {
+    if deal.sale_for.pair.is_some() {
+        deal.sale_for.pair = None;
+    }
+}
+
 /// Заплатят валютой сети, а не R. Ошибок нет.
 fn in_net(q: &Quote) -> bool {
     !matches!(paid(q), Cash::Token(_))
@@ -485,6 +492,8 @@ pub(super) fn explained(deal: &Deal, q: &Quote, e: &mut OpError) {
 /// Ордер отклонён до отправки: память отказа его валюты. Сбой, лимит, остановленная очередь и неизвестный исход о валюте не говорят. Принимает: сделку, котировку ордера, ошибку, худшую цену
 /// ордера. Ошибок нет.
 pub(super) fn refused(deal: &mut Deal, q: &Quote, e: &OpError, worst: Option<Decimal>) {
+    // Ордера нет: пару следующего выберут заново. Исход неизвестен — сюда не приходят: ордер ищут по его же записи.
+    forget(deal);
     if planned(deal).is_none() {
         return;
     }
@@ -511,9 +520,7 @@ pub(super) fn refused(deal: &mut Deal, q: &Quote, e: &OpError, worst: Option<Dec
 /// Ордер исполнен: отказ этой валюты забыт; продали за R — снова обычный порядок. Остаток судят за ту валюту, за которую продали. Ошибок нет.
 pub(super) fn sold(deal: &mut Deal, cash: &Cash) {
     // Остаток выбирает пару заново.
-    if deal.sale_for.pair.is_some() {
-        deal.sale_for.pair = None;
-    }
+    forget(deal);
     if planned(deal).is_none() {
         return;
     }

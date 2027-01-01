@@ -97,6 +97,12 @@ pub struct Pairs {
     pub gas: Arc<Mutex<Option<Decimal>>>,
     /// Что площадка ответит на вопрос о цене за USDC после первого же отклонённого ордера за неё.
     pub then: Arc<Mutex<Option<ErrorCode>>>,
+    /// Цена, по которой биржа берёт USDC за USDT. None — покупателей нет.
+    pub bid: Arc<Mutex<Option<Decimal>>>,
+    /// Кадр этой пары не отдаётся: код отказа; None — ответа нет совсем. И по REST тоже.
+    pub mute: Arc<Mutex<HashMap<String, Option<ErrorCode>>>>,
+    /// Сколько раз стакан просили по REST.
+    pub rests: Arc<Mutex<usize>>,
     /// Бюджет чаевых каждого ордера: прибыль.
     pub tips: Arc<Mutex<Vec<Option<Decimal>>>>,
 }
@@ -118,7 +124,7 @@ impl Pairs {
             withdrawals: Default::default(),
             deep: Default::default(),
         }));
-        Pairs { main: main.clone(), second, frame: Default::default(), floor: Default::default(), gate: Default::default(), look: Default::default(), mined: Default::default(), asked: Default::default(), no: Default::default(), fail: Default::default(), swap: Default::default(), gas: Default::default(), then: Default::default(), tips: Default::default() }
+        Pairs { main: main.clone(), second, frame: Default::default(), floor: Default::default(), gate: Default::default(), look: Default::default(), mined: Default::default(), asked: Default::default(), no: Default::default(), fail: Default::default(), swap: Default::default(), gas: Default::default(), then: Default::default(), bid: Default::default(), mute: Default::default(), rests: Default::default(), tips: Default::default() }
     }
 
     pub fn of(&self, c: &Cash) -> &Shop {
@@ -132,6 +138,15 @@ impl Pairs {
             (b.book.received_at, b.taken_at) = (*at, *at);
         }
         b
+    }
+
+    async fn muted(&self, a: &Pair) -> GatewayResult<()> {
+        let code = self.mute.lock().unwrap().get(&cur(a.cash())).copied();
+        match code {
+            None => Ok(()),
+            Some(Some(code)) => Err(GatewayError::new(code, Some(self.id()), "составлено: кадра нет")),
+            Some(None) => std::future::pending().await,
+        }
     }
 
     fn order(&self, req: TradeRequest, market: bool) -> GatewayResult<TradeResult> {
@@ -178,14 +193,18 @@ impl Venue for Pairs {
             let mut b = self.main.frozen(a.asset(), side);
             // Ноль — продавцов нет: цены обмена не назвать.
             let asks = (!price.is_zero()).then(|| PriceLevel { price, qty: Decimal::from(1_000_000) });
-            (b.book.bids, b.book.asks) = (vec![], asks.into_iter().collect());
+            let bids = self.bid.lock().unwrap().map(|price| PriceLevel { price, qty: Decimal::from(1_000_000) });
+            (b.book.bids, b.book.asks) = (bids.into_iter().collect(), asks.into_iter().collect());
             return Ok(Arc::new(b));
         }
         held(&self.look).await;
+        self.muted(a).await?;
         *self.of(a.cash()).0.quotes.lock().unwrap() += 1;
         Ok(Arc::new(self.frozen(a, side)))
     }
     async fn quote_rest(&self, a: &Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
+        *self.rests.lock().unwrap() += 1;
+        self.muted(a).await?;
         Ok(Arc::new(self.frozen(a, side)))
     }
     async fn sell_band(&self, a: &Pair) -> GatewayResult<Option<SellBand>> {

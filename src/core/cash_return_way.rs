@@ -255,6 +255,25 @@ pub(super) async fn home_from(core: &Core, d: &Deal, at: &VenueId, (cur, amount)
     }
 }
 
+/// То же для выручки на бирже — перед ордером: маршруты с обменом на кошельке DEX не смотрят, их котировка дочитывает узел в фоне (quote_stage.rs memory_only). Других нет — не посчитать. Только
+/// память. Ошибок нет.
+pub(super) async fn home_quiet(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (&str, Decimal)) -> Home {
+    if at == &d.direction.buy_on || plain(d, at, cur) || (of(d, &Spot::from(at), cur).is_none() && as_is(core, d, at, cur)) {
+        return home_from(core, d, at, (cur, amount), None).await.0;
+    }
+    let mut found = match routes(core, d, at, cur) {
+        Ok(found) => found,
+        Err(no) if no.lack == Lack::Soon => return Home::Unknown,
+        Err(no) => return Home::NoWay(no.why),
+    };
+    found.routes.retain(|r| !r.on_wallet());
+    match found.cost(core, &found.routes, amount).await.map_err(super::cash_route_cost::chief) {
+        Ok((_, Some(cost))) => Home::Costs(cost),
+        Err(Fail::TooSmall(why)) => Home::NoWay(why),
+        Ok(_) | Err(_) => Home::Unknown,
+    }
+}
+
 /// Затраты возврата валюты `cur`, которая едет как есть. Ошибки: Miss.
 async fn unchanged(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (&str, Decimal), wallet: Option<&crate::core::types::DexAccountId>) -> Result<Decimal, Miss> {
     let cargo = super::cash_return::Cargo { own: super::cex_net::Own::Coin(super::cex_net::of_deal(&core.inner.deps.settings, d)), cur: Some(cur) };

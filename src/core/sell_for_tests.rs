@@ -276,3 +276,43 @@ fn sale_stops_only_when_both_are_not_configured() {
         assert!(both.message.contains("; за USDT: "), "{}", both.message);
     }
 }
+
+/// Монета лежит на бирже, своя пара — основная.
+fn on_exchange() -> Deal {
+    let mut x = deal();
+    (x.direction.sell_on, x.at) = (VenueId("mexc".into()), VenueId("mexc".into()));
+    x.cash.as_mut().unwrap().dex_out = None;
+    x
+}
+
+fn in_usdc() -> Quote {
+    let raw = RawQuote { cash: Cash::Named("USDC".into()), avg_price: Decimal::TWO, cur: "USDC".into(), costs: vec![], unit: None, why: None };
+    Quote { raw: Some(Box::new(raw)), ..quote() }
+}
+
+/// Ордер — в пару своей котировки; новый ордер выбирает её заново; исполненный и отклонённый её стирают; на другой площадке она не значит ничего. У продажи на DEX её нет.
+#[test]
+fn order_goes_to_the_pair_of_its_quote() {
+    let usdc = Cash::Named("USDC".into());
+    let mut x = on_exchange();
+    take(&mut x, &in_usdc(), None, None, false);
+    assert_eq!(sold_at(&x), usdc);
+    let mut there = x.clone();
+    there.at = VenueId("bingx".into());
+    assert_eq!(sold_at(&there), Cash::Base, "монету увезли");
+    pick(&mut x, &quote());
+    assert_eq!(sold_at(&x), Cash::Base);
+    for end in [|x: &mut Deal| sold(x, &Cash::Named("USDC".into())), |x: &mut Deal| refused(x, &in_usdc(), &OpError::from("отказ".to_string()), None)] {
+        pick(&mut x, &in_usdc());
+        end(&mut x);
+        assert_eq!((sold_at(&x), &x.sale_for.pair), (Cash::Base, &None));
+    }
+    let mut dex = deal();
+    take(&mut dex, &quote(), None, None, false);
+    assert_eq!((sold_at(&dex), &dex.sale_for.pair), (Cash::Base, &None));
+    // Своя пара — USDC: котировка в ней памяти не просит.
+    let mut own = on_exchange();
+    own.direction.sell_cash = usdc.clone();
+    take(&mut own, &in_usdc(), None, None, false);
+    assert_eq!((sold_at(&own), own.sale_for == SaleFor::default()), (usdc, true));
+}

@@ -71,7 +71,7 @@ src/core/sell.rs | sell_or_stuck_guarded | 1 | 0 | котировка: прод�
 src/core/sell_here_ok.rs | try_sell_if | 2 | 0 | котировка: продажа здесь, от двери
 src/core/sell_range_run.rs | branch_lot | 1 | 0 | текст: оценка выручки части
 src/core/size_rules.rs | quote | 1 | 0 | котировка: источник расчёта
-src/core/trade_ops.rs | sell_quote_miss | 2 | 0 | котировка: выручка от двери — в валюте сделки
+src/core/trade_ops.rs | sell_quote_unit | 2 | 0 | котировка: выручка от двери — в валюте сделки
 src/core/types/rubicon.rs | plan | 0 | 1 | не сумма: план займа
 src/core/types/trade.rs | from | 1 | 0 | не сумма: чтение записи
 src/core/types/trade.rs | own_price | 2 | 0 | сырое: цена пары по определению
@@ -83,7 +83,3 @@ src/replay/raw_signal.rs | fee_quote | 1 | 0 | котировка: прогон 
 src/replay/raw_signal.rs | prices | 3 | 0 | котировка: прогон по записи
 src/report/sig_link.rs | size | 1 | 0 | текст: сырая сумма с валютой пары
 src/report/snap_price.rs | price | 2 | 0 | котировка: оценка монет в отчёте; две валюты — пакет П8.3
-src/core/sell_for.rs | net | 1 | 0 | котировка: продажа за валюту сети, перевода не было
-src/core/sell_for.rs | take | 1 | 0 | котировка: затраты продажи вне цены — порог продажи в валюте сети
-src/core/sell_for.rs | told | 1 | 0 | текст: цена исполнения за валюту сети
-src/core/sell_for.rs | refused | 1 | 0 | котировка: выручка ордера по его худшей цене, в валюте сети

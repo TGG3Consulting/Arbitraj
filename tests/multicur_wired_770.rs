@@ -141,8 +141,20 @@ async fn failed_relay_drops_its_pair_at_once() {
     until("список без USDC", &s, || have(&core).contains(&"LINK/USDC".to_string())).await;
     feed_hold::on_saved(&core, &x);
     assert!(have(&core).contains(&"LINK/USDC".to_string()), "монета едет: {:?}", have(&core));
+    // Смена списка ещё будит пересборки: ждём, пока справочник секунду не меняется, — дальше пересобрать может только запись сделки.
+    let live = || core.inner.coins.read().unwrap().live.clone();
+    let quiet = async || {
+        let (mut was, mut same) = (live(), 0);
+        while same < 10 {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            (was, same) = if std::sync::Arc::ptr_eq(&was, &live()) { (was, same + 1) } else { (live(), 0) };
+        }
+    };
+    quiet().await;
     (x.step, x.transit_to) = (Step::Stuck, None);
     keep(&x);
+    quiet().await;
+    assert!(have(&core).contains(&"LINK/USDC".to_string()), "без записи сделки пару никто не отпускает: {:?}", have(&core));
     feed_hold::on_saved(&core, &x);
     until("USDC отпущена", &s, || have(&core) == ["LINK"]).await;
 }

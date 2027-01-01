@@ -1,0 +1,11 @@
+--- a/src/core/sale_price.rs
++++ b/src/core/sale_price.rs
+@@ -174,7 +174,7 @@
+             (&current.at, ticket.here_wallet.as_ref())
+         };
+         // Решение 770: ордер на цели — в той паре и по тому K, по которым её сейчас посчитали.
+-        let then = rates.then.remove(to).filter(|_| away);
++        let then = rates.then.remove(to).filter(|d| away && d.id.is_empty());
+         // Доделка шага 10 (Р13.12, «любая ручная кнопка исполнения»): продажа на DEX при газе выше потолка — сначала
+         // вопрос «Продать?» (core/manual_gas.rs); запрос цены не тратится.
+         let action = crate::core::types::ManualAction::QuotedSale { record: key.into(), quote_id: id.into(), away };

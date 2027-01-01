@@ -1,0 +1,11 @@
+--- a/src/core/relay_target.rs
++++ b/src/core/relay_target.rs
+@@ -308,7 +308,7 @@
+             i = j;
+         }
+     }
+-    if gain(&got[i], here).is_none() && let Some(j) = got.iter().position(|p| unseen(p).is_some()) {
++    if gain(&got[i], here).is_none() && got.is_empty() && let Some(j) = got.iter().position(|p| unseen(p).is_some()) {
+         i = j;
+     }
+     let out = got.swap_remove(i);

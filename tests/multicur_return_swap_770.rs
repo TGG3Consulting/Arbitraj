@@ -1200,6 +1200,8 @@ fn swap_is_not_started_for_money_that_would_not_arrive() {
             ("p2", false, false, true, "10", Some("10 USDC после обмена — возврат 8.9990 USDT на BingX меньше минимального депозита 9.5")),
             ("p3", true, true, true, "10", Some("из 10 USDC дойдёт 9, а BingX зачисляет от 9.5")),
             ("p4", true, false, true, "11", None),
+            // Цены обмена нет, а саму USDC биржа принимает: план остаётся планом — обмен, а не другой маршрут.
+            ("p6", true, true, false, "11", None),
             ("p5", true, false, false, "10", Some("из 9.999 USDT дойдёт 8.999, а BingX зачисляет от 9.5")),
         ] {
             let (core, mexc, _, tills) = both(&format!("770-rs-swapped-{n}")).await;
@@ -1298,6 +1300,10 @@ fn second_route_without_a_price_does_not_block_the_sale() {
     big(async {
         let (core, _, bingx, _) = both("770-rs-second").await;
         deposit_from(&core, Some("10"));
+        // Второй маршрут минимум депозита проходит: у него нет только цены.
+        for i in core.inner.networks.write().unwrap().values_mut().flat_map(|rows| std::sync::Arc::make_mut(rows).iter_mut()).filter(|i| i.asset.ticker == "USDC") {
+            i.deposit_min = None;
+        }
         book(&core, "mexc");
         book(&core, "bingx");
         bingx.st().stream = multicur_swap_common::Stream::Stale;

@@ -101,6 +101,8 @@ pub struct Pairs {
     pub bid: Arc<Mutex<Option<Decimal>>>,
     /// Кадр этой пары не отдаётся: код отказа; None — ответа нет совсем. И по REST тоже.
     pub mute: Arc<Mutex<HashMap<String, Option<ErrorCode>>>>,
+    /// Глубина этой валюты, что бы ни отвечала котировка. Нет — по котировке.
+    pub fills: Arc<Mutex<HashMap<String, Decimal>>>,
     /// Сколько раз стакан просили по REST.
     pub rests: Arc<Mutex<usize>>,
     /// Бюджет чаевых каждого ордера: прибыль.
@@ -124,7 +126,7 @@ impl Pairs {
             withdrawals: Default::default(),
             deep: Default::default(),
         }));
-        Pairs { main: main.clone(), second, frame: Default::default(), floor: Default::default(), gate: Default::default(), look: Default::default(), mined: Default::default(), asked: Default::default(), no: Default::default(), fail: Default::default(), swap: Default::default(), gas: Default::default(), then: Default::default(), bid: Default::default(), mute: Default::default(), rests: Default::default(), tips: Default::default() }
+        Pairs { main: main.clone(), second, frame: Default::default(), floor: Default::default(), gate: Default::default(), look: Default::default(), mined: Default::default(), asked: Default::default(), no: Default::default(), fail: Default::default(), swap: Default::default(), gas: Default::default(), then: Default::default(), bid: Default::default(), mute: Default::default(), fills: Default::default(), rests: Default::default(), tips: Default::default() }
     }
 
     pub fn of(&self, c: &Cash) -> &Shop {
@@ -180,6 +182,13 @@ impl Venue for Pairs {
         let mut q = self.frozen(a, side).price(qty);
         q.costs.extend(self.gas.lock().unwrap().map(|x| Cost::new(CostKind::Gas, x, String::from("USDT"), false)));
         Ok(Quote { route, ..q })
+    }
+    async fn quote_fills(&self, a: &Pair, side: Side, qty: Decimal) -> GatewayResult<Decimal> {
+        let set = self.fills.lock().unwrap().get(&cur(a.cash())).copied();
+        match set {
+            Some(x) => Ok(x.min(qty)),
+            None => self.quote(a, side, qty).await.map(|q| q.fillable_qty),
+        }
     }
     fn deeper(&self, seen: usize, rest: bool) -> arb::gateway::deep_book::Deeper {
         self.main.0.deep.deeper(seen, rest)

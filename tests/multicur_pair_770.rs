@@ -483,7 +483,7 @@ fn way_over_the_wallet_is_not_asked_before_the_order() {
         swap_bids(&t, Some("0.9989"));
         let got = quote(&t, &x, false).await.unwrap();
         assert_eq!(got.1.raw.as_ref().unwrap().cash, usdc());
-        sell_turn_fresh::settled(&t.s.core, &x, Ok(got)).await.unwrap();
+        arb::core::manual_price::own_return(&t.s.core, &x, &got.1, got.1.qty, got.0).await.unwrap();
         assert_eq!(dex_asked(&t), 0);
     });
 }

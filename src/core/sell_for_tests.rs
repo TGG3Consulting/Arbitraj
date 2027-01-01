@@ -300,10 +300,10 @@ fn order_goes_to_the_pair_of_its_quote() {
     let mut there = x.clone();
     there.at = VenueId("bingx".into());
     assert_eq!(sold_at(&there), Cash::Base, "монету увезли");
-    pick(&mut x, &quote());
+    head_for(&mut x, &quote());
     assert_eq!(sold_at(&x), Cash::Base);
     for end in [|x: &mut Deal| sold(x, &Cash::Named("USDC".into())), |x: &mut Deal| refused(x, &in_usdc(), &OpError::from("отказ".to_string()), None)] {
-        pick(&mut x, &in_usdc());
+        head_for(&mut x, &in_usdc());
         end(&mut x);
         assert_eq!((sold_at(&x), &x.sale_for.pair), (Cash::Base, &None));
     }

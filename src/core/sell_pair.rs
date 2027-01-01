@@ -10,7 +10,7 @@
 //!   всё; порог ей считает тот, кто продаёт. Глубины в своей на часть есть — сверяют с дроблением: часть в своей и остаток в другой дают больше — ответ прежний, часть продаст relay_part.rs, остальное —
 //!   следующим кругом. Не вмещает никто — так же.
 //! - Ордер меньше минимума или больше предела другой пары — её нет. Идущие продажи той же монеты из стакана не вычитаются ни у своей, ни у другой: их разводит очередь продаж счёта (sell_turn.rs).
-//! - Ордер уходит в пару котировки: её помнит sell_for.rs (take, pick). Память — в процессе: после перезапуска — своя пара.
+//! - Ордер уходит в пару котировки: её помнит sell_for.rs (take, head_for). Память — в процессе: после перезапуска — своя пара.
 //!
 //! Пара одна, снимка валют нет, это DEX или стоит замок (cash_route.rs LOCKED) — другие пары не читаются вовсе: путь прежний.
 //! Кто вызывает: trade_ops.rs (deal_quote), sell_split.rs (even), relay_part.rs (seconds, second), partial.rs (better). От чего зависит: ask.rs, trade_ops.rs, cash_return_way.rs, manual_price.rs,
@@ -140,7 +140,7 @@ fn on(core: &Core, deal: &Deal, cash: &Cash, snap: super::ask::View, qty: Decima
     let (v, a) = (&deal.at, deal.held_asset());
     let unit = super::cash_rate::unit_of_deal(core, deal);
     let book = super::exec_book::Book { snap, rest: false };
-    let work = super::trade_ops::sell_quote_unit(core, None, v, a, cash, qty, Some(&deal.id), Some(Some(book)), unit.as_ref());
+    let work = super::trade_ops::sell_quote_unit(core, None, v, a, cash, qty, Some(&deal.id), Some(book), unit.as_ref());
     let (_, (net, q, book)) = ready(work)?.ok()?;
     let (p, price) = (rules(core, deal, cash)?, q.own_price().get());
     let over = |max: Option<Decimal>, x: Decimal| max.is_some_and(|m| m > Decimal::ZERO && x > m);

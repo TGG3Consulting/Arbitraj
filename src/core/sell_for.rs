@@ -162,7 +162,7 @@ pub(super) fn pair(deal: &Deal, q: &Quote) -> Cash {
 }
 
 /// Ордер биржи идёт в пару котировки: её узнают отметка ордера, правила и запрос (sold_at). DEX — ничего: там решает take. Ошибок нет.
-pub(super) fn pick(deal: &mut Deal, q: &Quote) {
+pub(super) fn head_for(deal: &mut Deal, q: &Quote) {
     let own = super::deal_cash::planned(deal);
     let other = Some(pair(deal, q)).filter(|cash| !matches!(own, Cash::Token(_)) && *cash != own).map(|cash| (deal.at.clone(), cash));
     if deal.sale_for.pair != other {
@@ -430,7 +430,7 @@ pub(super) fn valued(deal: &mut Deal, value: Decimal) {
 /// Решили продавать по этой котировке: ордер, его пара и отметка — за ту же валюту. Принимает: сделку, котировку, границу пере-замера (порог, в валюте сети) и чистую выручку, по которой
 /// решили (None — она названа в valued), кнопка ли это человека: у неё порога нет. Ошибок нет.
 pub(super) fn take(deal: &mut Deal, q: &Quote, floor: Option<&Remeasure>, value: Option<Decimal>, button: bool) {
-    pick(deal, q);
+    head_for(deal, q);
     if planned(deal).is_none() {
         return;
     }

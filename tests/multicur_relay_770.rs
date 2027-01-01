@@ -23,7 +23,11 @@ use serde_json::json;
 
 /// Здесь 0,0080 USDT; там 0,0100 USDT и 0,0202 USDC — при K 0,5 это 0,0101.
 async fn usual(name: &str) -> Trip {
-    trip(name, (bids(&[("0.0080", "500000")]), bids(&[("0.0140", "500000")])), (bids(&[("0.0100", "500000")]), bids(&[("0.0202", "500000")])), "0.5").await
+    usual_of(name, Kind::default()).await
+}
+
+async fn usual_of(name: &str, kind: Kind) -> Trip {
+    trip_of(name, (bids(&[("0.0080", "500000")]), bids(&[("0.0140", "500000")])), (bids(&[("0.0100", "500000")]), bids(&[("0.0202", "500000")])), "0.5", kind).await
 }
 
 /// Куплено 9000 за 70, затраты 18; план — продать на bingx за USDT: poloniex для неё — третья биржа.
@@ -270,19 +274,19 @@ fn pair_of_the_target_is_held_on_the_way() {
 
 /// Сеть считает в USDC, возврат включён, вывод валют — по 1. План — продать на poloniex за USDC: выручка оттуда едет домой прямо. Основная валюта poloniex — USDT.
 async fn straight(name: &str, id: &str) -> (Trip, Deal) {
-    let t = usual(name).await;
+    let t = usual_of(name, Kind { net_usdc: true, ..Kind::default() }).await;
     t.r.s.set("usdt_return.mode", None, json!("per_trade")).await;
     t.r.s.set("notify.dialog_ttl_s", None, json!(600)).await;
-    t.in_usdc(false).await;
+    t.calm().await;
     t.cash_nets();
     (t, goes(listed(deal(id, QTY, "140"), ("poloniex", usdc()), "USDC", "0.5")))
 }
 
 /// То же, но план — продать на bingx за USDT, где монеты и лежат, а у poloniex, третьей биржи, основная валюта — USDC: выручка оттуда едет домой прямо, а здешнюю надо менять.
 async fn to_usdc(name: &str, id: &str) -> (Trip, Deal) {
-    let t = usual(name).await;
+    let t = usual_of(name, Kind { net_usdc: true, there_usdc: true, fourth: false }).await;
     t.r.s.set("usdt_return.mode", None, json!("per_trade")).await;
-    t.in_usdc(true).await;
+    t.calm().await;
     t.cash_nets();
     (t, goes(listed(deal(id, QTY, "140"), ("bingx", BASE), "USDC", "0.5")))
 }
@@ -322,8 +326,7 @@ fn separate_deal_pays_for_every_currency() {
 fn button_and_price_request_sell_in_the_pair_they_show() {
     alone(async {
         let t = usual("button").await;
-        let mut x = planned("P1");
-        x.return_usdt = true;
+        let x = planned("P1");
         ledger::save(t.core(), &x).await;
         manual_relay::run(t.core(), x).await;
         let lines = t.r.s.lines("P1");
@@ -474,7 +477,7 @@ fn rest_is_compared_with_its_own_way_home() {
         let b = x.buy.as_mut().unwrap();
         (b.filled_qty, b.avg_price) = (d("10000"), d("0.022"));
         let lines = relay(&t, &x).await;
-        assert!(t.r.sent().is_empty() && has(&lines, "условие не подтвердилось"), "{lines:#?}");
+        assert!(t.sold(&BASE).is_empty() && has(&lines, "условие не подтвердилось"), "{lines:#?}");
     });
 }
 
@@ -536,12 +539,9 @@ fn straight_money_is_decided_as_before() {
         for (fourth, snapshot) in [(false, false), (false, true), (true, false), (true, true)] {
             for (here, there, dex, goes_there) in [("0.0099", "0.0100", "0.0001", true), ("0.0100", "0.0001", "0.0100", false)] {
                 let name = format!("as-was-{fourth}-{snapshot}-{goes_there}");
-                let t = usual(&name).await;
+                let t = usual_of(&name, Kind { fourth, ..Kind::default() }).await;
                 t.r.s.set("usdt_return.mode", None, json!("per_trade")).await;
                 t.calm().await;
-                if fourth {
-                    t.fourth().await;
-                }
                 t.cash_nets();
                 here_at(&t, &[(here, "500000")]);
                 *t.r.s.polo.0.bids.lock().unwrap() = bids(&[(there, "500000")]);

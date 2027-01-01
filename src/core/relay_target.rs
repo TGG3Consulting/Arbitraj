@@ -192,16 +192,24 @@ pub fn pairs(core: &Core, deal: &Deal, to: &VenueId, a: &Asset, locked: bool) ->
     let at = super::ticker_index::find(core, &coins, a).and_then(|e| e.at(to));
     match at {
         Some(p) => of(core, deal, p, locked),
-        None => vec![super::deal_cash::planned_at(deal, to)],
+        None => vec![first(deal, to)],
     }
+}
+
+/// Третья ли это площадка: не покупки и не продажи по плану. Ошибок нет.
+fn third(deal: &Deal, at: &VenueId) -> bool {
+    at != &deal.direction.buy_on && at != &deal.direction.sell_on
+}
+
+/// Первая пара площадки: своя у площадок плана, основная у третьей — за что монету продали там прошлым перегоном (DealCash.moved), новому не указ. Ошибок нет.
+fn first(deal: &Deal, at: &VenueId) -> Cash {
+    if third(deal, at) { Cash::Base } else { super::deal_cash::planned_at(deal, at) }
 }
 
 /// То же по записи справочника монет. Ошибок нет.
 fn of(core: &Core, deal: &Deal, p: &Presence, locked: bool) -> Vec<Cash> {
-    let own = super::deal_cash::planned_at(deal, &p.venue);
-    let third = ![&deal.direction.buy_on, &deal.direction.sell_on].contains(&&p.venue);
-    if locked || !third || super::daily_venue::is_dex(core, &p.venue.0) {
-        return vec![own];
+    if locked || !third(deal, &p.venue) || super::daily_venue::is_dex(core, &p.venue.0) {
+        return vec![first(deal, &p.venue)];
     }
     let more = p.more.iter().map(|x| x.cash.clone()).filter(|c| p.sells(c));
     std::iter::once(Cash::Base).filter(|c| p.sells(c)).chain(more).collect()

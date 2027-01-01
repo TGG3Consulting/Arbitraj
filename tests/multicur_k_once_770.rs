@@ -561,7 +561,7 @@ fn row_20_floor() {
         deal.cash = deal_cash::entry(&t.core, &way, &plan).unwrap();
         // Котировка продажи за USDC; своих курсов не помнит — берутся курсы сделки.
         let mut q = plan.sell_quote.clone();
-        let raw = arb::core::types::RawQuote { cash: deal_cash::sold_at(&deal), avg_price: q.avg_price, cur: "USDC".into(), costs: vec![], unit: None, why: None };
+        let raw = arb::core::types::RawQuote { cash: deal_cash::sold_at(&deal), avg_price: q.avg_price, cur: "USDC".into(), costs: vec![], unit: None };
         (q.venue, q.raw) = (way.sell_on.clone(), Some(Box::new(raw)));
         let bound = async |deal: &arb::core::deal::Deal| deal_cash::floor_in_pair(&t.core, deal, &q, of_at(&t.core, deal, value, gross, g).await);
         let sold = bound(&deal).await.unwrap().unwrap().floor;

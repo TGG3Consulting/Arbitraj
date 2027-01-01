@@ -501,7 +501,6 @@ pub mod sell_band;
 pub mod sell_band_cmd;
 pub mod sell_band_walk;
 pub mod sell_fact;
-pub mod sell_for;
 pub mod sell_fresh;
 pub mod sell_here_ok;
 pub mod sell_loop;

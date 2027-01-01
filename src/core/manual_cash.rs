@@ -62,6 +62,11 @@ fn usdt_record(core: &Core, d: &Deal, part: &UsdtReturn) -> Option<ManualRecord>
     // Решение 224: «Перегнать» недоступна — текст её не предлагает, только доступное.
     let maybe = doubt::maybe_sent(part).then(|| doubt::token(d, &spot));
     let mut todo = super::manual_cash_credit::retry_words(maybe.is_some()).1;
+    // Решение 770: дойдёт меньше минимума депозита — «Перегнать» спросит второй раз, а совет другой.
+    let small = super::manual_cash_credit::small(core, d, part).map(|words| (doubt::token(d, &spot), words));
+    if small.is_some() && maybe.is_none() {
+        todo = format!("{} — и нажмите «Перегнано вручную»; «Перегнать» пошлёт её как есть, со вторым подтверждением", super::cash_return::TOGETHER);
+    }
     if block.is_some() {
         todo = format!("перевести {unit} на площадку покупки самим, затем нажать «Перегнано вручную»");
     }
@@ -96,7 +101,7 @@ fn usdt_record(core: &Core, d: &Deal, part: &UsdtReturn) -> Option<ManualRecord>
         reason_full: why.to_string(),
         holders: Vec::new(),
         buttons: vec![
-            super::manual_cash_credit::retry_button(&key, id, (v, to), (sum, &unit), &human, maybe, block),
+            super::manual_cash_credit::retry_button(&key, id, (v, to), (sum, &unit), &human, (maybe, small), block),
             super::manual_cash_credit::button(&key, id, (v, to), sum, &unit),
         ],
     })
@@ -174,6 +179,11 @@ async fn take(
         let d = lk(&core.inner.deals).get(deal).cloned();
         d.and_then(|d| super::cash_return_attempt::named(core, deal, &spot, &d.direction.buy_on)).unwrap_or_else(|| "USDT".into())
     };
+    // Решение 770: минимум депозита получателя — до замка: справочники читаются без него.
+    let small = {
+        let d = lk(&core.inner.deals).get(deal).cloned().filter(|_| retry);
+        d.and_then(|d| super::manual_cash_credit::small(core, &d, super::cash_return_parts::part(&d, &spot)?))
+    };
     let (d, amount, to) = {
         let mut deals = lk(&core.inner.deals);
         let Some(d) = deals.get_mut(deal) else {
@@ -187,6 +197,9 @@ async fn take(
         if retry {
             if sent && press.flatten() != Some(doubt::token(d, &spot)) {
                 return Err(super::manual_cash_credit::NEED.into());
+            }
+            if let Some(words) = small.filter(|_| press.flatten() != Some(doubt::token(d, &spot))) {
+                return Err(super::manual_cash_credit::need_sure(&words));
             }
             if let Some(w) = retry_block(d, at, &to) {
                 return Err(w);

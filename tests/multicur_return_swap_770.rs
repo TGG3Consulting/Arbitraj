@@ -983,8 +983,31 @@ async fn alarms(core: &Core) -> Vec<String> {
     all.into_iter().filter(|r| r.kind == "core.usdt_not_returned").map(|r| r.message).collect()
 }
 
+/// Извещение идёт за записью состояния: ждём его самого.
+async fn told(core: &Core) -> Vec<String> {
+    for _ in 0..1000 {
+        let all = alarms(core).await;
+        if !all.is_empty() {
+            return all;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    panic!("извещения нет")
+}
+
+/// «Перегнать» этой части, как её рисует экран: команда и второе подтверждение.
+fn button(core: &Core, id: &str) -> ManualButton {
+    let all = core.manual_records();
+    all.iter().find(|r| r.deal_id == id).unwrap_or_else(|| panic!("{id}: записи нет")).button("usdt_retry").unwrap().clone()
+}
+
+async fn press(core: &Core, a: &ManualAction) -> Result<String, String> {
+    manual_cash::command(core, a, "тест").await.expect("своё действие")
+}
+
 /// Дойдёт меньше минимума депозита получателя — биржа вывод приняла бы, а зачислить могла бы и не зачислить: бот не шлёт, деньги на месте, человеку одно извещение и кнопка, и после
-/// перезапуска тоже. Кнопка шлёт. Дойдёт ровно минимум, минимум не известен или 0 — уходит, как раньше. Снимок валют у сделки ни при чём.
+/// перезапуска тоже. Извещение не советует перевести эту сумму вручную, а кнопка шлёт её только со вторым подтверждением, где названы обе суммы. Дойдёт ровно минимум, минимум не
+/// известен или 0 — уходит, как раньше. Снимок валют у сделки ни при чём.
 #[test]
 fn money_below_the_deposit_minimum_is_not_sent() {
     big(async {
@@ -1004,15 +1027,49 @@ fn money_below_the_deposit_minimum_is_not_sent() {
             }
             let lost = |core: &Core| matches!(state(core, n, "mexc"), UsdtReturn::NotReturned { maybe_sent: Some(false), .. });
             until("не ушла", &core, || lost(&core)).await;
-            let told = alarms(&core).await;
-            assert!(told.len() == 1 && told[0].contains("из 5.5 USDT дойдёт 4.5, а BingX зачисляет от 5") && told[0].contains("вывод не запрошен, деньги на MEXC"), "{told:?}");
+            let words = "из 5.5 USDT дойдёт 4.5, а BingX зачисляет от 5";
+            let heard = told(&core).await;
+            assert!(heard.len() == 1 && heard[0].contains(words) && heard[0].contains("вывод не запрошен, деньги на MEXC"), "{heard:?}");
+            assert!(heard[0].contains("отправьте её вместе с другими деньгами") && !heard[0].contains("Перегоните на площадку покупки вручную"), "{heard:?}");
             let core = restart(core, [&mexc, &bingx], &tills).await;
             a_while().await;
             assert_eq!((tills.sent().len(), alarms(&core).await.len(), lost(&core)), (0, 1, true), "{n}: после перезапуска");
-            manual_cash::command(&core, &ManualAction::UsdtRetry { deal_id: n.into(), not_sent: None }, "тест").await.expect("своё действие").unwrap();
+            let log = core.inner.deps.journal.list(1000, None).await.unwrap();
+            assert!(!log.iter().any(|r| r.message.contains("не состоялся")), "перевод не начинали — одно извещение, а не два");
+            let b = button(&core, n);
+            let second = b.second.expect("второе подтверждение");
+            assert!(second.question.contains(words) && second.question.contains("сумма может пропасть"), "{}", second.question);
+            let e = press(&core, &b.action).await.unwrap_err();
+            assert!(e.contains(words) && e.contains("подтвердите второй раз"), "{e}");
+            assert_eq!((tills.sent().len(), lost(&core)), (0, true), "{n}: без второго подтверждения");
+            press(&core, &second.action).await.unwrap();
             until("кнопка шлёт", &core, || back(&core, n, "mexc")).await;
             assert_eq!(tills.sent().len(), 1);
         }
+    });
+}
+
+/// Минимум сейчас не известен или уже прошлый: часть, которую бот не отправил из-за него, кнопка всё равно переспросит. У прочих «не вернулись» вопрос один, как раньше.
+#[test]
+fn button_asks_twice_only_for_small_money() {
+    big(async {
+        let (core, mexc, _, tills) = both("770-rs-twice").await;
+        deposit_from(&core, Some("5"));
+        mexc.put("USDT", "205.5");
+        close(&core, sold(&core, "a1", &[("mexc", "USDT", "5.5")]).await).await;
+        told(&core).await;
+        deposit_from(&core, None);
+        let second = button(&core, "a1").second.expect("переспросит");
+        assert!(second.question.contains("из-за минимума депозита BingX"), "{}", second.question);
+        deposit_from(&core, Some("5"));
+        let mut x = sold(&core, "b1", &[("mexc", "USDT", "200")]).await;
+        (x.step, x.usdt_return) = (Step::Closed, Some(arb::core::cash_return_state::Why::unsent("составлено").state(d("200"), &v("mexc"))));
+        ledger::save(&core, &x).await;
+        let b = button(&core, "b1");
+        assert!(b.second.is_none());
+        press(&core, &b.action).await.unwrap();
+        until("кнопка шлёт", &core, || back(&core, "b1", "mexc")).await;
+        assert_eq!(tills.sent().len(), 1);
     });
 }
 
@@ -1042,29 +1099,117 @@ fn retry_does_not_send_it_either() {
     });
 }
 
-/// После обмена судим по полученному: 10 USDC стали 9,999 USDT, дойдёт 8,999 при минимуме 9,5. С кошелька DEX доходит вся сумма: 4 при минимуме 5 — нет, при минимуме 4 — не наш отказ.
+/// Сколько дойдёт, считают по правилам отправителя: комиссия сверх суммы (HTX) — 5,5 − 1 = 4,5. Комиссия неизвестна или справочник отправителя устарел — дойти больше отправленного
+/// не может: 4 при минимуме 5 не уходит, 5,5 уходит. Строка получателя устарела — минимум не известен, уходит, как раньше.
 #[test]
-fn swapped_and_wallet_money_are_judged_by_what_arrives() {
+fn arrival_is_judged_by_what_is_known() {
     big(async {
-        let (core, mexc, _, tills) = both("770-rs-swapped").await;
-        deposit_from(&core, Some("9.5"));
-        mexc.put("USDC", "10");
-        let mut x = sold(&core, "a1", &[("mexc", "USDC", "10")]).await;
-        planned(&core, &mut x);
-        close(&core, x).await;
-        until("обмен прошёл, вывода нет", &core, || matches!(state(&core, "a1", "mexc"), UsdtReturn::NotReturned { .. })).await;
-        let told = alarms(&core).await;
-        assert!(told.len() == 1 && told[0].contains("дойдёт 8.999, а BingX зачисляет от 9.5"), "{told:?}");
+        let old = || chrono::Utc::now() - chrono::Duration::hours(2);
+        type Edit = Box<dyn Fn(&mut CoinNetworkInfo)>;
+        let cases: [(&str, &str, Edit, Option<&str>); 6] = [
+            ("h1", "5.5", Box::new(|i| i.use_net_withdrawal_budget = true), Some("из 5.5 USDT дойдёт 4.5, а BingX зачисляет от 5")),
+            ("f1", "4", Box::new(|i| i.withdraw_fee = None), Some("из 4 USDT дойдёт не больше 4 (комиссия вывода неизвестна), а BingX зачисляет от 5")),
+            ("f2", "5.5", Box::new(|i| i.withdraw_fee = None), None),
+            ("o1", "4", Box::new(move |i| if i.venue == v("mexc") { i.updated_at = old() }), Some("дойдёт не больше 4 (комиссия вывода неизвестна)")),
+            ("o2", "5.5", Box::new(move |i| if i.venue == v("mexc") { i.updated_at = old() }), None),
+            ("o3", "4", Box::new(move |i| if i.venue == v("bingx") { i.updated_at = old() }), None),
+        ];
+        for (n, sum, edit, no) in cases {
+            let (core, mexc, _, tills) = both(&format!("770-rs-known-{n}")).await;
+            deposit_from(&core, Some("5"));
+            core.inner.networks.write().unwrap().values_mut().flat_map(|rows| std::sync::Arc::make_mut(rows).iter_mut()).for_each(|i| edit(i));
+            mexc.put("USDT", sum);
+            close(&core, sold(&core, n, &[("mexc", "USDT", sum)]).await).await;
+            match no {
+                Some(words) => {
+                    let heard = told(&core).await;
+                    assert!(heard.len() == 1 && heard[0].contains(words), "{n}: {heard:?}");
+                    assert_eq!(tills.sent().len(), 0, "{n}");
+                }
+                None => {
+                    until("ушла", &core, || tills.sent().len() == 1).await;
+                    assert!(alarms(&core).await.is_empty(), "{n}");
+                }
+            }
+        }
+    });
+}
+
+/// Общий возврат кусками судят по куску, а не по всей сумме: 12 по 6, дойдёт 5 при минимуме 5,5 — ни один кусок не начат.
+#[test]
+fn pieces_are_judged_by_one_piece() {
+    big(async {
+        let (core, mexc, _, tills) = both("770-rs-piece").await;
+        deposit_from(&core, Some("5.5"));
+        core.inner.networks.write().unwrap().values_mut().flat_map(|rows| std::sync::Arc::make_mut(rows).iter_mut()).for_each(|i| i.withdraw_max = Some(d("6")));
+        mexc.put("USDT", "12");
+        let mut x = sold(&core, "a1", &[("mexc", "USDT", "12")]).await;
+        x.step = Step::Closed;
+        x.group = Some(Box::new(DealGroup::new("a1")));
+        x.usdt_return = Some(UsdtReturn::later(d("12"), "USDT", &Spot::from(&v("mexc")), v("bingx")));
+        ledger::save(&core, &x).await;
+        cash_swap::resume(&core);
+        let heard = told(&core).await;
+        assert!(heard.len() == 1 && heard[0].contains("меньше минимума депозита: из 6 USDT дойдёт 5, а BingX зачисляет от 5.5") && !heard[0].contains("кусок"), "{heard:?}");
         assert_eq!(tills.sent().len(), 0);
+        let second = button(&core, "a1").second.expect("второе подтверждение");
+        assert!(second.question.contains("из 6 USDT дойдёт 5"), "{}", second.question);
+    });
+}
+
+/// Обмен до вывода не начинают, если после него дойдёт меньше минимума депозита: 10 USDC станут 9,999 USDT, дойдёт 8,999 при минимуме 9,5. Деньги остаются в USDC, причина та же. И по плану
+/// сделки, и когда маршрут ищут заново. Биржа покупки принимает саму USDC — судят её: дойдёт 9. Цены обмена нет — как раньше: маршрут первый, судит вывод.
+#[test]
+fn swap_is_not_started_for_money_that_would_not_arrive() {
+    big(async {
+        for (n, plan, usdc, price, sum, want) in [
+            ("p1", true, false, true, "10", Some("10 USDC после обмена — возврат 8.999 USDT на BingX меньше минимального депозита 9.5")),
+            ("p2", false, false, true, "10", Some("10 USDC после обмена — возврат 8.999 USDT на BingX меньше минимального депозита 9.5")),
+            ("p3", true, true, true, "10", Some("из 10 USDC дойдёт 9, а BingX зачисляет от 9.5")),
+            ("p4", true, false, true, "11", None),
+            ("p5", true, false, false, "10", Some("из 9.999 USDT дойдёт 8.999, а BingX зачисляет от 9.5")),
+        ] {
+            let (core, mexc, _, tills) = both(&format!("770-rs-swapped-{n}")).await;
+            deposit_from(&core, Some("9.5"));
+            network(&core, "bingx", "USDC", false, usdc);
+            if price {
+                book(&core, "mexc");
+            }
+            mexc.put("USDC", sum);
+            let mut x = sold(&core, n, &[("mexc", "USDC", sum)]).await;
+            if plan {
+                planned(&core, &mut x);
+            }
+            close(&core, x).await;
+            let Some(words) = want else {
+                until("обмен и вывод", &core, || back(&core, n, "mexc")).await;
+                assert_eq!((mexc.sent().len(), tills.sent().len()), (1, 1), "{n}");
+                continue;
+            };
+            let heard = told(&core).await;
+            assert!(heard.len() == 1 && heard[0].contains("меньше минимума депозита: ") && heard[0].contains(words), "{n}: {heard:?}");
+            assert!(heard[0].contains("отправьте её вместе с другими деньгами"), "{n}: {heard:?}");
+            assert_eq!((mexc.sent().len(), tills.sent().len()), (usize::from(!price), 0), "{n}");
+            let cur = if price { "USDC" } else { "USDT" };
+            assert_eq!(state(&core, n, "mexc").cur(), Some(cur), "{n}");
+        }
+    });
+}
+
+/// С кошелька DEX доходит вся сумма: 4 при минимуме 5 — не уходит, при минимуме 4 — отказ не наш (денег на кошельке стенда нет).
+#[test]
+fn wallet_money_is_judged_by_the_whole_sum() {
+    big(async {
+        let (core, _, _, _) = both("770-rs-wallet").await;
         for (id, min, ours) in [("b1", "5", true), ("b2", "4", false)] {
             deposit_from(&core, Some(min));
             let mut x = deal(id, way(Some(ETHEREUM.chain()), "bingx", "ethereum_dex"), vec![]);
-            (x.step, x.at, x.invested) = (Step::Closed, v("ethereum_dex"), d("1"));
+            (x.step, x.at, x.invested) = (Step::Selling, v("ethereum_dex"), d("1"));
             sale(&core, &mut x, ("ethereum_dex", "USDT", "4")).await;
-            ledger::save(&core, &x).await;
-            let (from, to) = (v("ethereum_dex"), v("bingx"));
-            let e = arb::core::cash_return_attempt::attempt(&core, id, d("4"), (&from, &to), "u1", arb::core::cash_return::Who::Bot).await.unwrap_err();
-            assert_eq!(e.message.starts_with("меньше минимума депозита: из 4 USDT дойдёт 4, а BingX зачисляет от 5"), ours, "{}", e.message);
+            close(&core, x).await;
+            until("не ушла", &core, || matches!(state(&core, id, "ethereum_dex"), UsdtReturn::NotReturned { .. })).await;
+            let UsdtReturn::NotReturned { why, .. } = state(&core, id, "ethereum_dex") else { unreachable!() };
+            assert_eq!(why.contains("меньше минимума депозита: из 4 USDT дойдёт 4, а BingX зачисляет от 5"), ours, "{why}");
         }
     });
 }
@@ -1153,6 +1298,11 @@ fn small_earlier_money_does_not_block_the_sale() {
         assert_eq!(value("s5", ("mexc", "USDT", "0.8"), hundred).await, Ok(d("90.3")), "меньше комиссии");
         usdt(Some("5"), "1", true);
         assert_eq!(value("s6", ("mexc", "USDT", "5.5"), hundred).await, Ok(d("90.3")), "уйдёт 4,5: комиссия сверх суммы");
+        // Та же комиссия сверх суммы и шаг 0,1: уйдёт не 5,5 − 0,33 = 5,17, а 5,1 — по шагу; это меньше минимума депозита 5,15.
+        usdt(Some("5"), "5.15", true);
+        all(&|i| if i.asset.ticker == "USDT" { (i.withdraw_fee, i.withdraw_step, i.withdraw_precision) = (Some(d("0.33")), Some(d("0.1")), None) });
+        assert_eq!(value("s10", ("mexc", "USDT", "5.5"), hundred).await, Ok(d("90.3")), "дойдёт 5,1");
+        all(&|i| i.withdraw_step = None);
         usdt(Some("5"), "1", false);
         book(&core, "bingx");
         assert_eq!(value("s7", ("bingx", "USDC", "3"), ("bingx", "USDT", "50")).await, Ok(d("90.8")), "дома: 3 USDC меньше минимума ордера обмена, 5");

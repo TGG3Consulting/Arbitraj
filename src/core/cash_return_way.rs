@@ -17,12 +17,12 @@ use std::time::Duration;
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Direction, VenueId};
+use crate::core::types::{Direction, Unit, VenueId};
 use crate::notify::human as h;
 
 use super::cash_return_parts::{self as parts, Spot};
 use super::cash_return_state::{Change, UsdtReturn};
-use super::cash_route::No;
+use super::cash_route::{Lack, No, Route};
 use super::deal::Deal;
 use super::deal_cash::{Back, Goes, PartWay, SwapPlan};
 use super::engine::{Core, lk};
@@ -84,6 +84,9 @@ pub(super) async fn choose(core: &Core, d: &Deal, spot: &Spot, (cur, amount): (&
         return Ok(Way { take: Some(cash.buy.clone()), ..Way::straight() });
     }
     if let Some(back) = of(d, spot, cur) {
+        if back.before.is_some() {
+            planned_fits(core, d, &spot.at, (cur, amount), back).await?;
+        }
         return Ok(Way { take: back.before.as_ref().map(|x| x.take.clone()), ..Way::straight() });
     }
     if cur == cash.unit {
@@ -113,9 +116,16 @@ fn as_is(core: &Core, d: &Deal, at: &VenueId, cur: &str) -> bool {
     })
 }
 
-/// Самый дешёвый маршрут с обменами от этого места и его затраты в валюте сети (None — третью монету не перевести; отказ — почему не посчитать: мала сумма, нет цены). Ошибки: годного
-/// маршрута нет — почему.
-async fn search(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (&str, Decimal)) -> Result<(Back, Result<Option<Decimal>, Fail>), No> {
+/// Маршруты с обменами от этого места: направление, курсы, сами маршруты и сколько валюты сети стоит единица `cur`.
+struct Found {
+    dir: Direction,
+    unit: Unit,
+    routes: Vec<Route>,
+    k: Decimal,
+}
+
+/// Ошибки: годного маршрута нет — почему.
+fn routes(core: &Core, d: &Deal, at: &VenueId, cur: &str) -> Result<Found, No> {
     let cash = d.cash.as_ref().ok_or("снимка валют у сделки нет")?;
     let unit = super::cash_rate::unit_of_deal(core, d).ok_or("курсов валют сделки нет")?;
     let chain = super::cash_chain::of_deal(core, d)?;
@@ -130,9 +140,55 @@ async fn search(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (&str, Decim
         return Err(format!("{cur} с {} не вывести, а обмена на кошельке до вывода нет", h::venue(&at.0)).into());
     }
     let k = unit.rates.ratio(at, cur).map_err(|no| No::rate(core, &no))?.unwrap_or(Decimal::ONE);
-    // Цены обмена сейчас нет — маршрут первый: у него меньше обменов.
-    let (i, cost) = Box::pin(super::cash_route_cost::cheapest(core, &dir, &unit, &routes, amount * k)).await.map_or_else(|e| (0, Err(e)), |(i, cost)| (i, Ok(cost)));
-    Ok((Back::of(&routes[i]), cost))
+    Ok(Found { dir, unit, routes, k })
+}
+
+impl Found {
+    /// Самый дешёвый из `routes` на сумму `amount` валюты `cur`. Ошибки: как у cheapest.
+    async fn cost(&self, core: &Core, routes: &[Route], amount: Decimal) -> Result<(usize, Option<Decimal>), Fail> {
+        Box::pin(super::cash_route_cost::cheapest(core, &self.dir, &self.unit, routes, amount * self.k)).await
+    }
+}
+
+/// Обмен не начинать: после него дойдёт меньше минимума депозита, а комиссия обмена уже потрачена. Причина начинается так же, как у вывода (cash_return.rs LITTLE). Ошибок нет.
+fn too_little(at: &VenueId, (cur, amount): (&str, Decimal), e: &Fail) -> No {
+    let why = format!(
+        "{}: {} {cur} после обмена — {} — сумма могла бы пропасть; обмен не начат, деньги на {}",
+        super::cash_return::LITTLE, amount.normalize(), e.text(), h::venue(&at.0)
+    );
+    No { why, lack: Lack::Little }
+}
+
+/// Обмен по маршруту плана: довезёт ли он эту сумму. Маршрута сейчас нет, цены не посчитать — как по плану. Ошибки: No — дойдёт меньше минимума депозита; дальше маршрут ищут заново (fresh).
+async fn planned_fits(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (&str, Decimal), back: &Back) -> Result<(), No> {
+    let Ok(found) = routes(core, d, at, cur) else { return Ok(()) };
+    let Some(r) = found.routes.iter().find(|r| Back::of(r) == *back) else { return Ok(()) };
+    match found.cost(core, std::slice::from_ref(r), amount).await {
+        Err(e) if super::cash_route_cost::scant(&e) => Err(too_little(at, (cur, amount), &e)),
+        _ => Ok(()),
+    }
+}
+
+/// Самый дешёвый маршрут с обменами от этого места и его затраты в валюте сети (None — третью монету не перевести; отказ — почему не посчитать: мала сумма, нет цены). Ошибки: годного
+/// маршрута нет — почему; по всем маршрутам дойдёт меньше минимума депозита (Lack::Little).
+async fn search(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (&str, Decimal)) -> Result<(Back, Result<Option<Decimal>, Fail>), No> {
+    let found = routes(core, d, at, cur)?;
+    let mut no = match found.cost(core, &found.routes, amount).await {
+        Ok((i, cost)) => return Ok((Back::of(&found.routes[i]), Ok(cost))),
+        Err(e) => e,
+    };
+    // Цены обмена сейчас нет — маршрут первый: у него меньше обменов. Но не тот, по которому дойдёт меньше минимума депозита.
+    for (i, r) in found.routes.iter().enumerate() {
+        match found.cost(core, std::slice::from_ref(r), amount).await {
+            // Без обмена до вывода тратить нечего: такую часть остановит сам вывод (cash_return.rs little).
+            Err(e) if r.before.is_some() && super::cash_route_cost::scant(&e) => no = e,
+            own => {
+                let no = if i == 0 { no } else { own.err().unwrap_or(no) };
+                return Ok((Back::of(r), Err(no)));
+            }
+        }
+    }
+    Err(too_little(at, (cur, amount), &no))
 }
 
 /// Почему затрат возврата не назвать.
@@ -212,7 +268,7 @@ pub(super) async fn price(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (O
     let found = search(core, d, at, (cur, amount)).await;
     let unknown = || Miss::Other(format!("затраты обмена {cur} на {} сейчас не посчитать", h::venue(&at.0)));
     Some(match found {
-        Err(no) => Err(Miss::Other(no.why)),
+        Err(no) => Err(Miss::of(no.why, no.lack == Lack::Little)),
         Ok((_, Ok(cost))) => cost.ok_or_else(unknown),
         Ok((_, Err(Fail::TooSmall(t)))) => Err(Miss::Small(t)),
         Ok((_, Err(_))) => Err(unknown()),

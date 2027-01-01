@@ -64,7 +64,7 @@ fn told(v: &str, e: GatewayError, req: &TradeRequest) -> ErrorCode {
         "gate" => (e, gate::errors::firm),
         "htx" => (e, htx::errors::firm),
         "kraken" => (kraken::errors::exact(e, req), kraken::errors::firm),
-        "kucoin" => (e, kucoin::errors::firm),
+        "kucoin" => (kucoin::errors::exact(e, req), kucoin::errors::firm),
         "mexc" => (e, mexc::errors::firm),
         "okx" => (okx::errors::exact(e, req), okx::errors::firm),
         "phemex" => (e, phemex::errors::firm),
@@ -328,6 +328,19 @@ fn bybit_money_and_price_have_their_codes() {
         assert_eq!(code(c, &usual), ErrorCode::OrderRejected, "{c}: обычный ордер — как раньше");
     }
     assert_eq!(code("170136", &swap()), ErrorCode::OrderRejected);
+}
+
+/// KuCoin: 400100 — и неверный параметр, и нехватка денег. Деньги обмен ждёт, параметр — нет; у обычного ордера ответ прежний.
+#[test]
+fn kucoin_parameter_code_may_mean_no_money() {
+    let usual = TradeRequest { client_id: None, ..swap() };
+    let e = |code: &str, text: &str| kucoin::errors::from_code(code, text, kucoin::errors::Op::Trade, "{}");
+    for text in ["Insufficient balance", "insufficient balance.", "Balance insufficient!"] {
+        assert_eq!(told("kucoin", e("400100", text), &swap()), ErrorCode::InsufficientBalance, "{text}");
+        assert_eq!(told("kucoin", e("400100", text), &usual), ErrorCode::OrderRejected, "{text}");
+    }
+    assert_eq!(told("kucoin", e("400100", "Invalid parameter"), &swap()), ErrorCode::OrderRejected);
+    assert_eq!(told("kucoin", e("102435", "Insufficient balance"), &swap()), ErrorCode::OrderRejected, "код не тот");
 }
 
 /// Живые ответы BingX 23.12.2026 на создание ордера: объём выше предела — 100400, цена ниже коридора — 100440. На вопрос об ордере 100400 — не отказ ордера.

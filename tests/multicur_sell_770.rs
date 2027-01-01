@@ -396,7 +396,9 @@ fn dex_sells_for_the_return_currency() {
         assert!(t.dex.main.0.orders.lock().unwrap().is_empty());
         let req = t.dex.second.0.orders.lock().unwrap().first().expect("ордер за USDC").0.clone();
         let out = Cash::Token(Box::new(("USDC".into(), token().contract.unwrap())));
-        assert_eq!((req.cash, req.worst_price.get(), req.remeasure.unwrap().floor), (out, d("0.019998"), d("176")));
+        let bound = req.remeasure.unwrap();
+        assert_eq!((req.cash, req.worst_price.get(), bound.floor), (out, d("0.019998"), d("176")));
+        assert_eq!(bound.limit, None, "цена порога — только лимитному ордеру биржи: запрос DEX прежний (решение 751)");
         assert_eq!(t.s.saved("D1").proceeds, d("90.9"), "{:#?}", t.s.lines("D1"));
     });
 }

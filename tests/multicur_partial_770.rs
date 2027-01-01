@@ -21,6 +21,7 @@ use arb::core::{coin_ride, credit_lock, deal_cash, dex_account, fills, ledger};
 use arb::gateway::errors::ErrorCode;
 use arb::settings::scope::Scope;
 use multicur_cases_common::{BSC, Desk, X, big, d};
+use rust_decimal::Decimal;
 use serde_json::json;
 use t533_common::{set, v};
 use tokio::sync::oneshot;
@@ -323,5 +324,113 @@ fn unknown_outcome_of_another_pair_holds_the_coin() {
         }
         assert!(waits() && !job.is_finished());
         job.abort();
+    });
+}
+
+/// Чужая сделка монеты на bingx с неизвестным исходом продажи.
+async fn lost_deal(t: &Desk, plan: &Calc) -> Deal {
+    let mut z = Deal::new("z1".into(), plan.direction.clone(), serde_json::to_value(plan).unwrap(), plan.profit_usd);
+    (z.at, z.step, z.qty, z.sale_unsure) = (v("bingx"), Step::Halted, d("500"), true);
+    ledger::save(&t.core, &z).await;
+    z
+}
+
+/// Сделка ждёт разбора `z`; `f` случается за это время, потом `z` разобрана.
+async fn after_the_wait(t: &Desk, x: &Deal, z: &Deal, f: impl FnOnce()) -> (Choice, Deal) {
+    let job = choosing(t, x);
+    let waits = || t.core.deals().into_iter().find(|y| y.id == x.id).is_some_and(|y| y.timeline.iter().any(|(_, l)| l.contains("«довезти» ждёт разбора сделки z1")));
+    for _ in 0..500 {
+        if waits() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(waits() && !job.is_finished(), "ждёт разбора");
+    f();
+    let mut z = z.clone();
+    z.sale_unsure = false;
+    ledger::save(&t.core, &z).await;
+    tokio::time::timeout(Duration::from_secs(10), job).await.expect("разобрана").unwrap()
+}
+
+/// Решение 771. Пока частичная покупка ждала разбора чужой сделки, биржа закрыла вывод монеты на mexc или ввод на bingx: не довозят. На mexc дают 0,99 — убыток 5,48401 из 499, это 1,099 %:
+/// при пороге 1,1 — продают, при 1,09 и без порога решает человек; в плюс (по 1,01 — 4,48601) продают и без порога. Открыто, записи нет, закрыто не то (вывод на bingx, ввод на mexc) — довозят.
+/// Бирж ни о чём не спрашивают. Так же у бота без списка валют.
+#[test]
+fn closed_transfer_after_a_long_wait_is_seen() {
+    timed(async {
+        for (list, cur, buy) in [(vec!["USDT", "USDC"], "USDC", "1"), (vec![], "USDT", "0.998")] {
+            for (n, back, max, want) in [
+                ("ввод", "0.99", Some("1.1"), "назад"),
+                ("вывод", "0.99", Some("1.1"), "назад"),
+                ("ввод", "0.99", Some("1.09"), "человек"),
+                ("вывод", "0.99", Some("1.09"), "человек"),
+                ("ввод", "0.99", None, "человек"),
+                ("ввод", "1.01", None, "назад"),
+                ("открыто", "0.99", Some("1.1"), "довезти"),
+                ("нет записи", "0.99", Some("1.1"), "довезти"),
+                ("не то", "0.99", Some("1.1"), "довезти"),
+            ] {
+                let t = Desk::new(&format!("part-shut-{cur}-{n}-{back}-{max:?}"), BSC, "USDT", &list).await;
+                let k = if cur == "USDC" { Decimal::ONE } else { d("0.998") };
+                t.price("mexc", X, cur, buy);
+                t.price("mexc", "USDC", "USDT", "0.9981");
+                t.price("bingx", X, "USDT", "1.0110");
+                t.price("bingx", "USDC", "USDT", "0.9993");
+                if let Some(max) = max {
+                    set(&t.core, "stuck.relay_max_loss_pct", Scope::Global, json!(max)).await;
+                }
+                let plan = t.plan(&t.way(("mexc", cur), ("bingx", "USDT")), "1000").await;
+                let x = bought(&t, &plan, "s1", buy).await;
+                let z = lost_deal(&t, &plan).await;
+                t.price("mexc", X, cur, &(d(back) * k).to_string());
+                let had = t.nets_asked();
+                let (got, x) = after_the_wait(&t, &x, &z, || match n {
+                    "ввод" => t.edit("bingx", X, |i| i.deposit_enabled = false),
+                    "вывод" => t.edit("mexc", X, |i| i.withdraw_enabled = false),
+                    "нет записи" => t.edit("bingx", X, |i| (i.deposit_enabled, i.asset.contract) = (false, None)),
+                    "не то" => {
+                        t.edit("bingx", X, |i| i.withdraw_enabled = false);
+                        t.edit("mexc", X, |i| i.deposit_enabled = false);
+                    }
+                    _ => {}
+                })
+                .await;
+                let what = format!("{cur}, {n}, {back}, {max:?}: {got:?}");
+                assert_eq!(t.nets_asked(), had, "{what}");
+                let shut = if n == "ввод" { "bingx: ввод XCOIN закрыт" } else { "mexc: вывод XCOIN закрыт" };
+                let said = x.timeline.iter().any(|(_, l)| l.contains(shut));
+                match (want, got) {
+                    ("назад", Choice::SellBack(sum)) => assert!(said && sum == if back == "0.99" { d("-5.48401") } else { d("4.486010") }, "{what}"),
+                    ("человек", Choice::Neither(why)) => {
+                        let over = if max.is_some() { "выше порога" } else { "не задана настройка stuck.relay_max_loss_pct" };
+                        assert!(said && why.contains(shut) && why.contains(over), "{what}");
+                    }
+                    ("довезти", Choice::Deliver(_)) => assert!(!said, "{what}"),
+                    _ => panic!("{what}: ждали «{want}»"),
+                }
+            }
+        }
+    });
+}
+
+/// Сделка не ждала вовсе или ждала только конца ордера своей пары — проверки нет, как и раньше: довозят, хотя ввод закрыт.
+#[test]
+fn closed_transfer_without_the_wait_is_as_before() {
+    timed(async {
+        let (t, mut x, _, a) = neighbours("calm").await;
+        t.edit("bingx", X, |i| i.deposit_enabled = false);
+        t.edit("mexc", X, |i| i.withdraw_enabled = false);
+        let (own, own_job) = order(&t, &a);
+        a_while().await;
+        let job = choosing(&t, &x);
+        a_while().await;
+        assert!(!job.is_finished() && own.send(Ok(())).is_ok());
+        own_job.await.unwrap();
+        let (got, after) = tokio::time::timeout(Duration::from_secs(10), job).await.expect("ордер кончился").unwrap();
+        assert!(matches!(got, Choice::Deliver(_)), "{got:?}");
+        assert!(!after.timeline.iter().any(|(_, l)| l.contains("закрыт")), "{:?}", after.timeline);
+        let got = choose(&t.core, &mut x).await;
+        assert!(matches!(got, Choice::Deliver(_)), "{got:?}");
     });
 }

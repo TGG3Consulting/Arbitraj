@@ -136,6 +136,8 @@ struct Shelf {
     /// Минимум суммы ордера по своим правилам биржи; не задан — правил она не знает. И что ей показали: валюта пары и сумма в ней.
     least: Mutex<Option<Decimal>>,
     judged: Mutex<Vec<(String, Decimal)>>,
+    /// Сколько раз у бирж спросили справочник сетей.
+    nets_asked: Mutex<usize>,
     /// Следующая цена монеты за эту валюту: вопрос пришёл (первый конец) и ждёт разрешения (второй).
     hold: Mutex<Option<Hold>>,
 }
@@ -324,7 +326,7 @@ impl Venue for Shop {
     async fn check_connection(&self) -> GatewayResult<ConnectionCheck> { unused() }
     /// Знаки токена в сети: у монет стенда — 18, множителя нет.
     async fn settlement_profile(&self, _: alloy_primitives::Address) -> GatewayResult<(u64, u8, Option<Decimal>)> { Ok((1, 18, None)) }
-    async fn coin_networks(&self) -> GatewayResult<Vec<CoinNetworkInfo>> { unused() }
+    async fn coin_networks(&self) -> GatewayResult<Vec<CoinNetworkInfo>> { *self.shelf.nets_asked.lock().unwrap() += 1; unused() }
     async fn subscribe_market(&self, _: Vec<Pair>, _: Vec<String>, _: mpsc::Sender<MarketEvent>) -> GatewayResult<()> { unused() }
     async fn deposit_address(&self, _: &Asset, _: &str) -> GatewayResult<String> { unused() }
     async fn deposit_status(&self, _: &Asset, _: &str) -> GatewayResult<Transfer> { unused() }
@@ -490,6 +492,11 @@ impl Desk {
     /// Какие ордера ей показали с прошлого вызова: валюта пары и сумма.
     pub fn judged(&self) -> Vec<(String, Decimal)> {
         std::mem::take(&mut self.shelf.judged.lock().unwrap())
+    }
+
+    /// Сколько раз у бирж спросили справочник сетей.
+    pub fn nets_asked(&self) -> usize {
+        *self.shelf.nets_asked.lock().unwrap()
     }
 
     /// Придержать следующую цену монеты за `cur`. Возвращает: «вопрос пришёл» и «отпустить».

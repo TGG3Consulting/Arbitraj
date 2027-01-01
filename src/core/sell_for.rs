@@ -287,8 +287,21 @@ async fn choose(core: &Core, deal: &Deal, r: &str, a: Got, b: Got) -> Got {
     (sum, q, book)
 }
 
-/// Таблица choose. Принимает: сделку, тикер R, обе валюты с их выручкой. Возвращает: продавать ли за R; за D — почему; за R — почему кнопке не дали D (explained). Ошибок нет.
-fn pick(deal: &Deal, r: &str, (x, sum_x): (&Choice, Decimal), (y, sum_y): (&Choice, Decimal)) -> (bool, Option<String>) {
+/// Таблица choose. Принимает: сделку, тикер R, обе валюты с их выручкой. Возвращает: продавать ли за R; за D — почему; за R — что сказать нажавшему кнопку: почему не за D (explained) и что
+/// выручка останется на кошельке (told). Ошибок нет.
+fn pick(deal: &Deal, r: &str, x: (&Choice, Decimal), y: (&Choice, Decimal)) -> (bool, Option<String>) {
+    let (first, why) = table(deal, r, x, y);
+    match x.0.way {
+        Home::NoWay(no) if first && matches!(deal.sale_for.limit, Limit::Any(_)) => {
+            let stays = format!("{r} {STAYS}: {no}");
+            (true, Some(why.map_or(stays.clone(), |why| format!("{why}; {stays}"))))
+        }
+        _ => (first, why),
+    }
+}
+
+/// Сама таблица (pick). Ошибок нет.
+fn table(deal: &Deal, r: &str, (x, sum_x): (&Choice, Decimal), (y, sum_y): (&Choice, Decimal)) -> (bool, Option<String>) {
     let stays = |c: &Choice| matches!(c.way, Home::NoWay(_));
     let cost = |c: &Choice| if let Home::Costs(cost) = c.way { Some(*cost) } else { None };
     let pass = |c: &Choice| passes(deal, c.net, c.left, cost(x));
@@ -300,7 +313,7 @@ fn pick(deal: &Deal, r: &str, (x, sum_x): (&Choice, Decimal), (y, sum_y): (&Choi
     }
     if let (Home::NoWay(why), false, true) = (x.way, stays(y), runs(y)) {
         if button && !pass(y) {
-            return (true, Some(format!("{}; {r} {STAYS}: {why}", below(deal, y.left))));
+            return (true, Some(below(deal, y.left)));
         }
         return (false, Some(format!("{r} домой не уедет: {why}")));
     }
@@ -484,8 +497,9 @@ pub(super) fn sold(deal: &mut Deal, cash: &Cash) {
         return;
     }
     let net = !matches!(cash, Cash::Token(_));
-    // Порог проданного о цене остатка не говорит.
-    (deal.sale_for.net, deal.sale_for.value, deal.sale_for.limit) = (net, None, Limit::Profit);
+    // Порог проданного о цене остатка не говорит; у кнопки порога нет и здесь: предел даст первый же отказ остатка за R.
+    let limit = if deal.sale_for.button { Limit::Any(None) } else { Limit::Profit };
+    (deal.sale_for.net, deal.sale_for.value, deal.sale_for.limit) = (net, None, limit);
     deal.sale_for.refused.retain(|x| net && !x.net);
 }
 

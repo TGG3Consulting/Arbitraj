@@ -1,0 +1,11 @@
+--- a/src/core/cash_return_job.rs
++++ b/src/core/cash_return_job.rs
+@@ -140,7 +140,7 @@
+     fn little(&self, core: &Core) -> Option<String> {
+         let cargo = super::cash_return::Cargo { own: super::cex_net::Own::Coin(self.coin.as_ref()), cur: self.cur.as_deref() };
+         let sum = self.pieces.first().copied().unwrap_or(self.amount);
+-        Some(self.who).filter(|w| *w == Who::Bot).and_then(|_| super::cash_return::little(core, (&self.from.at, &self.to), sum, cargo))
++        Some(self.who).filter(|w| *w == Who::Bot && self.deal.is_empty()).and_then(|_| super::cash_return::little(core, (&self.from.at, &self.to), sum, cargo))
+     }
+ 
+     /// Решение 731: вывод закрыт, а повторы заданы и части с вводом человека нет — причина для «ждёт повтора». None — попытка идёт. Ошибок нет.

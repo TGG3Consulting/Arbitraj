@@ -1,0 +1,11 @@
+--- a/src/core/manual_cash.rs
++++ b/src/core/manual_cash.rs
+@@ -198,7 +198,7 @@
+             if sent && press.and_then(|p| p.0) != Some(doubt::token(d, &spot)) {
+                 return Err(super::manual_cash_credit::NEED.into());
+             }
+-            if let Some(words) = small.filter(|_| !press.is_some_and(|p| p.1)) {
++            if let Some(words) = small.filter(|_| !press.is_some_and(|p| p.1 || p.0.is_some())) {
+                 return Err(super::manual_cash_credit::need_sure(&words));
+             }
+             if let Some(w) = retry_block(d, at, &to) {

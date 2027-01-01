@@ -1,0 +1,11 @@
+--- a/src/venues/bybit/errors.rs
++++ b/src/venues/bybit/errors.rs
+@@ -141,7 +141,7 @@
+ pub fn exact(e: GatewayError, req: &crate::core::types::TradeRequest) -> GatewayError {
+     let is = |codes: &[&str]| crate::venues::own_id::named(&e, "Bybit, код ", codes);
+     let murky = is(&["429"]);
+-    let own = e.code == ErrorCode::OrderRejected && crate::venues::own_id::fixed(req);
++    let own = e.code == ErrorCode::OrderRejected && (crate::venues::own_id::fixed(req) || !req.deal_id.is_empty());
+     let code = if own && is(&SHORT) { ErrorCode::InsufficientBalance } else if own && is(&PRICE) { ErrorCode::PriceOutOfRange } else { e.code };
+     crate::venues::own_id::vague(GatewayError { code, ..e }, req, murky)
+ }

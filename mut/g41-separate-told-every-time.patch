@@ -1,0 +1,11 @@
+--- a/src/core/cash_return.rs
++++ b/src/core/cash_return.rs
+@@ -351,7 +351,7 @@
+                 static TOLD: std::sync::Mutex<Vec<(Holder, Holder, Decimal)>> = std::sync::Mutex::new(Vec::new());
+                 let this = (from.clone(), low_h.clone(), amount);
+                 let mut told = super::engine::lk(&TOLD);
+-                if told.contains(&this) {
++                if told.contains(&this) && amount.is_zero() {
+                     continue;
+                 }
+                 told.push(this);

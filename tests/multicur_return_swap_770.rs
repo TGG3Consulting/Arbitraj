@@ -993,7 +993,8 @@ async fn told(core: &Core) -> Vec<String> {
         }
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
-    panic!("извещения нет")
+    let all: Vec<_> = core.deals().into_iter().map(|x| (x.id, x.usdt_return, x.timeline)).collect();
+    panic!("извещения нет: {all:#?}")
 }
 
 /// «Перегнать» этой части, как её рисует экран: команда и второе подтверждение.
@@ -1090,6 +1091,9 @@ fn doubt_does_not_agree_to_a_small_sum() {
         deposit_from(&core, Some("5"));
         let e = press(&core, &old).await.unwrap_err();
         assert!(e.contains("из 5.5 USDT дойдёт 4.5, а BingX зачисляет от 5"), "{e}");
+        // Запись команды прежней сборки: признака в ней нет — согласия нет.
+        let was: ManualAction = serde_json::from_value(serde_json::to_value(&old).unwrap()).unwrap();
+        assert!(matches!(&was, ManualAction::UsdtRetry { small: false, .. }) && !serde_json::to_string(&old).unwrap().contains("small"));
         let ManualAction::UsdtRetry { deal_id, .. } = &old else { unreachable!() };
         let e = press(&core, &ManualAction::UsdtRetry { deal_id: deal_id.clone(), not_sent: None, small: true }).await.unwrap_err();
         assert!(e.contains("мог уйти"), "{e}");
@@ -1146,7 +1150,7 @@ fn arrival_is_judged_by_what_is_known() {
         for (n, sum, edit, no) in cases {
             let (core, mexc, _, tills) = both(&format!("770-rs-known-{n}")).await;
             deposit_from(&core, Some("5"));
-            core.inner.networks.write().unwrap().values_mut().flat_map(|rows| std::sync::Arc::make_mut(rows).iter_mut()).for_each(|i| edit(i));
+            core.inner.networks.write().unwrap().values_mut().flat_map(|rows| std::sync::Arc::make_mut(rows).iter_mut()).for_each(edit);
             mexc.put("USDT", sum);
             close(&core, sold(&core, n, &[("mexc", "USDT", sum)]).await).await;
             match no {
@@ -1192,8 +1196,8 @@ fn pieces_are_judged_by_one_piece() {
 fn swap_is_not_started_for_money_that_would_not_arrive() {
     big(async {
         for (n, plan, usdc, price, sum, want) in [
-            ("p1", true, false, true, "10", Some("10 USDC после обмена — возврат 8.999 USDT на BingX меньше минимального депозита 9.5")),
-            ("p2", false, false, true, "10", Some("10 USDC после обмена — возврат 8.999 USDT на BingX меньше минимального депозита 9.5")),
+            ("p1", true, false, true, "10", Some("10 USDC после обмена — возврат 8.9990 USDT на BingX меньше минимального депозита 9.5")),
+            ("p2", false, false, true, "10", Some("10 USDC после обмена — возврат 8.9990 USDT на BingX меньше минимального депозита 9.5")),
             ("p3", true, true, true, "10", Some("из 10 USDC дойдёт 9, а BingX зачисляет от 9.5")),
             ("p4", true, false, true, "11", None),
             ("p5", true, false, false, "10", Some("из 9.999 USDT дойдёт 8.999, а BingX зачисляет от 9.5")),
@@ -1231,7 +1235,8 @@ async fn third_currency(core: &Core, x: &mut Deal) {
     core.inner.cash_addr.write().unwrap().insert((Some(ETHEREUM.chain()), "FDUSD".into()), token);
     for rows in core.inner.networks.write().unwrap().values_mut() {
         let rows = std::sync::Arc::make_mut(rows);
-        let mut new: Vec<CoinNetworkInfo> = rows.iter().filter(|i| i.asset.ticker == "USDT" && i.network == "ETH").cloned().collect();
+        let mut new: Vec<CoinNetworkInfo> = rows.iter().filter(|i| i.asset.ticker == "USDT" && i.asset.chain == Some(ETHEREUM.chain())).cloned().collect();
+        assert!(!new.is_empty(), "сеть USDT есть у обеих бирж");
         new.iter_mut().for_each(|i| (i.asset.ticker, i.asset.contract) = ("FDUSD".into(), Some(token)));
         rows.extend(new);
     }
@@ -1278,7 +1283,7 @@ fn swap_is_dropped_when_every_other_route_is_small() {
                 continue;
             }
             let heard = told(&core).await;
-            assert!(heard.len() == 1 && heard[0].contains("10 USDC после обмена — возврат 8.999 FDUSD на BingX меньше минимального депозита 9.5"), "{heard:?}");
+            assert!(heard.len() == 1 && heard[0].contains("10 USDC после обмена — возврат 8.9990 FDUSD на BingX меньше минимального депозита 9.5"), "{heard:?}");
             assert_eq!((state(&core, n, "mexc").cur(), mexc.sent().len(), tills.sent().len()), (Some("USDC"), 0, 0));
             assert_eq!(held(&core, &v("mexc"), None, "USDC").amount, d("10"));
             assert!(of(&core, n).timeline.iter().any(|(_, t)| t.contains("Обмен USDC → USDT на MEXC снят")), "{:?}", of(&core, n).timeline);
@@ -1287,7 +1292,7 @@ fn swap_is_dropped_when_every_other_route_is_small() {
 }
 
 /// Прежняя выручка — 8 USDC — мала по первому маршруту (обмен на MEXC, дойдёт 6,9992 при минимуме 10), а по второму (своим ходом, обмен на BingX) цены нет: стакан устарел. Причина — «мала»:
-/// продажа не встаёт. 90,8 − комиссия вывода этой выручки 1 = 89,8.
+/// продажа не встаёт. 90,8 − 1 = 89,8: единица — комиссия вывода самой продажи (100 USDT), а прежние 8 USDC не уедут и ничего не стоят.
 #[test]
 fn second_route_without_a_price_does_not_block_the_sale() {
     big(async {
@@ -1308,8 +1313,8 @@ fn second_route_without_a_price_does_not_block_the_sale() {
 #[test]
 fn wallet_money_is_judged_by_the_whole_sum() {
     big(async {
-        let (core, _, _, _) = both("770-rs-wallet").await;
         for (id, min, ours) in [("b1", "5", true), ("b2", "4", false)] {
+            let (core, _, _, _) = both(&format!("770-rs-wallet-{id}")).await;
             deposit_from(&core, Some(min));
             let mut x = deal(id, way(Some(ETHEREUM.chain()), "bingx", "ethereum_dex"), vec![]);
             (x.step, x.at, x.invested) = (Step::Selling, v("ethereum_dex"), d("1"));

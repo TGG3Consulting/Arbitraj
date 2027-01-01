@@ -1,0 +1,11 @@
+--- a/src/core/cash_return_way.rs
++++ b/src/core/cash_return_way.rs
+@@ -166,7 +166,7 @@
+ 
+ /// Обмен по маршруту плана: довезёт ли он эту сумму. Маршрута сейчас нет, цены не посчитать — как по плану. Ошибки: No — дойдёт меньше минимума депозита; дальше маршрут ищут заново (fresh).
+ async fn planned_fits(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (&str, Decimal), back: &Back) -> Result<(), No> {
+-    let Ok(found) = routes(core, d, at, cur) else { return Ok(()) };
++    let found = routes(core, d, at, cur)?;
+     let Some(r) = found.routes.iter().find(|r| Back::of(r) == *back) else { return Ok(()) };
+     match found.cost(core, std::slice::from_ref(r), amount).await.map_err(super::cash_route_cost::chief) {
+         Err(e) if wasted(r, &e) => Err(too_little(at, (cur, amount), &e)),

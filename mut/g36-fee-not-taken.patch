@@ -1,0 +1,11 @@
+--- a/src/core/cash_return_quote.rs
++++ b/src/core/cash_return_quote.rs
+@@ -111,7 +111,7 @@
+         let net = super::transfers::network(core, asset, from).ok()?;
+         let info = quote_network(core, from, &asset.ticker, &net)?;
+         super::dirctx_venue::fresh(core, &info).ok()?;
+-        projected_cex_receipt(&info, budget).ok()
++        projected_cex_receipt(&info, budget).ok().map(|_| budget)
+     };
+     // Перевод с кошелька монет не удерживает: газ — отдельно.
+     let arrives = if super::trade_ops::kind(core, from).ok()? == VenueKind::Cex { fee() } else { Some(budget) };

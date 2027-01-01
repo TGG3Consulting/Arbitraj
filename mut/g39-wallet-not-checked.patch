@@ -1,0 +1,11 @@
+--- a/src/core/cash_return_quote.rs
++++ b/src/core/cash_return_quote.rs
+@@ -114,7 +114,7 @@
+         projected_cex_receipt(&info, budget).ok()
+     };
+     // Перевод с кошелька монет не удерживает: газ — отдельно.
+-    let arrives = if super::trade_ops::kind(core, from).ok()? == VenueKind::Cex { fee() } else { Some(budget) };
++    let arrives = if super::trade_ops::kind(core, from).ok()? == VenueKind::Cex { fee() } else { return None };
+     (arrives.unwrap_or(budget) < min).then_some((arrives, min))
+ }
+ 

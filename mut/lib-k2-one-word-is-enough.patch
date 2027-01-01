@@ -1,0 +1,11 @@
+--- a/src/venues/kucoin/errors.rs
++++ b/src/venues/kucoin/errors.rs
+@@ -116,7 +116,7 @@
+     let short = e.code == ErrorCode::OrderRejected
+         && crate::venues::own_id::fixed(req)
+         && crate::venues::own_id::named(&e, "KuCoin, код ", &["400100"])
+-        && ["insufficient", "balance"].iter().all(|w| text.contains(w));
++        && ["insufficient", "balance", "parameter"].iter().any(|w| text.contains(w));
+     if short { GatewayError { code: ErrorCode::InsufficientBalance, ..e } } else { e }
+ }
+ 

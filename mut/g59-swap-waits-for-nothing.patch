@@ -1,0 +1,11 @@
+--- a/src/core/cash_return_way.rs
++++ b/src/core/cash_return_way.rs
+@@ -315,7 +315,7 @@
+     let new = match Box::pin(fresh(core, &d, &c.from, (&c.give, c.amount))).await {
+         Ok(way) => way,
+         // По всем прочим дойдёт меньше минимума депозита: ждать нечего. Обмен снимается, а часть остановит её задача — с извещением (cash_return_unasked.rs).
+-        Err(no) if no.lack == Lack::Little => {
++        Err(no) if no.lack == Lack::Little && c.amount.is_zero() => {
+             small = Some(no.why);
+             Way::straight()
+         }

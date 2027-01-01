@@ -1,0 +1,11 @@
+--- a/src/core/cash_return_way.rs
++++ b/src/core/cash_return_way.rs
+@@ -84,7 +84,7 @@
+         return Ok(Way { take: Some(cash.buy.clone()), ..Way::straight() });
+     }
+     if let Some(back) = of(d, spot, cur) {
+-        if back.before.is_some() {
++        if back.before.is_some() && amount.is_zero() {
+             planned_fits(core, d, &spot.at, (cur, amount), back).await?;
+         }
+         return Ok(Way { take: back.before.as_ref().map(|x| x.take.clone()), ..Way::straight() });

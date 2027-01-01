@@ -1,0 +1,11 @@
+--- a/src/core/cash_return_unasked.rs
++++ b/src/core/cash_return_unasked.rs
+@@ -151,7 +151,7 @@
+         for v in [from, to] {
+             super::deal_cash::learn(core, &mut now, v);
+         }
+-        let route = Box::pin(way::fresh(core, &now, from, (cur, amount))).await.map_err(|no| if no.lack == Lack::Little { Stay::Stop(no.why) } else { Stay::Wait(no) })?;
++        let route = Box::pin(way::fresh(core, &now, from, (cur, amount))).await.map_err(|no| if no.lack == Lack::Little && amount.is_zero() { Stay::Stop(no.why) } else { Stay::Wait(no) })?;
+         if let Some(take) = route.take.clone() {
+             let text = format!("Маршрут возврата найден: {}", route.words(from, cur));
+             let done = commit::commit_sure(core, &d.id, from, |x| {

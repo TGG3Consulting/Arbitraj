@@ -1,0 +1,11 @@
+--- a/src/core/manual_cash_credit.rs
++++ b/src/core/manual_cash_credit.rs
+@@ -50,7 +50,7 @@
+     let pieces = d.group.as_ref().map(|_| super::coin_group_flush::return_parts(core, &at, to, p.amount(), cargo).1);
+     let sum = pieces.and_then(|all| all.first().map(|x| x.1)).unwrap_or_else(|| p.amount());
+     let had = || {
+-        let refused = matches!(p.label(), super::cash_return_state::Label::Lost { why, .. } if why.contains(LITTLE));
++        let refused = matches!(p.label(), super::cash_return_state::Label::Lost { why, .. } if why.contains(LITTLE) || !why.is_empty());
+         refused.then(|| format!("бот не отправил {} из-за минимума депозита {}", sum.normalize(), venue(&to.0)))
+     };
+     super::cash_return::less(core, (&at, to), sum, cargo).or_else(had)

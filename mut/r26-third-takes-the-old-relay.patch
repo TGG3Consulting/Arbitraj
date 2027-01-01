@@ -1,0 +1,11 @@
+--- a/src/core/relay_target.rs
++++ b/src/core/relay_target.rs
+@@ -205,7 +205,7 @@
+ 
+ /// Первая пара площадки: своя у площадок плана, основная у третьей — за что монету продали там прошлым перегоном (DealCash.moved), новому не указ. Ошибок нет.
+ fn first(deal: &Deal, at: &VenueId) -> Cash {
+-    if third(deal, at) { Cash::Base } else { super::deal_cash::planned_at(deal, at) }
++    super::deal_cash::planned_at(deal, at)
+ }
+ 
+ /// То же по записи справочника монет: зовут и под его замком, сама она его не берёт. Ошибок нет.

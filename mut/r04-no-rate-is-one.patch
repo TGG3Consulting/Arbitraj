@@ -1,0 +1,12 @@
+--- a/src/core/relay_target.rs
++++ b/src/core/relay_target.rs
+@@ -229,7 +229,8 @@
+     let trip = (all.len() > 1).then(Arc::default);
+     let leg = |cash: Cash| {
+         let then = super::deal_cash::sent(core, deal, to, &cash);
+-        let unit = then.as_ref().and_then(|d| super::cash_rate::unit_of_deal(core, d));
++        let unit = then.as_ref().and_then(|d| super::cash_rate::unit_of_deal(core, d)).filter(|u| u.ratio(to, &cash).is_ok());
++        let cash = if unit.is_none() { Cash::Base } else { cash };
+         Leg { cash, then, unit, trip: trip.clone() }
+     };
+     all.into_iter().map(leg).collect()

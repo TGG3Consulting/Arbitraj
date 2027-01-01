@@ -1,0 +1,12 @@
+--- a/src/core/relay.rs
++++ b/src/core/relay.rs
+@@ -721,7 +721,9 @@
+         )
+         .await;
+     }
++    let now = deal.cash.take();
+     super::ledger::save(core, &deal).await;
++    deal.cash = now;
+     let price = super::deal_cash::buy_price(&deal).unwrap_or_default();
+     // Решение 227 (п. 4): перегон на кошелёк DEX засчитывается по приходу монеты в блокчейне, как перевод сделки
+     // (решение 151: send_trade → credit_chain; кошелёк — счёт сделки, записанный выше, решение 185), а не по хешу от

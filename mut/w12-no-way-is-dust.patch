@@ -1,0 +1,10 @@
+--- a/src/core/relay.rs
++++ b/src/core/relay.rs
+@@ -509,7 +509,6 @@
+                 let way = match &went.way {
+                     Ok(way) => *way,
+                     Err(why) => {
+-                        target_quote_unknown = true;
+                         deal.note(format!("Перегон на {}: {why}", to.0));
+                         continue;
+                     }

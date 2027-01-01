@@ -3,7 +3,7 @@
 //! - pairs — пары: на площадке покупки — валюта покупки, на площадке продажи — валюта продажи по плану, на третьей DEX — валюта сети, на третьей бирже — каждая открытая пара монеты. Пока стоит
 //!   замок (cash_route.rs LOCKED), у третьей биржи — только основная: выручку в другой валюте пришлось бы менять, а обмены включает П7.5;
 //! - price — каждая пара считается на сделке, какой она станет после перегона (deal_cash.rs sent): со своей площадкой, K и парой; пары — рядом, приход на цель спрашивают один раз. Берётся та, где
-//!   больше чистыми; нет K, глубины, рынка — пары нет, причина в журнале; годной нет, а хоть одна не посчиталась — цель не оценена;
+//!   больше чистыми; нет K, глубины, рынка — пары нет, причина в журнале; не посчиталась ни одна — цель не оценена;
 //! - Went — что записать в сделку, если цель выбрана: тот же снимок (deal_cash.rs went), а не посчитанный заново;
 //! - reserve — запас на ход цены за дорогу: ряд той же пары;
 //! - Back — путь домой выручки у обеих сторон, здесь и на цели (cash_return_way.rs home_from). Вся выручка едет прямо в валюте сети — его не спрашивают ни у кого, числа прежние; хоть одна
@@ -290,17 +290,7 @@ fn gain((r, _, went): &Priced, here: Option<Decimal>) -> Option<Decimal> {
     Some(net - went.way.as_ref().ok()? - went.here.or(here).unwrap_or_default())
 }
 
-/// Почему не известно, что даст пара: она или её путь домой не посчитались. None — известно, хотя бы и «ничего». Ошибок нет.
-fn unseen((r, _, went): &Priced) -> Option<&String> {
-    match r {
-        Err(e) => Some(e),
-        Ok(p) if p.net <= Decimal::ZERO => None,
-        Ok(_) => went.own.as_ref().and_then(|own| own.as_ref().err()).or(went.way.as_ref().err()),
-    }
-}
-
-/// Лучшая пара; при равенстве — что раньше, то есть основная. Годной нет, а какую-то не посчитать — отвечает она: цель не оценена. Иначе «выручка 0» другой пары списала бы остаток в пыль
-/// из-за разового сбоя. Отпавшие — строкой журнала. Ошибок нет.
+/// Лучшая пара; при равенстве — что раньше, то есть основная. Отпавшие — строкой журнала. Ошибок нет.
 async fn best(core: &Core, deal: &Deal, to: &VenueId, here: Option<Decimal>, mut got: Vec<Priced>) -> Priced {
     let mut i = 0;
     for j in 1..got.len() {
@@ -308,13 +298,12 @@ async fn best(core: &Core, deal: &Deal, to: &VenueId, here: Option<Decimal>, mut
             i = j;
         }
     }
-    if gain(&got[i], here).is_none() && let Some(j) = got.iter().position(|p| unseen(p).is_some()) {
-        i = j;
-    }
     let out = got.swap_remove(i);
-    for p in got {
-        let Some(why) = unseen(&p) else { continue };
-        let went = &p.2;
+    for (r, _, went) in got {
+        let why = match (r, went.own, went.way) {
+            (Err(e), ..) | (_, Some(Err(e)), _) | (.., Err(e)) => e,
+            _ => continue,
+        };
         let cur = went.leg.cur(deal, to).unwrap_or_default();
         let text = format!("{}: перегон на {} за {cur} не оценён: {why}", deal.id, to.0);
         core.inner.deps.log(Level::Info, "core.relay", Some(&to.0), text, None).await;

@@ -1,0 +1,11 @@
+--- a/src/core/manual_price.rs
++++ b/src/core/manual_price.rs
+@@ -336,7 +336,7 @@
+         (None, None) => return sale_cash(core, venue, qty * q.avg_price, &q.costs).map(|x| (None, x)),
+     };
+     let fee: Decimal = costs.iter().filter(|c| !c.in_price && c.paid_in.is_none() && c.asset == cur).map(|c| c.amount).sum();
+-    Ok((Some(cur.to_string()), qty * q.own_price().get() - fee))
++    Ok((Some(cur.to_string()), qty * q.own_price().get() - fee * Decimal::ZERO))
+ }
+ 
+ pub(super) fn needs_individual_return(core: &Core, deal: &Deal) -> bool {

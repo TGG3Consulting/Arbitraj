@@ -1,0 +1,11 @@
+--- a/src/core/deal_cash/fact.rs
++++ b/src/core/deal_cash/fact.rs
+@@ -114,7 +114,7 @@
+     let Some(cash) = &deal.cash else { return Cash::Base };
+     let moved = cash.moved.as_ref().filter(|(at, _)| at == venue);
+     // Подпись — по основной валюте из снимка сделки: она и есть та, с которой туда везли.
+-    moved.map_or(Cash::Base, |(_, cur)| label(cash.main(venue).unwrap_or_default(), cur))
++    moved.filter(|(_, cur)| cur.is_empty()).map_or(Cash::Base, |(_, cur)| label(cash.main(venue).unwrap_or_default(), cur))
+ }
+ 
+ /// Цена покупки в валюте пары `cash` площадки — для правил биржи: минимум ордера у пары в её валюте. None — факта покупки нет. K нет — цена

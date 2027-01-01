@@ -1,0 +1,11 @@
+--- a/src/core/relay_target.rs
++++ b/src/core/relay_target.rs
+@@ -178,7 +178,7 @@
+     /// Запас на ход цены за дорогу — по ряду пары, за которую монету там продадут. Ошибки: как у relay_reserve.rs params_at.
+     pub(super) fn reserve(&self, core: &Core, deal: &Deal, to: &VenueId, a: &Asset) -> Result<super::relay_reserve::Params, String> {
+         let here = super::deal_cash::sold_at(deal);
+-        super::relay_reserve::params_in(core, (&deal.at, &here), (to, &self.leg.cash), a, chrono::Utc::now())
++        super::relay_reserve::params_in(core, (&deal.at, &here), (to, &Cash::Base), a, chrono::Utc::now())
+     }
+ }
+ 

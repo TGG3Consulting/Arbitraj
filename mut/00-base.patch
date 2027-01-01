@@ -1,0 +1,11 @@
+--- a/src/core/relay_target.rs
++++ b/src/core/relay_target.rs
+@@ -35,7 +35,7 @@
+ /// Приход на цель: монет там, затраты пути, единицы (relay_value.rs arrival).
+ pub type Arrived = Result<(Decimal, Vec<Cost>, UnitRatio), String>;
+ 
+-/// Продажа на цели за одну валюту.
++/// Продажа на цели  за одну валюту.
+ #[derive(Clone, Default)]
+ pub struct Leg {
+     pub cash: Cash,

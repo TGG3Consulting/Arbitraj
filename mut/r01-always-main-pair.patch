@@ -1,0 +1,11 @@
+--- a/src/core/relay_target.rs
++++ b/src/core/relay_target.rs
+@@ -214,7 +214,7 @@
+         return vec![first(deal, &p.venue)];
+     }
+     let more = p.more.iter().map(|x| x.cash.clone()).filter(|c| p.sells(c));
+-    std::iter::once(Cash::Base).filter(|c| p.sells(c)).chain(more).collect()
++    std::iter::once(Cash::Base).filter(|c| p.sells(c)).chain(more).take(1).collect()
+ }
+ 
+ /// Продаёт ли площадка монету хоть в одной годной паре. Ошибок нет.

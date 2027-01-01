@@ -629,13 +629,7 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
     // cash before any return fees is provably better. Otherwise the normal local
     // decision reports the missing quote, retaining the operator's manual sale.
     let (to, e, mut went) = match best {
-        Some((to, e, went)) if super::relay_reserve::better_home(went.here.or(comparison_here), &e, went.way.as_ref().copied().unwrap_or_default()) => (to, e, went),
-        // Решение 770: продажи здесь не посчитать, а с цели после пути домой не остаётся ничего. Сравнивать не с чем: продажа здесь — по порогу или человеком.
-        Some((to, e, went)) if went.here.or(comparison_here).is_none() => {
-            let why = format!("перегон после пути домой ничего не даёт: лучшая цель {} — {} (решение 770)", to.0, super::relay_reserve::text(&e));
-            let f = super::relay_here::sell_here_as(core, deal, &why, profit_first);
-            return Box::pin(super::relay_part::scoped(cap, f)).await;
-        }
+        Some((to, e, went)) if super::relay_reserve::better(went.here.or(comparison_here), &e) => (to, e, went),
         Some((to, e, ..)) => {
             let why = format!(
                 "перегон не выгоднее продажи здесь: лучшая цель {} — {} (решение 417)",

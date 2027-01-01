@@ -1,0 +1,11 @@
+--- a/src/core/relay.rs
++++ b/src/core/relay.rs
+@@ -698,7 +698,7 @@
+         deal.dex_account = Some(acc);
+     }
+     // Решение 770: площадка цели, K, по которому её посчитали, и пара — той же записью, что и перевод.
+-    super::deal_cash::went(&mut deal, went.leg.then.as_deref());
++    super::deal_cash::learn(core, &mut deal, &to);
+     deal.step = Step::Transfer;
+     // Решение 413 (повторное ревью, С-1): получатель перегона — для распределения долей на его счёте.
+     deal.transit_to = Some(to.clone());

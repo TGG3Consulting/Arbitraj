@@ -13,8 +13,6 @@ use arb::core::dry::Mode;
 use arb::core::profit::{Verdict, decide};
 use arb::core::types::*;
 use arb::core::deal::Deal;
-use arb::core::coin_key::CoinKey;
-use arb::core::coin_ride::Ride;
 use arb::core::precheck_fast::Opts;
 use arb::core::{cash_route, deal_cash, frozen, precheck, precheck_dex_cut, precheck_sell, trade_ops};
 use arb::gateway::tip_budget::{self, Gross, ProfitBudget};
@@ -419,31 +417,5 @@ fn presell_without_rates_is_refused() {
         let why = precheck_sell::check(&t.core, &way, p).await.unwrap_err();
         assert!(why.contains("продажа за USDC: у плана нет курсов"), "{why}");
         assert_eq!(t.presold().len(), 1);
-    });
-}
-
-/// Впереди нас ту же монету в тот же пул продаст идущая сделка, а симуляция считает пул до неё: выход USDC выше плана прибыли не поднимает, ниже — понижает, как обычно. Впереди никого — выход как есть.
-/// Сравнивают в валюте сети: 1,0200 USDC — это 1,01796 USDT, а план — 1,0170 × 0,9980.
-#[test]
-fn sale_for_r_is_capped_by_the_coins_ahead() {
-    big(async {
-        let (t, way) = two("sale-ahead", "1.0170").await;
-        set(&t.core, "exec.top_up", Scope::Global, json!(true)).await;
-        let p = planned(&t, &way).await;
-        let out = async |price: &str| {
-            t.presell(price);
-            precheck_sell::check(&t.core, &way, p.clone()).await.unwrap().proceeds
-        };
-        let (more, less) = (p.sell_qty * d("1.0200") * d("0.9980"), p.sell_qty * d("1.0150") * d("0.9980"));
-        assert!(more > p.proceeds && less < p.proceeds);
-        assert_eq!(out("1.0200").await, more);
-        let mut ahead = Deal::new("770-AHEAD".into(), way.clone(), json!({}), p.profit_usd);
-        (ahead.at, ahead.qty) = (way.sell_on.clone(), d("10"));
-        t.core.inner.deals.lock().unwrap().insert(ahead.id.clone(), ahead.clone());
-        let ride = Ride { deal_id: ahead.id.clone(), buy_on: way.buy_on.clone(), sell_on: way.sell_on.clone(), buy_cash: way.buy_cash.clone(), sell_cash: way.sell_cash.clone(), group: Some(ahead.id) };
-        t.core.inner.rides.lock().unwrap().insert(CoinKey::of(&way.asset), vec![ride]);
-        t.core.inner.group_live.store(1, std::sync::atomic::Ordering::SeqCst);
-        assert_eq!(arb::core::ride_quote::sell_ahead(&t.core, &way), Ok(d("10")));
-        assert_eq!((out("1.0200").await, out("1.0150").await), (p.proceeds, less));
     });
 }

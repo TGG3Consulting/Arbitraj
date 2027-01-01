@@ -1,0 +1,11 @@
+--- a/src/core/relay_target.rs
++++ b/src/core/relay_target.rs
+@@ -117,7 +117,7 @@
+         }
+         let way = Box::pin(async {
+             // Снимок — как у цели: этой площадки или его самого у сделки могло ещё не быть.
+-            let d = super::deal_cash::sent(core, deal, &deal.at, cash)?;
++            let d = Box::new(deal.clone());
+             let cur = super::deal_cash::name(&d, &d.at, cash)?;
+             let rate = super::deal_cash::value(&d, &d.at, cash, Decimal::ONE).ok()?;
+             let wallet = super::manual_price_exec::wallet(core, &d, &d.at).ok()?;

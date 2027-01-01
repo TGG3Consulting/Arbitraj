@@ -1,0 +1,11 @@
+--- a/src/core/return_again.rs
++++ b/src/core/return_again.rs
+@@ -135,7 +135,7 @@
+ 
+ /// Записывает, кого видела оценка: прежняя запись снимается всегда, новая — только при соседях (шапка). Ошибок нет.
+ pub(super) fn seen(core: &Core, deal: &Deal, to: &VenueId, ids: Vec<String>) {
+-    let key = (of(core), deal.id.clone(), to.clone(), super::deal_cash::planned_at(deal, to));
++    let key = (of(core), deal.id.clone(), to.clone(), Cash::Base);
+     if ids.is_empty() {
+         met().remove(&key);
+         return;

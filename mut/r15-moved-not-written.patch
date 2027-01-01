@@ -1,0 +1,11 @@
+--- a/src/core/deal_cash.rs
++++ b/src/core/deal_cash.rs
+@@ -315,7 +315,7 @@
+     let third = ![&deal.direction.buy_on, &deal.direction.sell_on].contains(&to);
+     let cash = then.cash.as_mut()?;
+     cash.moved = match pair {
+-        Cash::Named(cur) if third => Some((to.clone(), cur.to_string())),
++        Cash::Named(cur) if third && cur.is_empty() => Some((to.clone(), cur.to_string())),
+         _ => None,
+     };
+     Some(then)

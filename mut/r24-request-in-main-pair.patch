@@ -1,0 +1,11 @@
+--- a/src/core/manual_price.rs
++++ b/src/core/manual_price.rs
+@@ -76,7 +76,7 @@
+         let (targets, reasons) = super::manual_relay_targets::targets_for(core, deal, &asset);
+         skipped.extend(reasons);
+         for v in targets {
+-            let legs = super::relay_target::legs(core, deal, &v, &asset, super::cash_route::LOCKED);
++            let legs = vec![Leg { cash: crate::core::types::Cash::Base, ..super::relay_target::legs(core, deal, &v, &asset, super::cash_route::LOCKED).remove(0) }];
+             choices.extend(legs.into_iter().map(|leg| (v.clone(), asset.clone(), leg)));
+         }
+     }

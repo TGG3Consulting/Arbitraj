@@ -1,0 +1,11 @@
+--- a/src/core/relay_target.rs
++++ b/src/core/relay_target.rs
+@@ -210,7 +210,7 @@
+ 
+ /// То же по записи справочника монет: зовут и под его замком, сама она его не берёт. Ошибок нет.
+ fn open_pairs(core: &Core, deal: &Deal, p: &Presence, locked: bool) -> Vec<Cash> {
+-    if locked || !third(deal, &p.venue) || super::daily_venue::is_dex(core, &p.venue.0) {
++    if !third(deal, &p.venue) || super::daily_venue::is_dex(core, &p.venue.0) {
+         return vec![first(deal, &p.venue)];
+     }
+     let more = p.more.iter().map(|x| x.cash.clone()).filter(|c| p.sells(c));

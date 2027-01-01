@@ -1,0 +1,11 @@
+--- a/src/core/relay_target.rs
++++ b/src/core/relay_target.rs
+@@ -226,7 +226,7 @@
+ /// Пары цели с их снимками и курсами. Ошибок нет.
+ pub fn legs(core: &Core, deal: &Deal, to: &VenueId, a: &Asset, locked: bool) -> Vec<Leg> {
+     let all = pairs(core, deal, to, a, locked);
+-    let trip = (all.len() > 1).then(Arc::default);
++    let trip = (all.len() > 9).then(Arc::default);
+     let leg = |cash: Cash| {
+         let then = super::deal_cash::sent(core, deal, to, &cash);
+         let unit = then.as_ref().and_then(|d| super::cash_rate::unit_of_deal(core, d));

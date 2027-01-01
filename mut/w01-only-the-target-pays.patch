@@ -1,0 +1,11 @@
+--- a/src/core/relay_target.rs
++++ b/src/core/relay_target.rs
+@@ -124,7 +124,7 @@
+             let (way, _) = super::cash_return_way::home_from(core, &d, &d.at, (&cur, sum.checked_div(rate)?), wallet.as_ref()).await;
+             if let Home::Costs(cost) = way { Some(cost) } else { None }
+         });
+-        Some(sum - way.await.unwrap_or_default())
++        Some(sum - way.await.unwrap_or_default() * Decimal::ZERO)
+     }
+ 
+     /// Путь домой выручки `cash` с цели. Ошибки: цель не годится — почему.

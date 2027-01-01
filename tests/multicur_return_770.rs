@@ -188,7 +188,7 @@ fn returned_to_bot_keeps_old_net() {
             core.inner.deals.lock().unwrap().insert(next.id.clone(), next.clone());
             asked.lock().unwrap().clear();
             let (from, to) = (v("bingx"), v("mexc"));
-            Box::pin(arb::core::cash_return_attempt::attempt(&core, "a1r", Decimal::from(SUM), (&from, &to), "u")).await.unwrap_err();
+            Box::pin(arb::core::cash_return_attempt::attempt(&core, "a1r", Decimal::from(SUM), (&from, &to), "u", arb::core::cash_return::Who::Bot)).await.unwrap_err();
             assert_eq!(withdrawn(&asked).await, net(bot, old), "{} {old}", bot.net);
         }
     });

@@ -14,7 +14,7 @@ use arb::core::op_error::OpError;
 use arb::core::remeasure::{self, Guard};
 use arb::core::types::*;
 use arb::core::sell::sell_or_stuck;
-use arb::core::{coin_account, credit_lock, deal_cash, ledger, manual_price, sale_marks, sell_band, sell_band_cmd, sell_fresh, sell_here_ok, sell_split, sell_turn, trade_ops};
+use arb::core::{coin_account, credit_lock, deal_cash, ledger, manual_price, partial, sale_marks, sell_band, sell_band_cmd, sell_fresh, sell_here_ok, sell_split, sell_turn, trade_ops};
 use arb::gateway::errors::{ErrorCode, GatewayError};
 use arb::gateway::events::SpotPairState;
 use arb::gateway::rules::{Rule, RuleAction, RuleScope};
@@ -62,6 +62,29 @@ fn order_goes_to_own_pair() {
         t.sell(&deal("O2", QTY, "70")).await;
         assert_eq!(t.sent(&BASE), [(false, d(QTY), d("0.0100"), BASE)]);
         assert!(t.sent(&usdc()).is_empty());
+    });
+}
+
+/// Частичная покупка на bingx за USDC, на DEX цены нет: «продать на A» — и туда же уходит ордер. Один, в паре USDC: 9000 × 0,0202 × 0,5 = 90,9, комиссия 0,0909, вложено и потрачено 88 —
+/// итог 2,8091. USDC уже дома: возврата нет.
+#[test]
+fn sell_back_goes_to_the_pair_of_the_buy() {
+    alone(async {
+        let t = desk("back", QTY).await;
+        t.s.set("usdt_return.mode", None, json!("per_trade")).await;
+        t.dex.no.lock().unwrap().extend(["USDC", "USDT"].map(|c| (c.to_string(), ErrorCode::NoRoute)));
+        let mut x = gain("V1", BASE);
+        (x.direction.buy_on, x.direction.sell_on, x.at, x.direction.buy_cash) = (v("bingx"), v("bsc_dex"), v("bingx"), usdc());
+        x.buy.as_mut().unwrap().request.cash = usdc();
+        let cash = x.cash.as_mut().unwrap();
+        (cash.buy, cash.sell, cash.goes) = ("USDC".into(), "USDT".into(), Some(deal_cash::Goes::Route));
+        ledger::save(&t.s.core, &x).await;
+        assert_eq!(partial::choose(&t.s.core, &mut x).await, partial::Choice::SellBack(d("2.8091")), "{:#?}", x.timeline);
+        arb::core::sell::market_guarded(&t.s.core, x, "частичная покупка: продать на A выгоднее", remeasure::PROFITABLE_OPEN).await;
+        let (x, lines) = (t.s.saved("V1"), t.s.lines("V1"));
+        assert_eq!(t.sent(&usdc()), [(false, d(QTY), d("0.0202"), usdc())], "{lines:#?}");
+        assert!(t.sent(&BASE).is_empty());
+        assert_eq!((x.proceeds, x.step, x.usdt_return.is_none(), *t.at.main.0.withdrawals.lock().unwrap()), (d("90.9"), arb::core::deal::Step::Closed, true, 0), "{lines:#?}");
     });
 }
 

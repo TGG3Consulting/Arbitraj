@@ -111,7 +111,7 @@ async fn retry_button_makes_one_attempt() {
     not_returned(&core, "m3DOGE", None).await;
     let a = ManualAction::UsdtRetry {
         deal_id: "m3DOGE".into(),
-        not_sent: None,
+        not_sent: None, small: false,
     };
     let t = press(&core, a).await.unwrap();
     assert!(t.contains("перегон USDT mexc → bingx запущен"), "{t}");

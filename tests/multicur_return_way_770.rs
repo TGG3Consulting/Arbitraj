@@ -473,6 +473,36 @@ fn money_on_the_withdraw_account_leaves_as_itself() {
     });
 }
 
+/// То же, а дойдёт меньше минимума депозита: «Проверить снова» — не согласие на малую сумму: вывода нет, в ответе обе суммы, часть ждёт кнопки.
+#[test]
+fn checking_again_does_not_agree_to_a_small_sum() {
+    use arb::gateway::fund_book::{self, Dest, Key, Sent, Step as Book};
+    big(async {
+        let id = "770-way-small";
+        let (core, tills) = stand(id).await;
+        rich(&tills);
+        for at in ["mexc", "bingx"] {
+            set(&core, "venue.networks_stale_s", Scope::Venue(at.into()), json!(3600)).await;
+        }
+        for i in core.inner.networks.write().unwrap().values_mut().flat_map(|rows| std::sync::Arc::make_mut(rows).iter_mut()) {
+            (i.withdraw_fee, i.withdraw_fee_pct, i.withdraw_min, i.deposit_min, i.updated_at) = (Some(d("1")), None, Some(d("1")), Some(d("5")), chrono::Utc::now());
+        }
+        let mut x = sold(&core, id, &[("USDT", "5.5")]).await;
+        x.step = Step::Closed;
+        x.usdt_return = Some(UsdtReturn::NotReturned { result_at_failure: None, amount: d("5.5"), at: v("mexc"), why: "составлено".into(), maybe_sent: Some(false), cur: Some("USDT".into()), no: None });
+        ledger::save(&core, &x).await;
+        let key = Key { relay: id.into(), venue: "mexc".into(), ticker: "USDT".into() };
+        let sent = Sent { asked: d("5.5"), client_id: "c1".into(), at: 0, from: "SPOT".into(), to: "FUND".into(), dest: Dest::WithdrawAcc };
+        fund_book::set(&key, |_| Some(Book::Unknown { last: Box::new(Book::Moving { sent, prev: None }), why: "нет ответа".into() })).unwrap();
+        let got = arb::core::fund_book_cmd::command(&core, &ManualAction::FundCheck { key: key.id() }, "тест").await.unwrap().unwrap();
+        assert!(got.contains("из 5.5 USDT дойдёт 4.5, а BingX зачисляет от 5") && got.contains("подтвердите второй раз"), "{got}");
+        a_while().await;
+        assert!(tills.sent().is_empty());
+        assert!(matches!(state(&core, id, None), UsdtReturn::NotReturned { .. }));
+        assert!(matches!(fund_book::step(&key), Ok(Some(Book::OnWithdrawAcc { .. }))), "деньги по книге — на счёте вывода");
+    });
+}
+
 /// Продано на DEX за USDC: остаток кошелька спрашивают по адресу токена — по тикеру кошелёк знает только валюту сети — и уходит USDC.
 #[test]
 fn wallet_is_asked_by_the_token() {

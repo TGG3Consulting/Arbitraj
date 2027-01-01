@@ -160,7 +160,7 @@ pub fn rival(core: &Core, deal: &Deal, to: &VenueId, a: &Asset) -> Option<String
     if deal.recounted {
         return None;
     }
-    let mut new = super::return_depth::riders(core, &deal.id, to, a);
+    let mut new = super::return_depth::beside(core, deal, to, a);
     new.retain(|r| !known.contains(&r.id));
     (!new.is_empty()).then(|| new.into_iter().map(|r| r.id).collect::<Vec<_>>().join(", "))
 }

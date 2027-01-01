@@ -106,7 +106,7 @@ fn for_return_currency(mut d: Deal) -> Deal {
     let main = ["mexc", "eth_dex"].map(|v| (VenueId(v.into()), "USDT".to_string())).to_vec();
     d.cash = Some(Box::new(DealCash {
         unit: "USDT".into(), buy: "USDC".into(), k, main, sell: "USDC".into(), dex_out: Some(usdc), back: None, goes: Some(Goes::Route), unpriced: Decimal::ZERO, closing: None,
-        steps: vec![], ways: vec![],
+        steps: vec![], ways: vec![], moved: None,
     }));
     d
 }

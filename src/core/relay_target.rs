@@ -1,0 +1,212 @@
+//! Файл: core/relay_target.rs
+//! Что делает: решение 770, П7.2, часть 5 — за какую валюту перегнанную монету продадут на цели и сколько это даст:
+//! - pairs — пары: на площадке покупки — валюта покупки, на площадке продажи — валюта продажи по плану, на третьей DEX — валюта сети, на третьей бирже — каждая открытая пара монеты. Пока стоит
+//!   замок (cash_route.rs LOCKED), у третьей биржи — только основная: выручку в другой валюте пришлось бы менять, а обмены включает П7.5;
+//! - price — каждая пара считается на сделке, какой она станет после перегона (deal_cash.rs sent): со своей площадкой, K и парой; пары — рядом, приход на цель спрашивают один раз. Берётся та, где
+//!   больше чистыми; нет K, глубины, рынка — пары нет, причина в журнале; не посчиталась ни одна — цель не оценена;
+//! - Went — что записать в сделку, если цель выбрана: тот же снимок (deal_cash.rs went), а не посчитанный заново;
+//! - reserve — запас на ход цены за дорогу: ряд той же пары;
+//! - returned — у отдельной сделки группы — за вычетом возврата её выручки, каждой валюты отдельно.
+//!
+//! Снимка валют нет и списков нет — пара одна, основная, и расчёт прежний, вопрос в вопрос.
+//! Кто вызывает: relay.rs, manual_relay.rs, manual_price.rs (legs), manual_relay_targets.rs (sells). От чего зависит: relay_part_target.rs, relay_reserve.rs (params_in), relay_value.rs, deal_cash.rs, manual_price.rs, registry.rs.
+//! Настройки: нет.
+
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+
+use rust_decimal::Decimal;
+use tokio::sync::OnceCell;
+
+use crate::core::types::{Asset, Cash, Cost, DexAccountId, Unit, VenueId};
+use crate::storage::journal::Level;
+
+use super::deal::Deal;
+use super::engine::{Core, rd};
+use super::registry::Presence;
+use super::relay_value::Parts;
+use super::settlement_unit::UnitRatio;
+
+/// Приход на цель: монет там, затраты пути, единицы (relay_value.rs arrival).
+pub type Arrived = Result<(Decimal, Vec<Cost>, UnitRatio), String>;
+
+/// Продажа на цели за одну валюту.
+#[derive(Clone, Default)]
+pub struct Leg {
+    pub cash: Cash,
+    /// Сделка после перегона: её снимок валют. None — валюта одна.
+    pub then: Option<Box<Deal>>,
+    /// Её курсы. None — валюта одна.
+    pub unit: Option<Unit>,
+    /// Приход — один на все пары цели. None — пара одна: спрашивает каждый расчёт, как раньше.
+    pub trip: Option<Arc<OnceCell<Arrived>>>,
+}
+
+impl Leg {
+    /// Сделка, на которой считается эта пара. Ошибок нет.
+    pub fn deal<'a>(&'a self, deal: &'a Deal) -> &'a Deal {
+        self.then.as_deref().unwrap_or(deal)
+    }
+
+    /// Валюта сети. None — валюта одна. Ошибок нет.
+    pub fn d(&self) -> Option<&str> {
+        self.unit.as_ref().map(Unit::d)
+    }
+
+    /// Тикер валюты, за которую продадут на `to`. None — валюта одна. Ошибок нет.
+    pub fn cur(&self, deal: &Deal, to: &VenueId) -> Option<String> {
+        super::deal_cash::name(self.deal(deal), to, &self.cash)
+    }
+
+    /// Приход на цель. Ошибки: как у relay_value.rs arrival.
+    pub(super) async fn arrival(&self, core: &Core, way: (&VenueId, &VenueId), a: &Asset, qty: Decimal) -> Arrived {
+        self.arrival_by(core, way, a, qty, None).await
+    }
+
+    /// То же; `wallet` — кошелёк DEX, с которого монета поедет (None — кошелёк площадки). Ошибки: как там.
+    pub(super) async fn arrival_by(&self, core: &Core, (from, to): (&VenueId, &VenueId), a: &Asset, qty: Decimal, wallet: Option<&DexAccountId>) -> Arrived {
+        let ask = || super::relay_value::arrival(core, from, to, a, qty, wallet);
+        match &self.trip {
+            None => ask().await,
+            Some(trip) => trip.get_or_init(ask).await.clone(),
+        }
+    }
+}
+
+/// Оценённая цель.
+pub struct Went {
+    /// Пара и снимок, с которыми она посчитана.
+    pub leg: Leg,
+    /// Сколько останется у отдельной сделки группы (returned), если пары сравнивали с возвратом. None — ещё не считали.
+    own: Option<Result<Decimal, String>>,
+}
+
+impl Went {
+    /// Запас на ход цены за дорогу — по ряду пары, за которую монету там продадут. Ошибки: как у relay_reserve.rs params_at.
+    pub(super) fn reserve(&self, core: &Core, deal: &Deal, to: &VenueId, a: &Asset) -> Result<super::relay_reserve::Params, String> {
+        let here = super::deal_cash::sold_at(deal);
+        super::relay_reserve::params_in(core, (&deal.at, &here), (to, &self.leg.cash), a, chrono::Utc::now())
+    }
+}
+
+/// Оценка цели: части или причина, (S, «здесь» на S), как посчитана.
+pub type Priced = (Result<Parts, String>, Option<(Decimal, Decimal)>, Box<Went>);
+
+/// Ответ price — коробкой с типом dyn: место под расчёт пар не лежит в кадре того, кто выбирает цель (стек перегона).
+pub type Ask<'a> = Pin<Box<dyn Future<Output = Priced> + Send + 'a>>;
+
+/// Валюты, за которые сделка могла бы продать монету `a` на `to` (шапка); `locked` — стоит ли замок обменов. Ошибок нет.
+pub fn pairs(core: &Core, deal: &Deal, to: &VenueId, a: &Asset, locked: bool) -> Vec<Cash> {
+    let coins = rd(&core.inner.coins);
+    let at = super::ticker_index::find(core, &coins, a).and_then(|e| e.at(to));
+    match at {
+        Some(p) => of(core, deal, p, locked),
+        None => vec![super::deal_cash::planned_at(deal, to)],
+    }
+}
+
+/// То же по записи справочника монет. Ошибок нет.
+fn of(core: &Core, deal: &Deal, p: &Presence, locked: bool) -> Vec<Cash> {
+    let own = super::deal_cash::planned_at(deal, &p.venue);
+    let third = ![&deal.direction.buy_on, &deal.direction.sell_on].contains(&&p.venue);
+    if locked || !third || super::daily_venue::is_dex(core, &p.venue.0) {
+        return vec![own];
+    }
+    let more = p.more.iter().map(|x| x.cash.clone()).filter(|c| p.sells(c));
+    std::iter::once(Cash::Base).filter(|c| p.sells(c)).chain(more).collect()
+}
+
+/// Продаёт ли площадка монету хоть в одной годной паре. Ошибок нет.
+pub(super) fn sells(core: &Core, deal: &Deal, p: &Presence) -> bool {
+    // Монета сети (Token) есть только у продажи на DEX: пулы там общие, и справочник знает одну пару.
+    of(core, deal, p, super::cash_route::LOCKED).iter().any(|c| p.sells(if matches!(c, Cash::Token(_)) { &Cash::Base } else { c }))
+}
+
+/// Пары цели с их снимками и курсами. Ошибок нет.
+pub fn legs(core: &Core, deal: &Deal, to: &VenueId, a: &Asset, locked: bool) -> Vec<Leg> {
+    let all = pairs(core, deal, to, a, locked);
+    let trip = (all.len() > 1).then(Arc::default);
+    let leg = |cash: Cash| {
+        let then = super::deal_cash::sent(core, deal, to, &cash);
+        let unit = then.as_ref().and_then(|d| super::cash_rate::unit_of_deal(core, d));
+        Leg { cash, then, unit, trip: trip.clone() }
+    };
+    all.into_iter().map(leg).collect()
+}
+
+/// Что делает: оценка цели в лучшей её паре (шапка). Принимает: ядро, сделку, цель, монету, кошелёк цели, глубину здесь F_h (None — на всё), выручку здесь — ею мерят пары, посчитанные на разных
+/// количествах. Ошибок сверх оценки нет.
+pub fn price<'a>(core: &'a Core, deal: &'a Deal, to: &'a VenueId, a: &'a Asset, acc: Option<&'a DexAccountId>, f_h: Option<Decimal>, here: Option<Decimal>) -> Ask<'a> {
+    price_as(core, deal, to, a, acc, (f_h, here), super::cash_route::LOCKED)
+}
+
+/// То же; `locked` — стоит ли замок обменов. Ошибок нет.
+pub fn price_as<'a>(core: &'a Core, deal: &'a Deal, to: &'a VenueId, a: &'a Asset, acc: Option<&'a DexAccountId>, (f_h, here): (Option<Decimal>, Option<Decimal>), locked: bool) -> Ask<'a> {
+    Box::pin(async move {
+        let mut all = legs(core, deal, to, a, locked);
+        if all.len() == 1 {
+            let leg = all.remove(0);
+            return one(core, deal, to, a, acc, f_h, leg).await;
+        }
+        let asked = all.into_iter().map(|leg| one(core, deal, to, a, acc, f_h, leg));
+        let mut got = futures_util::future::join_all(asked).await;
+        for (r, _, went) in &mut got {
+            let Ok(p) = r else { continue };
+            if p.net > Decimal::ZERO && super::manual_price::needs_individual_return(core, deal) {
+                let own = returned(core, deal, to, p, went).await;
+                went.own = Some(own);
+            }
+        }
+        best(core, deal, to, here, got).await
+    })
+}
+
+/// Одна пара. Ошибок сверх оценки нет.
+fn one<'a>(core: &'a Core, deal: &'a Deal, to: &'a VenueId, a: &'a Asset, acc: Option<&'a DexAccountId>, f_h: Option<Decimal>, leg: Leg) -> Ask<'a> {
+    Box::pin(async move {
+        let (r, at) = super::relay_part_target::parts(core, deal, to, a, acc, f_h, &leg).await;
+        (r, at, Box::new(Went { leg, own: None }))
+    })
+}
+
+/// Сколько даст пара сверх продажи здесь. None — не посчиталась. Ошибок нет.
+fn gain((r, at, went): &Priced, here: Option<Decimal>) -> Option<Decimal> {
+    let net = match &went.own {
+        Some(own) => *own.as_ref().ok()?,
+        None => r.as_ref().ok()?.net,
+    };
+    Some(net - at.map(|x| x.1).or(here).unwrap_or_default())
+}
+
+/// Лучшая пара; при равенстве — что раньше, то есть основная. Отпавшие — строкой журнала. Ошибок нет.
+async fn best(core: &Core, deal: &Deal, to: &VenueId, here: Option<Decimal>, mut got: Vec<Priced>) -> Priced {
+    let mut i = 0;
+    for j in 1..got.len() {
+        if gain(&got[j], here) > gain(&got[i], here) {
+            i = j;
+        }
+    }
+    let out = got.swap_remove(i);
+    for (r, _, went) in got {
+        let why = match (r, went.own) {
+            (Err(e), _) | (_, Some(Err(e))) => e,
+            _ => continue,
+        };
+        let cur = went.leg.cur(deal, to).unwrap_or_default();
+        let text = format!("{}: перегон на {} за {cur} не оценён: {why}", deal.id, to.0);
+        core.inner.deps.log(Level::Info, "core.relay", Some(&to.0), text, None).await;
+    }
+    out
+}
+
+/// Сколько останется у отдельной сделки группы после возврата выручки с цели: у сделки со снимком — каждой валюты отдельно, без него — как раньше. Ошибки: возврат не посчитать — почему.
+pub(super) async fn returned(core: &Core, deal: &Deal, to: &VenueId, p: &Parts, went: &Went) -> Result<Decimal, String> {
+    if let Some(own) = &went.own {
+        return own.clone();
+    }
+    match &went.leg.then {
+        Some(then) => super::manual_price::own_return_at(core, then, to, (went.leg.cur(deal, to), p.cash), p.net).await,
+        None => super::manual_price::individual_value(core, deal, to, p.net, p.cash).await,
+    }
+}

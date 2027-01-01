@@ -68,11 +68,16 @@ pub fn sold_at(deal: &Deal) -> Cash {
 
 /// То же по плану сделки, что бы ни вышло с ордером. Ошибок нет.
 pub fn planned(deal: &Deal) -> Cash {
+    planned_at(deal, &deal.at)
+}
+
+/// За что сделка продаст монету на площадке `venue`, когда монета будет там. Ошибок нет.
+pub fn planned_at(deal: &Deal, venue: &VenueId) -> Cash {
     let Some(cash) = deal.cash.as_ref() else { return Cash::Base };
-    let r = cash.dex_out.as_ref().filter(|_| deal.at == deal.direction.sell_on);
+    let r = cash.dex_out.as_ref().filter(|_| *venue == deal.direction.sell_on);
     match r.and_then(|r| Some((r.ticker.as_str(), r.contract?))) {
         Some((t, contract)) => Cash::Token(Box::new((t.into(), contract))),
-        None => pair_at(deal, &deal.at),
+        None => pair_at(deal, venue),
     }
 }
 
@@ -96,16 +101,18 @@ pub fn floor_in_pair(core: &Core, deal: &Deal, q: &crate::core::types::Quote, fl
     rate.map(|x| Some(floor.paid_in(x))).map_err(no)
 }
 
-/// Пара сделки на этой площадке: на площадке покупки — валюта покупки, на площадке продажи — валюта продажи, на прочих — основная. Ошибок нет.
+/// Пара сделки на этой площадке: на площадке покупки — валюта покупки, на площадке продажи — валюта продажи, на третьей — та, за которую туда перегнали (DealCash.moved);
+/// иначе основная. Ошибок нет.
 pub fn pair_at(deal: &Deal, venue: &VenueId) -> Cash {
     let d = &deal.direction;
     if venue == &d.sell_on {
-        d.sell_cash.clone()
-    } else if venue == &d.buy_on {
-        d.buy_cash.clone()
-    } else {
-        Cash::Base
+        return d.sell_cash.clone();
     }
+    if venue == &d.buy_on {
+        return d.buy_cash.clone();
+    }
+    let moved = deal.cash.as_ref().and_then(|c| c.moved.as_ref()).filter(|(at, _)| at == venue);
+    moved.map_or(Cash::Base, |(_, cur)| Cash::Named(cur.as_str().into()))
 }
 
 /// Цена покупки в валюте пары `cash` площадки — для правил биржи: минимум ордера у пары в её валюте. None — факта покупки нет. K нет — цена

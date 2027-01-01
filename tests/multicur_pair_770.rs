@@ -99,7 +99,7 @@ fn sold_there(id: &str) -> Deal {
 }
 
 async fn quote(t: &Two, x: &Deal, locked: bool) -> Result<Got, OpError> {
-    let ask = sell_pair::quote(&t.s.core, x, BASE, locked);
+    let ask = sell_pair::quote(&t.s.core, x, arb::core::deal_cash::planned(x), locked);
     tokio::time::timeout(Duration::from_secs(5), ask).await.expect("котировка ждёт")
 }
 
@@ -279,11 +279,12 @@ fn pair_refused_by_the_exchange_is_left() {
     });
 }
 
-/// После отказа второй пары своя продаёт по прежнему порогу: 995,004 за 1001 — убыток, ордера нет.
+/// После отказа второй пары своя продаёт по прежнему порогу: 995,004 за вложенные 1001 и расходы — убыток 2,40 %, предел режима — 1 %: ордера нет.
 #[test]
 fn own_pair_keeps_its_threshold_after_the_refusal() {
     alone(async {
         let t = desk("refused-loss", &[("0.9960", "500000")], &[("0.9990", "500000")]).await;
+        t.s.set("stuck.relay_max_loss_pct", None, json!(1)).await;
         let mut x = at_home("Y1");
         let got = quote(&t, &x, false).await.unwrap();
         assert!(refuse(&mut x, got, ErrorCode::OrderRejected));

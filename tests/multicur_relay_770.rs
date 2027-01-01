@@ -9,6 +9,7 @@ mod exec_range_common;
 mod multicur_relay_common;
 
 use arb::core::deal::{Deal, Step};
+use arb::core::credit_split::Split;
 use arb::core::deal_cash::Goes;
 use arb::core::deal_group::DealGroup;
 use arb::core::relay_target::{self, Back, Priced};
@@ -38,6 +39,14 @@ fn third(id: &str) -> Deal {
 /// Та же сделка, но по плану её продают на poloniex за USDC, а монеты лежат на bingx.
 fn planned(id: &str) -> Deal {
     listed(deal(id, QTY, "70"), ("poloniex", usdc()), "USDT", "0.5")
+}
+
+/// Poloniex в снимке сделки ещё нет: её K узнаётся при оценке.
+fn unmet(mut x: Deal) -> Deal {
+    let cash = x.cash.as_mut().unwrap();
+    cash.k.retain(|r| r.venue.0 != "poloniex");
+    cash.main.retain(|(at, _)| at.0 != "poloniex");
+    x
 }
 
 /// Оценка poloniex; `locked` — стоит ли замок обменов.
@@ -172,11 +181,7 @@ fn wallet_is_asked_once_for_both_pairs() {
 fn order_and_rate_are_those_of_the_estimate() {
     alone(async {
         let t = usual("end").await;
-        let mut x = planned("E1");
-        // Биржи продажи в снимке ещё нет: её K узнаётся при оценке.
-        let cash = x.cash.as_mut().unwrap();
-        cash.k.retain(|r| r.venue.0 != "poloniex");
-        cash.main.retain(|(at, _)| at.0 != "poloniex");
+        let mut x = unmet(planned("E1"));
         let (came, go) = t.hold();
         let core = t.core().clone();
         x.step = Step::Stuck;
@@ -326,10 +331,19 @@ fn separate_deal_pays_for_every_currency() {
 fn button_and_price_request_sell_in_the_pair_they_show() {
     alone(async {
         let t = usual("button").await;
-        let x = planned("P1");
+        let x = unmet(planned("P1"));
         ledger::save(t.core(), &x).await;
-        manual_relay::run(t.core(), x).await;
+        let (came, go) = t.hold();
+        let core = t.core().clone();
+        let job = tokio::spawn(async move { manual_relay::run(&core, x).await });
+        came.await.unwrap();
+        t.k("poloniex", "0.4").await;
+        t.calm().await;
+        go.send(()).unwrap();
+        job.await.unwrap();
         let lines = t.r.s.lines("P1");
+        // K сменился, пока считали: выручка — по тому, с которым цель выбрали, 8967 × 0,0202 × 0,5.
+        assert_eq!(t.r.s.saved("P1").proceeds, d("90.5667"), "{lines:#?}");
         assert!(has(&lines, "poloniex: 90.48 USDT после затрат перевода"), "{lines:#?}");
         assert_eq!((t.sold(&usdc()), t.sold(&BASE)), (vec![(d("8967"), d("0.0202"))], vec![]), "{lines:#?}");
 
@@ -374,6 +388,7 @@ fn way_home_is_taken_from_both_sides() {
         let (t, x) = straight("both", "W2").await;
         let x = goes(listed(x, ("bingx", BASE), "USDC", "0.5"));
         *t.r.s.polo.0.bids.lock().unwrap() = bids(&[("0.0080", "500000")]);
+        t.there.second.0.bids.lock().unwrap().clear();
         t.swap("bingx", "0.5");
         t.swap("poloniex", "0.5");
         let back = back(&t, &x);
@@ -381,6 +396,14 @@ fn way_home_is_taken_from_both_sides() {
         assert!((here - d("142.712")).abs() < d("0.001"), "{here}");
         let half = back.here(t.core(), &x, Some(d("71.928")), Some(&BASE)).await.unwrap();
         assert!((half - d("70.856")).abs() < d("0.001"), "{half}");
+        // Снимка у сделки нет или в нём нет биржи, где лежит монета: путь отсюда — тот же.
+        let bare = Deal { cash: None, ..x.clone() };
+        for y in [&bare, &goes(listed(x.clone(), ("poloniex", BASE), "USDC", "0.5"))] {
+            assert_eq!(back.here(t.core(), y, Some(d("143.856")), Some(&BASE)).await, Some(here));
+        }
+        // А что за деньги даст цель, у которой списка нет, сделка без снимка не знает: не «путь 0», а не цель.
+        let (_, _, went) = relay_target::price_as(t.core(), &bare, &v("bsc_dex"), &asset(), None, (None, back, Some(here)), true).await;
+        assert!(went.way.as_ref().is_err_and(|e| e.contains("не известна")), "{:?}", went.way);
         let there = async |locked| {
             let (to, a) = (v("poloniex"), asset());
             let (r, _, went) = relay_target::price_as(t.core(), &x, &to, &a, None, (None, back, Some(here)), locked).await;
@@ -398,7 +421,7 @@ fn way_home_is_taken_from_both_sides() {
 #[test]
 fn money_at_home_has_no_way() {
     alone(async {
-        let (t, mut x) = to_usdc("at-home", "W3").await;
+        let (t, mut x) = straight("at-home", "W3").await;
         t.swap("bingx", "0.5");
         (x.direction.buy_on, x.direction.sell_on) = (v("bingx"), v("bsc_dex"));
         x.cash.as_mut().unwrap().buy = "USDT".into();
@@ -500,16 +523,18 @@ fn closed_withdrawal_is_judged_after_the_way_home() {
 /// - котировка на всё: 9000 × 0,01006 × 2 = 181,08 − 0,18108 = 180,90, останется 179,72;
 /// - видна часть, 8990: 180,70, останется 179,52;
 /// - хвост в 10 монет почти ничего не стоит, он — по оценке: те же 180,70 и до 0,16 за хвост;
+/// - цена 0,0101: 181,80 − 0,18 = 181,62, останется 180,44 — больше, чем там: продаём здесь;
 /// - проба продажи показала на 0,2 % меньше модели: 9000 × 0,01008 × 2 = 181,44 − 0,18144 − 0,36288 = 180,90, останется 179,72.
 #[test]
 fn button_compares_after_the_way_home() {
     alone(async {
         let whole: &[(&str, &str)] = &[("0.010060", "500000")];
-        for (name, rows, probe, seen) in [
-            ("whole", whole, false, "здесь (bingx): 180.90 USDT"),
-            ("part", &[("0.010060", "8990")], false, "здесь доступная часть 8990 из 9000"),
-            ("lot", &[("0.010060", "8990"), ("0.000001", "500000")], false, "здесь по частям: 8990 не дешевле"),
-            ("probe", &[("0.010080", "500000")], true, "здесь по пробе: реально 99.8"),
+        for (name, rows, probe, seen, goes) in [
+            ("whole", whole, false, "здесь (bingx): 180.90 USDT", true),
+            ("better", &[("0.010100", "500000")], false, "здесь (bingx): 181.62 USDT", false),
+            ("part", &[("0.010060", "8990")], false, "здесь доступная часть 8990 из 9000", true),
+            ("lot", &[("0.010060", "8990"), ("0.000001", "500000")], false, "здесь по частям: 8990 не дешевле", true),
+            ("probe", &[("0.010080", "500000")], true, "здесь по пробе: реально 99.8", true),
         ] {
             let (t, mut x) = to_usdc(&format!("press-{name}"), "W10").await;
             t.swap("bingx", "0.5");
@@ -523,20 +548,20 @@ fn button_compares_after_the_way_home() {
             ledger::save(t.core(), &x).await;
             manual_relay::run(t.core(), x).await;
             let lines = t.r.s.lines("W10");
-            assert!(has(&lines, seen) && has(&lines, "выбор — перегон на poloniex"), "{name}: {lines:#?}");
-            assert_eq!(t.sold(&BASE), [(d("8967"), d("0.0202"))], "{name}: {lines:#?}");
+            assert!(has(&lines, seen) && has(&lines, "выбор — перегон на poloniex") == goes, "{name}: {lines:#?}");
+            assert_eq!(t.sold(&BASE), if goes { vec![(d("8967"), d("0.0202"))] } else { vec![] }, "{name}: {lines:#?}");
         }
     });
 }
 
 /// Вся выручка едет в валюте сети прямо: путь домой не спрашивают ни у кого — и решение то же, что до решения 770. Биржа, которую под замком не возьмут (основная валюта — USDC), ничего не меняет;
-/// снимок у сделки есть или нет — тоже. Вывод с бирж — 1 USDT, продажа на DEX — уже дома.
+/// снимка у сделки нет, он есть или в нём нет биржи, где лежит монета, — тоже. Вывод с бирж — 1 USDT, продажа на DEX — уже дома.
 /// - poloniex 89,58033 против 89,0109 здесь — едем;
 /// - DEX 8967 × 0,0100 = 89,67 против 9000 × 0,0100 − 0,09 = 89,91 здесь — остаёмся, хотя с выводом здесь вышло бы 88,91.
 #[test]
 fn straight_money_is_decided_as_before() {
     alone(async {
-        for (fourth, snapshot) in [(false, false), (false, true), (true, false), (true, true)] {
+        for (fourth, snapshot) in [false, true].into_iter().flat_map(|f| ["нет", "полный", "без места"].map(|s| (f, s))) {
             for (here, there, dex, goes_there) in [("0.0099", "0.0100", "0.0001", true), ("0.0100", "0.0001", "0.0100", false)] {
                 let name = format!("as-was-{fourth}-{snapshot}-{goes_there}");
                 let t = usual_of(&name, Kind { fourth, ..Kind::default() }).await;
@@ -547,7 +572,11 @@ fn straight_money_is_decided_as_before() {
                 *t.r.s.polo.0.bids.lock().unwrap() = bids(&[(there, "500000")]);
                 *t.r.s.dex.0.bids.lock().unwrap() = bids(&[(dex, "500000")]);
                 let x = deal("Z1", QTY, "80");
-                let x = if snapshot { goes(listed(x, ("bingx", BASE), "USDT", "0.5")) } else { x };
+                let x = match snapshot {
+                    "нет" => x,
+                    "полный" => goes(listed(x, ("bingx", BASE), "USDT", "0.5")),
+                    _ => goes(listed(x, ("poloniex", BASE), "USDT", "0.5")),
+                };
                 let all = ["poloniex", "bsc_dex", "mexc"].map(v);
                 assert_eq!(Back::of(t.core(), &x, all.iter().take(if fourth { 3 } else { 2 }).map(|to| (to, &x.direction.asset)), Some(&BASE)), Back::default(), "{name}");
                 let lines = relay(&t, &x).await;
@@ -684,4 +713,103 @@ fn first_record_of_the_transfer_knows_the_target() {
         let (went, save) = (s.find("deal_cash::went(").unwrap(), s.find("persist::save_deal(").unwrap());
         assert!(went < save, "{file}");
     }
+}
+
+/// Запрос цены после продажи части: прежние 50 USDT — это 100 USDC в сумме, и возвращаются они своим выводом с обменом. Там 180,9522666 − 1, прежняя выручка + 100, её обмен и вывод: куплено 99,9, придёт 98,9 —
+/// ещё 1,1: 278,8522666.
+#[test]
+fn earlier_money_of_another_currency_is_counted_by_its_rate() {
+    alone(async {
+        let (t, mut x) = straight("sold-before", "Y2").await;
+        t.swap("bingx", "0.5");
+        let cash = x.cash.as_mut().unwrap();
+        cash.main.push((v("bingx"), "USDT".into()));
+        cash.k.push(deal_cash::Rate { venue: v("bingx"), ..cash.k[0].clone() });
+        let mut r = x.buy.clone().unwrap();
+        (r.request.side, r.request.venue, r.filled_qty, r.avg_price) = (Side::Sell, v("bingx"), d("1000"), d("0.05"));
+        x.sells.push(r);
+        x.step = Step::Halted;
+        ledger::save(t.core(), &x).await;
+        let asked = t.core().sale_price_query("d.Y2").await.unwrap();
+        assert!(asked.text.contains("278.85 "), "{}", asked.text);
+    });
+}
+
+/// Соседей помнят отдельно по каждой паре: сосед в паре к USDT посчитан, оценка пары к USDC его не стирает — у выбранной пары к USDT он не новый.
+#[test]
+fn neighbours_are_remembered_by_pair() {
+    alone(async {
+        let t = usual("seen").await;
+        let mut n = listed(deal("Y3", "3000", "20"), ("poloniex", BASE), "USDT", "0.5");
+        (n.step, n.transit_to) = (Step::Transfer, Some(v("poloniex")));
+        ledger::save(t.core(), &n).await;
+        let x = third("Y4");
+        let pair = |cash: Cash| relay_target::legs(t.core(), &x, &v("poloniex"), &asset(), false).into_iter().find(|l| l.cash == cash).unwrap();
+        let rival = |cash: Cash| arb::core::return_again::rival(t.core(), pair(cash).deal(&x), &v("poloniex"), &asset());
+        price(&t, &x, false).await;
+        assert_eq!(rival(BASE), None);
+        // Записи снимаются сверкой: теперь он — новый, а паре к USDC по-прежнему не сосед.
+        assert_eq!((rival(BASE), rival(usdc())), (Some("Y3".into()), None));
+    });
+}
+
+/// Сколько удержала биржа, меряют, только если доля — не пыль по правилам пары, в которой монету продадут: у перегнанной за USDC — пары к USDC. 8967 по цене покупки 0,0155… USDC — 139 USDC: при минимуме 200 это пыль.
+#[test]
+fn credited_share_is_judged_by_the_pair_of_the_relay() {
+    alone(async {
+        for (min, measured) in [("1", true), ("200", false)] {
+            let t = usual(&format!("credit-{min}")).await;
+            t.rules(min);
+            let mut x = third("Y5");
+            x.cash = relay_cash(&t, &x).await;
+            (x.at, x.qty, x.step) = (v("poloniex"), d("8967"), Step::Selling);
+            let all = vec![("Y5".to_string(), d("8967"))];
+            let zero = d("0");
+            let split = Split { shares: all.clone(), raws: all, outsider: zero, pool: d("8967"), records: d("8967"), held: zero, unassigned: zero, excess: zero, over: false, measurable: true };
+            assert_eq!(arb::core::credit_apply::decide(t.core(), &mut x, d("8967"), &Default::default(), &split).hold, measured, "{min}");
+        }
+    });
+}
+
+/// Самый полный стакан цели (решение 751) — той же пары, и соседи продают из него раньше: обычный показывает 5000, сосед везёт 3000, нам — 8967 из 11967. 0,0202 × 5000 + 0,0200 × 6967 = 240,34, из них соседа
+/// 60,6 — нам 179,74 × 0,5 = 89,87 − 0,08987.
+#[test]
+fn deepest_book_of_the_pair_is_shared_with_neighbours() {
+    alone(async {
+        let t = trip("deepest", (bids(&[("0.0080", "500000")]), vec![]), (bids(&[("0.0100", "500000")]), bids(&[("0.0202", "5000"), ("0.0200", "500000")])), "0.5").await;
+        t.there.second.0.deep.set(1, &[100]);
+        let mut n = listed(deal("Y6", "3000", "20"), ("poloniex", usdc()), "USDT", "0.5");
+        (n.step, n.transit_to) = (Step::Transfer, Some(v("poloniex")));
+        ledger::save(t.core(), &n).await;
+        let (r, at, _) = price(&t, &planned("Y7"), true).await;
+        assert_eq!((r.unwrap().net, at), (d("89.78013"), None));
+        assert!(!t.there.second.0.deep.asked().is_empty(), "самый полный стакан не спрашивали");
+    });
+}
+
+/// Наша часть продажи после соседей: цена и комиссия в валюте пары — тоже только нашей части. Соседи: 100 по 0,022 = 2,2; все 300 по 0,020 = 6: нам 200 за 3,8, по 0,019; комиссия 0,006 − 0,0022.
+#[test]
+fn own_part_has_own_price_in_the_pair() {
+    let quote = |qty: &str, avg: &str, fee: &str| -> Quote {
+        let costs = |cur: &str, k: &str| vec![Cost::new(CostKind::TradeFee, d(fee) * d(k), cur, false)];
+        Quote {
+            venue: v("bsc_dex"),
+            asset: asset(),
+            side: Side::Sell,
+            qty: d(qty),
+            fillable_qty: d(qty),
+            avg_price: d(avg) * d("0.5"),
+            costs: costs("USDT", "0.5"),
+            route: None,
+            signal_route: None,
+            pick: None,
+            at: chrono::Utc::now(),
+            cash: BASE,
+            raw: Some(Box::new(RawQuote { cash: usdc(), avg_price: d(avg), cur: "USDC".into(), costs: costs("USDC", "1"), unit: None, why: None })),
+        }
+    };
+    let q = arb::core::ride_marginal::later(&quote("300", "0.020", "0.006"), &quote("100", "0.022", "0.0022"), d("200"), d("100"));
+    let raw = q.raw.unwrap();
+    assert_eq!((q.avg_price, q.costs[0].amount), (d("0.0095"), d("0.0019")));
+    assert_eq!((raw.avg_price, raw.costs[0].amount), (d("0.019"), d("0.0038")));
 }

@@ -73,7 +73,9 @@ impl Venue for Mix {
         Ok(Arc::new(self.clone()))
     }
     async fn quote(&self, a: &Pair, side: Side, qty: Decimal) -> GatewayResult<Quote> {
-        self.lane.quote(a, side, qty).await
+        let mut b = self.shop(a.cash()).frozen(a.asset(), side);
+        b.book.cash = a.cash().clone();
+        Ok(b.price(qty))
     }
     async fn quote_snapshot(&self, a: &Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
         if let (Some(price), "USDC") = (*self.swap.lock().unwrap(), a.asset().ticker.as_str()) {
@@ -93,6 +95,17 @@ impl Venue for Mix {
         let mut b = self.second.frozen(a.asset(), side);
         b.book.cash = a.cash().clone();
         Ok(Arc::new(b))
+    }
+    fn deeper(&self, seen: usize, rest: bool) -> arb::gateway::deep_book::Deeper {
+        self.second.0.deep.deeper(seen, rest)
+    }
+    async fn quote_deep(&self, a: &Pair, side: Side, rows: u32) -> GatewayResult<QuoteSnapshot> {
+        let (shop, sent) = (self.shop(a.cash()), Utc::now());
+        let mut x = shop.full(a.asset(), side);
+        x.book.cash = a.cash().clone();
+        x.book.bids.truncate(rows as usize);
+        shop.0.deep.asked.lock().unwrap().push(rows);
+        Ok(arb::gateway::deep_book::snapshot(x, sent, rows, rows))
     }
     async fn quote_rest(&self, a: &Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
         self.quote_snapshot(a, side).await
@@ -257,7 +270,7 @@ pub async fn trip_of(name: &str, here: (Bids, Bids), there: (Bids, Bids), there_
         t.k("mexc", "0.5").await;
     }
     t.calm().await;
-    for (from, to) in [("bingx", "poloniex"), ("poloniex", "bingx"), ("bsc_dex", "poloniex"), ("bsc_dex", "bingx")] {
+    for (from, to) in [("bingx", "bsc_dex"), ("bingx", "poloniex"), ("poloniex", "bingx"), ("bsc_dex", "poloniex"), ("bsc_dex", "bingx")] {
         for cash in [BASE, usdc()] {
             for i in 0..60 {
                 // Ряды пар — разные: у пары к USDC цена ходит вдвое сильнее.
@@ -338,11 +351,18 @@ impl Trip {
     /// Правила обеих пар на обеих биржах; минимум суммы пары к USDC — `min`.
     pub fn rules(&self, min: &str) {
         for x in ["bingx", "poloniex"] {
-            let mut more = pair(None);
-            (more.cash, more.min_notional) = (usdc(), Some(d(min)));
-            let ev = MarketEvent::SpotPairs { venue: v(x), tickers: vec![COIN.into()], pairs: vec![pair(None), more], loaded_at: Utc::now(), cut: vec![] };
-            self.core().inner.market.write().unwrap().apply(ev);
+            self.pairs(x, min, None);
         }
+    }
+
+    /// Все пары биржи — одним ответом: новый справочник пар заменяет прежний.
+    fn pairs(&self, at: &str, min: &str, swap: Option<arb::gateway::events::SpotPairState>) {
+        let mut more = pair(None);
+        (more.cash, more.min_notional) = (usdc(), Some(d(min)));
+        let tickers = [COIN, "USDC"].iter().take(1 + usize::from(swap.is_some())).map(|t| t.to_string()).collect();
+        let pairs = [pair(None), more].into_iter().chain(swap).collect();
+        let ev = MarketEvent::SpotPairs { venue: v(at), tickers, pairs, loaded_at: Utc::now(), cut: vec![] };
+        self.core().inner.market.write().unwrap().apply(ev);
     }
 
     /// Ордера пары на третьей бирже: количество и цена заявки.
@@ -375,9 +395,8 @@ impl Trip {
         let rules = arb::gateway::events::SpotPairState { ticker: "USDC".into(), step_size: d("0.001"), ..pair(None) };
         let side = |p: &str| bids(&[(p, "1000000")]);
         let book = OrderBook { venue: v(at), asset, bids: side("0.4"), asks: side(ask), exchange_time: None, received_at: Utc::now(), cash: BASE };
-        let mut m = self.core().inner.market.write().unwrap();
-        m.apply(MarketEvent::SpotPairs { venue: v(at), tickers: vec!["USDC".into()], pairs: vec![rules], loaded_at: Utc::now(), cut: vec![] });
-        m.apply(MarketEvent::Book(book));
+        self.pairs(at, "1", Some(rules));
+        self.core().inner.market.write().unwrap().apply(MarketEvent::Book(book));
     }
 
     /// USDT и USDC у бирж выводятся на сеть сделки, комиссия — 1; адреса — свои (calm).

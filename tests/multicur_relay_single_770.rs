@@ -1,6 +1,6 @@
 //! Файл: tests/multicur_relay_single_770.rs
 //! Что проверяет: решение 770, П7.2, часть 5 — у бота без списка валют перегон застрявшей монеты байт в байт тот же, что у прежней сборки (3f590460e): соседи на цели, отдельная сделка группы,
-//! кнопка «Продать и перегнать», запрос цены, сколько и в каком порядке спрашивают площадки, повторный выбор, закрытый вывод, монета на DEX, остаток, сделка в пути и подписка, сеть Base. Снимки
+//! кнопка «Продать и перегнать», запрос цены, порядок вопросов о цене, ордеров и выводов, повторный выбор, закрытый вывод, монета на DEX, остаток, сделка в пути и подписка, сеть Base. Снимки
 //! tests/data/multicur_770/single/relay_*.txt сняты этим же тестом на ней. Простые случаи — multicur_guard_770 single_currency_relay*.
 //! Кто вызывает: cargo test. От чего зависит: tests/{deod_661,exec_range,withdraw_closed,multicur_guard,multicur_cases}_common, arb::core.
 
@@ -59,6 +59,20 @@ fn cash_nets(core: &Core) {
         let mut more: Vec<_> = rows.iter().filter(|i| i.asset.ticker == COIN).cloned().collect();
         more.iter_mut().for_each(|i| (i.asset.ticker, i.withdraw_fee, i.withdraw_min) = ("USDT".into(), Some(d("0.3")), Some(d("5"))));
         Arc::make_mut(rows).extend(more);
+    }
+}
+
+/// Монета едет с кошелька DEX на poloniex: время в пути, ход цены этого пути, справочник.
+async fn from_wallet(r: &Range) {
+    for (name, x) in [("venue.status_poll_ms", json!(10)), ("transfer.max_time_s", json!(60)), ("profit.transit_mode", json!("manual")), ("profit.transit_manual_s", json!(16))] {
+        r.s.set(name, Some("bsc_dex"), x).await;
+    }
+    r.settled().await;
+    r.s.coins(true, &["bsc_dex", "poloniex"]);
+    r.s.units_known();
+    for i in 0..60 {
+        let (p, t) = (if i % 2 == 0 { d("0.0078") } else { d("0.0078234") }, chrono::Utc::now() - chrono::Duration::seconds(600 - i * 10));
+        r.s.core.inner.vol.lock().unwrap().sample(&v("poloniex"), &asset(), &Cash::Base, Side::Sell, &v("bsc_dex"), p, t, Some(60));
     }
 }
 
@@ -158,7 +172,7 @@ fn button_chooses_as_before() {
     });
 }
 
-/// Запрос цены: текст и какие кнопки.
+/// Запрос цены: текст и какие кнопки. Случай с соседом — стакан в две цены: верхнюю заберёт он.
 #[test]
 fn price_request_answers_as_before() {
     alone(async {
@@ -169,6 +183,7 @@ fn price_request_answers_as_before() {
             r.settled().await;
             cash_nets(&r.s.core);
             if near {
+                *r.s.polo.0.bids.lock().unwrap() = [level("0.0080", "40000"), level("0.0070", "500000")].concat();
                 rider(&r.s.core, "poloniex", "40000");
             }
             let mut x = deal("770-P1", LEFT, "200");
@@ -220,16 +235,7 @@ fn coin_on_the_wallet_and_the_rest() {
             let r = stage(&format!("dex-{here}"), ("0.0001", there), "poloniex").await;
             *r.s.dex.0.bids.lock().unwrap() = level(here, "1000000");
             *r.s.dex.0.coin.lock().unwrap() = d(LEFT);
-            for (name, x) in [("venue.status_poll_ms", json!(10)), ("transfer.max_time_s", json!(60)), ("profit.transit_mode", json!("manual")), ("profit.transit_manual_s", json!(16))] {
-                r.s.set(name, Some("bsc_dex"), x).await;
-            }
-            r.settled().await;
-            r.s.coins(true, &["bsc_dex", "poloniex"]);
-            r.s.units_known();
-            for i in 0..60 {
-                let (p, t) = (if i % 2 == 0 { d("0.0078") } else { d("0.0078234") }, chrono::Utc::now() - chrono::Duration::seconds(600 - i * 10));
-                r.s.core.inner.vol.lock().unwrap().sample(&v("poloniex"), &asset(), &Cash::Base, Side::Sell, &v("bsc_dex"), p, t, Some(60));
-            }
+            from_wallet(&r).await;
             let mut x = deal("770-P1", LEFT, "200");
             x.at = v("bsc_dex");
             let got = whole(&r, x).await;
@@ -301,7 +307,7 @@ fn target_value_in_each_network() {
     });
 }
 
-/// Площадка стенда, которая записывает вопросы к себе по порядку.
+/// Площадка стенда, которая записывает по порядку вопросы о цене и глубине, ордера и выводы.
 struct Ear {
     inner: Arc<dyn Venue>,
     all: Arc<Mutex<Vec<String>>>,
@@ -371,7 +377,7 @@ async fn listen(r: &Range) -> Arc<Mutex<Vec<String>>> {
     all
 }
 
-/// Кого, о чём и в каком порядке спрашивают: одна цель и две, соседи, глубины здесь на часть, монета на DEX, кнопка, запрос цены.
+/// Кого и в каком порядке спрашивают о цене и глубине, ордера и выводы: одна цель и две, соседи, глубины здесь на часть, монета на DEX, кнопка, запрос цены.
 #[test]
 fn questions_are_the_same() {
     alone(async {
@@ -382,12 +388,16 @@ fn questions_are_the_same() {
             let mut x = deal("770-P1", LEFT, "200");
             match name {
                 "соседи" => rider(&r.s.core, "poloniex", "40000"),
-                "часть" => *r.s.bingx.0.bids.lock().unwrap() = level(here, "10000"),
+                "часть" => {
+                    // Видна часть, продать её здесь лучше; остаток — кнопкой человека, снова с выбором.
+                    *r.s.bingx.0.bids.lock().unwrap() = level("0.0080", "10000");
+                    *r.s.polo.0.bids.lock().unwrap() = level("0.0060", "1000000");
+                }
                 "две цели" => r.s.coins(true, &["bingx", "poloniex", "bsc_dex"]),
                 "с DEX" => {
                     *r.s.dex.0.bids.lock().unwrap() = level(here, "1000000");
                     *r.s.dex.0.coin.lock().unwrap() = d(LEFT);
-                    r.s.coins(true, &["bsc_dex", "poloniex"]);
+                    from_wallet(&r).await;
                     x.at = v("bsc_dex");
                 }
                 "запрос цены" => {
@@ -400,7 +410,7 @@ fn questions_are_the_same() {
             r.s.units_known();
             let all = listen(&r).await;
             match name {
-                "кнопка" => {
+                "кнопка" | "часть" => {
                     ledger::save(&r.s.core, &x).await;
                     manual_relay::run(&r.s.core, x).await;
                 }
@@ -409,10 +419,21 @@ fn questions_are_the_same() {
                     ledger::save(&r.s.core, &x).await;
                     r.s.core.sale_price_query("d.770-P1").await.unwrap();
                 }
-                _ => drop(whole(&r, x).await),
+                _ => {
+                    let lines = whole(&r, x).await;
+                    assert_eq!(has(&lines, "раньше нас продадут наши сделки 770-N"), name == "соседи", "{name}: {lines:#?}");
+                }
             }
             let all = all.lock().unwrap().join(", ");
-            assert!(all.contains("poloniex"), "{name}: {all}");
+            // Случай проверяет то, что назван: чем кончился.
+            let end = match name {
+                "здесь" => "bingx ордер",
+                "с DEX" => "bsc_dex вывод",
+                "часть" => "bingx ордер",
+                "запрос цены" => "poloniex стакан",
+                _ => "bingx вывод",
+            };
+            assert!(all.contains(end), "{name}: {all}");
             t.push(format!("== {name}: {all}"));
         }
         same("relay_questions", &t);

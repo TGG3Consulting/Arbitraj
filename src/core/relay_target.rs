@@ -101,8 +101,10 @@ impl Back {
         }
         let own = here.cloned().unwrap_or_else(|| super::deal_cash::planned(deal));
         let plain = |d: &Deal, at: &VenueId, cash: &Cash| d.cash.is_none() || super::deal_cash::name(d, at, cash).is_some_and(|cur| super::cash_return_way::plain(d, at, &cur));
+        // Здесь — на той же копии, что и в here: площадки, где лежит монета, в снимке могло не быть.
+        let there = super::deal_cash::sent(core, deal, &deal.at, &own);
         let straight = |to: &VenueId, a: &Asset| legs(core, deal, to, a, super::cash_route::LOCKED).iter().all(|leg| plain(leg.deal(deal), to, &leg.cash));
-        Back { asks: !plain(deal, &deal.at, &own) || !targets.all(|(to, a)| super::relay_currency::block(core, deal, to).is_some() || straight(to, a)) }
+        Back { asks: !plain(there.as_deref().unwrap_or(deal), &deal.at, &own) || !targets.all(|(to, a)| super::relay_currency::block(core, deal, to).is_some() || straight(to, a)) }
     }
 
     /// Выручка здесь `v` (на любое количество, в валюте сети) за вычетом пути домой; пути нет или его не посчитать — как есть. `cash` — за что заплатят (paid): валюта сети вместо R плана —

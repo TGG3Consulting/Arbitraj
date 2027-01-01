@@ -83,3 +83,6 @@ src/replay/raw_signal.rs | fee_quote | 1 | 0 | котировка: прогон 
 src/replay/raw_signal.rs | prices | 3 | 0 | котировка: прогон по записи
 src/report/sig_link.rs | size | 1 | 0 | текст: сырая сумма с валютой пары
 src/report/snap_price.rs | price | 2 | 0 | котировка: оценка монет в отчёте; две валюты — пакет П8.3
+src/core/sell_for.rs | net | 1 | 0 | котировка: продажа за валюту сети, перевода не было
+src/core/sell_for.rs | take | 1 | 0 | котировка: затраты продажи вне цены — порог продажи в валюте сети
+src/core/sell_for.rs | told | 1 | 0 | текст: цена исполнения за валюту сети

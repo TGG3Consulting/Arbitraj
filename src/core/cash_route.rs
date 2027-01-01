@@ -296,11 +296,6 @@ impl std::fmt::Display for No {
 
 /// То же, с ответом, чего ждать: валют несколько — то, что появится скорее. Ошибки: как у find.
 pub(super) fn seek(core: &Core, dir: &Direction, m: &Money, unit: &Unit) -> Result<Vec<Route>, No> {
-    every(core, dir, m, unit).map(|all| keep(all, LOCKED))
-}
-
-/// Все годные маршруты, без отбора keep: он сравнивает валюты продажи, а с кошелька DEX едет та, что уже получена. Ошибки: как у seek.
-pub(super) fn every(core: &Core, dir: &Direction, m: &Money, unit: &Unit) -> Result<Vec<Route>, No> {
     let dex = |v: &VenueId| super::daily_venue::is_dex(core, &v.0);
     let (from_dex, to_dex) = (dex(&dir.sell_on), dex(&dir.buy_on));
     let mut all = match (from_dex, to_dex) {
@@ -329,7 +324,13 @@ pub(super) fn every(core: &Core, dir: &Direction, m: &Money, unit: &Unit) -> Res
         return Err(No { why: format!("выручку не вернуть {} → {} (сеть {net}): {why}", name(&dir.sell_on.0), name(&dir.buy_on.0)), lack });
     }
     good.sort_by_key(|r| r.swaps().count());
-    Ok(good)
+    Ok(keep(good, LOCKED))
+}
+
+/// Маршрут одной этой валюты, что бы ни было с другими: с кошелька DEX едет та, что получена. Ошибки: чем она не годится.
+pub(super) fn only(core: &Core, dir: &Direction, m: &Money, unit: &Unit, cur: &str) -> Result<Route, No> {
+    let dex = |v: &VenueId| super::daily_venue::is_dex(core, &v.0);
+    one(core, dir, m, unit, cur, (dex(&dir.sell_on), dex(&dir.buy_on)))
 }
 
 /// Маршрут через одну валюту. Ошибки: чем она не годится.

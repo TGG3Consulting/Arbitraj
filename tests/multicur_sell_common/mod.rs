@@ -185,7 +185,11 @@ impl Venue for Pairs {
         held(&self.gate).await;
         let no = self.fail.lock().unwrap().get_mut(&cur(&req.cash)).and_then(VecDeque::pop_front);
         if let Some(code) = no {
-            self.of(&req.cash).0.orders.lock().unwrap().push((req, false));
+            let shop = self.of(&req.cash).0.clone();
+            shop.orders.lock().unwrap().push((req, false));
+            if let Some(next) = shop.after_order.lock().unwrap().pop_front() {
+                *shop.bids.lock().unwrap() = next;
+            }
             return Err(GatewayError::new(code, Some(self.id()), "составлено: до отправки"));
         }
         let tx = self.mined.lock().unwrap().as_ref().map(|x| x.1.clone());

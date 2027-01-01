@@ -161,3 +161,4 @@ src/core/cash_return_way.rs | price | 1 | постоянно: валюта де�
 src/core/manual_price.rs | own_return | 1 | постоянно: продажи до снимка валют — в основной валюте площадки
 src/core/sell_for.rs | paid | 1 | постоянно: котировку не переводили — заплатят валютой сети
 src/core/sell_for.rs | quote | 2 | постоянно: за валюту сети, когда за R плана не продать
+src/core/sell_for.rs | net | 1 | постоянно: котировка продажи за валюту сети

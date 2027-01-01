@@ -145,14 +145,11 @@ fn routes(core: &Core, d: &Deal, at: &VenueId, cur: &str) -> Result<Found, No> {
     let dir = Direction { sell_on: at.clone(), ..d.direction.clone() };
     let routes = if super::daily_venue::is_dex(core, &at.0) {
         // Монета уже продана: валюта на кошельке та, что есть.
-        let all = super::cash_route::every(core, &dir, &money, &unit)?;
-        all.into_iter().filter(|r| r.asset.ticker == cur).collect()
+        let no = |no: No| No { why: format!("{cur} с {} не вывести, а обмена на кошельке до вывода нет: {}", h::venue(&at.0), no.why), ..no };
+        vec![super::cash_route::only(core, &dir, &money, &unit, cur).map_err(no)?]
     } else {
         super::cash_route::seek(core, &dir, &money, &unit)?
     };
-    if routes.is_empty() {
-        return Err(format!("{cur} с {} не вывести, а обмена на кошельке до вывода нет", h::venue(&at.0)).into());
-    }
     let k = unit.rates.ratio(at, cur).map_err(|no| No::rate(core, &no))?.unwrap_or(Decimal::ONE);
     Ok(Found { dir, unit, routes, k })
 }
@@ -200,6 +197,27 @@ async fn search(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (&str, Decim
     let good = found.routes.iter().zip(&no).find(|(r, e)| !wasted(r, e)).map(|(r, _)| Back::of(r));
     let why = super::cash_route_cost::chief(no);
     good.ok_or_else(|| too_little(at, (cur, amount), &why)).map(|back| (back, Err(why)))
+}
+
+/// Доедет ли до дома выручка, которую только собираются получить.
+pub(super) enum Home {
+    /// Доедет; затраты маршрута в валюте сети.
+    Costs(Decimal),
+    /// Пути нет или сумма для него мала: останется на месте; почему.
+    NoWay(String),
+    /// Сейчас не посчитать: нет стакана, цены, свежего справочника.
+    Unknown,
+}
+
+/// Что делает: путь домой для `amount` валюты `cur` с этого места — тем же поиском, что у price. Только память. Ошибок нет.
+pub(super) async fn home_way(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (&str, Decimal)) -> Home {
+    match search(core, d, at, (cur, amount)).await {
+        Ok((_, Ok(Some(cost)))) => Home::Costs(cost),
+        Ok((_, Err(Fail::TooSmall(why)))) => Home::NoWay(why),
+        Ok(_) => Home::Unknown,
+        Err(no) if no.lack == Lack::Soon => Home::Unknown,
+        Err(no) => Home::NoWay(no.why),
+    }
 }
 
 /// Почему затрат возврата не назвать.

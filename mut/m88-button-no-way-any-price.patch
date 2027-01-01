@@ -1,0 +1,11 @@
+--- a/src/core/sell_for.rs
++++ b/src/core/sell_for.rs
+@@ -312,7 +312,7 @@
+         return (true, None);
+     }
+     if let (Home::NoWay(why), false, true) = (x.way, stays(y), runs(y)) {
+-        if button && !pass(y) {
++        if button && !pass(y) && sum_x.is_zero() {
+             return (true, Some(below(deal, y.left)));
+         }
+         return (false, Some(format!("{r} домой не уедет: {why}")));

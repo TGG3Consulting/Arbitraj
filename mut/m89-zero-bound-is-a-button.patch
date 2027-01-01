@@ -1,0 +1,10 @@
+--- a/src/core/sell_for.rs
++++ b/src/core/sell_for.rs
+@@ -419,6 +419,7 @@
+         (_, had @ Limit::Any(_)) if button => had,
+         _ if button => Limit::Any(None),
+         (None, _) => Limit::Profit,
++        (Some(f), _) if f.floor.is_zero() => Limit::Any(None),
+         (Some(f), _) => Limit::Least(f.floor - (gross - value)),
+     };
+     deal.sale_for.net = in_net(q);

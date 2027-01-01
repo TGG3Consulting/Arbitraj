@@ -1,0 +1,11 @@
+--- a/src/core/sell_for.rs
++++ b/src/core/sell_for.rs
+@@ -342,7 +342,7 @@
+         (Some(_), Some(_)) => (x.left >= y.left, format!("с возвратом выйдет {} против {}", show(y.left), show(x.left))),
+         (None, None) => (sum_x >= sum_y, format!("выручка {} против {}", show(sum_y), show(sum_x))),
+         // Путь домой посчитан у одной: выручки так не сравнить — план, если он проходит порог.
+-        _ => (pass(x) || !pass(y), format!("за {r} порог не проходит: {}", show(x.left))),
++        _ => (sum_x >= sum_y, format!("за {r} порог не проходит: {}", show(x.left))),
+     };
+     (first, (!first).then_some(why))
+ }

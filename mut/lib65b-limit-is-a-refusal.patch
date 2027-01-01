@@ -1,0 +1,11 @@
+--- a/src/core/sell_for.rs
++++ b/src/core/sell_for.rs
+@@ -472,7 +472,7 @@
+         return;
+     }
+     let net = std::mem::take(&mut deal.sale_for.net);
+-    if e.sent || !matches!(e.code, Some(ErrorCode::QuoteMismatch | ErrorCode::NoRoute | ErrorCode::SwapReverted)) {
++    if e.sent || !matches!(e.code, Some(ErrorCode::QuoteMismatch | ErrorCode::NoRoute | ErrorCode::SwapReverted | ErrorCode::RateLimited)) {
+         return;
+     }
+     let price = e.code == Some(ErrorCode::QuoteMismatch);

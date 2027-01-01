@@ -1,0 +1,11 @@
+--- a/src/core/sell_for.rs
++++ b/src/core/sell_for.rs
+@@ -311,7 +311,7 @@
+     if stays(y) && !stays(x) && runs(x) {
+         return (true, None);
+     }
+-    if let (Home::NoWay(why), false, true) = (x.way, stays(y), runs(y)) {
++    if let (Home::NoWay(why), false, true) = (x.way, stays(y), !y.broken) {
+         if button && !pass(y) {
+             return (true, Some(below(deal, y.left)));
+         }

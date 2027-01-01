@@ -1,0 +1,11 @@
+--- a/src/core/sell_for.rs
++++ b/src/core/sell_for.rs
+@@ -226,7 +226,7 @@
+     let pass = passes(deal, true, sum, None);
+     let sells = match (no.no_way, limit) {
+         (false, _) => pass && !matches!(way, Home::NoWay(_)),
+-        (true, Limit::Any(None)) => no.e.code == Some(ErrorCode::NotConfigured),
++        (true, Limit::Any(_)) => pass || no.e.code == Some(ErrorCode::NotConfigured),
+         (true, Limit::Any(_)) => pass,
+         (true, _) => true,
+     };

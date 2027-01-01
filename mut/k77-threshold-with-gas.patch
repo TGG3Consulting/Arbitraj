@@ -1,0 +1,10 @@
+--- a/src/core/sell.rs
++++ b/src/core/sell.rs
+@@ -221,7 +221,6 @@
+                 // proceeds is unpriced. Only a fully costed sale can fund a tip.
+                 let tip_proceeds =
+                     (!super::manual_price::needs_individual_return(core, &deal)).then_some(v);
+-                super::sell_for::valued(&mut deal, v);
+                 sell_boxed(core, deal, (q, b, turn, tip_proceeds), why, f, rule, lot).await
+             }
+             Err(e) => {

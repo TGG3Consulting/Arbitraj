@@ -1,0 +1,11 @@
+--- a/src/core/sell_for.rs
++++ b/src/core/sell_for.rs
+@@ -322,7 +322,7 @@
+         (State::Same, false) => pass(to),
+         // Человек соглашался на показанную цену за R, а не на любую: у кнопки предел — и здесь.
+         (State::Same, true) => pass(to) || !button,
+-        _ => pass(to) || !pass(other),
++        _ => pass(to) || !pass(other) || other.broken,
+     };
+     if x.state > y.state {
+         if gives(y, x) {

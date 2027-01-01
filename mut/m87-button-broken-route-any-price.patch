@@ -1,0 +1,11 @@
+--- a/src/core/sell_for.rs
++++ b/src/core/sell_for.rs
+@@ -321,7 +321,7 @@
+     let gives = |to: &Choice, other: &Choice| match (other.state, other.broken) {
+         (State::Same, false) => pass(to),
+         // Человек соглашался на показанную цену за R, а не на любую: у кнопки предел — и здесь.
+-        (State::Same, true) => pass(to) || !button,
++        (State::Same, true) => true,
+         _ => pass(to) || !pass(other),
+     };
+     if x.state > y.state {

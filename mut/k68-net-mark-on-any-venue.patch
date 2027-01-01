@@ -1,0 +1,11 @@
+--- a/src/core/deal_cash/fact.rs
++++ b/src/core/deal_cash/fact.rs
+@@ -61,7 +61,7 @@
+ /// возврата — монета сети R с адресом, а если за неё не вышло — валюта сети (sell_for.rs); иначе — пара сделки на этой площадке. Только запись сделки. Ошибок нет.
+ pub fn sold_at(deal: &Deal) -> Cash {
+     match planned(deal) {
+-        Cash::Token(_) if deal.sale_for.net => Cash::Base,
++        _ if deal.sale_for.net => Cash::Base,
+         cash => cash,
+     }
+ }

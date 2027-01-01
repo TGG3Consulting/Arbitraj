@@ -1,0 +1,11 @@
+--- a/src/core/sell_for.rs
++++ b/src/core/sell_for.rs
+@@ -375,7 +375,7 @@
+     use super::deal_cash::Goes;
+     let goes = deal.cash.as_ref().and_then(|c| c.goes);
+     if goes == Some(Goes::Off) {
+-        return Home::Costs(Decimal::ZERO);
++        return Home::Unknown;
+     }
+     // Домой — на кошелёк DEX: обмен пришедшего идёт через его пулы, а газ — третья монета: это не память.
+     if goes != Some(Goes::Route) || super::daily_venue::is_dex(core, &deal.direction.buy_on.0) {

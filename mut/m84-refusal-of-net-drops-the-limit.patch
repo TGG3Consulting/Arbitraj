@@ -1,0 +1,10 @@
+--- a/src/core/sell_for.rs
++++ b/src/core/sell_for.rs
+@@ -416,7 +416,6 @@
+     // Граница — для выхода до затрат; затраты те же, что в котировке.
+     deal.sale_for.limit = match (floor, std::mem::take(&mut deal.sale_for.limit)) {
+         // Предел кнопки меняет только отказ ордера за R (refused): ордер за валюту сети его не стирает.
+-        (_, had @ Limit::Any(_)) if button => had,
+         _ if button => Limit::Any(None),
+         (None, _) => Limit::Profit,
+         (Some(f), _) => Limit::Least(f.floor - (gross - value)),

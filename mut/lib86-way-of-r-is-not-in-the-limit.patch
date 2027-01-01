@@ -1,0 +1,11 @@
+--- a/src/core/sell_for.rs
++++ b/src/core/sell_for.rs
+@@ -304,7 +304,7 @@
+ fn table(deal: &Deal, r: &str, (x, sum_x): (&Choice, Decimal), (y, sum_y): (&Choice, Decimal)) -> (bool, Option<String>) {
+     let stays = |c: &Choice| matches!(c.way, Home::NoWay(_));
+     let cost = |c: &Choice| if let Home::Costs(cost) = c.way { Some(*cost) } else { None };
+-    let pass = |c: &Choice| passes(deal, c.net, c.left, cost(x));
++    let pass = |c: &Choice| passes(deal, c.net, c.left, cost(x).filter(|_| false));
+     let show = |v: Decimal| v.round_dp(4).normalize();
+     let button = matches!(deal.sale_for.limit, Limit::Any(_));
+     let runs = |c: &Choice| !c.broken || (c.state == State::Moved && pass(c));

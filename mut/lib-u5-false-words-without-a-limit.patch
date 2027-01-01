@@ -1,0 +1,11 @@
+--- a/src/core/sell_for.rs
++++ b/src/core/sell_for.rs
+@@ -242,7 +242,7 @@
+ 
+ /// Почему кнопке не дали D: цена и с чем её сравнили. Ошибок нет.
+ fn below(deal: &Deal, sum: Decimal) -> String {
+-    let why = if matches!(deal.sale_for.limit, Limit::Any(None)) { "сравнить не с чем" } else { "ниже показанного" };
++    let why = if matches!(deal.sale_for.limit, Limit::Profit) { "сравнить не с чем" } else { "ниже показанного" };
+     format!("за {} сейчас {} — {why}", unit(deal), sum.round_dp(4).normalize())
+ }
+ 

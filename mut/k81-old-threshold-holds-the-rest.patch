@@ -1,0 +1,12 @@
+--- a/src/core/sell_for.rs
++++ b/src/core/sell_for.rs
+@@ -499,7 +499,8 @@
+     let net = !matches!(cash, Cash::Token(_));
+     // Порог проданного о цене остатка не говорит; у кнопки порога нет и здесь: предел даст первый же отказ остатка за R.
+     let limit = if deal.sale_for.button { Limit::Any(None) } else { Limit::Profit };
+-    (deal.sale_for.net, deal.sale_for.value, deal.sale_for.limit) = (net, None, limit);
++    let _ = limit;
++    (deal.sale_for.net, deal.sale_for.value) = (net, None);
+     deal.sale_for.refused.retain(|x| net && !x.net);
+ }
+ 

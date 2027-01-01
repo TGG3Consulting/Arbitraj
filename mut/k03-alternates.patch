@@ -1,0 +1,11 @@
+--- a/src/core/sell_for.rs
++++ b/src/core/sell_for.rs
+@@ -393,7 +393,7 @@
+ 
+ /// Отклонён ли уже ордер за эту валюту по этой цене. None — памяти по валютам у сделки нет. Ошибок нет.
+ pub(super) fn same(deal: &Deal, q: &Quote, worst: Decimal) -> Option<bool> {
+-    (!deal.sale_for.refused.is_empty()).then(|| deal.sale_for.state(in_net(q), Some(worst)) == State::Same)
++    (!deal.sale_for.refused.is_empty()).then(|| deal.sale_for.state(in_net(q), Some(worst)) == State::Same && worst.is_zero())
+ }
+ 
+ /// Чистая выручка котировки, по которой решили продавать по рынку: `take` возьмёт из неё затраты продажи. Ошибок нет.

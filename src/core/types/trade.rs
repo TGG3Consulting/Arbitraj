@@ -102,6 +102,9 @@ pub struct RawQuote {
     /// (core/deal_cash.rs keep_rate). В запись не идёт.
     #[serde(skip)]
     pub unit: Option<Unit>,
+    /// Почему продаём не за валюту плана (core/sell_for.rs): строка хронологии. None — за неё. В запись не идёт.
+    #[serde(skip)]
+    pub why: Option<String>,
 }
 
 /// Запрос на покупку или продажу.

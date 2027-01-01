@@ -12,7 +12,7 @@
 
 use rust_decimal::Decimal;
 
-use crate::core::types::Side;
+use crate::core::types::{Quote, Side};
 
 use super::Core;
 use super::deal::Deal;
@@ -29,8 +29,9 @@ pub fn should_send(refused: Option<Decimal>, worst: Decimal) -> bool {
 pub async fn wait_new_worst(core: &Core, deal: &Deal, refused: Decimal) -> bool {
     let mut ticks = super::stuck_lag::Ticks::new(core);
     loop {
-        if let Some(w) = worst_now(core, deal).await
-            && should_send(Some(refused), w)
+        // Решение 770: у сделки с двумя валютами продажи цену сверяют с отказом той же валюты: сменилась валюта — ждать нечего.
+        if let Some((w, q)) = worst_now(core, deal).await
+            && super::sell_for::same(deal, &q, w).map_or(should_send(Some(refused), w), |same| !same)
         {
             return true;
         }
@@ -41,19 +42,15 @@ pub async fn wait_new_worst(core: &Core, deal: &Deal, refused: Decimal) -> bool 
 }
 
 /// Худшая цена ордера продажи по текущей котировке сделки (как trade_seen: стакан котировки биржи — worst_of, DEX —
-/// worst_order по средней цене). Ошибка котировки или стакана — None. Ошибок нет.
-async fn worst_now(core: &Core, deal: &Deal) -> Option<Decimal> {
+/// worst_order по средней цене) и сама котировка. Ошибка котировки или стакана — None. Ошибок нет.
+async fn worst_now(core: &Core, deal: &Deal) -> Option<(Decimal, Quote)> {
     let (_, q, book) = super::trade_ops::deal_quote(core, deal).await.ok()?;
-    let (v, a) = (&deal.at, deal.held_asset());
     let w = match book {
-        Some(b) => super::worst::worst_of(v, &b, Side::Sell, deal.qty).ok()?,
-        // Решение 770: у DEX худшая цена — в валюте, за которую продаём, как у ордера.
-        None => {
-            let (cash, avg) = (super::deal_cash::sold_at(deal), q.own_price().get());
-            super::worst::worst_order(core, v, a, &cash, Side::Sell, deal.qty, avg).await.ok()?
-        }
+        Some(b) => super::worst::worst_of(&deal.at, &b, Side::Sell, deal.qty).ok()?.price.get(),
+        // Решение 770: у DEX худшая цена — в валюте, за которую заплатят по этой котировке, как у ордера.
+        None => super::sell_for::worst(core, deal, &q).await?,
     };
-    Some(w.price.get())
+    Some((w, q))
 }
 
 #[cfg(test)]

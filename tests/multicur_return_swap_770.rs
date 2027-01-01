@@ -1134,7 +1134,7 @@ fn retry_does_not_send_it_either() {
 fn arrival_is_judged_by_what_is_known() {
     big(async {
         let old = || chrono::Utc::now() - chrono::Duration::hours(2);
-        type Edit = Box<dyn Fn(&mut CoinNetworkInfo)>;
+        type Edit = Box<dyn Fn(&mut CoinNetworkInfo) + Send + Sync>;
         let cases: [(&str, &str, Edit, Option<&str>); 6] = [
             ("h1", "5.5", Box::new(|i| i.use_net_withdrawal_budget = true), Some("из 5.5 USDT дойдёт 4.5, а BingX зачисляет от 5")),
             ("f1", "4", Box::new(|i| i.withdraw_fee = None), Some("из 4 USDT дойдёт не больше 4 (комиссия вывода неизвестна), а BingX зачисляет от 5")),

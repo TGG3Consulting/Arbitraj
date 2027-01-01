@@ -1,5 +1,5 @@
 # Временная ветка test/multicur-snap-770 решения 770 (не вливать): два теста сети денег.
-name: Multicur 770 p72d-mut
+name: Multicur 770 p72c-mut
 on:
   push:
     branches: ["test/multicur-snap-770"]
@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       max-parallel: 30
       matrix:
-        m: ["00-base", "lib00-base", "k01-asks-net-always", "k02-node-failure-sells-for-net", "k03-alternates", "k04-compares-without-return", "k05-unknown-outcome-is-a-refusal", "k06-plan-is-erased", "k60-threshold-without-swap", "k61-no-way-home-is-not-looked-at", "k62-not-configured-stops", "k63-broken-only-at-the-same-price", "lib64-sent-is-a-refusal", "lib65-queue-is-a-refusal", "lib65b-limit-is-a-refusal", "k66-no-wait-after-a-broken-route", "k67-silent-node-sells-below", "k67b-silent-node-never-sells", "k68-net-mark-on-any-venue", "lib69-rest-after-restart", "k70-sums-swapped", "k71a-separate-sale-pays-twice", "k71b-separate-sale-pays-nothing", "k72-button-at-any-price", "k73-broken-gives-way-below", "k74-one-not-configured-stops", "k75-one-known-way-compares-sums", "k77-threshold-with-gas", "k78-threshold-of-entry", "k79-closed-return-currency-waits", "k80-off-is-unknown", "k81-old-threshold-holds-the-rest", "k83-refused-price-always-waits", "k84-refused-price-never-waits", "k85-swap-at-home-is-not-planned", "k86-person-is-not-told", "k87-no-words-about-money-that-stays", "k88-other-currency-is-compared-by-number", "m82-tips-before-the-way-home", "m83-both-refused-do-not-wait", "m84-refusal-of-net-drops-the-limit", "m85-silent-node-sells-what-stays", "lib86-way-of-r-is-not-in-the-limit", "m87-button-broken-route-any-price", "m88-button-no-way-any-price", "m88b-button-is-not-told-it-stays", "m89-zero-bound-is-a-button", "lib-t6-moved-route-stays-forgotten", "m93-limit-of-button-judges-the-bot", "m93b-limit-of-button-judges-a-market-sale", "lib90-button-inherits-the-memory-of-the-bot", "m90b-button-is-not-known-at-the-first-quote", "m91-button-without-r-at-any-price", "m91b-unlisted-r-lifts-the-known-limit", "m91c-button-without-r-never-sells", "m92-alert-press-keeps-the-old-limit", "m92b-halted-press-keeps-the-old-limit", "m92c-quoted-press-keeps-the-old-limit", "m94-first-press-sells-without-a-price", "m94b-unlisted-r-is-a-dead-end", "lib-u5-false-words-without-a-limit", "lib-u6-moved-net-is-forgotten", "m94c-rest-of-the-button-at-any-price", "m95b-no-words-after-a-broken-net-route"]
+        m: ["00-base", "g50-no-price-is-a-refusal"]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.97.0
@@ -26,6 +26,6 @@ jobs:
       - run: sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
       - run: git apply mut/${{ matrix.m }}.patch
       - if: ${{ !startsWith(matrix.m, 'lib') }}
-        run: cargo test --locked --no-fail-fast --test multicur_sell_instead_770 --test multicur_group_770
+        run: cargo test --locked --no-fail-fast --test multicur_return_swap_770 --test multicur_return_way_770 --test multicur_sell_770
       - if: ${{ startsWith(matrix.m, 'lib') }}
-        run: cargo test --locked --lib -- sell_for
+        run: cargo test --locked --lib -- own_id

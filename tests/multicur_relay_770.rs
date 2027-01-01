@@ -881,17 +881,23 @@ fn target_that_gives_nothing_is_not_better_than_unknown_here() {
     });
 }
 
-/// Запрос цены: K биржи сменился, пока по нажатию считали заново, — выручка по тому K, с которым цель показали: 8967 × 0,0202 × 0,5.
+/// Запрос цены: куплено на poloniex за USDC, там же и продать дороже — деньги сразу дома. K биржи сменился, пока по нажатию считали заново: выручка — по тому K, с которым цель посчитали,
+/// 8967 × 0,0202 × 0,5.
 #[test]
 fn pressed_price_keeps_its_rate() {
     alone(async {
         let t = usual("pressed").await;
         t.r.s.set("notify.dialog_ttl_s", None, json!(600)).await;
         t.calm().await;
-        let mut x = unmet(planned("P3"));
-        x.step = Step::Halted;
+        t.cash_nets();
+        let mut x = listed(deal("P3", QTY, "70"), ("bingx", BASE), "USDT", "0.5");
+        (x.direction.buy_on, x.direction.buy_cash, x.step) = (v("poloniex"), usdc(), Step::Halted);
+        x.cash.as_mut().unwrap().buy = "USDC".into();
+        let bought = &mut x.buy.as_mut().unwrap().request;
+        (bought.venue, bought.cash) = (v("poloniex"), usdc());
         ledger::save(t.core(), &x).await;
         let asked = t.core().sale_price_query("d.P3").await.unwrap();
+        assert_eq!(asked.best_venue.as_deref(), Some("Poloniex"), "{}", asked.text);
         let action = asked.away.unwrap_or_else(|| panic!("{}", asked.text));
         let pressed = ManualCommand { action, source: CommandSource::Ui, by: None, at: chrono::Utc::now() };
         let (came, go) = t.hold();
@@ -918,7 +924,10 @@ fn pressed_price_keeps_its_rate() {
 fn currency_of_an_old_quote_is_not_used_after_the_turn() {
     alone(async {
         let t = usual("old-quote").await;
+        let usdc_at = alloy_primitives::Address::repeat_byte(0xcc);
         t.r.s.set("usdt_return.mode", None, json!("per_trade")).await;
+        t.r.s.set("dex.intermediate_tokens", Some("bsc_dex"), json!([usdc_at.to_string()])).await;
+        t.r.s.set("dex.intermediate_enabled", Some("bsc_dex"), json!(true)).await;
         t.calm().await;
         t.cash_nets();
         *t.dex.toll.lock().unwrap() = Some(d("5"));
@@ -929,7 +938,7 @@ fn currency_of_an_old_quote_is_not_used_after_the_turn() {
         }
         let mut x = goes(listed(deal("N2", QTY, "72"), ("bingx", BASE), "USDT", "0.5"));
         (x.direction.buy_on, x.direction.sell_on, x.at) = (v("bingx"), v("bsc_dex"), v("bsc_dex"));
-        let token = Asset { chain: None, ticker: "USDC".into(), contract: Some(alloy_primitives::Address::repeat_byte(0xcc)) };
+        let token = Asset { chain: None, ticker: "USDC".into(), contract: Some(usdc_at) };
         let cash = x.cash.as_mut().unwrap();
         (cash.dex_out, cash.sell) = (Some(token.clone()), "USDC".into());
         let paid = Cash::Token(Box::new((token.ticker.as_str().into(), token.contract.unwrap())));

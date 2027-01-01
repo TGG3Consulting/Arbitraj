@@ -17,6 +17,7 @@ use arb::core::types::*;
 use arb::core::{ledger, trade_ops};
 use arb::gateway::errors::ErrorCode;
 use arb::gateway::events::MarketEvent;
+use arb::settings::value::Scope;
 use chrono::Utc;
 use deod_661_common::shop::Reply;
 use deod_661_common::*;
@@ -202,6 +203,29 @@ fn refused_price_gives_way_only_to_money_above_the_threshold() {
     });
 }
 
+/// Отказ R, за ним отказ D — без новой цены ордеров больше нет, сколько бы тиков ни пришло (урок ETH 04.12). Новая цена D — один ордер.
+#[test]
+fn refusals_do_not_alternate() {
+    alone(async {
+        let t = desk("in-cycle", "0.0100", "0.0198").await;
+        for cur in ["USDC", "USDT"] {
+            fail(&t, cur, &[ErrorCode::QuoteMismatch; 20]);
+        }
+        let job = start(&t, &gain("C1"));
+        until("оба отказа", &t, || orders(&t) == (1, 1)).await;
+        for _ in 0..20 {
+            price(&t, None, None);
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(orders(&t), (1, 1), "та же цена — ни за R, ни за D");
+        t.dex.fail.lock().unwrap().clear();
+        price(&t, Some("0.0101"), None);
+        until("новая цена D", &t, || orders(&t) == (1, 2)).await;
+        job.await.unwrap();
+        assert_eq!(t.s.saved("C1").proceeds, d("90.9"));
+    });
+}
+
 /// После отказа R узел за неё не отвечает — это сбой, а не отказ валюты. D проходит порог — продаётся сразу; не проходит — ждут ответа за R.
 #[test]
 fn silent_node_gives_way_only_to_money_above_the_threshold() {
@@ -243,18 +267,48 @@ fn stale_net_money_does_not_stop_the_sale() {
 }
 
 /// Кнопка порога не знает, но и вторую валюту по любой цене не берёт: ордер за R (90,9) отклонён по цене, худшая его выручка — 89,991. За D 50 не продают: R повторяют до предела, как раньше.
-/// За D 90 — продают.
+/// За D 90 — продают. То же, когда маршрут R не исполняется: человек соглашался на показанную цену; в отказе сказано, почему не за D.
 #[test]
 fn button_does_not_sell_for_net_money_at_any_price() {
     alone(async {
-        for (n, usdt, want) in [("A1", "0.005555", (3, 0)), ("A2", "0.00999", (3, 0)), ("A3", "0.0100", (1, 1))] {
+        use ErrorCode::{QuoteMismatch, SwapReverted};
+        for (n, usdt, code, want) in
+            [("A1", "0.005555", QuoteMismatch, (3, 0)), ("A2", "0.00999", QuoteMismatch, (3, 0)), ("A3", "0.0100", QuoteMismatch, (1, 1)), ("A4", "0.005555", SwapReverted, (3, 0)), ("A5", "0.0100", SwapReverted, (1, 1))]
+        {
             let t = desk(&format!("in-button-{n}"), usdt, "0.0202").await;
-            fail(&t, "USDC", &[ErrorCode::QuoteMismatch; 20]);
+            fail(&t, "USDC", &[code; 20]);
             let x = gain(n);
             ledger::save(&t.s.core, &x).await;
             tokio::time::timeout(Duration::from_secs(20), arb::core::sell::market(&t.s.core, x, arb::core::sell::BUTTON)).await.expect("повторы кончились");
             assert_eq!(orders(&t), want, "{n}: {:#?}", t.s.lines(n));
+            if n == "A4" {
+                let log = t.s.core.inner.deps.journal.list(1000, None).await.unwrap();
+                assert!(log.iter().any(|r| r.message.contains("за USDC маршрут не исполняется, а за USDT сейчас 49.995 — ниже показанного")), "{:#?}", t.s.lines(n));
+            }
         }
+    });
+}
+
+/// Чаевые — от прибыли после пути домой: 91,08 − 0,6333 − 88 = 2,4467, а не 3,08.
+#[test]
+fn tips_are_counted_after_the_way_home() {
+    alone(async {
+        let t = desk("in-tips", "0.01012", "0.0202").await;
+        let store = &t.s.core.inner.deps.settings;
+        store.set("channel.tip_matrix_enabled", Scope::Channel("club48".into()), Some(json!(true)), "тест").await.unwrap();
+        for (key, at, val) in [("money.min_profit_usd", None, json!("0.1")), ("money.min_profit_pct", None, json!("0")), ("dex.gas_ticker", Some("bsc_dex"), json!("BNB")), ("feed.stale_after_ms", Some("bsc_dex"), json!(60_000))] {
+            t.s.set(key, at, val).await;
+        }
+        let mut x = gain("J1");
+        home(&t, &mut x, "0.503").await;
+        let bnb = Asset { chain: None, ticker: "BNB".into(), contract: None };
+        let level = |p: &str| vec![PriceLevel { price: d(p), qty: d("1000") }];
+        let book = OrderBook { venue: v("bingx"), asset: bnb, bids: level("599"), asks: level("600"), exchange_time: None, received_at: Utc::now(), cash: Cash::Base };
+        t.s.core.inner.market.write().unwrap().apply(MarketEvent::Book(book));
+        t.dex.no.lock().unwrap().insert("USDC".into(), ErrorCode::NoRoute);
+        t.sell(&x).await;
+        let tips: Vec<_> = t.dex.tips.lock().unwrap().iter().map(|x| x.map(|x| x.round_dp(4))).collect();
+        assert_eq!((orders(&t), tips), ((0, 1), vec![Some(d("2.4467"))]), "{:#?}", t.s.lines("J1"));
     });
 }
 
@@ -501,6 +555,78 @@ fn return_currency_without_a_way_home_gives_way() {
         let lines = t.s.lines("V1");
         assert_eq!(orders(&t), (1, 1), "{lines:#?}");
         assert!(lines.iter().any(|l| l.contains("как в плане: USDC домой не уедет: ")), "{lines:#?}");
+    });
+}
+
+/// R отклонили, узел за неё молчит, а D домой не уедет: один сбой — не повод оставить деньги на кошельке. Ждут R.
+#[test]
+fn silent_node_does_not_leave_money_on_the_wallet() {
+    alone(async {
+        let t = desk("in-silent-shut", "0.0100", "0.0202").await;
+        let mut x = gain("Y1");
+        home(&t, &mut x, "0.5").await;
+        x.cash.as_mut().unwrap().buy = "USDT".into();
+        for i in t.s.core.inner.networks.write().unwrap().values_mut().flat_map(|rows| std::sync::Arc::make_mut(rows).iter_mut()).filter(|i| i.asset.ticker == "USDT") {
+            i.deposit_enabled = false;
+        }
+        fail(&t, "USDC", &[ErrorCode::QuoteMismatch]);
+        let job = start(&t, &x);
+        until("отказ", &t, || orders(&t).0 == 1).await;
+        t.dex.no.lock().unwrap().insert("USDC".into(), ErrorCode::Timeout);
+        price(&t, None, Some("0.0201"));
+        a_while().await;
+        assert_eq!(orders(&t), (1, 0), "{:#?}", t.s.lines("Y1"));
+        t.dex.no.lock().unwrap().clear();
+        price(&t, None, None);
+        until("за R", &t, || orders(&t) == (2, 0)).await;
+        job.await.unwrap();
+    });
+}
+
+/// Кнопка: R 90,9 и D 90 отклонены по цене, и D упала до 50. Предел, записанный отказом R, отказ D не стирает: за 50 не продают.
+#[test]
+fn refusal_of_net_money_keeps_the_limit_of_the_button() {
+    alone(async {
+        let t = desk("in-limit", "0.0100", "0.0202").await;
+        fail(&t, "USDC", &[ErrorCode::QuoteMismatch; 20]);
+        fail(&t, "USDT", &[ErrorCode::QuoteMismatch]);
+        t.dex.main.0.after_order.lock().unwrap().push_back(level("0.005555", "500000"));
+        let x = gain("Z1");
+        ledger::save(&t.s.core, &x).await;
+        tokio::time::timeout(Duration::from_secs(20), arb::core::sell::market(&t.s.core, x, arb::core::sell::BUTTON)).await.expect("повторы кончились");
+        assert_eq!(orders(&t), (2, 1), "{:#?}", t.s.lines("Z1"));
+    });
+}
+
+/// Кнопка: биржа покупки закрыла вход USDC, ордер за R отклонён по цене. D 50 — ниже предела: продают за R, и человеку сказано, что выручка останется на кошельке DEX.
+#[test]
+fn button_says_that_the_money_stays_on_the_wallet() {
+    alone(async {
+        let t = desk("in-button-shut", "0.005555", "0.0202").await;
+        let mut x = gain("X1");
+        home(&t, &mut x, "0.5").await;
+        for i in t.s.core.inner.networks.write().unwrap().values_mut().flat_map(|rows| std::sync::Arc::make_mut(rows).iter_mut()).filter(|i| i.asset.ticker == "USDC") {
+            i.deposit_enabled = false;
+        }
+        fail(&t, "USDC", &[ErrorCode::QuoteMismatch]);
+        ledger::save(&t.s.core, &x).await;
+        tokio::time::timeout(Duration::from_secs(20), arb::core::sell::market(&t.s.core, x, arb::core::sell::BUTTON)).await.expect("продажа кончилась");
+        assert_eq!((orders(&t), t.s.saved("X1").proceeds), ((2, 0), d("90.9")), "{:#?}", t.s.lines("X1"));
+        let log = t.s.core.inner.deps.journal.list(1000, None).await.unwrap();
+        assert!(log.iter().any(|r| r.message.contains("USDC домой сама не уедет и останется на кошельке DEX")), "{:#?}", log.iter().map(|r| &r.message).collect::<Vec<_>>());
+    });
+}
+
+/// Вложено 0: граница выхода — 0, но это порог автоматики, а не кнопка. R отклонена по цене, D 81 дешевле худшей цены того ордера (89,991) — продаётся сразу.
+#[test]
+fn zero_cost_deal_is_not_held_by_the_limit_of_the_button() {
+    alone(async {
+        let t = desk("in-zero", "0.0090", "0.0202").await;
+        fail(&t, "USDC", &[ErrorCode::QuoteMismatch]);
+        let mut x = gain("I1");
+        (x.invested, x.spent) = (d("0"), d("0"));
+        t.sell(&x).await;
+        assert_eq!((orders(&t), t.s.saved("I1").proceeds), ((1, 1), d("81")), "{:#?}", t.s.lines("I1"));
     });
 }
 

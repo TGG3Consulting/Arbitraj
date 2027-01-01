@@ -103,7 +103,8 @@ pub async fn sell_after_relay(core: &Core, deal: Deal) {
 
 /// Выгодно — продажа с пере-замером по порогу `g`, иначе — режим застрявшей монеты.
 /// Принимает: ядро, сделку, порог пере-замера. Ошибок нет.
-async fn sell_or_stuck_guarded(core: &Core, deal: Deal, g: Guard) {
+async fn sell_or_stuck_guarded(core: &Core, mut deal: Deal, g: Guard) {
+    super::sell_for::by_bot(&mut deal);
     // Решение 413: на бирже — свежий факт и доля сделки перед продажей (sell_fact.rs); None — закрыта или человеку.
     // В куче: путь продажи чувствителен к стеку (решение 389), цикл вызовов через алерт — без рекурсии типов.
     let Some(deal) = Box::pin(super::sell_fact::before(core, deal, "выгодно")).await else {
@@ -307,7 +308,7 @@ pub(super) async fn sell(
     lot: Option<Box<Lot>>,
 ) {
     // Решение 770: курс, по которому решили, — в сделку до ордера; ордер — в паре котировки (trade_ops.rs deal_quote).
-    super::sell_for::take(&mut deal, &q, floor.as_ref(), proceeds);
+    super::sell_for::take(&mut deal, &q, floor.as_ref(), proceeds, rule == Rule::Button);
     super::deal_cash::keep_rate(&mut deal, &q);
     let floor = super::deal_cash::floor_in_pair(core, &deal, &q, floor).map_err(super::op_error::OpError::not_configured);
     let (v, a) = (deal.at.clone(), deal.held_asset().clone());
@@ -479,7 +480,8 @@ pub(super) async fn sell(
         // Решение 229: так же — не попала в блок, а nonce занят нашей отменой в блоке (исход известен), и отказ до
         // отправки после кнопки человека; исчерпание такой цепочки — продажа здесь по порогу (relay_here.rs). Повтор
         // после кнопки — уже автоматика (risk_count::auto), итог кнопки — «не продано, бот повторит сам».
-        Err(e) => {
+        Err(mut e) => {
+          super::sell_for::explained(&deal, &q, &mut e);
           // Решение 496: продажа выхода на DEX не вошла в блок и отменена (подтверждённая отмена) — промах: следующая
           // попытка пойдёт по ступени цены газа. Считается до решения «повтор / алерт / кнопка» — и когда сделка уходит
           // человеку; сохраняется ближайшей записью сделки (повтор, алерт).

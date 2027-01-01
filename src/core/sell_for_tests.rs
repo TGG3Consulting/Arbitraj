@@ -111,6 +111,8 @@ fn table_of_choice() {
         ("D не исполнилась", c(false, &free, Free, false, "86"), c(true, &free, Same, true, "90"), true),
         ("обе не исполнились, новая цена у R", c(false, &free, Moved, true, "88.5"), c(true, &free, Same, true, "90"), true),
         ("обе не исполнились, новая цена у D", c(false, &free, Same, true, "90.9"), c(true, &free, Moved, true, "88.5"), false),
+        ("R не исполнилась, цена новая, обе проходят, D не доедет", c(false, &free, Moved, true, "88.5"), c(true, &closed, Free, false, "90"), true),
+        ("то же, но R порога не проходит", c(false, &free, Moved, true, "87"), c(true, &closed, Free, false, "90"), false),
         // Поровну.
         ("выгоднее D", c(false, &free, Free, false, "90.9"), c(true, &free, Free, false, "91"), false),
         ("поровну — R", c(false, &free, Free, false, "90"), c(true, &free, Free, false, "90"), true),
@@ -133,7 +135,7 @@ fn button_takes_net_money_down_to_the_worst_price_of_the_refused_order() {
     x.qty = Decimal::ONE;
     let q = Quote { avg_price: n("90.9"), qty: Decimal::ONE, ..quote() };
     let any = Remeasure { floor: Decimal::ZERO, tax_seen_pct: None, any_executor: false, limit: None };
-    take(&mut x, &q, Some(&any), Some(n("90.9")));
+    take(&mut x, &q, Some(&any), Some(n("90.9")), true);
     x.sale_for.net = false;
     let e = OpError { code: Some(ErrorCode::QuoteMismatch), ..OpError::from("составлено".to_string()) };
     refused(&mut x, &q, &e, Some(n("89.991")));
@@ -142,6 +144,67 @@ fn button_takes_net_money_down_to_the_worst_price_of_the_refused_order() {
         assert_eq!(passes(&x, true, n(left), r), want, "{left}");
     }
     assert!(passes(&x, false, n("50"), None), "сама R у кнопки порога не знает");
+    // Ордер за D предел не стирает — ни отправленный, ни отклонённый.
+    let d = Quote { avg_price: n("90"), qty: Decimal::ONE, ..quote() };
+    take(&mut x, &d, Some(&any), Some(n("90")), true);
+    assert!(x.sale_for.net);
+    refused(&mut x, &d, &e, Some(n("89.1")));
+    assert_eq!(x.sale_for.limit, Limit::Any(Some(n("89.991"))));
+    assert!(!passes(&x, true, n("50"), None));
+    // Путь R домой стоит 0,5 — и D можно дешевле на столько же.
+    let (way, free) = (Home::Costs(n("0.5")), Home::Costs(Decimal::ZERO));
+    let a = Choice { net: false, way: &way, state: State::Same, broken: false, left: n("90.4") };
+    let b = |left: &str| Choice { net: true, way: &free, state: State::Free, broken: false, left: n(left) };
+    for (left, r) in [("89.6", false), ("89.4", true)] {
+        assert_eq!(pick(&x, "USDC", (&a, n("90.9")), (&b(left), n(left))).0, r, "{left}");
+    }
+    // Предела ещё нет — D у кнопки не берут. Автоматика судит по своему порогу.
+    x.sale_for.limit = Limit::Any(None);
+    assert!(!passes(&x, true, n("1000"), None));
+    by_bot(&mut x);
+    assert_eq!(x.sale_for.limit, Limit::Profit);
+}
+
+/// Граница 0 бывает и у автоматики: вложено 0 или затраты уже покрыты. Это порог, а не кнопка: любая выручка его проходит.
+#[test]
+fn zero_bound_of_the_bot_is_a_threshold() {
+    let mut x = deal();
+    x.qty = Decimal::ONE;
+    let bound = Remeasure { floor: Decimal::ZERO, tax_seen_pct: None, any_executor: false, limit: None };
+    take(&mut x, &quote(), Some(&bound), Some(Decimal::ONE), false);
+    assert_eq!(x.sale_for.limit, Limit::Least(Decimal::ZERO));
+    assert!(passes(&x, true, Decimal::ONE, None));
+}
+
+/// У кнопки предел — и когда маршрут R не исполнился: D 50 не берут, в отказе — почему; D 90 берут. Продажа с порогом от сломанного маршрута уходит, как в таблице.
+#[test]
+fn button_keeps_its_limit_when_the_route_is_broken() {
+    let n = |x: &str| x.parse::<Decimal>().unwrap();
+    let (free, mut x) = (Home::Costs(Decimal::ZERO), deal());
+    let c = |net: bool, state, broken, left: &str| Choice { net, way: &free, state, broken, left: n(left) };
+    for (limit, left, r) in [(Limit::Any(Some(n("89.991"))), "50", true), (Limit::Any(Some(n("89.991"))), "90", false), (Limit::Least(n("88")), "50", false)] {
+        x.sale_for.limit = limit;
+        let (a, b) = (c(false, State::Same, true, "90.9"), c(true, State::Free, false, left));
+        let (first, why) = pick(&x, "USDC", (&a, a.left), (&b, b.left));
+        assert_eq!(first, r, "{left}");
+        assert_eq!(why.as_deref() == Some("за USDC маршрут не исполняется, а за USDT сейчас 50 — ниже показанного"), r, "{why:?}");
+    }
+}
+
+/// Кнопка, R домой не уедет, но продаётся: D — с тем же пределом; ниже — за R, и человеку сказано, что выручка останется на кошельке. У автоматики — D, как в таблице.
+#[test]
+fn button_keeps_its_limit_when_money_stays_on_the_wallet() {
+    let n = |x: &str| x.parse::<Decimal>().unwrap();
+    let (free, closed, mut x) = (Home::Costs(Decimal::ZERO), Home::NoWay("вход закрыт".into()), deal());
+    let a = Choice { net: false, way: &closed, state: State::Same, broken: false, left: n("90.9") };
+    for (limit, left, r) in [(Limit::Any(Some(n("89.991"))), "50", true), (Limit::Any(Some(n("89.991"))), "90", false), (Limit::Least(n("88")), "50", false)] {
+        x.sale_for.limit = limit;
+        let b = Choice { net: true, way: &free, state: State::Free, broken: false, left: n(left) };
+        let (first, why) = pick(&x, "USDC", (&a, a.left), (&b, b.left));
+        assert_eq!(first, r, "{left}");
+        let want = "за USDT сейчас 50 — ниже показанного; USDC домой сама не уедет и останется на кошельке DEX: вход закрыт";
+        assert_eq!(why.as_deref() == Some(want), r, "{why:?}");
+    }
 }
 
 /// Порог — чистая выручка: затраты продажи вычтены, откуда бы их ни назвали. Граница 89 при затратах 1 — это 88. Остаток после продажи прежнего порога не держит.
@@ -152,10 +215,10 @@ fn threshold_is_net_of_the_sale_costs() {
     x.qty = Decimal::ONE;
     let q = Quote { avg_price: n("90"), ..quote() };
     let bound = Remeasure { floor: n("89"), tax_seen_pct: None, any_executor: false, limit: None };
-    take(&mut x, &q, Some(&bound), Some(n("89")));
+    take(&mut x, &q, Some(&bound), Some(n("89")), false);
     assert_eq!(x.sale_for.limit, Limit::Least(n("88")));
     valued(&mut x, n("89"));
-    take(&mut x, &q, Some(&bound), None);
+    take(&mut x, &q, Some(&bound), None, false);
     assert_eq!(x.sale_for.limit, Limit::Least(n("88")), "выручку назвала продажа по рынку");
     sold(&mut x, &Cash::Base);
     assert_eq!(x.sale_for.limit, Limit::Profit);

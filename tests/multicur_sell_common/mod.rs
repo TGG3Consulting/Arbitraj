@@ -95,6 +95,8 @@ pub struct Pairs {
     pub swap: Arc<Mutex<Option<Decimal>>>,
     /// Газ каждой продажи на DEX, в USDT. None — не называется.
     pub gas: Arc<Mutex<Option<Decimal>>>,
+    /// Бюджет чаевых каждого ордера: прибыль.
+    pub tips: Arc<Mutex<Vec<Option<Decimal>>>>,
 }
 
 impl Pairs {
@@ -114,7 +116,7 @@ impl Pairs {
             withdrawals: Default::default(),
             deep: Default::default(),
         }));
-        Pairs { main: main.clone(), second, frame: Default::default(), floor: Default::default(), gate: Default::default(), look: Default::default(), mined: Default::default(), asked: Default::default(), no: Default::default(), fail: Default::default(), swap: Default::default(), gas: Default::default() }
+        Pairs { main: main.clone(), second, frame: Default::default(), floor: Default::default(), gate: Default::default(), look: Default::default(), mined: Default::default(), asked: Default::default(), no: Default::default(), fail: Default::default(), swap: Default::default(), gas: Default::default(), tips: Default::default() }
     }
 
     pub fn of(&self, c: &Cash) -> &Shop {
@@ -159,7 +161,7 @@ impl Venue for Pairs {
         }
         let route = self.mined.lock().unwrap().as_ref().map(|x| x.0.clone());
         let mut q = self.frozen(a, side).price(qty);
-        q.costs.extend(self.gas.lock().unwrap().map(|x| Cost::new(CostKind::Gas, x, "USDT".into(), false)));
+        q.costs.extend(self.gas.lock().unwrap().map(|x| Cost::new(CostKind::Gas, x, String::from("USDT"), false)));
         Ok(Quote { route, ..q })
     }
     fn deeper(&self, seen: usize, rest: bool) -> arb::gateway::deep_book::Deeper {
@@ -189,6 +191,7 @@ impl Venue for Pairs {
     }
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         held(&self.gate).await;
+        self.tips.lock().unwrap().push(arb::gateway::tip_budget::current().map(|b| b.profit_usdt));
         let no = self.fail.lock().unwrap().get_mut(&cur(&req.cash)).and_then(VecDeque::pop_front);
         if let Some(code) = no {
             let shop = self.of(&req.cash).0.clone();

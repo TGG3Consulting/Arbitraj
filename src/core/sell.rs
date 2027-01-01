@@ -306,6 +306,7 @@ pub(super) async fn sell(
     lot: Option<Box<Lot>>,
 ) {
     // Решение 770: курс, по которому решили, — в сделку до ордера; ордер — в паре котировки (trade_ops.rs deal_quote).
+    super::sell_for::take(&mut deal, &q);
     super::deal_cash::keep_rate(&mut deal, &q);
     let floor = super::deal_cash::floor_in_pair(core, &deal, &q, floor).map_err(super::op_error::OpError::not_configured);
     let (v, a) = (deal.at.clone(), deal.held_asset().clone());
@@ -377,6 +378,7 @@ pub(super) async fn sell(
     super::deal_gas::charge(core, &mut deal, &v, &mut gas).await;
     // Решение 227: котировка продажи и стакан худшей цены — в хронологию сделки (разбор живых случаев вроде JCT).
     deal.note(quote_note(&q, qty, seen.as_ref(), age, deep));
+    super::sell_for::note(&deal).into_iter().for_each(|t| deal.note(t));
     if let Some(l) = lot.as_ref().filter(|_| qty < deal.qty) {
         deal.note(format!(
             "Продажа части: {qty} из {} не дешевле {} — остальное ниже цены покупки с запасом или сверх пределов пары, \
@@ -488,6 +490,7 @@ pub(super) async fn sell(
           deal.refused_worst = (e.code == Some(ErrorCode::QuoteMismatch) && !e.sent)
               .then(|| seen.as_ref().map(|w| w.price.get()))
               .flatten();
+          super::sell_for::refused(&mut deal, &e, seen.as_ref().map(|w| w.price.get()));
           match super::sell_unsent::decide(core, &deal, &e, why) {
             // Решение 235: повтор кнопки — снова продажа по рынку кнопкой (manual_sell.rs), не режим застрявшей
             // монеты с его порогами; признак задачи остаётся ручным, итог кнопки — один, в конце.
@@ -551,6 +554,7 @@ async fn filled_as(
     deal.queue_not_halted = false;
     // Решение 496: любая исполненная продажа (и частичная) обнуляет промахи продажи выхода.
     deal.exit_misses = 0;
+    super::sell_for::sold(&mut deal, &r.request.cash);
     super::fills::trade(core, &mut deal, &r).await;
     deal.sells.push(r.clone());
     // Решение 177: продано — запись, с которой продавали, больше не нужна.

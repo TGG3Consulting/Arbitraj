@@ -5,7 +5,7 @@
 //! Кто вызывает: tests/multicur_sell_770.rs. От чего зависит: tests/deod_661_common, arb::core, arb::gateway.
 #![allow(dead_code)]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -17,7 +17,7 @@ use arb::core::op_error::OpError;
 use arb::core::sell_turn;
 use arb::core::types::*;
 use arb::gateway::contract::*;
-use arb::gateway::errors::GatewayResult;
+use arb::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use arb::gateway::events::{MarketEvent, SpotPairState};
 use arb::gateway::frozen::{FrozenBook, QuoteSnapshot};
 use arb::gateway::sell_band::SellBand;
@@ -85,6 +85,14 @@ pub struct Pairs {
     pub look: Arc<Mutex<Gate>>,
     /// DEX: маршрут каждой котировки и квитанция каждой продажи.
     pub mined: Arc<Mutex<Option<(DexRoute, ChainTx)>>>,
+    /// DEX: за что спрашивали котировку, по порядку.
+    pub asked: Arc<Mutex<Vec<String>>>,
+    /// Котировка за эту валюту не отвечает этим кодом.
+    pub no: Arc<Mutex<HashMap<String, ErrorCode>>>,
+    /// Ордера за эту валюту отклоняются до отправки — по одному коду на ордер.
+    pub fail: Arc<Mutex<HashMap<String, VecDeque<ErrorCode>>>>,
+    /// Цена, по которой биржа продаёт USDC за USDT (пара обмена). None — пары нет.
+    pub swap: Arc<Mutex<Option<Decimal>>>,
 }
 
 impl Pairs {
@@ -104,7 +112,7 @@ impl Pairs {
             withdrawals: Default::default(),
             deep: Default::default(),
         }));
-        Pairs { main: main.clone(), second, frame: Default::default(), floor: Default::default(), gate: Default::default(), look: Default::default(), mined: Default::default() }
+        Pairs { main: main.clone(), second, frame: Default::default(), floor: Default::default(), gate: Default::default(), look: Default::default(), mined: Default::default(), asked: Default::default(), no: Default::default(), fail: Default::default(), swap: Default::default() }
     }
 
     pub fn of(&self, c: &Cash) -> &Shop {
@@ -143,6 +151,10 @@ impl Venue for Pairs {
         Ok(Arc::new(self.clone()))
     }
     async fn quote(&self, a: &Pair, side: Side, qty: Decimal) -> GatewayResult<Quote> {
+        self.asked.lock().unwrap().push(cur(a.cash()));
+        if let Some(code) = self.no.lock().unwrap().get(&cur(a.cash())).copied() {
+            return Err(GatewayError::new(code, Some(self.id()), "составлено: котировки нет"));
+        }
         let route = self.mined.lock().unwrap().as_ref().map(|x| x.0.clone());
         Ok(Quote { route, ..self.frozen(a, side).price(qty) })
     }
@@ -154,6 +166,11 @@ impl Venue for Pairs {
         Ok((1, if Some(a) == token().contract { 6 } else { 18 }, None))
     }
     async fn quote_snapshot(&self, a: &Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
+        if let (Some(price), "USDC") = (*self.swap.lock().unwrap(), a.asset().ticker.as_str()) {
+            let mut b = self.main.frozen(a.asset(), side);
+            (b.book.bids, b.book.asks) = (vec![], vec![PriceLevel { price, qty: Decimal::from(1_000_000) }]);
+            return Ok(Arc::new(b));
+        }
         held(&self.look).await;
         *self.of(a.cash()).0.quotes.lock().unwrap() += 1;
         Ok(Arc::new(self.frozen(a, side)))
@@ -166,6 +183,11 @@ impl Venue for Pairs {
     }
     async fn trade(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         held(&self.gate).await;
+        let no = self.fail.lock().unwrap().get_mut(&cur(&req.cash)).and_then(VecDeque::pop_front);
+        if let Some(code) = no {
+            self.of(&req.cash).0.orders.lock().unwrap().push((req, false));
+            return Err(GatewayError::new(code, Some(self.id()), "составлено: до отправки"));
+        }
         let tx = self.mined.lock().unwrap().as_ref().map(|x| x.1.clone());
         self.order(req, false).map(|r| TradeResult { chain: tx.or(r.chain.clone()), ..r })
     }

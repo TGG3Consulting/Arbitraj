@@ -340,6 +340,22 @@ fn bench_choice_of_the_pair() {
                 all.sort();
                 println!("замер: строк {levels}, пар {pairs}, память занята {busy}: p50 {:?}, p99 {:?}, худший {:?}, другая пара {won} из 2000", all[1000], all[1980], all[1999]);
             }
+            // Своя пара вмещает половину: вдобавок считается дробление — часть в своей, остаток в другой.
+            t.at.main.0.bids.lock().unwrap().truncate(levels as usize / 2);
+            let mut all = vec![[Duration::ZERO; 2]; 2000];
+            for x2 in &mut all {
+                for (i, locked) in [true, false].into_iter().enumerate() {
+                    let t0 = std::time::Instant::now();
+                    let _ = std::hint::black_box(quote(&t, &x, locked).await);
+                    x2[i] = t0.elapsed();
+                }
+            }
+            let row = |i: usize| {
+                let mut one: Vec<_> = all.iter().map(|x| x[i]).collect();
+                one.sort();
+                format!("p50 {:?}, p99 {:?}, худший {:?}", one[1000], one[1980], one[1999])
+            };
+            println!("замер: строк {levels}, пар {pairs}, своя на половину — вся котировка: под замком {}; с выбором {}", row(0), row(1));
             let old = deal("T2", QTY, "1001");
             let t0 = std::time::Instant::now();
             (0..1_000_000).for_each(|_| assert!(std::hint::black_box(sell_pair::seconds(&core, &old, &BASE, false)).is_empty()));

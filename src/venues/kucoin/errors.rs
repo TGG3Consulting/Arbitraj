@@ -109,6 +109,17 @@ pub fn firm(e: &GatewayError) -> bool {
     crate::venues::own_id::named(e, "KuCoin, код ", &codes)
 }
 
+/// Решение 770, только ордер обмена: под 400100 у KuCoin и неверный параметр, и «Insufficient balance» (та же страница). Мало денег — свой единый код: обмен ждёт денег, а не
+/// новых правил пары. Узнаём по обоим словам, в любом порядке и регистре. Обычный ордер — как раньше. Ошибок нет.
+pub fn exact(e: GatewayError, req: &crate::core::types::TradeRequest) -> GatewayError {
+    let text = e.message.to_lowercase();
+    let short = e.code == ErrorCode::OrderRejected
+        && crate::venues::own_id::fixed(req)
+        && crate::venues::own_id::named(&e, "KuCoin, код ", &["400100"])
+        && ["insufficient", "balance"].iter().all(|w| text.contains(w));
+    if short { GatewayError { code: ErrorCode::InsufficientBalance, ..e } } else { e }
+}
+
 /// Ордер, вывод или перевод: запрос мог дойти, а ясного итога нет — «результат неизвестен» (OutcomeUnknown,
 /// решение 64): ядро такую операцию не повторяет. Остальное — как есть. Ошибок нет.
 pub fn unsure(e: GatewayError, op: Op) -> GatewayError {

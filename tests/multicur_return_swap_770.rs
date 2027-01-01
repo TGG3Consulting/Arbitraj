@@ -1286,18 +1286,16 @@ fn swap_is_dropped_when_every_other_route_is_small() {
     });
 }
 
-/// Прежняя выручка — 8 USDC — мала по первому маршруту (обмен на MEXC, дойдёт 6,9992 при минимуме 10), а по второму (своим ходом, обмен на BingX) цены нет: глубины 1. Причина — «мала»:
+/// Прежняя выручка — 8 USDC — мала по первому маршруту (обмен на MEXC, дойдёт 6,9992 при минимуме 10), а по второму (своим ходом, обмен на BingX) цены нет: стакан устарел. Причина — «мала»:
 /// продажа не встаёт. 90,8 − комиссия вывода этой выручки 1 = 89,8.
 #[test]
 fn second_route_without_a_price_does_not_block_the_sale() {
     big(async {
-        let (core, _, _, _) = both("770-rs-second").await;
+        let (core, _, bingx, _) = both("770-rs-second").await;
         deposit_from(&core, Some("10"));
         book(&core, "mexc");
-        let level = |p: &str| vec![PriceLevel { price: d(p), qty: d("1") }];
-        let asset = Asset { ticker: "USDC".into(), chain: None, contract: None };
-        let thin = OrderBook { venue: v("bingx"), asset, bids: level("0.9999"), asks: level("1.0001"), exchange_time: None, received_at: chrono::Utc::now(), cash: Cash::Base };
-        core.inner.market.write().unwrap().apply(MarketEvent::Book(thin));
+        book(&core, "bingx");
+        bingx.st().stream = multicur_swap_common::Stream::Stale;
         let mut x = sold(&core, "a1", &[("mexc", "USDC", "8")]).await;
         // K биржи покупки в снимке нет, а сейчас он есть: сама по себе USDC не едет, но маршрут с обменом дома считается.
         x.cash.as_mut().unwrap().k.retain(|r| r.venue != v("bingx"));

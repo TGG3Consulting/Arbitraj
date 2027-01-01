@@ -127,7 +127,7 @@ async fn accepted_transfer_stays_in_reason() {
     going(&core, "c1DOGE").await;
     going(&core, "c2DOGE").await;
     // Площадка вывод приняла; итог не записан — «падение».
-    mark(&core, "c1DOGEu", &mexc(), sum()).await;
+    mark(&core, "c1DOGEu", &mexc(), sum(), Default::default()).await;
     drop(core);
     let (core, _) = start(&path, None).await;
     // Решение 624: с принятым выводом сначала «проверяем»; спросить некого — «не вернулись».

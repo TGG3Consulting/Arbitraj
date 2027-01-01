@@ -62,7 +62,7 @@ fn going(from: &str, sum: &str) -> UsdtReturn {
 /// Площадка DEX приняла вывод первой части — отдельной задачей.
 fn accepted(core: &Core, id: &str) -> tokio::task::JoinHandle<()> {
     let (c, i, f) = (core.clone(), id.to_string(), v("bsc_dex"));
-    tokio::spawn(async move { mark(&c, &i, &f, d("335")).await })
+    tokio::spawn(async move { mark(&c, &i, &f, d("335"), Default::default()).await })
 }
 
 /// Сколько строк хронологии содержит текст.

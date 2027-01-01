@@ -890,6 +890,31 @@ fn unsaved_arrival_is_counted_once() {
     });
 }
 
+/// Процесс упал сразу после записи «вывод принят»: всё, что шло за ней, в базу не легло. След вывода лежит в ней самой — бот находит приход, обмен один, вывод один.
+#[test]
+fn accepted_withdrawal_is_found_by_its_first_record() {
+    big(async {
+        let (core, mexc, bingx, tills) = both("770-rs-first").await;
+        set(&core, "risk.outcome_poll_s", Scope::Global, json!(1)).await;
+        set(&core, "transfer.max_time_s", Scope::Venue("bingx".into()), json!(60)).await;
+        mexc.put("USDC", "100");
+        tills.st().fee = d("1");
+        let mut x = sold(&core, "a1", &[("mexc", "USDC", "100")]).await;
+        swapped_at_home(&core, &mut x);
+        let stop = "CREATE TRIGGER stop_770 BEFORE INSERT ON core_state WHEN NEW.id = 'a1' AND EXISTS (SELECT 1 FROM core_state WHERE id = 'a1' AND body LIKE '%\"usdt_accepted\":[{%') BEGIN SELECT RAISE(ABORT, 'диск не пишет'); END;";
+        core.inner.deps.db.ledger().write(move |c| c.execute_batch(stop)).await.unwrap();
+        close(&core, x).await;
+        until("пришло", &core, || state(&core, "a1", "mexc").swap().is_some()).await;
+        a_while().await;
+        assert_eq!(bingx.sent().len(), 0, "без записи ордера нет");
+        core.inner.deals.lock().unwrap().clear();
+        refuse(&core, "").await;
+        let core = restart(core, [&mexc, &bingx], &tills).await;
+        until("вернулась", &core, || back(&core, "a1", "mexc")).await;
+        assert_eq!((bingx.sent(), tills.sent().len()), (vec![d("99")], 1));
+    });
+}
+
 /// «Вернуть боту», а K не было: новая сделка везёт то, что лежит на счёте, — выручку без своей доли комиссии, которую биржа удержала у прежней. Перенос дважды и остаток
 /// прежней — вместе ровно то, что на счёте: 99.
 #[test]

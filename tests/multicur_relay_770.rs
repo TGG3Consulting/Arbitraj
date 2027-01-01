@@ -928,6 +928,7 @@ fn currency_of_an_old_quote_is_not_used_after_the_turn() {
         t.r.s.set("usdt_return.mode", None, json!("per_trade")).await;
         t.r.s.set("dex.intermediate_tokens", Some("bsc_dex"), json!([usdc_at.to_string()])).await;
         t.r.s.set("dex.intermediate_enabled", Some("bsc_dex"), json!(true)).await;
+        t.r.s.set("venue.bsc_network", Some("bsc_dex"), json!("BEP20")).await;
         t.calm().await;
         t.cash_nets();
         *t.dex.toll.lock().unwrap() = Some(d("5"));

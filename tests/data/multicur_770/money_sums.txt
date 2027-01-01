@@ -59,6 +59,7 @@ src/core/quote_unit.rs | fill_usd | 1 | 0 | текст: сырая сумма с
 src/core/quote_unit.rs | px | 2 | 0 | текст: цена с валютой пары
 src/core/relay.rs | run_as | 3 | 0 | котировка: продажа здесь, от двери — в валюте сделки
 src/core/relay_part.rs | here_in | 1 | 0 | котировка: часть продажи здесь, от двери
+src/core/relay_part.rs | here_of | 1 | 0 | котировка: часть продажи здесь в лучшей паре, переведена в валюту сети
 src/core/relay_value.rs | value_in | 3 | 0 | котировка: продажа на цели, от двери
 src/core/reserve_check.rs | prepare | 2 | 0 | котировка: цены плана, в D
 src/core/return_depth.rs | pair | 2 | 0 | котировка: замер глубины — доли, не деньги сделки

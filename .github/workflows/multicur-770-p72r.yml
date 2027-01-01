@@ -1,0 +1,21 @@
+# Временная ветка test/multicur-snap-770 решения 770 (не вливать): снимок прежней сборки для multicur_group_single_770.
+name: Multicur 770 p72r
+on:
+  push:
+    branches: ["test/multicur-snap-770"]
+env:
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: multicur-770
+      - run: sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
+      - run: cargo test --locked --no-fail-fast --test multicur_relay_770 --test multicur_wired_770 --test multicur_sell_instead_770 --test multicur_return_swap_770 --test multicur_sell_770 --test multicur_relay_single_770 --test multicur_guard_770 --test multicur_k_path_770 --test relay_depth_528 --test return_depth_682 --test return_depth_dex_682 --test return_depth_guard_682 --test return_depth_who_682 --test return_depth_stack_682 --test sell_split_compare_661 --test deep_stream_751 --test core_credit_review3b_t198 --test core_relay_reserve_417 --test core_relay_live_417 --test withdraw_closed_rule_685 --test withdraw_closed_stack_685 --test return_again_stack_681 --test core_exec_range_stack --test core_cex_cex_deny --test sell_band_guard_521 --test cash_base_guard_770 --test money_sums_guard_770 --test own_px_guard_770 --test ask_door_guard_770 --test multicur_ledger_770 --test multicur_drawdown_770 --test multicur_partial_770 --test multicur_ledger_deal_770 --test multicur_events_770

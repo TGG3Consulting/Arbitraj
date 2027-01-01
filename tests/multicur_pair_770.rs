@@ -299,7 +299,7 @@ fn frame_of_every_exchange_is_memory() {
 
 /// Замер добавки перед ордером (слова владельца: 1–2 мс), вручную: --ignored --nocapture, сборка выпуска. Ордер проходит весь стакан каждой пары; `busy` — память рынка в это время пишут другие потоки.
 #[test]
-#[ignore]
+#[ignore = "замер, запускается вручную: cargo test --release --test multicur_pair_770 -- --ignored --nocapture"]
 fn bench_choice_of_the_pair() {
     alone(async {
         for (levels, pairs) in [(1000, 2), (1000, 3), (5000, 2), (5000, 3)] {

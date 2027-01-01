@@ -57,15 +57,20 @@ async fn desk(name: &str, usdt: &[(&str, &str)], usdc: &[(&str, &str)]) -> Two {
         }
     }
     (*t.at.swap.lock().unwrap(), *t.at.bid.lock().unwrap()) = (Some(d("0.9991")), Some(d("0.9989")));
+    listing(&t, vec![SpotPairState { cash: usdc(), ..pair(None) }]);
     let asset = Asset { chain: None, ticker: "USDC".into(), contract: None };
-    let step = SpotPairState { ticker: "USDC".into(), step_size: d("0.001"), ..pair(None) };
-    {
-        let mut m = core.inner.market.write().unwrap();
-        m.apply(MarketEvent::SpotPairs { venue: v("bingx"), tickers: vec!["USDC".into()], pairs: vec![step], loaded_at: Utc::now(), cut: vec![] });
-        m.apply(MarketEvent::Book(OrderBook { venue: v("bingx"), asset, bids: rows(&[("0.9989", "1000000")]), asks: rows(&[("0.9991", "1000000")]), exchange_time: None, received_at: Utc::now(), cash: BASE }));
-    }
+    let book = OrderBook { venue: v("bingx"), asset, bids: rows(&[("0.9989", "1000000")]), asks: rows(&[("0.9991", "1000000")]), exchange_time: None, received_at: Utc::now(), cash: BASE };
+    core.inner.market.write().unwrap().apply(MarketEvent::Book(book));
     open(&t, true);
     t
+}
+
+/// Справочник bingx целиком — событие заменяет прежний: пара монеты к USDT, её же другие пары, пары обмена валют в USDT.
+fn listing(t: &Two, others: Vec<SpotPairState>) {
+    let swap = |ticker: &str| SpotPairState { ticker: ticker.into(), step_size: d("0.001"), ..pair(None) };
+    let pairs: Vec<_> = [pair(None), swap("USDC"), swap("FDUSD")].into_iter().chain(others).collect();
+    let tickers = vec![COIN.into(), "USDC".into(), "FDUSD".into()];
+    t.s.core.inner.market.write().unwrap().apply(MarketEvent::SpotPairs { venue: v("bingx"), tickers, pairs, loaded_at: Utc::now(), cut: vec![] });
 }
 
 /// Вторая пара монеты на bingx открыта; `base` — берут ли её к основной.
@@ -185,7 +190,7 @@ fn foreign_pair_minimum_is_not_used() {
     alone(async {
         let t = desk("rules", &[("0.9960", "500000")], &[("0.9990", "500000")]).await;
         let set = |f: fn(&mut SpotPairState)| {
-            let mut p = pair(None);
+            let mut p = SpotPairState { cash: usdc(), ..pair(None) };
             f(&mut p);
             p
         };
@@ -198,7 +203,7 @@ fn foreign_pair_minimum_is_not_used() {
             (Some(set(|p| p.min_notional = Some(d("999")))), usdc()),
         ] {
             let why = format!("{p:?}");
-            t.rules(p);
+            listing(&t, p.into_iter().collect());
             assert_eq!(told(quote(&t, &at_home("M1"), false).await).0, want, "{why}");
         }
     });
@@ -290,4 +295,73 @@ fn frame_of_every_exchange_is_memory() {
     assert!(seen >= 13, "{seen}");
     let text = std::fs::read_to_string(format!("{dir}/bitget/symbols.rs")).unwrap();
     assert!(text.contains("is_exec() && !crate::gateway::quote_stage::is_memory_only()"));
+}
+
+/// Замер добавки перед ордером (слова владельца: 1–2 мс), вручную: --ignored --nocapture, сборка выпуска. Ордер проходит весь стакан каждой пары; `busy` — память рынка в это время пишут другие потоки.
+#[test]
+#[ignore]
+fn bench_choice_of_the_pair() {
+    alone(async {
+        for (levels, pairs) in [(1000, 2), (1000, 3), (5000, 2), (5000, 3)] {
+            let book = |top: i64| (0..levels).map(|i| PriceLevel { price: Decimal::new(top * 1000 - i, 7), qty: Decimal::ONE }).collect::<Vec<_>>();
+            let t = desk(&format!("bench-{levels}-{pairs}"), &[], &[]).await;
+            (*t.at.main.0.bids.lock().unwrap(), *t.at.second.0.bids.lock().unwrap()) = (book(9960), book(9990));
+            let mut x = sold_there("T1");
+            x.qty = Decimal::from(levels);
+            if pairs == 3 {
+                third(&t, &mut x);
+            }
+            let core = t.s.core.clone();
+            for busy in [false, true] {
+                let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let writers: Vec<_> = (0..if busy { 3 } else { 0 })
+                    .map(|_| {
+                        let (core, stop, mut b) = (core.clone(), stop.clone(), t.at.main.full(&asset(), Side::Sell).book);
+                        b.venue = v("poloniex");
+                        std::thread::spawn(move || {
+                            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                                core.inner.market.write().unwrap().apply(MarketEvent::Book(b.clone()));
+                                std::thread::sleep(Duration::from_micros(50));
+                            }
+                        })
+                    })
+                    .collect();
+                let own = quote(&t, &x, true).await.unwrap();
+                let (mut all, mut won) = (vec![], 0);
+                for _ in 0..2000 {
+                    let got = (own.0, own.1.clone(), own.2.clone());
+                    let t0 = std::time::Instant::now();
+                    let got = sell_pair::better(&core, &x, &BASE, got, false);
+                    all.push(t0.elapsed());
+                    won += usize::from(got.1.raw.is_some_and(|r| !r.cash.is_base()));
+                }
+                stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                writers.into_iter().for_each(|w| w.join().unwrap());
+                all.sort();
+                println!("замер: строк {levels}, пар {pairs}, память занята {busy}: p50 {:?}, p99 {:?}, худший {:?}, другая пара {won} из 2000", all[1000], all[1980], all[1999]);
+            }
+            let old = deal("T2", QTY, "1001");
+            let t0 = std::time::Instant::now();
+            (0..1_000_000).for_each(|_| assert!(std::hint::black_box(sell_pair::seconds(&core, &old, &BASE, false)).is_empty()));
+            println!("замер: сделка без списка валют — {:?} на вызов", t0.elapsed() / 1_000_000);
+        }
+    });
+}
+
+/// Третья пара монеты, к FDUSD: K, правила, обмен в USDT.
+fn third(t: &Two, x: &mut Deal) {
+    let cash = x.cash.as_mut().unwrap();
+    let more = cash.k.iter().map(|r| arb::core::deal_cash::Rate { cur: "FDUSD".into(), ..r.clone() }).collect::<Vec<_>>();
+    cash.k.extend(more);
+    let named = Cash::Named("FDUSD".into());
+    listing(t, [usdc(), named.clone()].map(|cash| SpotPairState { cash, ..pair(None) }).to_vec());
+    let asset = Asset { chain: None, ticker: "FDUSD".into(), contract: None };
+    let book = OrderBook { venue: v("bingx"), asset, bids: rows(&[("0.9989", "1000000")]), asks: rows(&[("0.9991", "1000000")]), exchange_time: None, received_at: Utc::now(), cash: BASE };
+    t.s.core.inner.market.write().unwrap().apply(MarketEvent::Book(book));
+    let mut coins = t.s.core.inner.coins.write().unwrap();
+    let mut all = coins.live.as_ref().clone();
+    for p in all.iter_mut().flat_map(|c| c.presence.iter_mut()).filter(|p| p.venue == v("bingx")) {
+        p.more.push(PairSide { cash: named.clone(), can_buy: true, can_sell: true, excluded: vec![] });
+    }
+    coins.live = Arc::new(all);
 }

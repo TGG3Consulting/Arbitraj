@@ -366,5 +366,13 @@ fn pair_turned_down_by_the_exchange_is_remembered() {
         assert!(!refused(&mut own, &quote(), &e, None));
         pressed(&mut own);
         assert_eq!(own.sale_for, SaleFor::default(), "{code:?}: памяти нет");
+        // Снимка валют у сделки нет: другой пары не бывает, отказ идёт прежним путём, текст ошибки прежний.
+        let mut old = on_exchange();
+        old.cash = None;
+        take(&mut old, &quote(), None, None, false);
+        let mut told = e.clone();
+        assert!(!refused(&mut old, &quote(), &e, None));
+        earlier(&old, &mut told);
+        assert_eq!((&told.message, &old.sale_for), (&e.message, &SaleFor::default()), "{code:?}");
     }
 }

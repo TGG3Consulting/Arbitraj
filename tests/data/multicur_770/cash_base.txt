@@ -57,6 +57,7 @@ src/core/sell_for.rs | again | 1 | постоянно: после отказа �
 src/core/sell_for.rs | first | 1 | постоянно: за валюту сети, когда за R плана не продать
 src/core/sell_for.rs | net | 1 | постоянно: котировка продажи за валюту сети
 src/core/sell_for.rs | paid | 1 | постоянно: котировку не переводили — заплатят валютой сети
+src/core/sell_pair.rs | seconds | 1 | постоянно: основная пара — одна из пар монеты на бирже
 src/core/sell_rest.rs | cost | 2 | заменит П7.2
 src/core/subscribe.rs | cex_pair | 1 | заменит П3.1
 src/core/subscribe_pairs.rs | base | 1 | постоянно: прежний список монет — пары к основной валюте

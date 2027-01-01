@@ -44,7 +44,7 @@ async fn desk(name: &str, usdt: &[(&str, &str)], usdc: &[(&str, &str)]) -> Two {
     t.s.settled().await;
     let core = &t.s.core;
     // Адреса денег сети — не адрес монеты.
-    let (usdt, usdc) = (Address::repeat_byte(0xdd), token().contract.unwrap());
+    let (second, usdt, usdc) = (usdc(), Address::repeat_byte(0xdd), token().contract.unwrap());
     *core.inner.usdt.write().unwrap() = Ok(usdt);
     core.inner.cash_addr.write().unwrap().insert((None, "USDC".into()), usdc);
     {
@@ -57,7 +57,7 @@ async fn desk(name: &str, usdt: &[(&str, &str)], usdc: &[(&str, &str)]) -> Two {
         }
     }
     (*t.at.swap.lock().unwrap(), *t.at.bid.lock().unwrap()) = (Some(d("0.9991")), Some(d("0.9989")));
-    listing(&t, vec![SpotPairState { cash: usdc(), ..pair(None) }]);
+    listing(&t, vec![SpotPairState { cash: second, ..pair(None) }]);
     let asset = Asset { chain: None, ticker: "USDC".into(), contract: None };
     let book = OrderBook { venue: v("bingx"), asset, bids: rows(&[("0.9989", "1000000")]), asks: rows(&[("0.9991", "1000000")]), exchange_time: None, received_at: Utc::now(), cash: BASE };
     core.inner.market.write().unwrap().apply(MarketEvent::Book(book));

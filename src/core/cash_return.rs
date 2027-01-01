@@ -153,9 +153,39 @@ impl<'a> From<Own<'a>> for Cargo<'a> {
     }
 }
 
+/// Кто просит перевод. Человек решает сам: о минимуме депозита его спрашивают до перевода — у «Перегнать» вторым подтверждением (manual_cash.rs), у ручного перевода — в сводке
+/// (cash_transfer_check.rs deposit_min_manual).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Who {
+    Bot,
+    Human,
+}
+
+/// Начало отказа бота слать сумму меньше минимума депозита получателя: повтор откажет так же (cash_return_retry.rs fail).
+pub(super) const LITTLE: &str = "меньше минимума депозита";
+
+/// Что делать с такой суммой.
+pub(super) const TOGETHER: &str = "отдельно эту сумму не переводите: отправьте её вместе с другими деньгами, чтобы дошло не меньше минимума";
+
+/// Почему бот эту сумму не отправит: дойдёт меньше минимума депозита получателя, и она могла бы пропасть. None — отправит. Только память. Ошибок нет.
+pub(super) fn little(core: &Core, (from, to): (&VenueId, &VenueId), amount: Decimal, cargo: Cargo<'_>) -> Option<String> {
+    let words = less(core, (from, to), amount, cargo)?;
+    Some(format!("{LITTLE}: {words} — сумма могла бы пропасть; вывод не запрошен, деньги на {}", crate::notify::human::venue(&from.0)))
+}
+
+/// То же числами: «из 5.5 USDT дойдёт 4.5, а BingX зачисляет от 5». None — дойдёт достаточно или минимум не известен. Ошибок нет.
+pub(super) fn less(core: &Core, (from, to): (&VenueId, &VenueId), amount: Decimal, cargo: Cargo<'_>) -> Option<String> {
+    let asset = route_in(core, from, to, cargo.own, cargo.cur).ok()?;
+    let (arrives, min) = super::cash_return_quote::below_deposit(core, from, to, &asset, amount)?;
+    let sum = amount.normalize();
+    let come = arrives.map_or_else(|| format!("не больше {sum} (комиссия вывода неизвестна)"), |x| x.normalize().to_string());
+    Some(format!("из {sum} {} дойдёт {come}, а {} зачисляет от {}", asset.ticker, crate::notify::human::venue(&to.0), min.normalize()))
+}
+
 /// Перегон USDT с from на to. Принимает: …, счёт DEX перегона (решение 132; None — DEX не участвует), сумму, что едет (Cargo).
 /// Возвращает: итог перегона (решение 236: ушло, зачислено, газ в USDT). Ошибки: перегон не состоялся (OpError; уже в
 /// журнале и usdt.relay_failed).
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn relay(
     core: &Core,
     id: &str,
@@ -164,9 +194,10 @@ pub(super) async fn relay(
     acc: Option<&DexAccountId>,
     amount: Decimal,
     cargo: impl Into<Cargo<'_>>,
+    who: Who,
 ) -> Result<Relayed, OpError> {
     let cargo = cargo.into();
-    let res = relay_try(core, id, from, to, acc, amount, cargo).await;
+    let res = relay_try(core, id, from, to, acc, amount, cargo, who).await;
     if let Err(e) = &res {
         failed::tell(core, id, (from, to), acc, (amount, cargo.own != Own::Free, cargo.cur), e).await;
     }
@@ -178,6 +209,7 @@ pub(super) async fn relay(
 /// usdt.relayed. Принимает: как relay (чей перевод — для сети биржа ↔ биржа, решение 533). Возвращает: итог перегона
 /// (решение 236): ушло с площадки (после округления вывода), зачислено, газ вывода не в USDT — в USDT (затраты
 /// возврата, deal_return_cost.rs). Ошибки: перегон не состоялся (OpError).
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn relay_try(
     core: &Core,
     id: &str,
@@ -186,8 +218,12 @@ pub(super) async fn relay_try(
     acc: Option<&DexAccountId>,
     amount: Decimal,
     cargo: Cargo<'_>,
+    who: Who,
 ) -> Result<Relayed, OpError> {
     let deps = &core.inner.deps;
+    if let Some(why) = Some(who).filter(|w| *w == Who::Bot).and_then(|_| little(core, (from, to), amount, cargo)) {
+        return Err(OpError::from(why));
+    }
     // Решение 108: ожидание баланса у отправителя и повтор при откате (cash_relay_retry.rs).
     let a = route_in(core, from, to, cargo.own, cargo.cur)?;
     let sent_q = super::transfers::floored(core, from, &a, amount);
@@ -310,11 +346,21 @@ pub async fn separate(core: &Core, free: &HashMap<Holder, Decimal>) {
             .max_by_key(|(_, f)| **f)
             .map(|(h, _)| h.clone());
         if let Some(from) = donor {
+            // Сумма меньше минимума депозита не уйдёт; сказать об этом — один раз на пару и сумму, а не каждой сверкой.
+            if little(core, (&from.0, &low_h.0), amount, Own::Free.into()).is_some() {
+                static TOLD: std::sync::Mutex<Vec<(Holder, Holder, Decimal)>> = std::sync::Mutex::new(Vec::new());
+                let this = (from.clone(), low_h.clone(), amount);
+                let mut told = super::engine::lk(&TOLD);
+                if told.contains(&this) {
+                    continue;
+                }
+                told.push(this);
+            }
             let id = format!("u{}", chrono::Utc::now().format("%Y%m%d%H%M%S%3f"));
             let acc = from.1.clone().or_else(|| low_h.1.clone());
             // Итог перегона «отдельно» — в журнале и уведомлениях (relay); сверка продолжается.
             // Решение 533: перегон без сделки — биржа ↔ биржа по сети валюты бирж (cex_net::by_cash).
-            let job = Box::pin(relay(core, &id, &from.0, &low_h.0, acc.as_ref(), amount, Own::Free));
+            let job = Box::pin(relay(core, &id, &from.0, &low_h.0, acc.as_ref(), amount, Own::Free, Who::Bot));
             let unit = super::quote_unit::of(core, &from.0);
             let x = record::Open::new(&id, (key(&from), key(low_h)), amount, unit);
             let _ = Box::pin(record::guarded(core, x, acc.as_ref(), job)).await;

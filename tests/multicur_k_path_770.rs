@@ -17,6 +17,7 @@ use arb::core::dry::Mode;
 use arb::core::profit::{Verdict, decide};
 use arb::core::types::*;
 use arb::core::sieve::{self, Sieve};
+use arb::core::relay_target::Leg;
 use arb::core::{convert, frozen, gas_low, relay_value, size_market, trade_ops};
 use arb::gateway::events::MarketEvent;
 use deod_661_common::{COIN, asset, d, v};
@@ -197,8 +198,11 @@ fn row_09_sale_and_third_coin() {
         // Пара к USDC у той же сделки — уже в валюте сети: ни умножения, ни пометки.
         let own = sale(usdc(), Some(&unit)).await;
         assert!(own.0 == was.0 && own.1.raw.is_none());
-        let there = async |unit| relay_value::value_in(core, &v("bingx"), &v("poloniex"), &asset(), d("9000"), None, None, None, unit).await.unwrap().0;
-        let (a, b) = (there(None).await, there(Some(&unit)).await);
+        let there = async |unit| {
+            let leg = Leg { unit, ..Leg::default() };
+            relay_value::value_in(core, &v("bingx"), &v("poloniex"), &asset(), d("9000"), None, None, None, &leg).await.unwrap().0
+        };
+        let (a, b) = (there(None).await, there(Some(unit.clone())).await);
         assert_eq!((b.net, b.proceeds, b.avg), (a.net * d("2"), a.proceeds * d("2"), a.avg * d("2")));
         let price = async |unit| convert::quote_one(&core.inner.deps, &v("bingx"), &asset(), q, unit).await.unwrap();
         assert_eq!(price(Some(&unit)).await, price(None).await * d("2"));

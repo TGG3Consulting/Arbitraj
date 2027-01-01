@@ -62,7 +62,7 @@ fn going(from: &str, sum: &str) -> UsdtReturn {
 /// Площадка DEX приняла вывод первой части — отдельной задачей.
 fn accepted(core: &Core, id: &str) -> tokio::task::JoinHandle<()> {
     let (c, i, f) = (core.clone(), id.to_string(), v("bsc_dex"));
-    tokio::spawn(async move { mark(&c, &i, &f, d("335")).await })
+    tokio::spawn(async move { mark(&c, &i, &f, d("335"), Default::default()).await })
 }
 
 /// Сколько строк хронологии содержит текст.
@@ -79,7 +79,7 @@ async fn press_keeps_other_parts_accepted_transfer() {
         let lost = UsdtReturn::NotReturned { amount: d("136.96"), at: b.clone(), result_at_failure: None, maybe_sent: None, why: "отказ".into(), cur: None, no: None };
         closed(&core, &id, lost).await;
         let sent = accepted(&core, &id);
-        press(&core, ManualAction::UsdtRetry { deal_id: format!("{id}@mexc"), not_sent: None }).await.unwrap();
+        press(&core, ManualAction::UsdtRetry { deal_id: format!("{id}@mexc"), not_sent: None, small: false }).await.unwrap();
         sent.await.unwrap();
         let failed = |x: &Deal| matches!(get(x, Some(&b)), Some(UsdtReturn::NotReturned { .. }));
         let y = wait_deal(&core, &id, |x| lines(x, "«Перегнать»") > 0 && failed(x)).await;

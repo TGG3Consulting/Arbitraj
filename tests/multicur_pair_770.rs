@@ -44,7 +44,7 @@ async fn desk(name: &str, usdt: &[(&str, &str)], usdc: &[(&str, &str)]) -> Two {
     t.s.settled().await;
     let core = &t.s.core;
     // Адреса денег сети — не адрес монеты.
-    let (second, usdt, usdc) = (usdc(), Address::repeat_byte(0xdd), token().contract.unwrap());
+    let (second, usdt, usdc) = (Cash::Named("USDC".into()), Address::repeat_byte(0xdd), token().contract.unwrap());
     *core.inner.usdt.write().unwrap() = Ok(usdt);
     core.inner.cash_addr.write().unwrap().insert((None, "USDC".into()), usdc);
     {

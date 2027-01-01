@@ -146,7 +146,7 @@ fn money_that_did_not_return_is_asked_the_same() {
             let deal_id = "770-P1".to_string();
             t.push(match answer {
                 Some(usdt) => press(&r, ManualAction::UsdtReturnedManually { deal_id, usdt: Some(usdt.into()) }).await,
-                None => press(&r, serde_json::from_value(json!({ "action": "usdt_retry", "deal_id": deal_id })).unwrap()).await,
+                None => press(&r, serde_json::from_value(json!({ "UsdtRetry": { "deal_id": deal_id } })).unwrap()).await,
             });
             if name == "перегнать" {
                 // Сети USDT у стенда нет: попытка кончается отказом, запись — снова на экране.

@@ -95,6 +95,8 @@ pub struct Pairs {
     pub swap: Arc<Mutex<Option<Decimal>>>,
     /// Газ каждой продажи на DEX, в USDT. None — не называется.
     pub gas: Arc<Mutex<Option<Decimal>>>,
+    /// Что площадка ответит на вопрос о цене за USDC после первого же отклонённого ордера за неё.
+    pub then: Arc<Mutex<Option<ErrorCode>>>,
     /// Бюджет чаевых каждого ордера: прибыль.
     pub tips: Arc<Mutex<Vec<Option<Decimal>>>>,
 }
@@ -116,7 +118,7 @@ impl Pairs {
             withdrawals: Default::default(),
             deep: Default::default(),
         }));
-        Pairs { main: main.clone(), second, frame: Default::default(), floor: Default::default(), gate: Default::default(), look: Default::default(), mined: Default::default(), asked: Default::default(), no: Default::default(), fail: Default::default(), swap: Default::default(), gas: Default::default(), tips: Default::default() }
+        Pairs { main: main.clone(), second, frame: Default::default(), floor: Default::default(), gate: Default::default(), look: Default::default(), mined: Default::default(), asked: Default::default(), no: Default::default(), fail: Default::default(), swap: Default::default(), gas: Default::default(), then: Default::default(), tips: Default::default() }
     }
 
     pub fn of(&self, c: &Cash) -> &Shop {
@@ -195,6 +197,9 @@ impl Venue for Pairs {
         let no = self.fail.lock().unwrap().get_mut(&cur(&req.cash)).and_then(VecDeque::pop_front);
         if let Some(code) = no {
             let shop = self.of(&req.cash).0.clone();
+            if matches!(req.cash, Cash::Token(_)) && let Some(no) = self.then.lock().unwrap().take() {
+                self.no.lock().unwrap().insert(cur(&req.cash), no);
+            }
             shop.orders.lock().unwrap().push((req, false));
             if let Some(next) = shop.after_order.lock().unwrap().pop_front() {
                 *shop.bids.lock().unwrap() = next;

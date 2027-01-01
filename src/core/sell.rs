@@ -104,7 +104,7 @@ pub async fn sell_after_relay(core: &Core, deal: Deal) {
 /// Выгодно — продажа с пере-замером по порогу `g`, иначе — режим застрявшей монеты.
 /// Принимает: ядро, сделку, порог пере-замера. Ошибок нет.
 async fn sell_or_stuck_guarded(core: &Core, mut deal: Deal, g: Guard) {
-    super::sell_for::by_bot(&mut deal);
+    super::sell_for::who(&mut deal, false);
     // Решение 413: на бирже — свежий факт и доля сделки перед продажей (sell_fact.rs); None — закрыта или человеку.
     // В куче: путь продажи чувствителен к стеку (решение 389), цикл вызовов через алерт — без рекурсии типов.
     let Some(deal) = Box::pin(super::sell_fact::before(core, deal, "выгодно")).await else {
@@ -176,6 +176,7 @@ pub async fn market_guarded(core: &Core, deal: Deal, why: &str, g: Guard) {
         let Some(mut deal) = Box::pin(super::sell_fact::before(core, deal, why)).await else {
             return;
         };
+        super::sell_for::who(&mut deal, why == BUTTON);
         // Решение 415: ход очереди продажи счёта — после факта; котировка и ордер — под одним ходом (sell_turn.rs).
         let mut turn = Box::pin(super::sell_turn::take(&deal.at, deal.held_asset())).await;
         match Box::pin(super::sell_turn_fresh::quote(core, &deal, &mut turn)).await {

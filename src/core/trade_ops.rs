@@ -461,7 +461,7 @@ pub(super) async fn quote_in(core: &Core, deal: &super::deal::Deal, cash: crate:
     // Решение 770: пара — та, за которую сделка продаёт; числа — в валюте сети, по курсам её входа. Снимка валют нет — основная, без курсов.
     let unit = super::cash_rate::unit_of_deal(core, deal);
     let qty = super::relay_part::qty(deal);
-    let quote = sell_quote_miss(core, acc.as_ref(), v, a, &cash, qty, Some(&deal.id), None, unit.as_ref());
+    let quote = sell_quote_boxed(core, acc.as_ref(), v, a, &cash, qty, &deal.id, unit.as_ref());
     let quote = super::deep_book_rule::for_deal(deal, quote); // Решение 751: вложено 0 — без самого полного стакана.
     crate::gateway::exit_scope::rung_scope(deal.exit_misses, quote)
         .await
@@ -563,6 +563,21 @@ pub async fn sell_quote_unit(
     unit: Option<&crate::core::types::Unit>,
 ) -> Result<(Arc<dyn Venue>, SellQuote), OpError> {
     sell_quote_miss(core, acc, v, a, cash, qty, deal, preview_book, unit).await.map_err(|no| no.e)
+}
+
+/// sell_quote_miss монет сделки `deal` — в куче. Собирается здесь, а не в кадре quote_in: там место под неё занимало бы стек всё время котировки (tests/core_exec_range_stack.rs).
+#[allow(clippy::too_many_arguments)]
+fn sell_quote_boxed<'a>(
+    core: &'a Core,
+    acc: Option<&'a DexAccountId>,
+    v: &'a VenueId,
+    a: &'a Asset,
+    cash: &'a crate::core::types::Cash,
+    qty: Decimal,
+    deal: &'a str,
+    unit: Option<&'a crate::core::types::Unit>,
+) -> std::pin::Pin<Box<dyn Future<Output = Result<(Arc<dyn Venue>, SellQuote), super::sell_for::Miss>> + Send + 'a>> {
+    Box::pin(sell_quote_miss(core, acc, v, a, cash, qty, Some(deal), None, unit))
 }
 
 /// То же; отказ — с пометкой, дело ли в самой валюте продажи (sell_for.rs Miss): пути, глубины или курса нет.

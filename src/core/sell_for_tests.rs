@@ -113,6 +113,9 @@ fn table_of_choice() {
         ("обе не исполнились, новая цена у D", c(false, &free, Same, true, "90.9"), c(true, &free, Moved, true, "88.5"), false),
         ("R не исполнилась, цена новая, обе проходят, D не доедет", c(false, &free, Moved, true, "88.5"), c(true, &closed, Free, false, "90"), true),
         ("то же, но R порога не проходит", c(false, &free, Moved, true, "87"), c(true, &closed, Free, false, "90"), false),
+        ("R не доедет, D не исполнилась, но цена новая и проходит", c(false, &closed, Free, false, "90.9"), c(true, &free, Moved, true, "90"), false),
+        ("то же, но D порога не проходит", c(false, &closed, Free, false, "90.9"), c(true, &free, Moved, true, "87"), true),
+        ("то же, но цена D та же", c(false, &closed, Free, false, "90.9"), c(true, &free, Same, true, "90"), true),
         // Поровну.
         ("выгоднее D", c(false, &free, Free, false, "90.9"), c(true, &free, Free, false, "91"), false),
         ("поровну — R", c(false, &free, Free, false, "90"), c(true, &free, Free, false, "90"), true),
@@ -161,7 +164,8 @@ fn button_takes_net_money_down_to_the_worst_price_of_the_refused_order() {
     // Предела ещё нет — D у кнопки не берут. Автоматика судит по своему порогу.
     x.sale_for.limit = Limit::Any(None);
     assert!(!passes(&x, true, n("1000"), None));
-    by_bot(&mut x);
+    x.sale_for.button = true;
+    who(&mut x, false);
     assert_eq!(x.sale_for.limit, Limit::Profit);
 }
 
@@ -205,6 +209,32 @@ fn button_keeps_its_limit_when_money_stays_on_the_wallet() {
         let want = "за USDT сейчас 50 — ниже показанного; USDC домой сама не уедет и останется на кошельке DEX: вход закрыт";
         assert_eq!(why.as_deref() == Some(want), r, "{why:?}");
     }
+    // Предела ещё нет: «ниже показанного» было бы неправдой.
+    x.sale_for.limit = Limit::Any(None);
+    let b = Choice { net: true, way: &free, state: State::Free, broken: false, left: n("91.5") };
+    let why = pick(&x, "USDC", (&a, a.left), (&b, b.left)).1.unwrap();
+    assert!(why.starts_with("за USDT сейчас 91.5 — сравнить не с чем; USDC домой"), "{why}");
+}
+
+/// Кто продаёт: кнопка после автоматики начинает с чистой памяти, её повтор память не трогает, а автоматика после кнопки судит по своему порогу. У сделки с одной валютой памяти нет.
+#[test]
+fn memory_belongs_to_the_one_who_sells() {
+    let all = vec![Refused { net: false, worst: Some(Decimal::ONE), price: false }];
+    let mut x = deal();
+    (x.sale_for.limit, x.sale_for.refused) = (Limit::Least(Decimal::ONE), all.clone());
+    who(&mut x, false);
+    assert_eq!((&x.sale_for.limit, &x.sale_for.refused), (&Limit::Least(Decimal::ONE), &all));
+    who(&mut x, true);
+    assert_eq!((&x.sale_for.limit, x.sale_for.refused.len()), (&Limit::Any(None), 0));
+    (x.sale_for.limit, x.sale_for.refused) = (Limit::Any(Some(Decimal::ONE)), all.clone());
+    who(&mut x, true);
+    assert_eq!((&x.sale_for.limit, &x.sale_for.refused), (&Limit::Any(Some(Decimal::ONE)), &all));
+    who(&mut x, false);
+    assert_eq!((&x.sale_for.limit, &x.sale_for.refused), (&Limit::Profit, &all));
+    x.cash = None;
+    x.sale_for = SaleFor::default();
+    who(&mut x, true);
+    assert_eq!(x.sale_for, SaleFor::default());
 }
 
 /// Порог — чистая выручка: затраты продажи вычтены, откуда бы их ни назвали. Граница 89 при затратах 1 — это 88. Остаток после продажи прежнего порога не держит.

@@ -255,6 +255,7 @@ fn silent_node_gives_way_only_to_money_above_the_threshold() {
 fn stale_net_money_does_not_stop_the_sale() {
     alone(async {
         let t = desk("in-stale", "0.0100", "0.0202").await;
+        t.s.set("stuck.no_quote_wait_ms", None, json!(60_000)).await;
         t.dex.no.lock().unwrap().extend([("USDC".to_string(), ErrorCode::NotConfigured), ("USDT".to_string(), ErrorCode::StaleData)]);
         let job = start(&t, &gain("D1"));
         a_while().await;
@@ -306,7 +307,9 @@ fn tips_are_counted_after_the_way_home() {
         let book = OrderBook { venue: v("bingx"), asset: bnb, bids: level("599"), asks: level("600"), exchange_time: None, received_at: Utc::now(), cash: Cash::Base };
         t.s.core.inner.market.write().unwrap().apply(MarketEvent::Book(book));
         t.dex.no.lock().unwrap().insert("USDC".into(), ErrorCode::NoRoute);
-        t.sell(&x).await;
+        if tokio::time::timeout(Duration::from_secs(20), t.sell(&x)).await.is_err() {
+            panic!("не продано: ордера {:?}, {:#?}", orders(&t), t.s.lines("J1"));
+        }
         let tips: Vec<_> = t.dex.tips.lock().unwrap().iter().map(|x| x.map(|x| x.round_dp(4))).collect();
         assert_eq!((orders(&t), tips), ((0, 1), vec![Some(d("2.4467"))]), "{:#?}", t.s.lines("J1"));
     });
@@ -614,6 +617,129 @@ fn button_says_that_the_money_stays_on_the_wallet() {
         assert_eq!((orders(&t), t.s.saved("X1").proceeds), ((2, 0), d("90.9")), "{:#?}", t.s.lines("X1"));
         let log = t.s.core.inner.deps.journal.list(1000, None).await.unwrap();
         assert!(log.iter().any(|r| r.message.contains("USDC домой сама не уедет и останется на кошельке DEX")), "{:#?}", log.iter().map(|r| &r.message).collect::<Vec<_>>());
+    });
+}
+
+/// Продажа по рынку: кнопкой человека или по сроку.
+async fn market(t: &Two, x: Deal, why: &str) {
+    ledger::save(&t.s.core, &x).await;
+    tokio::time::timeout(Duration::from_secs(20), arb::core::sell::market(&t.s.core, x, why)).await.expect("продажа кончилась");
+}
+
+/// Сделка, которую отдали человеку, — как она лежит в его записи, со счётчиком повторов с нуля: его сбрасывает нажатие.
+fn handed(t: &Two, id: &str) -> (String, Deal) {
+    let all = t.s.core.inner.alerts.lock().unwrap();
+    let (key, (_, x)) = all.iter().find(|(_, (_, x))| x.id == id).expect("отдана человеку");
+    let mut x = x.clone();
+    x.unsent_retries = 0;
+    (key.clone(), x)
+}
+
+async fn said(t: &Two, text: &str) -> bool {
+    t.s.core.inner.deps.journal.list(1000, None).await.unwrap().iter().any(|r| r.message.contains(text))
+}
+
+/// Автоматика: маршрут не исполнился ни за R, ни за D — сделка у человека. Он жмёт «Продать», цена R та же, D теперь 50: начинают с R и за 50 не продают — отказы и порог
+/// автоматики кнопке не указ.
+#[test]
+fn button_does_not_inherit_the_memory_of_the_bot() {
+    alone(async {
+        let t = desk("in-bot", "0.0100", "0.0202").await;
+        fail(&t, "USDC", &[ErrorCode::SwapReverted; 20]);
+        fail(&t, "USDT", &[ErrorCode::SwapReverted; 20]);
+        tokio::time::timeout(Duration::from_secs(20), t.sell(&gain("N1"))).await.expect("повторы кончились");
+        let (r, n) = orders(&t);
+        assert!(r > 0 && n > 0, "{r} и {n}: {:#?}", t.s.lines("N1"));
+        fail(&t, "USDT", &[]);
+        price(&t, Some("0.005555"), None);
+        market(&t, handed(&t, "N1").1, arb::core::sell::BUTTON).await;
+        assert_eq!(orders(&t), (r + 3, n), "{:#?}", t.s.lines("N1"));
+    });
+}
+
+/// Кнопка: ордер за R отклонён по цене, а на повторе за неё нет пути (или её убрали из списка монет). Предел известен — 89,991: за D 50 не продают, отказ называет её цену; за 90 — продают.
+#[test]
+fn button_keeps_its_limit_when_the_return_currency_is_gone() {
+    alone(async {
+        for (n, usdt, code, want) in
+            [("O1", "0.005555", ErrorCode::NoRoute, (1, 0)), ("O2", "0.005555", ErrorCode::NotConfigured, (1, 0)), ("O3", "0.0100", ErrorCode::NoRoute, (1, 1))]
+        {
+            let t = desk(&format!("in-gone-{n}"), usdt, "0.0202").await;
+            fail(&t, "USDC", &[ErrorCode::QuoteMismatch; 20]);
+            *t.dex.then.lock().unwrap() = Some(code);
+            market(&t, gain(n), arb::core::sell::BUTTON).await;
+            assert_eq!(orders(&t), want, "{n}: {:#?}", t.s.lines(n));
+            assert_eq!(said(&t, "за USDT сейчас 49.995 — ниже показанного").await, want.1 == 0, "{n}: {:#?}", t.s.lines(n));
+        }
+    });
+}
+
+/// Кнопка: за R пути нет с самого начала — цены, с которой сравнить D, нет. Продажи нет, в отказе — цена D. Автоматика в том же случае продаёт за D: порог у неё свой.
+#[test]
+fn button_without_a_price_of_the_plan_does_not_sell() {
+    alone(async {
+        let t = desk("in-dark", "0.0100", "0.0202").await;
+        t.dex.no.lock().unwrap().insert("USDC".into(), ErrorCode::NoRoute);
+        market(&t, gain("P1"), arb::core::sell::BUTTON).await;
+        assert_eq!((orders(&t), t.s.saved("P1").step), ((0, 0), Step::Halted), "{:#?}", t.s.lines("P1"));
+        assert!(said(&t, "за USDT сейчас 90 — сравнить не с чем").await, "{:#?}", t.s.lines("P1"));
+        market(&t, gain("P2"), "срок вышел").await;
+        assert_eq!((orders(&t), t.s.saved("P2").proceeds), ((0, 1), d("90")), "{:#?}", t.s.lines("P2"));
+    });
+}
+
+/// Второе нажатие не помнит первого. Тогда R стоила 60,6 и не исполнилась — предел около 60; теперь R 90,9, D 70: продают за R. Все три входа: алерт, остановленная сделка, запрос цены.
+#[test]
+fn new_press_forgets_the_old_limit() {
+    alone(async {
+        for entry in ["alert", "halted", "quoted"] {
+            let t = desk(&format!("in-press-{entry}"), "0.0055", "0.013467").await;
+            t.s.set("notify.dialog_ttl_s", None, json!(600)).await;
+            fail(&t, "USDC", &[ErrorCode::SwapReverted; 20]);
+            market(&t, gain("M1"), arb::core::sell::BUTTON).await;
+            assert_eq!(orders(&t), (3, 0), "{entry}: {:#?}", t.s.lines("M1"));
+            fail(&t, "USDC", &[]);
+            price(&t, Some("0.007778"), Some("0.0202"));
+            let (alert_id, mut x) = handed(&t, "M1");
+            let action = match entry {
+                "alert" => ManualAction::SellNow { alert_id },
+                "halted" => {
+                    t.s.core.inner.alerts.lock().unwrap().remove(&alert_id);
+                    x.step = Step::Halted;
+                    ledger::save(&t.s.core, &x).await;
+                    ManualAction::SellHalted { deal_id: x.id.clone() }
+                }
+                _ => {
+                    let asked = t.s.core.sale_price_query(&format!("a.{alert_id}")).await.unwrap();
+                    asked.here.unwrap_or_else(|| panic!("{}", asked.text))
+                }
+            };
+            let pressed = ManualCommand { action, source: CommandSource::Ui, by: None, at: Utc::now() };
+            t.s.core.command(pressed).await.unwrap();
+            until("продажа", &t, || t.s.saved("M1").step == Step::Closed).await;
+            assert_eq!((orders(&t), t.s.saved("M1").proceeds), ((4, 0), d("90.9")), "{entry}: {:#?}", t.s.lines("M1"));
+        }
+    });
+}
+
+/// После кнопки дальше решает автоматика: предел кнопки (89,991) — не её порог. R отказана по этой цене, D 88,506 проходит 88 — продают за D, обычной продажей и по рынку.
+#[test]
+fn limit_of_the_button_is_not_the_threshold_of_the_bot() {
+    alone(async {
+        for by_market in [false, true] {
+            let t = desk(&format!("in-after-{by_market}"), "0.005555", "0.0202").await;
+            fail(&t, "USDC", &[ErrorCode::QuoteMismatch; 20]);
+            market(&t, gain("T1"), arb::core::sell::BUTTON).await;
+            assert_eq!(orders(&t), (3, 0), "{:#?}", t.s.lines("T1"));
+            price(&t, Some("0.009834"), None);
+            let x = handed(&t, "T1").1;
+            if by_market {
+                market(&t, x, "срок вышел").await;
+            } else {
+                tokio::time::timeout(Duration::from_secs(20), t.sell(&x)).await.expect("продажа кончилась");
+            }
+            assert_eq!((orders(&t), t.s.saved("T1").proceeds), ((3, 1), d("88.506")), "{:#?}", t.s.lines("T1"));
+        }
     });
 }
 

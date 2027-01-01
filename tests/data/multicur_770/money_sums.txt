@@ -40,7 +40,6 @@ src/core/manual_outcome.rs | sold | 1 | 0 | текст: цена исполне�
 src/core/manual_own/late_ask.rs | first | 1 | 0 | сырое: порог пыли — в валюте пары продажи
 src/core/manual_own/sold_check.rs | check | 1 | 0 | котировка: ввод человека и котировка — в монете площадки
 src/core/manual_price.rs | scenario_for | 2 | 0 | котировка: оценка продажи кнопкой; продажа по двум парам — пакет П7.3
-src/core/manual_price.rs | sold_cash | 1 | 0 | котировка: снимка валют нет — валюта одна
 src/core/manual_relay.rs | run | 1 | 0 | котировка: оценка продажи здесь, от двери
 src/core/manual_return.rs | return_locked | 0 | 2 | в D: доля вложенного и затрат прежней сделки
 src/core/precheck_dex_sell.rs | apply | 0 | 1 | не сумма: поле плана (Calc), а не сделки
@@ -66,12 +65,17 @@ src/core/ride_cross_log.rs | note | 3 | 0 | не сумма: отношение 
 src/core/ride_marginal.rs | marginal | 2 | 0 | котировка: часть котировки за вычетом соседей — в её же валюте
 src/core/sell.rs | filled_as | 2 | 0 | текст: цена исполнения; порог пыли — в валюте пары продажи
 src/core/sell.rs | market_guarded | 1 | 0 | котировка: продажа здесь, от двери
-src/core/sell.rs | sell | 1 | 0 | котировка: чаевые
+src/core/sell.rs | quote_note | 1 | 0 | текст: средняя котировки
+src/core/sell.rs | sell | 2 | 0 | котировка: опорная цена ордера и чаевые
 src/core/sell.rs | sell_or_stuck_guarded | 1 | 0 | котировка: продажа здесь, от двери
+src/core/sell_fresh.rs | worst_now | 1 | 0 | котировка: отношение цен одной котировки
 src/core/sell_here_ok.rs | try_sell_if | 2 | 0 | котировка: продажа здесь, от двери
 src/core/sell_range_run.rs | branch_lot | 1 | 0 | текст: оценка выручки части
+src/core/sell_range_run.rs | market_order | 1 | 0 | котировка: опорная цена рыночного ордера
+src/core/sell_split.rs | share | 1 | 0 | котировка: доля продажи части, от двери
+src/core/sell_turn_fresh.rs | settled | 1 | 0 | котировка: продажа здесь, от двери
 src/core/size_rules.rs | quote | 1 | 0 | котировка: источник расчёта
-src/core/trade_ops.rs | sell_quote_miss | 2 | 0 | котировка: выручка от двери — в валюте сделки
+src/core/trade_ops.rs | sell_quote_unit | 2 | 0 | котировка: выручка от двери — в валюте сделки
 src/core/types/rubicon.rs | plan | 0 | 1 | не сумма: план займа
 src/core/types/trade.rs | from | 1 | 0 | не сумма: чтение записи
 src/core/types/trade.rs | own_price | 2 | 0 | сырое: цена пары по определению
@@ -83,7 +87,3 @@ src/replay/raw_signal.rs | fee_quote | 1 | 0 | котировка: прогон 
 src/replay/raw_signal.rs | prices | 3 | 0 | котировка: прогон по записи
 src/report/sig_link.rs | size | 1 | 0 | текст: сырая сумма с валютой пары
 src/report/snap_price.rs | price | 2 | 0 | котировка: оценка монет в отчёте; две валюты — пакет П8.3
-src/core/sell_for.rs | net | 1 | 0 | котировка: продажа за валюту сети, перевода не было
-src/core/sell_for.rs | take | 1 | 0 | котировка: затраты продажи вне цены — порог продажи в валюте сети
-src/core/sell_for.rs | told | 1 | 0 | текст: цена исполнения за валюту сети
-src/core/sell_for.rs | refused | 1 | 0 | котировка: выручка ордера по его худшей цене, в валюте сети

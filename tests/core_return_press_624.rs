@@ -42,7 +42,7 @@ fn done(x: &Deal) -> bool {
 /// Кнопка, подтверждённая дважды.
 async fn again(core: &Core, id: &str) -> Result<String, String> {
     let not_sent = Some(token(&deal(core, id), &v("bingx")));
-    press(core, ManualAction::UsdtRetry { deal_id: id.into(), not_sent, small: false }).await
+    press(core, ManualAction::UsdtRetry { deal_id: id.into(), not_sent }).await
 }
 
 /// Дошёл ли — не доказано за срок: у части кнопка.
@@ -168,7 +168,7 @@ async fn rejected_payout_may_be_sent_again() {
 async fn venue_that_cannot_search_leaves_it_to_human() {
     let (_, core, cex, dex) = with_button("r624p5", "p5JCT", Trail::Nothing).await;
     dex.tape.seek.hold.store(false, Ordering::SeqCst);
-    let one = press(&core, ManualAction::UsdtRetry { deal_id: "p5JCT".into(), not_sent: None, small: false }).await;
+    let one = press(&core, ManualAction::UsdtRetry { deal_id: "p5JCT".into(), not_sent: None }).await;
     assert!(one.unwrap_err().contains("второй раз"), "подтверждений — два");
     again(&core, "p5JCT").await.unwrap();
     assert_eq!(credited(&wait_deal(&core, "p5JCT", done).await), d("58.69"));

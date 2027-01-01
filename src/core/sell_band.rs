@@ -125,9 +125,7 @@ pub async fn check(
     if super::trade_ops::kind(core, v) != Ok(VenueKind::Cex) || qty <= Decimal::ZERO {
         return Ok(());
     }
-    // Решение 770: коридор и стакан — той пары, за которую продаст сделка; у «Балансов» — основной.
-    let cash = deal.map_or(crate::core::types::Cash::Base, super::deal_cash::sold_at);
-    let (band, book) = match read(core, v, a, &cash, qty).await {
+    let (band, book) = match read(core, v, a, qty).await {
         Ok(Some(x)) => x,
         Ok(None) => return Ok(()),
         Err(e) => {
@@ -144,10 +142,8 @@ pub async fn check(
         return Ok(());
     }
     let p = |x: Option<Decimal>| x.map_or("—".into(), |x| x.normalize().to_string());
-    // Решение 770: у сделки со снимком валют — с валютой цены.
-    let cur = deal.and_then(|d| super::deal_cash::name(d, v, &cash)).map_or(String::new(), |c| format!(" {c}"));
     let text = format!(
-        "{BLOCK}: {} {qty} {} по цене до {}{cur} не пройдёт — граница продажи {}{cur} ({}); лучший покупатель {}. Ордер не отправлен. Кнопки: «Продать по рынку», «Лучшая цена», «Продано вручную», «Беру на себя».",
+        "{BLOCK}: {} {qty} {} по цене до {} не пройдёт — граница продажи {} ({}); лучший покупатель {}. Ордер не отправлен. Кнопки: «Продать по рынку», «Лучшая цена», «Продано вручную», «Беру на себя».",
         v.0, a.ticker, p(w.need), floor.normalize(), band.note, p(best)
     );
     let b = Block {
@@ -175,14 +171,14 @@ pub type Read = (SellBand, Vec<crate::core::types::PriceLevel>);
 /// Что делает: коридор продажи и свежие bids; решение 751 — на `qty` монет: обычного стакана не хватило — самый полный (иначе
 /// «нужная цена» — последняя видимая строка, а не последняя нужная). Возвращает: None — коридор не действует. Ошибки: текст (коридор или
 /// стакан не прочитаны).
-pub async fn read(core: &Core, v: &VenueId, a: &Asset, cash: &crate::core::types::Cash, qty: Decimal) -> Result<Option<Read>, String> {
+pub async fn read(core: &Core, v: &VenueId, a: &Asset, qty: Decimal) -> Result<Option<Read>, String> {
     let gw = core.inner.deps.gw.get(v).await.map_err(|e| e.message)?;
     let on = super::venue_ticker::on_venue(core, a, v);
-    let ask = super::ask::Ask::of_coin(gw.as_ref(), on, cash, None);
+    let ask = super::ask::Ask::of_coin(gw.as_ref(), on, &crate::core::types::Cash::Base, None);
     let Some(band) = ask.floor_of().await.map_err(|e| e.message)? else {
         return Ok(None);
     };
-    let book = super::deep_book::book(core, v, a, cash, qty).await.map_err(|e| e.to_string())?;
+    let book = super::deep_book::book(core, v, a, &crate::core::types::Cash::Base, qty).await.map_err(|e| e.to_string())?;
     let bids = book.snap.own().map(|b| b.rows(Side::Sell).to_vec()).unwrap_or_default();
     Ok(Some((band, bids)))
 }

@@ -95,9 +95,6 @@ pub struct Deal {
     /// Решение 497 Q4 (только память): худшая цена отказанной предпроверкой продажи; повтор ждёт другой (sell_unsent.rs).
     #[serde(skip)]
     pub refused_worst: Option<rust_decimal::Decimal>,
-    /// Решение 770 (только память): за что продаём на DEX — по плану или за валюту сети, и отказы по валютам (sell_for.rs).
-    #[serde(skip)]
-    pub sale_for: super::sell_for::SaleFor,
     /// Решение 496 (только память): идёт последняя попытка продажи после ожидания очереди; ещё отказ QueueHalted — алерт человеку.
     #[serde(skip)]
     pub queue_last_try: bool,
@@ -305,7 +302,6 @@ impl Deal {
             exit_misses: 0,
             queue_wait_since: None,
             refused_worst: None,
-            sale_for: Default::default(),
             queue_last_try: false,
             queue_not_halted: false,
             builder_wait: false,

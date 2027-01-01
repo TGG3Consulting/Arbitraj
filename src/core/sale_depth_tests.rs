@@ -94,30 +94,7 @@ async fn press(core: Core, deal_id: String, ret: bool) {
 }
 
 fn go(name: &'static str, how: How, mode: &'static str, tweak: fn(&mut Script, &Deal)) {
-    run(name, how, mode, tweak, |d| d);
-}
-
-/// Решение 770: план сделки — продать за валюту возврата (USDC), а не за валюту сети; K 1, возврат маршрутом.
-fn for_return_currency(mut d: Deal) -> Deal {
-    use super::deal_cash::{DealCash, Goes, Rate};
-    let at = chrono::Utc::now();
-    let usdc = crate::core::types::Asset { chain: d.direction.asset.chain.clone(), ticker: "USDC".into(), contract: Some(alloy_primitives::Address::repeat_byte(0xcc)) };
-    let k = ["mexc", "eth_dex"].map(|v| Rate { venue: VenueId(v.into()), cur: "USDC".into(), k: Decimal::ONE, manual: true, at }).to_vec();
-    let main = ["mexc", "eth_dex"].map(|v| (VenueId(v.into()), "USDT".to_string())).to_vec();
-    d.cash = Some(Box::new(DealCash {
-        unit: "USDT".into(), buy: "USDC".into(), k, main, sell: "USDC".into(), dex_out: Some(usdc), back: None, goes: Some(Goes::Route), unpriced: Decimal::ZERO, closing: None,
-        steps: vec![], ways: vec![],
-    }));
-    d
-}
-
-/// Сколько раз отклонить ордер за USDC, прежде чем продажа уйдёт за валюту сети.
-fn refused(s: &mut Script, _: &Deal) {
-    s.token_refused = 20;
-}
-
-fn run(name: &'static str, how: How, mode: &'static str, tweak: fn(&mut Script, &Deal), dress: fn(Deal) -> Deal) -> Vec<bool> {
-    let mut d = dress(selling(&format!("д671-{name}")));
+    let mut d = selling(&format!("д671-{name}"));
     if matches!(how, How::PressSell | How::PressRelay) {
         d.step = Step::Halted;
     }
@@ -142,7 +119,6 @@ fn run(name: &'static str, how: How, mode: &'static str, tweak: fn(&mut Script, 
     println!("ГЛУБИНА|{name}|{depth}|{spots:?}|шаг {:?}, продаж {}, ордера {sales:?}, осталось {}", d.step, d.sells.len(), d.qty);
     assert_eq!((d.step, d.qty), (Step::Closed, Decimal::ZERO), "{name}: {:?}", d.timeline);
     assert!(depth <= LIMIT, "{name}: продажа занимает {} КиБ стека, предел {} КиБ; места: {spots:?}", depth / 1024, LIMIT / 1024);
-    sales
 }
 
 fn plain(_: &mut Script, _: &Deal) {}
@@ -177,15 +153,6 @@ fn late(s: &mut Script, _: &Deal) {
 fn late_part(s: &mut Script, d: &Deal) {
     (s.coin, s.landed, s.part) = (Decimal::from(500), true, Some(Decimal::from(400)));
     missed(s, d);
-}
-
-/// Продажа за R — как есть, и с отказом: обе котировки рядом, выбор, путь домой, ордер за валюту сети.
-#[test]
-fn return_currency_and_then_net_money() {
-    assert_eq!(run("за R", How::Entry, "wait", plain, for_return_currency), [true]);
-    for (name, how) in [("за R отказана, затем D", How::Entry), ("по рынку: за R отказана, затем D", How::Market), ("кнопка: за R отказана, затем D", How::Button)] {
-        assert_eq!(run(name, how, "wait", refused, for_return_currency), [false, true], "{name}");
-    }
 }
 
 macro_rules! cases {

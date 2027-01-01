@@ -293,7 +293,7 @@ fn sell_boxed<'a>(
     deal: Deal,
     quote: (Quote, Option<super::exec_book::Book>, super::sell_turn::Turn, Option<Decimal>),
     why: &'a str,
-    floor: Option<Remeasure>,
+    floor: Option<crate::core::types::Remeasure>,
     rule: Rule,
     lot: Option<Box<Lot>>,
 ) -> std::pin::Pin<Box<dyn Future<Output = ()> + Send + 'a>> {

@@ -722,7 +722,8 @@ async fn go(
     // сразу (cash_accepted.rs; перевод монеты сделки — send_trade, chain — не сюда).
     if !chain {
         // Ревью CI t191 (переполнение стека, как t157 в size_search.rs): запись учёта — будущее в куче.
-        Box::pin(super::cash_accepted::mark(core, deal, from, qty)).await;
+        let clue = super::cash_transfer::clue::of(&created, (asset, &on_to));
+        Box::pin(super::cash_accepted::mark(core, deal, from, qty, clue)).await;
     }
     // Решение 176: ход ручного перевода для экрана; решения 613, 624: чем найти вывод после перезапуска (clue.rs).
     super::cash_transfer::clue::sent(core, deal, &created, (asset, &on_to));

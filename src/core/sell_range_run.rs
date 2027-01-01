@@ -298,7 +298,7 @@ async fn branch_lot(
     };
     let verdict = met(rule, fresh, why);
     let estimate = match &value {
-        Ok(v) => format!("оценка выручки {v} USDT (средняя {})", q.avg_price),
+        Ok(v) => format!("оценка выручки {v} {} (средняя {})", deal.cash.as_ref().map_or("USDT", |c| c.unit.as_str()), q.avg_price),
         Err(err) => format!("оценки нет: {err}"),
     };
     let what = match &lot {
@@ -309,6 +309,8 @@ async fn branch_lot(
         None => "продаём рыночным ордером (решение 268)".to_string(),
     };
     let text = format!("{head}. {src} — {verdict}: {estimate} — {what}");
+    // Решение 770: запасной ордер — в паре своей котировки: она могла быть уже не той, что у отклонённого.
+    super::sell_for::pick(deal, &q);
     // Ревью 2: между проверкой условия по котировке и рыночным ордером (предела цены у него нет) — только запись
     // сделки с отметкой (она нужна ДО ордера: один рыночный ордер на площадку). Журнал и Telegram — после ордера.
     deal.mark_range_market(deal.at.clone());
@@ -498,18 +500,19 @@ fn market_order<'a>(
     gas: &'a mut Vec<super::deal_gas::Wasted>,
 ) -> Pin<Box<dyn Future<Output = Result<TradeResult, OpError>> + Send + 'a>> {
     // Решение 413: продажа — под общим доступом к счёту (credit_lock.rs), проданное сразу в учёте памяти.
-    Box::pin(super::credit_lock::selling(
-        core,
-        deal,
-        super::trade_ops::trade_seen(
+    // Решение 770: пара — та же, что у котировки (trade_ops.rs deal_quote).
+    Box::pin(async move {
+        let cash = super::deal_cash::sold_at(deal);
+        let trade = super::trade_ops::trade_seen(
             core,
             &deal.id,
             &deal.at,
             deal.held_asset(),
             Side::Sell,
             qty,
+            &cash,
             q.route.clone(),
-            q.avg_price,
+            q.own_price().get(),
             given,
             None,
             book,
@@ -517,8 +520,9 @@ fn market_order<'a>(
             Some(gas),
             None,
             market,
-        ),
-    ))
+        );
+        super::credit_lock::selling(core, deal, trade).await
+    })
 }
 
 /// Строка в хронологию сделки (с сохранением) и в журнал core.sell_range. Ошибок нет.

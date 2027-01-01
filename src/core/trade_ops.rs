@@ -110,7 +110,7 @@ pub async fn buy(
     trade(core, deal, &d.buy_on, &d.asset, &d.buy_cash, Side::Buy, plan.qty, route, avg, worst, Some(cap), Some(gas)).await
 }
 
-/// trade_as за основную валюту площадки: её зовёт продажа сделки (sell.rs, sell_range_run.rs), пока валюту сделки ей не даёт пакет П7.2. Принимает и
+/// trade_as продажи сделки (sell.rs, sell_range_run.rs); `cash` — за что продаём: та же пара, что у котировки (deal_cash.rs sold_at). Принимает и
 /// возвращает: как trade_as.
 #[allow(clippy::too_many_arguments)]
 pub async fn trade_seen(
@@ -120,6 +120,7 @@ pub async fn trade_seen(
     a: &Asset,
     side: Side,
     qty: Decimal,
+    cash: &Cash,
     route: Option<DexRoute>,
     avg: Decimal,
     plan_worst: Option<crate::core::types::OwnPx>,
@@ -130,7 +131,7 @@ pub async fn trade_seen(
     remeasure: Option<crate::core::types::Remeasure>,
     market: bool,
 ) -> Result<TradeResult, OpError> {
-    trade_as(core, deal, v, a, &Cash::Base, side, qty, route, avg, plan_worst, cap, book, seen, gas, remeasure, market).await
+    trade_as(core, deal, v, a, cash, side, qty, route, avg, plan_worst, cap, book, seen, gas, remeasure, market).await
 }
 
 /// Решение 770: бюджет чаевых ордера. Продажа на DEX за валюту возврата — с её курсом входа в сделку: выход обмена в ней, бюджет — в валюте сети. None —
@@ -437,29 +438,31 @@ pub async fn deal_value(core: &Core, deal: &super::deal::Deal) -> Result<(Decima
 /// Ошибки: как deal_value; код — только у ошибок с кодом (стакан для ордера, exec_book.rs), прочие — без кода.
 /// Дополнение (Тигран 09.11: согласовано): у сделки с DEX нет счёта и нет кошелька переноса (dex_account::of —
 /// привязка не задана) — NotConfigured.
-pub async fn deal_quote(
-    core: &Core,
-    deal: &super::deal::Deal,
-) -> Result<(Decimal, Quote, Option<super::exec_book::Book>), OpError> {
+/// Ответ — коробкой, собранной до ожидания: выбор валюты не кладёт своих кадров на стек продажи (сторож — tests/core_exec_range_stack.rs).
+pub fn deal_quote<'a>(core: &'a Core, deal: &'a super::deal::Deal) -> super::sell_for::Ask<'a> {
+    // Решение 770: план — продажа на DEX за валюту возврата; не выходит за неё — за валюту сети (sell_for.rs). На бирже — своя пара или другая, где останется больше (sell_pair.rs).
+    match super::deal_cash::planned(deal) {
+        r @ crate::core::types::Cash::Token(_) => super::sell_for::quote(core, deal, r),
+        cash => super::sell_pair::quote(core, deal, cash, super::cash_route::LOCKED),
+    }
+}
+
+/// Котировка продажи сделки за `cash`. Ошибки: как у deal_quote; дело в самой валюте — с пометкой (Miss).
+pub(super) async fn quote_in(core: &Core, deal: &super::deal::Deal, cash: crate::core::types::Cash) -> Result<super::sell_for::Got, super::sell_for::Miss> {
     let acc = super::dex_account::of(core, deal).map_err(OpError::not_configured)?;
     let (v, a) = (&deal.at, deal.held_asset());
     // t78: продажа ЭТОЙ сделки — адаптер DEX берёт её налоги, перепроверенные кошельком сделки (gateway/exit_scope.rs).
     // Решение 496: котировка продажи сделки — под номером ступени цены газа повторной продажи (план = факт: газ
     // считается по цене, с которой уйдёт транзакция).
     // Решение 528: продажа доступной части здесь — количество под пределом части (relay_part.rs; нет предела — deal.qty).
-    let quote = sell_quote_of(
-        core,
-        acc.as_ref(),
-        v,
-        a,
-        &crate::core::types::Cash::Base,
-        super::relay_part::qty(deal),
-        Some(&deal.id),
-    );
+    // Решение 770: пара — та, за которую сделка продаёт; числа — в валюте сети, по курсам её входа. Снимка валют нет — основная, без курсов.
+    let unit = super::cash_rate::unit_of_deal(core, deal);
+    let qty = super::relay_part::qty(deal);
+    let quote = sell_quote_boxed(core, acc.as_ref(), v, a, &cash, qty, &deal.id, unit.as_ref());
     let quote = super::deep_book_rule::for_deal(deal, quote); // Решение 751: вложено 0 — без самого полного стакана.
     crate::gateway::exit_scope::rung_scope(deal.exit_misses, quote)
         .await
-        .map(|(_, quote)| quote)
+        .map(|(_, (net, q, book))| (net, q.by(unit.as_ref()), book))
 }
 
 /// Сколько получим чистыми в валюте сети сделки (решение 530; конвертаций нет), если продать qty сейчас: котировка × количество минус затраты
@@ -556,11 +559,46 @@ pub async fn sell_quote_unit(
     preview_book: Option<super::exec_book::Book>,
     unit: Option<&crate::core::types::Unit>,
 ) -> Result<(Arc<dyn Venue>, SellQuote), OpError> {
+    sell_quote_miss(core, acc, v, a, cash, qty, deal, preview_book, unit).await.map_err(|no| no.e)
+}
+
+type MissQuote = Result<(Arc<dyn Venue>, SellQuote), super::sell_for::Miss>;
+
+/// sell_quote_miss монет сделки `deal` — в куче. Собирается здесь, а не в кадре quote_in: там место под неё занимало бы стек всё время котировки (tests/core_exec_range_stack.rs).
+#[allow(clippy::too_many_arguments)]
+fn sell_quote_boxed<'a>(
+    core: &'a Core,
+    acc: Option<&'a DexAccountId>,
+    v: &'a VenueId,
+    a: &'a Asset,
+    cash: &'a crate::core::types::Cash,
+    qty: Decimal,
+    deal: &'a str,
+    unit: Option<&'a crate::core::types::Unit>,
+) -> std::pin::Pin<Box<dyn Future<Output = MissQuote> + Send + 'a>> {
+    Box::pin(sell_quote_miss(core, acc, v, a, cash, qty, Some(deal), None, unit))
+}
+
+/// То же; отказ — с пометкой, дело ли в самой валюте продажи (sell_for.rs Miss): пути, глубины или курса нет.
+#[allow(clippy::too_many_arguments)]
+async fn sell_quote_miss(
+    core: &Core,
+    acc: Option<&DexAccountId>,
+    v: &VenueId,
+    a: &Asset,
+    cash: &crate::core::types::Cash,
+    qty: Decimal,
+    deal: Option<&str>,
+    preview_book: Option<super::exec_book::Book>,
+    unit: Option<&crate::core::types::Unit>,
+) -> MissQuote {
+    use super::sell_for::Miss;
     if let Some(cur) = unwritten(v, cash, unit) {
         let venue = crate::notify::human::venue(&v.0);
-        return Err(OpError::not_configured(format!(
+        let e = OpError::not_configured(format!(
             "курсы сделки не записаны ({cur} на {venue}) — продайте вручную или заберите сделку"
-        )));
+        ));
+        return Err(Miss { e, no_way: true });
     }
     let x = core
         .inner
@@ -599,9 +637,11 @@ pub async fn sell_quote_unit(
         // Решение 247, п. В: оценка продажи монет сделки — продажа выхода (пороги входа адаптер не применяет).
         let ask = super::ask::Ask::of_coin(x.as_ref(), on, cash, unit);
         let exit = crate::gateway::exit_scope::scope(deal, ask.price(Side::Sell, qty));
-        let q = crate::gateway::patience::exec_scope(exit)
-            .await
-            .map_err(|e| OpError::keep_not_configured(&e, format!("{}: {}", v.0, e.message)))?;
+        let q = crate::gateway::patience::exec_scope(exit).await.map_err(|e| Miss {
+            // Не настроена сама валюта продажи (её нет в промежуточных монетах сети) — тоже дело в ней.
+            no_way: e.code == ErrorCode::NoRoute || (e.code == ErrorCode::NotConfigured && matches!(cash, crate::core::types::Cash::Token(_))),
+            e: OpError::keep_not_configured(&e, format!("{}: {}", v.0, e.message)),
+        })?;
         (q, None)
     };
     let q = super::venue_ticker::quote_back(core, a, v, q);
@@ -627,7 +667,7 @@ pub async fn sell_quote_unit(
                 super::deep_book_text::text(core, v, a, cash, q.fillable_qty, qty)
             ));
         }
-        return Err(OpError::from(reason));
+        return Err(Miss { e: OpError::from(reason), no_way: true });
     }
     let quote = match unit {
         Some(u) => u.d().to_string(),

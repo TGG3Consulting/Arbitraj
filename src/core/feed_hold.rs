@@ -7,6 +7,7 @@
 //! сделка RWA на bitget 06.11). Последняя такая сделка закрылась — следующая пересборка снимает подписку.
 //! Сделка держит поток, пока открыта (Deal::is_open) или остановлена с монетами (Halted, qty > 0 — по ней жмут
 //! «Продать сейчас»), и площадка — её покупка, продажа или место монет сейчас.
+//! Решение 770: монета едет на третью биржу, чтобы продаться в паре не к основной валюте (DealCash.moved), — биржа и эта пара держатся с самого перевода, а не с прихода монет.
 //! Решение 770: валюту держат пара сделки, незаконченный возврат (и без подписи валюты) и выручка, ждущая возврата группы, — и тогда,
 //! когда её убрали из списка биржи (currencies, pairs). У сделки со снимком валют (Deal.cash) — ещё полученная выручка и валюты маршрута возврата: только сама валюта и её
 //! пара обмена, пар монеты от них не прибавляется.
@@ -28,20 +29,17 @@ use super::subscribe_pairs::Want;
 pub(super) fn holds(d: &Deal, venue: &VenueId) -> bool {
     let live = d.is_open() || (d.step == Step::Halted && !d.qty.is_zero());
     let on = &d.direction.buy_on == venue || &d.direction.sell_on == venue || &d.at == venue;
-    live && on
+    live && (on || (moved(d) == Some(venue) && d.transit_to.as_ref() == Some(venue)))
 }
 
-/// Валюта пары сделки на площадке: сторона направления; третья площадка (монета перегнана) — основная, пока продажа на
-/// ней идёт в основной (решение 770, пакет П7.2). Ошибок нет.
+/// Третья биржа, на которой монету продадут не в основной паре. Ошибок нет.
+fn moved(d: &Deal) -> Option<&VenueId> {
+    d.cash.as_ref()?.moved.as_ref().map(|(v, _)| v)
+}
+
+/// Валюта пары сделки на площадке — та же, в которой она там продаст. Ошибок нет.
 fn cash_on(d: &Deal, v: &VenueId) -> Cash {
-    let x = &d.direction;
-    if &x.sell_on == v {
-        x.sell_cash.clone()
-    } else if &x.buy_on == v {
-        x.buy_cash.clone()
-    } else {
-        Cash::Base
-    }
+    super::deal_cash::pair_at(d, v)
 }
 
 /// Сделки, которые держат поток площадки: (id, монета, валюта её пары там). Ошибок нет.
@@ -159,7 +157,8 @@ fn released(core: &Core, d: &Deal) -> bool {
     let parts = super::cash_return_parts::all(d);
     let from = d.group.as_ref().and_then(|g| g.wait.as_ref()).map(|w| &w.0);
     let mut venues = vec![&d.direction.buy_on, &d.direction.sell_on, &d.at];
-    venues.extend(parts.iter().map(|p| p.venue()).chain(from));
+    // Перегон не состоялся — его пару тоже пора отпустить.
+    venues.extend(parts.iter().map(|p| p.venue()).chain(from).chain(moved(d)));
     let sold = d.sells.iter().any(|r| !r.request.cash.is_base());
     let signed = parts.iter().any(|p| p.cur().is_some()) || d.group.as_ref().is_some_and(|g| g.cur.is_some());
     let routed = d.cash.as_ref().is_some_and(|c| c.back.is_some() || !c.ways.is_empty());

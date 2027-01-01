@@ -1,0 +1,174 @@
+//! Файл: core/sell_pair.rs
+//! Что делает: решение 770, П7.2, часть 6 (Д11, Д12, О19) — монета лежит на бирже, где она торгуется в нескольких валютах: продать в своей паре сделки или в другой.
+//! - Своя пара котируется как всегда. Другие — только из памяти: кадр стакана адаптера, не старше venue.book_stale_ms и новее последней нашей продажи в этой паре. Ни запроса, ни ожидания, ни
+//!   повтора (слова владельца — docs/DECISIONS.md, решение 770): не готово сразу — пары нет, продаём в своей.
+//! - Сравнивают то, что останется после пути домой (cash_return_way.rs home_from, тоже из памяти). Пути другой пары не посчитать — её нет; пути своей не посчитать — своя берётся целиком.
+//!   Равны — своя.
+//! - Наружу выручка другой пары отдаётся за вычетом РАЗНИЦЫ путей: порог своей меряют до пути домой, и другую он мерит так же. «Здесь» в выборе перегона (relay_target.rs Back) вычитает путь
+//!   своей пары, как и раньше, — выходит ровно остаток после пути. У отдельной сделки группы возврат вычтет own_return (sell_turn_fresh.rs settled), здесь — нет.
+//! - Своя не котируется. Временно (стакан устарел, лимит, срок, связь) — ответ прежний. Дело в самой паре (биржа её сняла или закрыла продажу, глубины на всё нет, K нет) — другая, если она вмещает
+//!   всё; порог ей считает тот, кто продаёт. Не вмещает никто — часть продаст relay_part.rs, остальное — следующим кругом.
+//! - Ордер уходит в пару котировки: её помнит sell_for.rs (take, pick). Память — в процессе: после перезапуска — своя пара.
+//!
+//! Пара одна, снимка валют нет, это DEX или стоит замок (cash_route.rs LOCKED) — другие пары не читаются вовсе: путь прежний.
+//! Кто вызывает: trade_ops.rs (deal_quote), sell_split.rs (even), relay_part.rs (seconds, second), partial.rs (better). От чего зависит: ask.rs, trade_ops.rs, cash_return_way.rs, manual_price.rs,
+//! registry.rs, sale_marks.rs. Настройки: venue.book_stale_ms — через адаптер.
+
+use std::future::Future;
+
+use futures_util::FutureExt;
+use rust_decimal::Decimal;
+
+use crate::core::types::{Cash, Quote, Side};
+use crate::gateway::contract::VenueKind;
+
+use super::cash_return_way::Home;
+use super::deal::Deal;
+use super::engine::{Core, rd};
+use super::op_error::OpError;
+use super::sell_for::{Ask, Got, Miss};
+
+/// Ответ, который готов сразу. None — его пришлось бы ждать: работа брошена. Ошибок нет.
+fn ready<T>(work: impl Future<Output = T>) -> Option<T> {
+    tokio::task::unconstrained(Box::pin(work)).now_or_never()
+}
+
+/// Котировка продажи сделки на бирже: в своей паре `own` или в другой. Ответ — коробкой с типом dyn, как у deal_quote. Ошибки: как у котировки своей пары.
+pub fn quote<'a>(core: &'a Core, deal: &'a Deal, own: Cash, locked: bool) -> Ask<'a> {
+    // Коробка — здесь: место под котировку не лежит в кадре того, кто ждёт (trade_ops.rs deal_quote).
+    let first = Box::pin(super::trade_ops::quote_in(core, deal, own.clone()));
+    let all = seconds(core, deal, &own, locked);
+    if all.is_empty() {
+        return Box::pin(async move { first.await.map_err(|no| no.e) });
+    }
+    Box::pin(async move {
+        match first.await {
+            Ok(got) if !shut(core, deal, &own) => Ok(chosen(core, deal, &own, got, all)),
+            Ok(got) => Ok(instead(core, deal, &own, all).unwrap_or(got)),
+            Err(no) => other(core, deal, &own, no, all),
+        }
+    })
+}
+
+/// Своя пара не котируется. Ошибки: её причина — временная или другой пары на всё нет.
+fn other(core: &Core, deal: &Deal, own: &Cash, no: Miss, all: Vec<Cash>) -> Result<Got, OpError> {
+    if !no.no_way && !shut(core, deal, own) {
+        return Err(no.e);
+    }
+    instead(core, deal, own, all).ok_or(no.e)
+}
+
+/// Котировка `got` своей пары или другая, где останется больше. Пары одной сделки нет, стоит замок — `got` как есть. Ошибок нет.
+pub fn better(core: &Core, deal: &Deal, own: &Cash, got: Got, locked: bool) -> Got {
+    let all = seconds(core, deal, own, locked);
+    if all.is_empty() { got } else { chosen(core, deal, own, got, all) }
+}
+
+fn chosen(core: &Core, deal: &Deal, own: &Cash, got: Got, all: Vec<Cash>) -> Got {
+    let here = way(core, deal, &got.1, got.0).unwrap_or_default();
+    match best(core, deal, own, all) {
+        Some((left, x)) if left > got.0 - here => x,
+        _ => got,
+    }
+}
+
+/// Лучшая из других пар, когда своей нет. None — ни одна не годится. Ошибок нет.
+fn instead(core: &Core, deal: &Deal, own: &Cash, all: Vec<Cash>) -> Option<Got> {
+    best(core, deal, own, all).map(|x| x.1)
+}
+
+/// Лучшая из пар `all`: сколько останется после пути домой и котировка с выручкой за вычетом разницы путей (шапка). Ошибок нет.
+fn best(core: &Core, deal: &Deal, own: &Cash, all: Vec<Cash>) -> Option<(Decimal, Got)> {
+    let mut best: Option<(Decimal, Got)> = None;
+    for cash in all {
+        let Some((net, q, book)) = second(core, deal, &cash) else { continue };
+        let Some(home) = way(core, deal, &q, net) else { continue };
+        let left = net - home;
+        if best.as_ref().is_none_or(|x| left > x.0) {
+            let Some(net) = even(core, deal, own, &q, net) else { continue };
+            best = Some((left, (net, q, book)));
+        }
+    }
+    best
+}
+
+/// Другие валюты, за которые биржа сейчас покупает монету сделки. Пусто — их нет, снимка валют у сделки нет, это DEX, стоит замок. Ошибок нет.
+pub fn seconds(core: &Core, deal: &Deal, own: &Cash, locked: bool) -> Vec<Cash> {
+    if locked || deal.cash.is_none() || super::trade_ops::kind(core, &deal.at) != Ok(VenueKind::Cex) {
+        return vec![];
+    }
+    let coins = rd(&core.inner.coins);
+    let Some(p) = super::ticker_index::find(core, &coins, deal.held_asset()).and_then(|e| e.at(&deal.at)) else { return vec![] };
+    let all = std::iter::once(Cash::Base).chain(p.more.iter().map(|x| x.cash.clone()));
+    all.filter(|c| p.sells(c) && !super::coin_ride::same_pair(c, own)).collect()
+}
+
+/// Закрыта ли своя пара самой биржей: монета на бирже есть, а пары нет или продажа в ней закрыта. Ошибок нет: монеты в справочнике нет — не известно, нет.
+fn shut(core: &Core, deal: &Deal, own: &Cash) -> bool {
+    let coins = rd(&core.inner.coins);
+    let at = super::ticker_index::find(core, &coins, deal.held_asset()).and_then(|e| e.at(&deal.at));
+    at.is_some_and(|p| !p.sells(own))
+}
+
+/// Котировка в другой паре на количество ордера — из памяти (шапка). None — кадра нет, он старый, глубины или K нет, ответ не готов сразу. Ошибок нет.
+pub(super) fn second(core: &Core, deal: &Deal, cash: &Cash) -> Option<Got> {
+    let (v, a) = (&deal.at, deal.held_asset());
+    let snap = frame(core, deal, cash)?;
+    let unit = super::cash_rate::unit_of_deal(core, deal);
+    let book = super::exec_book::Book { snap, rest: false };
+    let qty = super::relay_part::qty(deal);
+    let work = super::trade_ops::sell_quote_unit(core, None, v, a, cash, qty, Some(&deal.id), Some(Some(book)), unit.as_ref());
+    let (_, (net, q, book)) = ready(work)?.ok()?;
+    Some((net, q.by(unit.as_ref()), book))
+}
+
+/// Кадр стакана другой пары из памяти адаптера — той же меры свежести, что у ордера. None — его нет. Ошибок нет.
+pub(super) fn frame(core: &Core, deal: &Deal, cash: &Cash) -> Option<super::ask::View> {
+    use crate::gateway::{patience, quote_stage};
+    let (v, a) = (&deal.at, deal.held_asset());
+    let gw = core.inner.deps.gw.now(v)?;
+    let on = super::venue_ticker::on_venue(core, a, v);
+    let ask = super::ask::Ask::of_coin(gw.as_ref(), on, cash, None);
+    let snap = ready(patience::exec_scope(quote_stage::memory_only(ask.view(Side::Sell))))?.ok()?;
+    // Кадр не новее нашей же продажи в этой паре её не показывает: ждать нового незачем, есть своя пара.
+    let sold = super::sale_marks::ended(core, v, a, cash);
+    let at = snap.own()?.at();
+    sold.is_none_or(|end| at > end).then_some(snap)
+}
+
+/// Выручка `net` котировки `q` в мерках своей пары: за вычетом разницы путей домой. Пара своя или возврат вычтут отдельно (группа) — как есть. None — пути не посчитать. Ошибок нет.
+pub(super) fn even(core: &Core, deal: &Deal, own: &Cash, q: &Quote, net: Decimal) -> Option<Decimal> {
+    if super::coin_ride::same_pair(&super::sell_for::pair(deal, q), own) || super::manual_price::needs_individual_return(core, deal) {
+        return Some(net);
+    }
+    let home = way(core, deal, q, net)?;
+    // Путь той же выручки, будь она получена в своей паре: его вычтет тот, кто сравнивает со своей. Не посчитать — он его не вычтет.
+    let as_own = || {
+        let cur = super::deal_cash::name(deal, &deal.at, own)?;
+        let rate = super::deal_cash::value(deal, &deal.at, own, Decimal::ONE).ok()?;
+        home_of(core, deal, &cur, net.checked_div(rate)?)
+    };
+    Some(net - (home - as_own().unwrap_or_default()))
+}
+
+/// Путь домой выручки по котировке `q`; `net` — она же в валюте сети. Возврата нет — 0. None — пути нет, его не посчитать или ответ не готов сразу. Ошибок нет.
+fn way(core: &Core, deal: &Deal, q: &Quote, net: Decimal) -> Option<Decimal> {
+    let qty = super::relay_part::qty(deal);
+    if super::manual_price::needs_individual_return(core, deal) {
+        let left = ready(super::manual_price::own_return(core, deal, q, qty, net))?.ok()?;
+        return Some(net - left);
+    }
+    let (cur, sum) = super::manual_price::sold_cash(core, deal, q, qty).ok()?;
+    home_of(core, deal, &cur?, sum)
+}
+
+/// Путь домой суммы `sum` валюты `cur` с биржи, где лежит монета. None — как у way. Ошибок нет.
+fn home_of(core: &Core, deal: &Deal, cur: &str, sum: Decimal) -> Option<Decimal> {
+    if !super::cash_return_deal::wanted(core, deal) {
+        return Some(Decimal::ZERO);
+    }
+    match ready(super::cash_return_way::home_from(core, deal, &deal.at, (cur, sum), None))?.0 {
+        Home::Costs(cost) => Some(cost),
+        Home::NoWay(_) | Home::Unknown => None,
+    }
+}

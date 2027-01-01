@@ -70,8 +70,9 @@ impl Accepted {
 
 /// Что делает: площадка приняла вывод перегона `relay` (см. шапку) — запись в учёт сделки и сохранение. Решение 770: часть — по номеру
 /// в ID перегона, запись другой части той же площадки остаётся. Принимает:
-/// ядро, ID перевода, площадку, сумму вывода. Ошибок нет: перевод не перегон части «идёт» — ничего.
-pub async fn mark(core: &Core, relay: &str, from: &VenueId, qty: Decimal) {
+/// ядро, ID перевода, площадку, сумму вывода и след — чем его найти после перезапуска: он в той же записи, что и «принят», иначе процесс, упавший между двумя, вывода уже не нашёл бы.
+/// Ошибок нет: перевод не перегон части «идёт» — ничего.
+pub async fn mark(core: &Core, relay: &str, from: &VenueId, qty: Decimal, clue: Clue) {
     let Some(deal) = super::cash_return_hold::owner_of(core, relay) else {
         return;
     };
@@ -94,7 +95,7 @@ pub async fn mark(core: &Core, relay: &str, from: &VenueId, qty: Decimal) {
             from: from.clone(),
             qty,
             part: amount,
-            clue: Clue::default(),
+            clue,
             checking: false,
             cur,
             no: spot.no,

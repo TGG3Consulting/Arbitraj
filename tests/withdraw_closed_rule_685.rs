@@ -150,7 +150,7 @@ fn the_order_of_branches_is_kept() {
     assert!(found.is_sorted(), "{found:?}");
     // Ожидание — до сверки соседей 682 и записи «перевод», «здесь» — на том же количестве, что у цели.
     let wait = at(&s, "withdraw_closed_turn::gate(core, &deal, on, (&to, &e), &cap, profit_first)");
-    assert!(at(&s, "let on = ht.or(comparison_here);") < wait);
+    assert!(at(&s, "let on = went.here.or(comparison_here);") < wait);
     assert!(wait < at(&s, "return_again::rival(") && wait < at(&s, "deal.step = Step::Transfer;"));
 
     let s = code("executor.rs");

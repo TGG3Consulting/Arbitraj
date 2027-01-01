@@ -102,7 +102,7 @@ fn neighbours_share_the_full_book() {
         *s.polo.0.bids.lock().unwrap() = rows();
         s.polo.0.deep.set(20, &[1000]);
         neighbour(&s, "10000000000");
-        let (got, part) = arb::core::relay_part_target::parts(&s.core, &wkc_deal("751-N1"), &v("poloniex"), &asset(), None, None).await;
+        let (got, part) = arb::core::relay_part_target::parts(&s.core, &wkc_deal("751-N1"), &v("poloniex"), &asset(), None, None, &arb::core::relay_target::Leg::default()).await;
         assert!(part.is_none());
         let walk = |q: Decimal| arb::gateway::frozen::walk(&rows(), q).1;
         let (off, mine) = (d("10000000000"), d(ALL) - d("33"));
@@ -121,7 +121,7 @@ fn target_part_is_counted_by_the_full_book() {
         let depth: Decimal = all.iter().map(|l| l.qty).sum();
         *s.polo.0.bids.lock().unwrap() = all;
         s.polo.0.deep.set(20, &[1000]);
-        let (got, part) = arb::core::relay_part_target::parts(&s.core, &wkc_deal("751-T"), &v("poloniex"), &asset(), None, None).await;
+        let (got, part) = arb::core::relay_part_target::parts(&s.core, &wkc_deal("751-T"), &v("poloniex"), &asset(), None, None, &arb::core::relay_target::Leg::default()).await;
         got.unwrap();
         let (n, here) = part.unwrap();
         assert_eq!(n, depth);

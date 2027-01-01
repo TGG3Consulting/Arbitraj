@@ -162,6 +162,36 @@ fn other_route_returns_by_itself() {
     });
 }
 
+/// План обеих — продать за R (USDC), а b1 продали за валюту сети (USDT): её выручка едет своим выводом и дома меняется на USDC, у a1 всё по плану. План ни у одной не стёрт.
+#[test]
+fn sale_for_net_money_does_not_break_the_group() {
+    big(async {
+        let (core, mexc, bingx, tills) = both("770-g-instead").await;
+        mexc.put("USDC", "60");
+        mexc.put("USDT", "40");
+        bingx.put("USDT", "1000");
+        both::book(&core, "bingx");
+        coin_group::join(&core, G);
+        let asset = multicur_money_common::usdc(&core);
+        let plan = |x: &mut Deal| {
+            let cash = x.cash.as_mut().unwrap();
+            (cash.buy, cash.dex_out, cash.goes) = ("USDC".into(), Some(asset.clone()), Some(Goes::Route));
+            cash.back = Some(Back { cur: "USDC".into(), asset: asset.clone(), net: "ETH".into(), before: None, after: None });
+        };
+        close(&core, "a1", ("USDC", "60"), plan).await;
+        close(&core, "b1", ("USDT", "40"), plan).await;
+        go(&core);
+        until("вернулись", &core, || back(&core, "a1") && back(&core, "b1")).await;
+        assert_eq!(sent(&tills), [row("a1u", "USDC", "60"), row("b1u", "USDT", "40")]);
+        assert_eq!((bingx.sent().len(), mexc.sent().len()), (1, 0), "обмен — один, дома, у b1");
+        assert_eq!(part(&core, "b1").unwrap().cur(), Some("USDC"));
+        for id in ["a1", "b1"] {
+            let cash = of(&core, id).cash.unwrap();
+            assert!(cash.dex_out.is_some() && cash.back.is_some() && cash.goes == Some(Goes::Route), "{id}");
+        }
+    });
+}
+
 /// K вошедших в разное время сделок разный: у носителя USDC — 0,5, у второй — 0,6. Выручка второй записана как 60, а доехало на 50: разница 10 — в затратах, один раз,
 /// каким бы путём возврат ни кончился. Вместе две сделки получили ровно то, что доехало: 200 USDC по 0,5 − вложено 2.
 #[test]

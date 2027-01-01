@@ -231,7 +231,7 @@ impl Bank {
 
     /// Стакан с кадром этого времени.
     fn snap(&self, side: Side, received_at: chrono::DateTime<Utc>) -> QuoteSnapshot {
-        self.snap_of(&Pair::new(base(), Cash::Base), side, received_at)
+        self.snap_of(&Pair::for_test(&base(), Cash::Base), side, received_at)
     }
 
     fn snap_of(&self, on: &Pair, side: Side, received_at: chrono::DateTime<Utc>) -> QuoteSnapshot {

@@ -1,5 +1,5 @@
 # Временная ветка test/multicur-snap-770 решения 770 (не вливать): два теста сети денег.
-name: Multicur 770 p72e-mut
+name: Multicur 770 p72d-mut
 on:
   push:
     branches: ["test/multicur-snap-770"]
@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       max-parallel: 30
       matrix:
-        m: ["00-base", "n04-waits-for-the-pair-of-the-buy", "w1-looks-without-the-wait", "w2-never-looks", "w3-threshold-is-not-asked", "w5-sides-are-swapped", "w6-profit-needs-the-threshold", "w4-other-token-of-the-same-name", "w7-refused-estimate-skips-the-look", "w8-missing-record-is-open", "w9-stale-record-is-open"]
+        m: ["00-base", "lib00-base", "k88-other-currency-is-compared-by-number", "m83-both-refused-do-not-wait", "m84-refusal-of-net-drops-the-limit"]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.97.0
@@ -26,6 +26,6 @@ jobs:
       - run: sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
       - run: git apply mut/${{ matrix.m }}.patch
       - if: ${{ !startsWith(matrix.m, 'lib') }}
-        run: cargo test --locked --no-fail-fast --test multicur_partial_770 --test multicur_partial_single_770 --test multicur_sell_770 --test multicur_ledger_deal_770
+        run: cargo test --locked --no-fail-fast --test multicur_sell_instead_770 --test multicur_group_770
       - if: ${{ startsWith(matrix.m, 'lib') }}
-        run: cargo test --locked --lib -- partial
+        run: cargo test --locked --lib -- sell_for

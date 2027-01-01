@@ -70,8 +70,8 @@ fn restart_between_open_and_buy_keeps_rates() {
     });
 }
 
-/// Решение 771 целиком: куплено 4000 из 9000, пока ордер шёл, исход чужой продажи на poloniex стал неизвестен — сделка ждёт; за это время ввод на poloniex закрылся. Продажа на bingx — убыток две
-/// комиссии по 0,1 %, порог 0,1 %: сделка остановлена, монеты на месте, причина — в ней самой и в записи о закрытии (с ней уходит уведомление).
+/// Решение 771 целиком: куплено 4000 из 9000, пока ордер шёл, исход чужой продажи на poloniex стал неизвестен — сделка ждёт; за это время ввод на poloniex закрылся. Продажа на bingx — убыток
+/// 0,82 % (разница цен и две комиссии), порог 0,1 %: сделка остановлена, монеты на месте, причина — в ней самой и в записи о закрытии (с ней уходит уведомление).
 #[test]
 fn partial_buy_stops_for_a_person_when_the_way_is_shut() {
     alone(async {
@@ -91,7 +91,7 @@ fn partial_buy_stops_for_a_person_when_the_way_is_shut() {
         go.send(()).unwrap();
         let mine = || core.deals().into_iter().find(|x| x.id != "z1").unwrap();
         until("ждёт разбора", || mine().timeline.iter().any(|(_, l)| l.contains("ждёт разбора сделки z1"))).await;
-        for rows in core.inner.networks.write().unwrap().get_mut(&v("poloniex")) {
+        if let Some(rows) = core.inner.networks.write().unwrap().get_mut(&v("poloniex")) {
             std::sync::Arc::make_mut(rows).iter_mut().for_each(|i| i.deposit_enabled = false);
         }
         z.sale_unsure = false;
@@ -99,8 +99,8 @@ fn partial_buy_stops_for_a_person_when_the_way_is_shut() {
         until("остановлена", || mine().step == Step::Halted).await;
         let x = mine();
         assert!(x.qty > Decimal::ZERO && x.at == v("bingx") && one.r.sent().is_empty() && one.r.s.orders().is_empty(), "{:#?}", x.timeline);
-        let why = &x.timeline.last().unwrap().1;
-        assert!(why.contains("poloniex: ввод DEOD закрыт") && why.contains("выше порога"), "{:#?}", x.timeline);
+        let why = x.timeline.iter().map(|l| &l.1).find(|l| l.starts_with("Сделка остановлена")).expect("причина остановки");
+        assert!(why.contains("довезти: poloniex: ввод DEOD закрыт") && why.contains("выше порога 0.10%"), "{why}");
         let told = core.inner.deps.journal.list(1000, None).await.unwrap();
         assert!(told.iter().any(|r| r.kind == "core.deal_closed" && r.message.contains("ввод DEOD закрыт")), "{:#?}", told.iter().map(|r| &r.message).collect::<Vec<_>>());
     });

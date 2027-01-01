@@ -13,8 +13,7 @@ src/core/credit_shortfall.rs | check | 2 | постоянно: единицы м
 src/core/cycle_plan.rs | direction | 2 | постоянно: круги DEX ↔ DEX
 src/core/deal_cash.rs | name | 1 | постоянно: подпись основной валюты — по записи сделки
 src/core/deal_cash/fact.rs | pair_at | 1 | постоянно: площадка не из направления — основная пара
-src/core/deal_cash/fact.rs | planned | 1 | постоянно: без снимка валют у сделки пара одна
-src/core/deal_cash/fact.rs | sold_at | 1 | постоянно: продажа на DEX за валюту сети вместо R (sell_for.rs)
+src/core/deal_cash/fact.rs | sold_at | 1 | постоянно: без снимка валют у сделки пара одна
 src/core/deal_return_cost.rs | value | 1 | постоянно: возврат без названной валюты — в основной валюте отправителя
 src/core/evaluate.rs | evaluate | 1 | постоянно: опорная цена — сначала пара к основной валюте, в валюте сети
 src/core/feed_hold.rs | cash_on | 1 | заменит П3.2
@@ -159,6 +158,3 @@ src/core/ride_trail.rs | pair | 1 | постоянно: на DEX пулы общ
 src/core/sale_marks.rs | order | 1 | постоянно: пара не названа — основная
 src/core/cash_return_way.rs | price | 1 | постоянно: валюта денег не названа — основная валюта площадки
 src/core/manual_price.rs | own_return | 1 | постоянно: продажи до снимка валют — в основной валюте площадки
-src/core/sell_for.rs | paid | 1 | постоянно: котировку не переводили — заплатят валютой сети
-src/core/sell_for.rs | quote | 2 | постоянно: за валюту сети, когда за R плана не продать
-src/core/sell_for.rs | net | 1 | постоянно: котировка продажи за валюту сети

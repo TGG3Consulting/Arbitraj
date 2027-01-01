@@ -29,6 +29,7 @@ fn deal() -> Deal {
         closing: None,
         steps: vec![],
         ways: vec![],
+        moved: None,
     }));
     x
 }

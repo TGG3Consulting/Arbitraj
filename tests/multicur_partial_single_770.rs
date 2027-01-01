@@ -12,11 +12,8 @@ mod t533_common;
 use arb::core::deal::Deal;
 use arb::core::types::*;
 use arb::core::{deal_cash, fills, ledger, partial};
-use arb::settings::scope::Scope;
 use multicur_cases_common::{BASE, BSC, Desk, X, big, d};
 use multicur_guard_common::same;
-use serde_json::json;
-use t533_common::set;
 
 /// Покупка 500 монет по 1 на `way.buy_on` исполнена и в учёте сделки.
 async fn bought(t: &Desk, way: &Direction, id: &str) -> Deal {
@@ -67,7 +64,6 @@ fn single_currency_partial_buy_is_as_before() {
                 for (k, back, step) in [("всё открыто", "1", 0), ("на площадке покупки дороже", "1.0200", 0), ("монету не принимают", "0.9900", 1), ("и здесь цены нет", "", 2), ("возврат мал", "0.9900", 3)] {
                     t.price(buy.0, X, if buy.0 == net.dex { net.d } else { main }, "1");
                     t.nets(&["USDT", "USDC", "FDUSD"]);
-                    set(&t.core, "profit.transit_mode", Scope::Venue(buy.0.into()), json!("manual")).await;
                     let mut x = bought(&t, &way, &format!("p{step}{}", rows.len())).await;
                     if back.is_empty() {
                         t.no_price(buy.0, X, if buy.0 == net.dex { net.d } else { main });

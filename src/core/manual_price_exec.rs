@@ -220,8 +220,8 @@ pub(super) async fn execute(
     };
     deal.return_usdt = true;
     deal.unsent_retries = 0;
-    // Решение 770: и отказы с порогом прежней продажи — нажатие начинает с цены за валюту плана (sell_for.rs) или с той, что показали (shown_net.rs).
-    super::shown_net::agree(core, &mut deal);
+    // Решение 770: и отказы с порогом прежней продажи — нажатие начинает с цены за валюту плана (sell_for.rs).
+    deal.sale_for = Default::default();
     // Решение 496: и промахи продажи выхода — первое нажатие идёт по обычной цене газа.
     deal.exit_misses = 0;
     deal.clear_range();

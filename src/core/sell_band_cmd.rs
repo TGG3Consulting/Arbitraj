@@ -88,12 +88,10 @@ fn sale(core: &Core, b: &Block) -> (Option<Deal>, Cash) {
 /// «Лучшая цена» — только чтение. Ошибки: остановки нет, коридор или стакан не прочитаны.
 async fn best(core: &Core, key: &str) -> Result<String, String> {
     let b = band::block(key).ok_or_else(|| gone(key))?;
-    let (deal, cash) = sale(core, &b);
-    // Решение 770: цены — в валюте пары; снимка валют нет — одни числа, как раньше.
-    let cur = deal.as_ref().and_then(|d| deal_cash::name(d, &b.venue, &cash)).map_or(String::new(), |cur| format!(" {cur}"));
+    let (_, cash) = sale(core, &b);
     let (sb, bids) = band::read(core, &b.venue, &b.asset, &cash, b.qty).await?.ok_or("коридор продажи сейчас не действует")?;
     let best = walk::best(&bids);
-    let p = |x: Option<Decimal>| x.map_or("—".into(), |x| format!("{}{cur}", x.normalize()));
+    let p = |x: Option<Decimal>| x.map_or("—".into(), |x| x.normalize().to_string());
     Ok(format!(
         "Лучшая цена {} {}: лучший покупатель {}; граница лимитной продажи {}, рыночной {} ({})",
         b.venue.0,

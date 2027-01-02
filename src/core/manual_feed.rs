@@ -63,8 +63,7 @@ pub fn halted_record_ask(d: &Deal, ask: &Ask) -> ManualRecord {
     // остановленной сделки в записи нет — «не известна».
     text = super::manual_rows::problem_figures(text, d.invested, d.provisional_usd, None);
     if d.proceeds > Decimal::ZERO {
-        // Решение 770: учёт — в валюте сети.
-        text = text.kv("Выручка бота", d.cash.as_ref().map_or_else(|| usd(d.proceeds), |c| crate::notify::human::amount(d.proceeds, &c.unit)));
+        text = text.kv("Выручка бота", usd(d.proceeds));
     }
     if let Some(sums) = &wait {
         text = text.kv("Выручка записана, ждём K", sums);
@@ -91,7 +90,7 @@ pub fn halted_record_ask(d: &Deal, ask: &Ask) -> ManualRecord {
         reason: crate::notify::reason::short(&full),
         reason_full: full.clone(),
         holders: Vec::new(),
-        buttons: [vec![
+        buttons: vec![
             btn(
                 "sell_now",
                 "Продать сейчас",
@@ -118,7 +117,8 @@ pub fn halted_record_ask(d: &Deal, ask: &Ask) -> ManualRecord {
                 empty,
                 false,
             ),
-        ], ask.buttons()].concat(),
+            ask.button(),
+        ],
     }
 }
 
@@ -161,8 +161,6 @@ impl Core {
         v.extend(super::manual_own::stop_row::records());
         // Решение 588: частичные покупки, ждущие разбора другой сделки.
         v.extend(super::manual_own::partial_row::records(self));
-        // Решение 770: за валюту возврата не продать — вопрос называет показанную цену.
-        super::shown_net::ask(self, &mut v);
         v
     }
 

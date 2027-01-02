@@ -6,6 +6,7 @@
 //! - Ждать нечего: nonce обмена занят на глубине send.replaced_confirm_blocks или невход закрытой транзакции доказан (closed/late.rs). Хеш и nonce неизвестны — у узла нет отправленных и не вошедших
 //!   транзакций кошелька («pending» равно «latest»).
 //! - Узел отвечает на логи головы, а на нужные блоки — нет, или самих блоков у него нет: старых он не хранит, доказать нечем (NotApplicable). Иначе сбой — ошибка: спросить позже.
+//!
 //! Кто вызывает: venue.rs (left_wallet). От чего зависит: node/{rpc, call, heads}.rs, wallet/{events_log, signer}.rs, closed/late.rs, tokens.rs, num.rs.
 //! Настройки: feed.stale_after_ms (свежесть головы), send.replaced_confirm_blocks.
 //!

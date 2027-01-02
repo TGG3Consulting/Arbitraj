@@ -4,6 +4,7 @@
 //!   второй вопрос человеку. Сбой, лимит, другой ключ — отказ: спросить позже.
 //! - Кошелёк: уходил ли R после записи обмена (gateway/left_wallet.rs). Не уходил, и войти обмен уже не может — его не было. Уход бот относит к другой своей операции, только если хеш записан у покупки
 //!   или продажи в учёте; любой другой — второй вопрос, со всеми хешами. Сумма, время и получатель ничего не доказывают.
+//!
 //! Только чтение. Кто вызывает: hand.rs (нажатие), wallet.rs (перед новым обменом после него). От чего зависит: resolve.rs, gateway/{order_proof, left_wallet}.rs, dex_account.rs. Настройки: через resolve.rs и
 //! run.rs — risk.outcome_poll_s, venue.order_poll_ms.
 
@@ -14,7 +15,6 @@ use chrono::{DateTime, TimeDelta, Utc};
 use crate::core::cash_return_state::{Change, Swap};
 use crate::core::dex_account;
 use crate::core::engine::{Core, lk};
-use crate::gateway::contract::Venue;
 use crate::gateway::errors::ErrorCode;
 use crate::gateway::left_wallet::{Left, LeftAsk};
 use crate::gateway::order_proof::{OrderFound, OrderProof};

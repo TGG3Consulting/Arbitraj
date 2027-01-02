@@ -55,7 +55,7 @@ pub(super) fn ahead(core: &Core, rides: &[Ride], d: &Direction) -> Result<Decima
         let all = rides.iter().filter_map(|r| deals.get(&r.deal_id));
         // Решение 770: у биржи впереди только те, что продадутся в той же паре.
         all.filter(|x| moved(x, to) && !old(x) && super::coin_ride::same_pair(&super::deal_cash::pair_at(x, to), &d.sell_cash))
-            .map(|x| Rider { id: x.id.clone(), at: x.at.clone(), asset: x.asset_at(to).clone(), qty: x.qty, cash: d.sell_cash.clone() })
+            .map(|x| Rider { id: x.id.clone(), at: x.at.clone(), asset: x.asset_at(to).clone(), qty: x.qty })
             .collect()
     };
     let key = super::coin_account::key(to, &d.asset);

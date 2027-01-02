@@ -2,24 +2,21 @@
 use rust_decimal::Decimal;
 
 use super::{deal::Deal, engine::Core, manual_price, manual_price_exec, sale_price};
-use crate::core::types::{ManualAction, SaleLeast, Side};
+use crate::core::types::{ManualAction, Side};
 use crate::notify::human;
 
 impl ManualAction {
     pub fn sale_preview_record(&self) -> Option<(String, bool)> {
         match self {
-            Self::SellNow { alert_id, .. } => Some((format!("a.{alert_id}"), false)),
-            Self::SellNowReturn { alert_id, .. } => Some((format!("a.{alert_id}"), true)),
-            Self::SellHalted { deal_id, .. } => Some((format!("d.{deal_id}"), false)),
-            Self::SellHaltedReturn { deal_id, .. } => Some((format!("d.{deal_id}"), true)),
+            Self::SellNow { alert_id } => Some((format!("a.{alert_id}"), false)),
+            Self::SellNowReturn { alert_id } => Some((format!("a.{alert_id}"), true)),
+            Self::SellHalted { deal_id } => Some((format!("d.{deal_id}"), false)),
+            Self::SellHaltedReturn { deal_id } => Some((format!("d.{deal_id}"), true)),
             Self::PartialSell { deal_id } => Some((format!("p.{deal_id}"), false)),
             _ => None,
         }
     }
 }
-
-/// Предел продажи и предел второй кнопки, за валюту возврата (shown_net.rs).
-type Limits = (Box<SaleLeast>, Option<Box<SaleLeast>>);
 
 /// A direct CEX snapshot only for a user-requested preview. No changes to the shared order cache. Решение 751: мало — самый полный.
 pub(super) async fn rest_book(
@@ -38,9 +35,7 @@ pub(super) async fn rest_book(
         .map_err(|e| e.message)?;
     let asset = super::venue_ticker::on_venue(core, deal.held_asset(), &deal.at);
     // Решение 513: нет локальной предпосылки (ставки комиссии пары) — HTTP не отправляется.
-    // Решение 770: стакан той пары, за которую сделка продаёт.
-    let cash = super::deal_cash::sold_at(deal);
-    let ask = super::ask::Ask::of_coin(adapter.as_ref(), asset, &cash, None);
+    let ask = super::ask::Ask::of_coin(adapter.as_ref(), asset, &crate::core::types::Cash::Base, None);
     ask.rest_ready()
         .map_err(|e| format!("REST-стакан не запрошен: {}", e.message))?;
     let snap = crate::gateway::patience::exec_scope(
@@ -49,7 +44,7 @@ pub(super) async fn rest_book(
     .await
     .map_err(|e| e.message)?;
     let first = super::exec_book::Book { snap, rest: true };
-    Ok(Some(super::deep_book::enough(core, &deal.at, deal.held_asset(), &cash, deal.qty, first, true).await))
+    Ok(Some(super::deep_book::enough(core, &deal.at, deal.held_asset(), &crate::core::types::Cash::Base, deal.qty, first, true).await))
 }
 
 /// Что делает: решение 661 — сколько из q монет уйдёт дешевле цены покупки (E из sell_rest.rs, после комиссии продажи).
@@ -87,8 +82,7 @@ pub(super) async fn tail_text(
         n.normalize(),
         deal.held_asset().ticker,
         human::qty(e),
-        // Решение 770: выручка — в валюте сети; снимка валют нет — монета площадки.
-        deal.cash.as_ref().map_or_else(|| super::quote_unit::amount(core, &deal.at, cash), |c| human::amount(cash, &c.unit))
+        super::quote_unit::amount(core, &deal.at, cash)
     ))
 }
 
@@ -98,43 +92,19 @@ impl Core {
         key: &str,
         with_return: bool,
     ) -> Result<String, String> {
-        self.sale_preview_as(key, with_return, false).await.map(|(text, _)| text)
-    }
-
-    /// Оценка и предел, который в ней назван: за валюту возврата не продать, продажа — за валюту сети (shown_net.rs), и рядом — предел второй кнопки. `plan` — её саму и нажали: только за валюту
-    /// возврата. Ошибки: оценки нет — и предела нет.
-    pub(super) async fn sale_preview_as(
-        &self,
-        key: &str,
-        with_return: bool,
-        plan: bool,
-    ) -> Result<(String, Option<Limits>), String> {
         let (_, original) = sale_price::record(self, key)?;
         let qty = manual_price_exec::quote_qty(self, &original).await?;
         let mut position = original.clone();
         position.qty = qty;
         let past = manual_price::previous_cash(self, &position)?;
-        // За валюту возврата не продать — цена и дальше за валюту сети.
-        let (net, other) = if plan {
-            let (least, text) = super::shown_net::look_plan(self, &position).await?;
-            (Some((least, None)), Some(text))
-        } else {
-            super::shown_net::look(self, &position).await.map(|x| ((x.least, x.plan), x.text)).unzip()
-        };
-        position.sale_for.net = net.is_some() && !plan;
         let wallet = manual_price_exec::wallet(self, &position, &position.at)?;
-        let mut book = rest_book(self, &position).await?;
-        // Решение 770: цены стакана — в валюте сети, по курсам сделки: цена покупки и комиссия — в ней же.
-        if let (Some(b), Some(unit)) = (book.as_mut(), super::cash_rate::unit_of_deal(self, &position)) {
-            b.snap = b.snap.clone().within(Some(&unit))?;
-        }
-        let paid = paid_in(&position);
+        let book = rest_book(self, &position).await?;
         // Решение 661: хвост дешевле цены покупки — человек видит его до нажатия.
         let tail = match &book {
             Some(b) => tail_text(self, &position, qty, b).await,
             None => None,
         };
-        let last = book.as_ref().and_then(|b| super::deep_book_text::last_row(b, qty, paid.as_deref())); // Решение 751.
+        let last = book.as_ref().and_then(|b| super::deep_book_text::last_row(b, qty)); // Решение 751.
         let value = manual_price::scenario(
             self,
             &position,
@@ -149,38 +119,24 @@ impl Core {
             return Err("Состояние сделки изменилось. Обновите оценку.".into());
         }
         // Решение 516: валюта сети — единица её учёта, прошлые продажи складываются как есть (курса USDC↔USDT нет).
-        let prior_cash = manual_price::prior(&position, &past)?;
+        let prior_cash: Decimal = past.iter().map(|(_, a)| *a).sum();
         let settlement = if with_return {
             "с возвратом на площадку покупки"
         } else {
             "до возможного возврата выручки"
         };
-        let text = format!(
-            "Если продать {} {} здесь ({}){} {}: {}{}. {}{}{}",
+        Ok(format!(
+            "Если продать {} {} здесь ({}) {}: {}{}. {}{}",
             qty.normalize(),
             position.direction.asset.ticker,
             position.at.0,
-            paid.as_ref().map_or(String::new(), |cur| format!(" за {cur}")),
             settlement,
-            signed(&position, value),
+            human::signed_usd(value),
             tail.map_or(String::new(), |t| format!(" ({t})")),
             pnl_text(&position, value, prior_cash),
-            last.map_or(String::new(), |t| format!(". {t}")),
-            other.map_or(String::new(), |t| format!(". {t}"))
-        );
-        Ok((text, net))
+            last.map_or(String::new(), |t| format!(". {t}"))
+        ))
     }
-}
-
-/// Решение 770: за какую валюту сделка продаёт здесь, если она не валюта сети. None — та же или снимка валют нет. Ошибок нет.
-fn paid_in(deal: &Deal) -> Option<String> {
-    let cur = super::deal_cash::name(deal, &deal.at, &super::deal_cash::sold_at(deal))?;
-    deal.cash.as_ref().filter(|c| c.unit != cur).map(|_| cur)
-}
-
-/// Сумма учёта со знаком: у сделки со снимком валют — с подписью валюты сети. Ошибок нет.
-fn signed(deal: &Deal, sum: Decimal) -> String {
-    deal.cash.as_ref().map_or_else(|| human::signed_usd(sum), |c| human::signed_amount(sum, &c.unit))
 }
 
 /// The displayed proceeds include prior sale cash net of its quote-currency fees.
@@ -188,7 +144,7 @@ fn signed(deal: &Deal, sum: Decimal) -> String {
 pub(super) fn pnl_text(deal: &Deal, net: Decimal, previous_cash: Decimal) -> String {
     let remaining = net - previous_cash;
     let pnl = deal.result_if(remaining);
-    let mut text = format!("Расчётный итог сделки: {}", signed(deal, pnl));
+    let mut text = format!("Расчётный итог сделки: {}", human::signed_usd(pnl));
     if deal.invested > Decimal::ZERO {
         text.push_str(&format!(" ({:+.2}%)", -deal.loss_pct_if(remaining)));
     }

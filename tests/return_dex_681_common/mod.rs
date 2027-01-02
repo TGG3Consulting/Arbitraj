@@ -53,7 +53,6 @@ pub async fn home(name: &str, coin: &str, dex: &str, mexc: &str, relays: u32) ->
         replies: Default::default(),
         orders: Default::default(),
         quotes: Default::default(),
-        cur: Mutex::new("USDT"),
         coin: Default::default(),
         coin_after: Default::default(),
         withdrawals: Default::default(),

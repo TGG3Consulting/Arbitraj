@@ -336,7 +336,6 @@ fn busy_record_is_not_reminded() {
         key: Some("a.a1".into()),
         action: ManualAction::SellNow {
             alert_id: "a1".into(),
-            net: None,
         },
         title: "Продать сейчас".into(),
         question: "?".into(),

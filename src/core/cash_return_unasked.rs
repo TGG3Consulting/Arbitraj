@@ -4,7 +4,6 @@
 //! - биржа выключена или убрана из реестра — ответа не будет: сразу «не вернулись, вывода не просили» с кнопками;
 //! - справочник сетей не прочитан, нет свежего стакана или K — ждём с причиной в хронологии; будит кадр, K, пересборка справочника, ключи и пауза опроса биржи;
 //! - адреса валюты нет — сперва просим пересборку: строки сетей могли прийти раньше адресов, которые ставит она;
-//! - после обмена дошло бы меньше минимума депозита — обмена нет, сразу «не вернулись» с той же причиной, что у вывода (cash_return.rs LITTLE);
 //! - пары нет, сеть закрыта, адреса так и нет — то же, и человеку одно уведомление (usdt.return_waits): бот продолжит сам, когда появится.
 //!
 //! Маршрут ищется заново при каждом событии (cash_return_way.rs fresh); нашёлся с обменом — часть меняется, без обмена — уходит. Деньги всё это время в резерве.
@@ -96,7 +95,7 @@ fn waits(core: &Core, deal: &str, spot: &Spot) -> bool {
     lk(&core.inner.deals).get(deal).and_then(|d| parts::part(d, spot)?.unasked()).is_some()
 }
 
-/// Ждёт, пока часть можно вести дальше. None — часть уже другая (в том числе закрыта человеком, пока считали маршрут) или стала «не вернулись». Ошибок нет.
+/// Ждёт, пока часть можно вести дальше. None — часть уже другая или стала «не вернулись». Ошибок нет.
 async fn drive(core: &Core, deal: &str, spot: &Spot) -> Option<Next> {
     let swaps = &core.inner.swaps;
     // Пока ждём, события считаются и без идущих обменов.
@@ -113,7 +112,7 @@ async fn drive(core: &Core, deal: &str, spot: &Spot) -> Option<Next> {
         let no = match step(core, &d, spot, (amount, &to)).await {
             Ok(next) => return Some(next),
             Err(Stay::Stop(why)) => {
-                st::lost(core, deal, amount, spot.clone(), st::Why::unsent(&why), st::If::Unasked).await;
+                st::mark_not_returned(core, deal, amount, spot, st::Why::unsent(&why)).await;
                 return None;
             }
             Err(Stay::Wait(no)) => no,
@@ -151,7 +150,7 @@ async fn step(core: &Core, d: &Deal, spot: &Spot, (amount, to): (Decimal, &Venue
         for v in [from, to] {
             super::deal_cash::learn(core, &mut now, v);
         }
-        let route = Box::pin(way::fresh(core, &now, from, (cur, amount))).await.map_err(|no| if no.lack == Lack::Little { Stay::Stop(no.why) } else { Stay::Wait(no) })?;
+        let route = Box::pin(way::fresh(core, &now, from, (cur, amount))).await.map_err(Stay::Wait)?;
         if let Some(take) = route.take.clone() {
             let text = format!("Маршрут возврата найден: {}", route.words(from, cur));
             let done = commit::commit_sure(core, &d.id, from, |x| {
@@ -195,7 +194,7 @@ fn job(core: &Core, d: &Deal, spot: &Spot, (amount, to): (Decimal, &VenueId)) ->
     let split = d.group.as_ref().map(|_| super::coin_group_flush::return_parts(core, &spot.at, to, amount, cargo).1).unwrap_or_default();
     let pieces: Vec<Decimal> = if split.len() > 1 { split.into_iter().map(|(_, a)| a).collect() } else { vec![] };
     let (to, coin) = (to.clone(), net.cloned());
-    Ok(Job { deal: d.id.clone(), amount, from: spot.clone(), to, acc, pieces, tag: String::new(), coin, cur, first: First::Nothing, lead: None, who: super::cash_return::Who::Bot })
+    Ok(Job { deal: d.id.clone(), amount, from: spot.clone(), to, acc, pieces, tag: String::new(), coin, cur, first: First::Nothing, lead: None })
 }
 
 /// Причина — в хронологию, один раз у этой части: строки части — и есть память о сказанном, она переживает и панику, и перезапуск; у соседней части свои строки. `human` — ещё и

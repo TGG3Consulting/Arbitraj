@@ -10,24 +10,22 @@
 //! Замок до П7.5 (cash_route.rs LOCKED) возврат не держит (судья, 31.12): он не даёт ОТКРЫТЬ сделку с деньгами не в валюте сети, а выручка в другой валюте, которая появилась по ходу
 //! сделки (ввод «Продано вручную», продажа на бирже с другой основной валютой), меняется и едет сразу. find под ним лишь предпочитает маршрут без обмена, если он есть; обмен на
 //! площадке покупки и вывод «как есть» его не спрашивают.
-//! home_from — для сравнения «продать здесь» с целью перегона: затраты пути домой любой выручки, и прямой тоже.
-//! Кто вызывает: relay_target.rs (home_from, plain), cash_return_deal.rs (choose), cash_return_unasked.rs (fresh, keep), cash_swap/run.rs (recheck), cash_return_came.rs (after), manual_price.rs (estimate). От чего зависит: cash_route.rs, cash_route_cost.rs, cash_return.rs, cash_return_drift.rs, net_ready.rs, withdraw_closed_cash.rs.
+//! Кто вызывает: cash_return_deal.rs (choose), cash_return_unasked.rs (fresh, keep), cash_swap/run.rs (recheck), cash_return_came.rs (after), manual_price.rs (estimate). От чего зависит: cash_route.rs, cash_route_cost.rs, cash_return.rs, cash_return_drift.rs, net_ready.rs, withdraw_closed_cash.rs.
 //! Настройки: через cash_route.rs.
 
 use std::time::Duration;
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Direction, Unit, VenueId};
+use crate::core::types::{Direction, VenueId};
 use crate::notify::human as h;
 
 use super::cash_return_parts::{self as parts, Spot};
 use super::cash_return_state::{Change, UsdtReturn};
-use super::cash_route::{Lack, No, Route};
+use super::cash_route::No;
 use super::deal::Deal;
 use super::deal_cash::{Back, Goes, PartWay, SwapPlan};
 use super::engine::{Core, lk};
-use super::size::Fail;
 
 /// Как едет часть.
 #[derive(Debug, Clone, PartialEq)]
@@ -73,11 +71,6 @@ pub(super) fn after<'a>(d: &'a Deal, spot: &Spot, cur: &str) -> Option<&'a SwapP
     own.or_else(plan).filter(|b| b.cur == cur)?.after.as_ref().filter(|x| x.give == cur)
 }
 
-/// План — продать на этой площадке DEX за R, а дома нужна не валюта сети: выручке в валюте сети (sell_for.rs) там нужен обмен. Ошибок нет.
-fn instead(d: &Deal, at: &VenueId) -> bool {
-    at == &d.direction.sell_on && d.cash.as_ref().is_some_and(|c| c.dex_out.is_some() && c.goes == Some(Goes::Route) && c.buy != c.unit)
-}
-
 /// Дома ли деньги: на площадке покупки и в валюте покупки. Снимок прежней сборки маршрута не знает — дома, как раньше. Ошибок нет.
 pub(super) fn home(d: &Deal, at: &VenueId, cur: &str) -> bool {
     at == &d.direction.buy_on && d.cash.as_ref().is_none_or(|c| c.goes.is_none() || c.buy == cur)
@@ -90,19 +83,9 @@ pub(super) async fn choose(core: &Core, d: &Deal, spot: &Spot, (cur, amount): (&
         return Ok(Way { take: Some(cash.buy.clone()), ..Way::straight() });
     }
     if let Some(back) = of(d, spot, cur) {
-        if back.before.is_some() {
-            planned_fits(core, d, &spot.at, (cur, amount), back).await?;
-        }
         return Ok(Way { take: back.before.as_ref().map(|x| x.take.clone()), ..Way::straight() });
     }
     if cur == cash.unit {
-        // Продали за валюту сети вместо R плана: маршрут — каким был бы план с такой продажей. Сейчас его нет — едет прямо, как всякая валюта сети.
-        if instead(d, &spot.at)
-            && let Ok((back, cost)) = search(core, d, &spot.at, (cur, amount)).await
-            && back.after.is_some()
-        {
-            return Ok(Way { take: None, new: Some(back), cost: cost.ok().flatten() });
-        }
         return Ok(Way::straight());
     }
     fresh(core, d, &spot.at, (cur, amount)).await
@@ -114,7 +97,7 @@ pub(super) async fn fresh(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (&
         return Ok(Way::straight());
     }
     let (back, cost) = search(core, d, at, (cur, amount)).await?;
-    Ok(Way { take: back.before.as_ref().map(|x| x.take.clone()), new: Some(back), cost: cost.ok().flatten() })
+    Ok(Way { take: back.before.as_ref().map(|x| x.take.clone()), new: Some(back), cost })
 }
 
 /// Проедет ли валюта сама и нужна ли она такой дома. Только память. Ошибок нет.
@@ -129,240 +112,31 @@ fn as_is(core: &Core, d: &Deal, at: &VenueId, cur: &str) -> bool {
     })
 }
 
-/// Маршруты с обменами от этого места: направление, курсы, сами маршруты и сколько валюты сети стоит единица `cur`.
-struct Found {
-    dir: Direction,
-    unit: Unit,
-    routes: Vec<Route>,
-    k: Decimal,
-}
-
-/// Ошибки: годного маршрута нет — почему.
-fn routes(core: &Core, d: &Deal, at: &VenueId, cur: &str) -> Result<Found, No> {
+/// Самый дешёвый маршрут с обменами от этого места и его затраты в валюте сети (None — не посчитаны). Ошибки: годного нет — почему.
+async fn search(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (&str, Decimal)) -> Result<(Back, Option<Decimal>), No> {
     let cash = d.cash.as_ref().ok_or("снимка валют у сделки нет")?;
     let unit = super::cash_rate::unit_of_deal(core, d).ok_or("курсов валют сделки нет")?;
     let chain = super::cash_chain::of_deal(core, d)?;
     let money = super::cash_route::Money { buy: &cash.buy, sell: cur, d: &cash.unit, chain: chain.as_ref() };
     let dir = Direction { sell_on: at.clone(), ..d.direction.clone() };
-    let routes = if super::daily_venue::is_dex(core, &at.0) {
+    let mut routes = super::cash_route::seek(core, &dir, &money, &unit)?;
+    if super::daily_venue::is_dex(core, &at.0) {
         // Монета уже продана: валюта на кошельке та, что есть.
-        let no = |no: No| No { why: format!("{cur} с {} не вывести, а обмена на кошельке до вывода нет: {}", h::venue(&at.0), no.why), ..no };
-        vec![super::cash_route::only(core, &dir, &money, &unit, cur).map_err(no)?]
-    } else {
-        super::cash_route::seek(core, &dir, &money, &unit)?
-    };
+        routes.retain(|r| r.asset.ticker == cur);
+    }
+    if routes.is_empty() {
+        return Err(format!("{cur} с {} не вывести, а обмена на кошельке до вывода нет", h::venue(&at.0)).into());
+    }
     let k = unit.rates.ratio(at, cur).map_err(|no| No::rate(core, &no))?.unwrap_or(Decimal::ONE);
-    Ok(Found { dir, unit, routes, k })
+    // Цены обмена сейчас нет — маршрут первый: у него меньше обменов.
+    let (i, cost) = Box::pin(super::cash_route_cost::cheapest(core, &dir, &unit, &routes, amount * k)).await.unwrap_or((0, None));
+    Ok((Back::of(&routes[i]), cost))
 }
 
-impl Found {
-    /// Самый дешёвый из `routes` на сумму `amount` валюты `cur`. Ошибки: как у cheapest.
-    async fn cost(&self, core: &Core, routes: &[Route], amount: Decimal) -> Result<(usize, Option<Decimal>), Vec<Fail>> {
-        Box::pin(super::cash_route_cost::cheapest(core, &self.dir, &self.unit, routes, amount * self.k)).await
-    }
-}
-
-/// Маршрут меняет валюту, а дойдёт меньше минимума депозита. Без обмена до вывода тратить нечего: такую часть остановит сам вывод (cash_return.rs little). Ошибок нет.
-fn wasted(r: &Route, e: &Fail) -> bool {
-    r.before.is_some() && super::cash_route_cost::scant(e)
-}
-
-/// Обмен не начинать: после него дойдёт меньше минимума депозита, а комиссия обмена уже потрачена. Причина начинается так же, как у вывода (cash_return.rs LITTLE). Ошибок нет.
-fn too_little(at: &VenueId, (cur, amount): (&str, Decimal), e: &Fail) -> No {
-    let why = format!(
-        "{}: {} {cur} после обмена — {} — сумма могла бы пропасть; обмен не начат, деньги на {}",
-        super::cash_return::LITTLE, amount.normalize(), e.text(), h::venue(&at.0)
-    );
-    No { why, lack: Lack::Little }
-}
-
-/// Обмен по маршруту плана: довезёт ли он эту сумму. Маршрута сейчас нет, цены не посчитать — как по плану. Ошибки: No — дойдёт меньше минимума депозита; дальше маршрут ищут заново (fresh).
-async fn planned_fits(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (&str, Decimal), back: &Back) -> Result<(), No> {
-    let Ok(found) = routes(core, d, at, cur) else { return Ok(()) };
-    let Some(r) = found.routes.iter().find(|r| Back::of(r) == *back) else { return Ok(()) };
-    match found.cost(core, std::slice::from_ref(r), amount).await.map_err(super::cash_route_cost::chief) {
-        Err(e) if wasted(r, &e) => Err(too_little(at, (cur, amount), &e)),
-        _ => Ok(()),
-    }
-}
-
-/// Самый дешёвый маршрут с обменами от этого места и его затраты в валюте сети (None — третью монету не перевести; отказ — почему не посчитать: мала сумма, нет цены). Ошибки: годного
-/// маршрута нет — почему; по всем маршрутам дойдёт меньше минимума депозита (Lack::Little).
-async fn search(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (&str, Decimal)) -> Result<(Back, Result<Option<Decimal>, Fail>), No> {
-    let found = routes(core, d, at, cur)?;
-    let no = match found.cost(core, &found.routes, amount).await {
-        Ok((i, cost)) => return Ok((Back::of(&found.routes[i]), Ok(cost))),
-        Err(no) => no,
-    };
-    // Цены обмена сейчас нет — маршрут первый: у него меньше обменов. Но не тот, по которому дойдёт меньше минимума депозита. Причина — общая, как и была.
-    let good = found.routes.iter().zip(&no).find(|(r, e)| !wasted(r, e)).map(|(r, _)| Back::of(r));
-    let why = super::cash_route_cost::chief(no);
-    good.ok_or_else(|| too_little(at, (cur, amount), &why)).map(|back| (back, Err(why)))
-}
-
-/// Доедет ли до дома выручка, которую только собираются получить.
-pub(super) enum Home {
-    /// Доедет; затраты маршрута в валюте сети.
-    Costs(Decimal),
-    /// Пути нет или сумма для него мала: останется на месте; почему.
-    NoWay(String),
-    /// Сейчас не посчитать: нет стакана, цены, свежего справочника.
-    Unknown,
-}
-
-/// Что делает: путь домой для `amount` валюты `cur` с этого места — тем же поиском, что у price. Только память. Ошибок нет.
-pub(super) async fn home_way(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (&str, Decimal)) -> Home {
-    match search(core, d, at, (cur, amount)).await {
-        Ok((_, Ok(Some(cost)))) => Home::Costs(cost),
-        Ok((_, Err(Fail::TooSmall(why)))) => Home::NoWay(why),
-        Ok(_) => Home::Unknown,
-        Err(no) if no.lack == Lack::Soon => Home::Unknown,
-        Err(no) => Home::NoWay(no.why),
-    }
-}
-
-/// Едет ли выручка в валюте `cur` с этого места прямо в валюте сети или она уже дома: её путь ничего не меняет, и до решения 770 его не спрашивали. Снимка валют нет — да. Ошибок нет.
-pub(super) fn plain(d: &Deal, at: &VenueId, cur: &str) -> bool {
-    let Some(cash) = &d.cash else { return true };
-    if at == &d.direction.buy_on { home(d, at, cur) } else { cur == cash.unit && !instead(d, at) }
-}
-
-/// Что делает: путь домой для `amount` валюты `cur` с этого места, как бы она ни ехала: уже дома, как есть, с обменом. Возвращает: путь и нужен ли в нём обмен. Принимает: кошелёк DEX, с
-/// которого она поедет. Ошибок нет.
-pub(super) async fn home_from(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (&str, Decimal), wallet: Option<&crate::core::types::DexAccountId>) -> (Home, bool) {
-    let told = |r: Result<Decimal, Miss>| match r {
-        Ok(cost) => Home::Costs(cost),
-        Err(Miss::Small(why)) => Home::NoWay(why),
-        Err(Miss::Other(_)) => Home::Unknown,
-    };
-    if at == &d.direction.buy_on {
-        return if home(d, at, cur) { (Home::Costs(Decimal::ZERO), false) } else { (told(here(core, d, at, (cur, amount)).await), true) };
-    }
-    if plain(d, at, cur) || (of(d, &Spot::from(at), cur).is_none() && as_is(core, d, at, cur)) {
-        return (told(unchanged(core, d, at, (cur, amount), wallet).await), false);
-    }
-    match search(core, d, at, (cur, amount)).await {
-        Ok((back, cost)) => {
-            let way = match cost {
-                Ok(Some(cost)) => Home::Costs(cost),
-                Err(Fail::TooSmall(why)) => Home::NoWay(why),
-                _ => Home::Unknown,
-            };
-            (way, back.before.is_some() || back.after.is_some())
-        }
-        Err(no) if no.lack == Lack::Soon => (Home::Unknown, false),
-        Err(no) => (Home::NoWay(no.why), false),
-    }
-}
-
-/// Сколько к пути домой добавят `sum` валюты `cur`, если в ней здесь уже есть прежняя выручка сделки: вывод у них общий. Мала прежняя для возврата — дорогу оплатит эта. None — не посчитать. Ошибок нет.
-pub(super) async fn more(core: &Core, d: &Deal, at: &VenueId, (cur, sum): (&str, Decimal), wallet: Option<&crate::core::types::DexAccountId>) -> Option<Decimal> {
-    added(more_from(core, d, at, (cur, sum), wallet).await.0, None)
-}
-
-/// То же с причиной, если посчитать нечем, и с тем, нужен ли в пути обмен (home_from). Ошибок нет.
-pub(super) async fn more_from(core: &Core, d: &Deal, at: &VenueId, (cur, sum): (&str, Decimal), wallet: Option<&crate::core::types::DexAccountId>) -> (Home, bool) {
-    let had = had(d, at, cur);
-    let (all, swap) = home_from(core, d, at, (cur, had + sum), wallet).await;
-    if had <= Decimal::ZERO || !matches!(all, Home::Costs(_)) {
-        return (all, swap);
-    }
-    let before = home_from(core, d, at, (cur, had), wallet).await.0;
-    (added(all, Some(before)).map_or(Home::Unknown, Home::Costs), swap)
-}
-
-/// То же перед ордером: только память, без маршрутов через обмен на кошельке (quiet). None — ещё и когда других нет. Ошибок нет.
-pub(super) async fn more_quiet(core: &Core, d: &Deal, at: &VenueId, (cur, sum): (&str, Decimal)) -> Option<Decimal> {
-    let had = had(d, at, cur);
-    let all = quiet(core, d, at, (cur, had + sum)).await.map_or_else(Home::from, Home::Costs);
-    if had <= Decimal::ZERO { added(all, None) } else { added(all, Some(quiet(core, d, at, (cur, had)).await.map_or_else(Home::from, Home::Costs))) }
-}
-
-/// Прежняя выручка сделки на площадке в этой валюте. Ошибок нет.
-fn had(d: &Deal, at: &VenueId, cur: &str) -> Decimal {
-    parts::money(d).into_iter().flatten().filter(|m| m.at == *at && m.cur == cur).map(|m| m.amount).sum()
-}
-
-fn added(all: Home, before: Option<Home>) -> Option<Decimal> {
-    let Home::Costs(all) = all else { return None };
-    match before {
-        None | Some(Home::NoWay(_)) => Some(all),
-        Some(Home::Costs(before)) => Some(all - before),
-        Some(Home::Unknown) => None,
-    }
-}
-
-impl From<Miss> for Home {
-    fn from(e: Miss) -> Home {
-        match e {
-            Miss::Small(why) => Home::NoWay(why),
-            Miss::Other(_) => Home::Unknown,
-        }
-    }
-}
-
-/// Путь домой выручки на бирже — перед ордером: маршруты с обменом на кошельке DEX не смотрят, их котировка дочитывает узел в фоне (quote_stage.rs memory_only). Только память. Ошибки: пути нет, других
-/// маршрутов нет, не посчитать.
-async fn quiet(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (&str, Decimal)) -> Result<Decimal, Miss> {
-    if at == &d.direction.buy_on {
-        return if home(d, at, cur) { Ok(Decimal::ZERO) } else { here(core, d, at, (cur, amount)).await };
-    }
-    if plain(d, at, cur) || (of(d, &Spot::from(at), cur).is_none() && as_is(core, d, at, cur)) {
-        return unchanged(core, d, at, (cur, amount), None).await;
-    }
-    let mut found = routes(core, d, at, cur).map_err(|no| Miss::of(no.why, no.lack == Lack::Little))?;
-    found.routes.retain(|r| !r.on_wallet());
-    let (_, cost) = found.cost(core, &found.routes, amount).await.map_err(|no| Miss::from(super::cash_route_cost::chief(no)))?;
-    cost.ok_or_else(|| Miss::Other(format!("затраты обмена {cur} на {} сейчас не посчитать", h::venue(&at.0))))
-}
-
-/// Затраты возврата валюты `cur`, которая едет как есть. Ошибки: Miss.
-async fn unchanged(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (&str, Decimal), wallet: Option<&crate::core::types::DexAccountId>) -> Result<Decimal, Miss> {
-    let cargo = super::cash_return::Cargo { own: super::cex_net::Own::Coin(super::cex_net::of_deal(&core.inner.deps.settings, d)), cur: Some(cur) };
-    let unit = super::cash_rate::unit_of_deal(core, d);
-    let cost = super::cash_return_quote::cost(core, at, &d.direction.buy_on, wallet, amount, cargo, unit.as_ref()).await;
-    cost.map_err(|e| Miss::of(e, super::cash_return_quote::too_small(core, at, &d.direction.buy_on, amount, cargo)))
-}
-
-/// Почему затрат возврата не назвать.
-#[derive(Debug)]
-pub(super) enum Miss {
-    /// Сумма меньше минимума ордера обмена или вывода: она останется на месте.
-    Small(String),
-    Other(String),
-}
-
-impl Miss {
-    pub(super) fn of(why: String, small: bool) -> Miss {
-        if small { Miss::Small(why) } else { Miss::Other(why) }
-    }
-
-    pub(super) fn text(self) -> String {
-        match self {
-            Miss::Small(t) | Miss::Other(t) => t,
-        }
-    }
-}
-
-impl From<Fail> for Miss {
-    fn from(e: Fail) -> Miss {
-        match e {
-            Fail::TooSmall(t) => Miss::Small(t),
-            e => Miss::Other(e.to_string()),
-        }
-    }
-}
-
-impl From<String> for Miss {
-    fn from(e: String) -> Miss {
-        Miss::Other(e)
-    }
-}
-
-/// Затраты обмена на площадке покупки: продано не в валюте покупки. Ошибки: сумма мала или цены обмена нет — почему.
-async fn here(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (&str, Decimal)) -> Result<Decimal, Miss> {
-    let cash = d.cash.as_ref().ok_or_else(|| "снимка валют у сделки нет".to_string())?;
-    let unit = super::cash_rate::unit_of_deal(core, d).ok_or_else(|| "курсов валют сделки нет".to_string())?;
+/// Затраты обмена на площадке покупки: продано не в валюте покупки. Ошибки: цены обмена нет — почему.
+async fn here(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (&str, Decimal)) -> Result<Decimal, String> {
+    let cash = d.cash.as_ref().ok_or("снимка валют у сделки нет")?;
+    let unit = super::cash_rate::unit_of_deal(core, d).ok_or("курсов валют сделки нет")?;
     let x = if super::daily_venue::is_dex(core, &at.0) {
         let chain = super::cash_chain::of_deal(core, d)?;
         let contract = super::registry_chains::cash_of(core, chain.as_ref(), cur)?;
@@ -371,48 +145,26 @@ async fn here(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (&str, Decimal
         super::cash_route::on_pair(core, at, cur, &cash.buy)?
     };
     let cost = Box::pin(super::cash_route_cost::swap_cost(core, &d.direction, &unit, &x, amount)).await;
-    cost?.ok_or_else(|| Miss::Other(format!("затраты обмена {cur} на {} сейчас не посчитать", h::venue(&at.0))))
+    cost.map_err(|e| e.to_string())?.ok_or_else(|| format!("затраты обмена {cur} на {} сейчас не посчитать", h::venue(&at.0)))
 }
 
-/// Во что обойдётся вернуть `amount` валюты `cur` (None — основной валюты площадки) — для оценки продажи. None — снимка валют нет или это валюта сети: считается как раньше. Ошибки: затрат не
+/// Во что обойдётся вернуть `amount` основной валюты площадки — для оценки ручной продажи. None — снимка валют нет или это валюта сети: считается как раньше. Ошибки: затрат не
 /// посчитать — почему.
-pub async fn estimate(core: &Core, d: &Deal, at: &VenueId, money: (Option<&str>, Decimal), wallet: Option<&crate::core::types::DexAccountId>) -> Option<Result<Decimal, String>> {
-    Some(price(core, d, at, money, wallet, false).await?.map_err(Miss::text))
-}
-
-/// То же, а мала ли сумма для возврата — отдельным отказом; `before_order` — перед ордером: только память, обмены на кошельке не смотрим (quiet). Ошибки: Miss.
-pub(super) async fn price(core: &Core, d: &Deal, at: &VenueId, (cur, amount): (Option<&str>, Decimal), wallet: Option<&crate::core::types::DexAccountId>, before_order: bool) -> Option<Result<Decimal, Miss>> {
+pub async fn estimate(core: &Core, d: &Deal, at: &VenueId, amount: Decimal, wallet: Option<&crate::core::types::DexAccountId>) -> Option<Result<Decimal, String>> {
     let cash = d.cash.as_ref()?;
-    let cur = match cur {
-        Some(cur) => cur,
-        None => cash.name(at, &crate::core::types::Cash::Base).ok()?,
-    };
-    if before_order && !plain(d, at, cur) {
-        return Some(quiet(core, d, at, (cur, amount)).await);
-    }
+    let cur = cash.name(at, &crate::core::types::Cash::Base).ok()?;
     if at == &d.direction.buy_on {
         return if home(d, at, cur) { None } else { Some(here(core, d, at, (cur, amount)).await) };
     }
-    if cur == cash.unit {
-        // Вместо R плана: обмен дома — тоже её затраты. Маршрута или цены сейчас нет — затраты, как раньше.
-        if !instead(d, at) {
-            return None;
-        }
-        let (_, cost) = search(core, d, at, (cur, amount)).await.ok()?;
-        return cost.ok().flatten().map(Ok);
-    }
+    let cur = Some(cur).filter(|c| *c != cash.unit)?;
     let spot = Spot::from(at);
     if of(d, &spot, cur).is_none() && as_is(core, d, at, cur) {
-        return Some(unchanged(core, d, at, (cur, amount), wallet).await);
+        let cargo = super::cash_return::Cargo { own: super::cex_net::Own::Coin(super::cex_net::of_deal(&core.inner.deps.settings, d)), cur: Some(cur) };
+        let unit = super::cash_rate::unit_of_deal(core, d);
+        return Some(super::cash_return_quote::cost(core, at, &d.direction.buy_on, wallet, amount, cargo, unit.as_ref()).await);
     }
     let found = search(core, d, at, (cur, amount)).await;
-    let unknown = || Miss::Other(format!("затраты обмена {cur} на {} сейчас не посчитать", h::venue(&at.0)));
-    Some(match found {
-        Err(no) => Err(Miss::of(no.why, no.lack == Lack::Little)),
-        Ok((_, Ok(cost))) => cost.ok_or_else(unknown),
-        Ok((_, Err(Fail::TooSmall(t)))) => Err(Miss::Small(t)),
-        Ok((_, Err(_))) => Err(unknown()),
-    })
+    Some(found.map_err(|no| no.why).and_then(|(_, cost)| cost.ok_or_else(|| format!("затраты обмена {cur} на {} сейчас не посчитать", h::venue(&at.0)))))
 }
 
 /// Почему валюта сейчас не проедет: биржа-отправитель её не выводит или получатель не принимает. None — проедет. Только память. Ошибок нет.
@@ -454,20 +206,14 @@ pub(super) async fn recheck(core: &Core, deal: &str, c: &Change) -> Recheck {
     // Маршрута за частью нет — обмен начат не отсюда: везти будем то, что получится.
     let Some(old) = of(&d, &spot, &c.give).filter(|b| b.cur == c.take) else { return Recheck::Go };
     let Some(why) = closed(core, (&c.from, &c.to), &old.asset) else { return Recheck::Go };
-    let mut small = None;
     let new = match Box::pin(fresh(core, &d, &c.from, (&c.give, c.amount))).await {
         Ok(way) => way,
-        // По всем прочим дойдёт меньше минимума депозита: ждать нечего. Обмен снимается, а часть остановит её задача — с извещением (cash_return_unasked.rs).
-        Err(no) if no.lack == Lack::Little => {
-            small = Some(no.why);
-            Way::straight()
-        }
         Err(no) => return Recheck::Wait(format!("{} сейчас не проедет ({why}), другого маршрута нет: {no}", c.take), None),
     };
     let plan = super::drawdown_pending::pending_cost(&d);
     let unit = d.cash.as_ref().map(|x| x.unit.clone()).unwrap_or_default();
     let cost = new.cost.map_or_else(|| "не посчитаны".to_string(), |x| h::amount(x, &unit));
-    let changed = || format!(
+    let text = format!(
         "Маршрут возврата сменён: {why}. Было — обмен {} → {} на {}, вывод {}, затраты по плану {}; стало — {}, затраты {cost}",
         c.give,
         c.take,
@@ -476,7 +222,6 @@ pub(super) async fn recheck(core: &Core, deal: &str, c: &Change) -> Recheck {
         h::amount(plan, &unit),
         new.words(&c.from, &c.give)
     );
-    let text = small.map_or_else(changed, |no| format!("Обмен {} → {} на {} снят: {why}; {no}", c.give, c.take, h::venue(&c.at.0)));
     let done = super::cash_return_state::commit::commit(core, deal, |d| {
         if parts::part(d, &spot).and_then(UsdtReturn::swap).as_ref() != Some(c) {
             return false;

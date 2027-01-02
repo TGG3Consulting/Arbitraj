@@ -17,7 +17,7 @@
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Asset, SaleLeast, VenueId};
+use crate::core::types::{Asset, VenueId};
 
 use super::deal::{Deal, Step};
 use super::engine::{Core, lk};
@@ -108,8 +108,8 @@ pub fn set_qty(deal: &mut Deal, qty: Decimal, note: Option<String>) {
     }
 }
 
-/// «Продать сейчас» для остановленной сделки; ret — «Продать и перегнать» (решение 101); net — предел, который назвал вопрос (решение 770). Возвращает: текст. Ошибки: сделки нет, не остановлена, монет нет.
-pub async fn sell_halted(core: &Core, deal_id: &str, ret: bool, net: Option<&SaleLeast>) -> Result<String, String> {
+/// «Продать сейчас» для остановленной сделки; ret — «Продать и перегнать» (решение 101). Возвращает: текст. Ошибки: сделки нет, не остановлена, монет нет.
+pub async fn sell_halted(core: &Core, deal_id: &str, ret: bool) -> Result<String, String> {
     // Решение 621: монеты ещё в пути — продавать нечего. Решение 521: сначала коридор цены биржи (sell_band.rs): не пройдёт — ордера нет.
     super::manual_own::stop_book::blocked(deal_id).map_or(Ok(()), Err)?;
     let snap = lk(&core.inner.deals)
@@ -119,7 +119,6 @@ pub async fn sell_halted(core: &Core, deal_id: &str, ret: bool, net: Option<&Sal
     if !ret && let Some(d) = snap {
         let origin = crate::core::types::ManualAction::SellHalted {
             deal_id: deal_id.to_string(),
-            net: net.cloned().map(Box::new),
         };
         super::sell_band::check(core, &d.id, (&d.at, d.held_asset(), d.qty), &origin, Some(&d))
             .await?;
@@ -194,8 +193,6 @@ pub async fn sell_halted(core: &Core, deal_id: &str, ret: bool, net: Option<&Sal
     // Решение 247, п. А (Тигран 10.11: согласовано): нажатие — новая цепочка повторов кнопки: счётчик автоматики
     // (Deal.unsent_retries) не наследуется, иначе после исчерпания автоматики кнопка давала одну попытку и Exhausted.
     deal.unsent_retries = 0;
-    // Решение 770: и отказы с порогом прежней продажи — нажатие начинает с цены за валюту плана или с той, что показали (sell_for.rs agree).
-    super::sell_for::agree(&mut deal, net);
     // Решение 496: и промахи продажи выхода — первое нажатие идёт по обычной цене газа.
     deal.exit_misses = 0;
     // Решение 268: и отметки «рыночный ордер отправлен» / «по коридору уходили в режим» — нажатие даёт кнопке свой

@@ -40,11 +40,6 @@ pub fn quote_of(core: &Core, v: &VenueId) -> Result<String, String> {
         .map_err(|e| format!("{}: {}", v.0, e.message))
 }
 
-/// Решение 770: деньги ли это у биржи со списком валют: продавать их нечем и незачем — их меняет сам бот. Списка нет — нет: там кнопки нет только у основной. Ошибок нет.
-pub fn is_money(core: &Core, v: &VenueId, ticker: &str) -> bool {
-    crate::settings::venue_quotes::is_set(&core.inner.deps.settings, &v.0) && super::quotes::known(core, v).iter().any(|t| t == ticker)
-}
-
 /// Монета по тикеру биржи: из справочника монет (с адресом контракта — ключ метки Я-2), иначе — тикер без адреса.
 /// Принимает: ядро, биржу, тикер. Возвращает: монету. Ошибок нет.
 pub fn asset_of(core: &Core, v: &VenueId, ticker: &str) -> Asset {
@@ -165,7 +160,7 @@ pub fn request(
 }
 
 /// Состояние кнопки «Продать» строки панели. Принимает: ядро, адаптер биржи, счёт, тикер, свободно на счёте.
-/// Возвращает: None — кнопки нет (котируемая монета, валюта списка биржи); Some(Ok) — доступна; Some(Err(причина)) — недоступна.
+/// Возвращает: None — кнопки нет (котируемая монета); Some(Ok) — доступна; Some(Err(причина)) — недоступна.
 pub async fn state(
     core: &Core,
     gw: &dyn Venue,
@@ -176,7 +171,6 @@ pub async fn state(
     let v = gw.id();
     match quote_of(core, &v) {
         Ok(q) if q == ticker => None,
-        Ok(_) if is_money(core, &v, ticker) => None,
         Ok(_) => Some(check(core, gw, account, ticker, free).await),
         Err(e) => Some(Err(e)),
     }

@@ -69,7 +69,7 @@ async fn slow_return_alarms_once_even_in_quarantine_and_clears() {
         no: None,
     });
     save(&core, &x).await;
-    press(&core, ManualAction::UsdtRetry { deal_id: "s1JCT".into(), not_sent: None, small: false }).await.unwrap();
+    press(&core, ManualAction::UsdtRetry { deal_id: "s1JCT".into(), not_sent: None }).await.unwrap();
     assert_eq!(notified(&j, "Перевод дольше нормы", 1).await, 1);
     assert_eq!(entries(&j, "core.usdt_return", "s1JCT: возврат 58.84 USDT bingx → bsc_dex идёт дольше 1 с").await.len(), 1);
     tokio::time::sleep(Duration::from_secs(2)).await;

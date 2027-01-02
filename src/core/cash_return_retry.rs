@@ -72,19 +72,13 @@ pub fn retry_safe(e: &OpError) -> bool {
 /// Сбой попытки возврата: решает, повторять ли. Принимает: ядро, сделку, выручку (предел суммы), откуда, куда,
 /// сколько повторов уже сделано (0 — сбой первой попытки при закрытии), ошибку. Возвращает: true — состояние
 /// «ждёт повтора» (вызывающий запускает или продолжает повторы); false — «не вернулись» со страховкой. Ошибок нет.
-pub async fn fail(core: &Core, deal: &str, amount: Decimal, way: (impl Into<Spot>, &VenueId), tries: u64, e: &OpError) -> bool {
-    fail_if(core, deal, amount, way, tries, e, st::If::Any).await
-}
-
-/// То же (решение 770), но только в состоянии `now`: часть уже другая — false, ничего не изменено. Ошибок нет.
-pub(super) async fn fail_if(
+pub async fn fail(
     core: &Core,
     deal: &str,
     amount: Decimal,
     (spot, to): (impl Into<Spot>, &VenueId),
     tries: u64,
     e: &OpError,
-    now: st::If,
 ) -> bool {
     let spot = spot.into();
     let from = &spot.at;
@@ -100,9 +94,6 @@ pub(super) async fn fail_if(
     }
     let why = if e.outcome_unknown() {
         format!("исход перегона неизвестен ({e}) — проверьте обе площадки, перевод мог уйти")
-    } else if e.message.starts_with(super::cash_return::LITTLE) {
-        // Решение 770: повтор откажет так же — решает человек.
-        e.message.clone()
     } else if e.code == Some(ErrorCode::WithdrawRejected) {
         // Решение 220: отклонён площадкой (Bitget 40938 «адресная книга») — повтор откажет так же: «не вернулись».
         let t = format!("Сделка {deal}: возврат USDT — вывод отклонён — не повторяем: {e}");
@@ -131,9 +122,7 @@ pub(super) async fn fail_if(
         let state = UsdtReturn::wait_retry(amount, &spot, to.clone(), tries, e.to_string());
         // Повтор > 0: строка «попытка N из M — причина» уже в хронологии и журнале (note).
         let shown = if tries == 0 { text.as_str() } else { "" };
-        if !st::set_if(core, deal, state, shown, now).await {
-            return false;
-        }
+        st::set(core, deal, state, shown).await;
         if tries == 0 {
             log(core, Level::Warn, from, format!("Сделка {deal}: {text}")).await;
         }
@@ -149,7 +138,7 @@ pub(super) async fn fail_if(
         }
         format!("перегон не состоялся: {e}")
     };
-    st::lost(core, deal, amount, spot, st::Why::of(&why, e), now).await;
+    st::mark_not_returned(core, deal, amount, &spot, st::Why::of(&why, e)).await;
     false
 }
 
@@ -236,11 +225,11 @@ async fn run(core: &Core, deal: &str, spot: &Spot) {
         // Решение 770: первая попытка ждала из-за валюты биржи — куски общего возврата группы ещё не начаты или не закончены.
         if super::cash_return_drift::marked(core, from, &to) {
             let tag = super::cash_return_pieces::tag();
-            if super::cash_return_pieces::start_manual(core, deal, amount, (spot, &to), &tag, super::cash_return::Who::Bot) {
+            if super::cash_return_pieces::start_manual(core, deal, amount, (spot, &to), &tag) {
                 return;
             }
         }
-        match attempt(core, deal, amount, (spot, &to), &format!("u{n}"), super::cash_return::Who::Bot).await {
+        match attempt(core, deal, amount, (spot, &to), &format!("u{n}")).await {
             Ok((sent, r)) => {
                 let cur = named(core, deal, spot, &to);
                 let t = format!(

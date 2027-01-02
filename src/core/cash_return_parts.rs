@@ -179,9 +179,9 @@ pub fn money(d: &Deal) -> Option<Vec<Money>> {
     for r in &d.sells {
         add(&r.request.venue, cash.name(&r.request.venue, &r.request.cash).ok()?, r.filled_qty * r.avg_price);
     }
-    // Ввод «Продано вручную» — в названной валюте; не названа — в основной валюте площадки.
+    // Ввод «Продано вручную» — в основной валюте площадки.
     for h in d.human_sales.iter().filter(|h| h.amount > Decimal::ZERO) {
-        add(&h.venue, h.cur.as_deref().map_or_else(|| cash.name(&h.venue, &Cash::Base).ok(), Some)?, h.amount);
+        add(&h.venue, cash.name(&h.venue, &Cash::Base).ok()?, h.amount);
     }
     for p in &d.cash_parts {
         match sold.iter_mut().find(|m| m.at == p.venue && m.cur == p.quote) {

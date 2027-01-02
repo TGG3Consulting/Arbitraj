@@ -58,7 +58,7 @@ fn the_human_can_stop_the_wait() {
         assert!(count(&t, "решить попросил человек (тест)") == 1, "{t:#?}");
         assert!(closed_take::take(&core, REST, "тест").unwrap_err().contains("уже не ждёт"));
         let id = core.inner.alerts.lock().unwrap().keys().next().unwrap().clone();
-        arb::core::manual::sell_now(&core, &id, false, None).await.unwrap();
+        arb::core::manual::sell_now(&core, &id, false).await.unwrap();
         for _ in 0..200 {
             if c.deal().step == Step::Closed {
                 break;

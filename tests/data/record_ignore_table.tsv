@@ -190,4 +190,3 @@ tests/rec579.rs::rec579	вручную	бинарник записи (фича r
 tests/asleep_bench_694.rs::quotes_with_and_without_the_lap	вручную	замер решения 694: p50 / p95 / p99 расчёта без круга перепроверки и во время него, время look и порции
 tests/mids_750_bench.rs::quote_and_build	вручную	замер решения 750: p50 / p95 / p99 расчёта маршрута и сборки доли до и после — запускает mids-bench.yml
 tests/multicur_swap_quote_bench_770.rs::time_of_the_swap_quote	вручную	замер решения 770: p50 / p99 котировки обмена на кошельке по записи пулов CAKE; на живых пулах USDC/USDT ждёт замера П9 — запускает bench.yml
-tests/multicur_pair_770.rs::bench_choice_of_the_pair	вручную	замер решения 770: сколько добавляет выбор второй пары перед ордером продажи (граница владельца — 1–2 мс); время машины — не проверка

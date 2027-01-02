@@ -82,7 +82,7 @@ pub use check::{
 };
 pub use control::{
     BalanceRecovery, CoinGasStats, CommandSource, ManualAction, ManualCommand, ManualHolding,
-    SaleLeast, StuckAlert,
+    StuckAlert,
 };
 pub use cost::{Cost, CostKind, DexRoute, RouteHop, RouteLeg, RouteMode, RouteStep, RouterFeeMode};
 pub use cycle_trade::{CycleProof, CycleQuote, CycleTradeRequest, CycleTradeResult};

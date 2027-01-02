@@ -46,12 +46,10 @@ pub(super) fn unseen(core: &Core, deal: &Deal, net: Option<Decimal>) -> Option<S
     if !super::relay_part::capped(deal) || super::relay_part::split(deal) {
         return None;
     }
-    let x = view(core, &deal.at, deal.held_asset(), &super::deal_cash::sold_at(deal)).filter(|x| !x.whole)?;
+    let x = view(core, &deal.at, deal.held_asset(), &Cash::Base).filter(|x| !x.whole)?;
     let seen = super::relay_part::qty(deal);
     let worst = net.filter(|_| seen < deal.qty && !super::sell_rest::is_rest(deal));
-    // Решение 770: итог сделки — в валюте сети; снимка валют нет — подпись площадки.
-    let show = |x: Decimal| deal.cash.as_ref().map_or_else(|| super::quote_unit::amount(core, &deal.at, x), |c| crate::notify::human::amount(x, &c.unit));
-    let worst = worst.map_or(String::new(), |v| format!(" — убыток всей сделки не посчитать, он не больше {}", show(-deal.result_if(v))));
+    let worst = worst.map_or(String::new(), |v| format!(" — убыток всей сделки не посчитать, он не больше {}", super::quote_unit::amount(core, &deal.at, -deal.result_if(v))));
     Some(format!("{}; видно {} из {} {}, остальное неизвестно{worst}", rows(&x), seen.normalize(), deal.qty.normalize(), deal.held_asset().ticker))
 }
 
@@ -62,10 +60,9 @@ pub(super) fn source(b: Option<&Book>) -> Option<String> {
     Some(format!("по полному стакану REST: {} строк, просили {}", book.rows(Side::Sell).len(), asked.rows))
 }
 
-/// Цена последней строки, до которой дойдёт продажа, и сколько строк в стакане — человеку до нажатия. `cur` — валюта цены, если она не валюта сети (решение 770). None — глубины нет.
-pub(super) fn last_row(b: &Book, qty: Decimal, cur: Option<&str>) -> Option<String> {
+/// Цена последней строки, до которой дойдёт продажа, и сколько строк в стакане — человеку до нажатия. None — глубины нет.
+pub(super) fn last_row(b: &Book, qty: Decimal) -> Option<String> {
     let book = b.snap.own()?;
     let price = book.deepest(Side::Sell, qty)?.get();
-    let cur = cur.map_or(String::new(), |cur| format!(" {cur}"));
-    Some(format!("Последняя нужная цена {}{cur}, в стакане {} строк", price.normalize(), book.rows(Side::Sell).len()))
+    Some(format!("Последняя нужная цена {}, в стакане {} строк", price.normalize(), book.rows(Side::Sell).len()))
 }

@@ -174,17 +174,3 @@ async fn sum_for_a_forgotten_question_is_not_ignored() {
     assert!(sent(&chat) == 1 && chat.last().1.contains("Вопрос устарел"), "{:?}", chat.calls.lock().unwrap());
     assert_eq!((c.deal().step, c.deal().proceeds), (Step::Halted, Decimal::ZERO));
 }
-
-/// Решение 770: вопрос был о второй валюте, а кнопки с этим кодом у записи больше нет. Сделка жива — бот так и говорит: сумма не записана, а не «уже выполнено».
-#[tokio::test]
-async fn answer_to_a_button_that_is_gone_is_not_called_done() {
-    let c = halted("621gone", "t4CAKE").await;
-    let chat = Chat::new().await;
-    chat.press(&c, 1, "sold_man:d.t4CAKE").await;
-    let (old, ..) = chat.last();
-    chat.state.lock().unwrap().prompts.get_mut(&(CHAT, old)).unwrap().code = "sold_man.USDC".into();
-    chat.reply(&c, old, "50").await;
-    let (_, text, _) = chat.last();
-    assert!(text.contains("Вопрос изменился, сумма не записана"), "{text}");
-    assert_eq!((c.deal().step, c.deal().proceeds), (Step::Halted, Decimal::ZERO), "деньги не записаны");
-}

@@ -15,7 +15,7 @@ use crate::core::engine::{Core, lk};
 use crate::core::types::{ManualAction, ManualButton, VenueId};
 use crate::notify::human as hu;
 
-use super::sold_back::{Back, own_words, plan, states, sums};
+use super::sold_back::{Back, own_words, plan, states};
 
 /// Данные вопроса «Продано вручную» по одной записи экрана.
 #[derive(Debug, Clone, PartialEq)]
@@ -24,16 +24,9 @@ pub struct Ask {
     ticker: String,
     /// Остаток монет у человека (с «не присвоено»).
     qty: Decimal,
-    /// Площадка, где монеты, и валюта ввода.
+    /// Площадка, где монеты, и её монета расчётов.
     at: VenueId,
     unit: String,
-    /// Решение 770: валюта ввода — в команду (None — у сделки она одна); в ней ли спрашивает первая кнопка.
-    cur: Option<String>,
-    first: bool,
-    /// Валюта сети: в ней учёт — выручка бота, вложенное, итог. У сделки в одной валюте — та же, что ввод.
-    net: String,
-    /// Тот же вопрос о прочих валютах, в которых человек мог продать.
-    also: Vec<Ask>,
     /// Сколько монет и на сколько продал бот.
     bot: (Decimal, Decimal),
     back: Option<Back>,
@@ -65,43 +58,24 @@ impl Ask {
     /// количество, площадку, выручку бота, монету площадки. Ошибок нет.
     pub fn plain(id: &str, ticker: &str, qty: Decimal, at: &VenueId, bot: Decimal, unit: &str) -> Self {
         let bot = (Decimal::ZERO, bot);
-        let (deal_id, ticker, unit): (String, String, String) = (id.into(), ticker.into(), unit.into());
-        Self { deal_id, ticker, qty, at: at.clone(), net: unit.clone(), unit, cur: None, first: true, also: vec![], bot, back: None, unsure: None, late: false, waits: None, advice: None }
+        let (deal_id, ticker, unit) = (id.into(), ticker.into(), unit.into());
+        Self { deal_id, ticker, qty, at: at.clone(), unit, bot, back: None, unsure: None, late: false, waits: None, advice: None }
     }
 
     /// Вопрос по сделке: числа — те же функции, что у перегона. Перевода не дождались (решение 621) — площадка вопроса та же, куда
     /// sold.rs запишет деньги: получатель. Принимает: ядро, сделку. Ошибок нет.
     pub fn of(core: &Core, d: &Deal) -> Self {
-        Self::of_cur(core, d, None)
-    }
-
-    /// То же о выручке в валюте `cur` (None — в той, за которую сделка продаёт сама). Ошибок нет.
-    pub fn of_cur(core: &Core, d: &Deal, cur: Option<String>) -> Self {
         let late = super::stop_book::place_of(d);
         let there = late.map(|at| Deal { at, ..d.clone() });
-        let x = there.as_ref().unwrap_or(d);
-        let first = super::human_sale::asked(x, &x.at);
-        let make = |cur: Option<String>| {
-            let mut a = Self::here(core, x, cur);
-            (a.late, a.first) = (there.is_some(), a.cur == first);
-            a
-        };
-        let mut a = make(cur.or_else(|| first.clone()));
-        // Выручка ждёт K — вводить нечего ни в какой валюте.
-        if a.waits.is_none() {
-            a.also = super::human_sale::others(core, x, &x.at).into_iter().map(|c| make(Some(c))).filter(|b| b.cur != a.cur).collect();
-        }
+        let mut a = Self::here(core, there.as_ref().unwrap_or(d));
+        a.late = there.is_some();
         a
     }
 
-    fn here(core: &Core, d: &Deal, cur: Option<String>) -> Self {
+    fn here(core: &Core, d: &Deal) -> Self {
         let qty = super::claim::coins(d);
-        let unit = cur.clone().unwrap_or_else(|| crate::core::quote_unit::of(core, &d.at));
+        let unit = crate::core::quote_unit::of(core, &d.at);
         let mut a = Self::plain(&d.id, &d.direction.asset.ticker, qty, &d.at, d.proceeds, &unit);
-        a.cur = cur;
-        if let Some(c) = &d.cash {
-            a.net = c.unit.clone();
-        }
         a.bot.0 = d.sells.iter().map(|r| r.filled_qty).sum();
         a.back = Some(plan(core, d, qty, &unit));
         a.waits = crate::core::proceeds_wait::sums(d);
@@ -120,11 +94,6 @@ impl Ask {
         a
     }
 
-    /// Все кнопки «Продано вручную»: по одной на валюту, в которой человек мог продать; валюта одна — одна. Ошибок нет.
-    pub fn buttons(&self) -> Vec<ManualButton> {
-        std::iter::once(self).chain(&self.also).map(Ask::button).collect()
-    }
-
     /// Кнопка «Продано вручную»: вопрос с вводом и подтверждение (метка `{usdt}` ровно одна). Ошибок нет.
     pub fn button(&self) -> ManualButton {
         let (id, t, q, v, u) = (&self.deal_id, &self.ticker, self.qty.normalize(), &hu::venue(&self.at.0), &self.unit);
@@ -139,20 +108,18 @@ impl Ask {
                 format!("{moved}: «Перегнать» возьмёт введённую сумму с {v}.\nСам бот ваш ввод не повезёт — после закрытия нажмите «Перегнать».")
             }
             Some(Back::Stays(text)) if self.late => format!("{moved}.\n{text}."),
-            Some(Back::Goes { to, own, share, swap }) => {
-                let own = own_words(own);
-                let max = hu::amount(*share, &self.net);
-                let what = swap.as_ref().map_or_else(|| format!("вернёт на {to}"), |cur| format!("обменяет на {cur} и оставит на {to}"));
-                format!("\nПродали не на {v} — сначала переведите деньги на {v}.\nДальше бот сам {what}: {own}ваш ввод. Если проверить ввод по рынку нельзя и он больше {max} (вложено в остаток) — перевод по кнопке «Перегнать».")
+            Some(Back::Goes { to, own, share }) => {
+                let own = own_words(*own, u);
+                let max = hu::amount(*share, u);
+                format!("\nПродали не на {v} — сначала переведите деньги на {v}.\nДальше бот сам вернёт на {to}: {own}ваш ввод. Если проверить ввод по рынку нельзя и он больше {max} (вложено в остаток) — перевод по кнопке «Перегнать».")
             }
             Some(Back::Stays(text)) => format!("\n{text}."),
             None => String::new(),
         };
         let done = match &self.back {
             Some(Back::Goes { .. }) if self.late => format!(" Деньги должны быть на {v}: дальше — кнопка «Перегнать»."),
-            Some(Back::Goes { to, swap: Some(cur), .. }) => format!(" Бот обменяет эту сумму на {cur} на {to}."),
-            Some(Back::Goes { to, own, .. }) if !own.is_empty() => {
-                format!(" Бот вернёт на {to} эту сумму и {} своей выручки.", sums(own))
+            Some(Back::Goes { to, own, .. }) if *own > Decimal::ZERO => {
+                format!(" Бот вернёт на {to} эту сумму и {} своей выручки.", hu::amount(*own, u))
             }
             Some(Back::Goes { to, .. }) => format!(" Бот вернёт на {to} эту сумму."),
             Some(Back::Stays(text)) => format!(" {text}."),
@@ -181,9 +148,9 @@ impl Ask {
             ),
         };
         ManualButton {
-            code: if self.first { "sold_man".into() } else { format!("sold_man.{u}") },
-            title: if self.also.is_empty() && self.first { "Продано вручную".into() } else { format!("Продано вручную за {u}") },
-            action: ManualAction::SoldManually { deal_id: id.clone(), usdt: String::new(), at: Some(self.at.clone()), cur: self.cur.clone() },
+            code: "sold_man".into(),
+            title: "Продано вручную".into(),
+            action: ManualAction::SoldManually { deal_id: id.clone(), usdt: String::new(), at: Some(self.at.clone()) },
             confirm: format!("Закрыть сделку {id}? Вы продали {q} {t} на {v} за {{usdt}} {u}.{warn}{done}"),
             input: Some(input),
             disabled: None,
@@ -200,7 +167,7 @@ impl Ask {
 
     /// «Бот продал N CAKE на X USDT» (количество неизвестно — без него). Ошибок нет.
     fn bot_words(&self) -> String {
-        let (n, x) = (self.bot.0, hu::amount(self.bot.1, &self.net));
+        let (n, x) = (self.bot.0, hu::amount(self.bot.1, &self.unit));
         if n > Decimal::ZERO {
             format!("Бот продал {} {} на {x}", hu::qty(n), self.ticker)
         } else {
@@ -210,11 +177,11 @@ impl Ask {
 
     /// Строка хронологии закрытия. Принимает: кто, ввод, вся выручка сделки, подтверждён ли ввод, вложено в остаток.
     pub fn note(&self, who: &str, got: Decimal, total: Decimal, hold: bool, share: Decimal) -> String {
-        let (n, x, u, net) = (self.bot.0, self.bot.1, &self.unit, &self.net);
+        let (n, x, u) = (self.bot.0, self.bot.1, &self.unit);
         let sure = if hold { "ввод подтверждён" } else { "ввод не подтверждён" };
         let unsure = self.unsure_words().map(|(_, w)| format!(". {w}")).unwrap_or_default();
         format!(
-            "Продано вручную ({who}): бот {n} {t} на {x} {net}; остаток {} {t} — человек на {} за {got} {u} (ввод); всего {total} {net}; {sure}, вложено в остаток {} {net}; газ и комиссия ручной продажи в итог не входят{unsure}",
+            "Продано вручную ({who}): бот {n} {t} на {x} {u}; остаток {} {t} — человек на {} за {got} {u} (ввод); всего {total} {u}; {sure}, вложено в остаток {} {u}; газ и комиссия ручной продажи в итог не входят{unsure}",
             self.qty.normalize(),
             hu::venue(&self.at.0),
             share.round_dp(4),
@@ -231,14 +198,10 @@ impl Ask {
             (true, Some(Back::Stays(text))) => text.clone(),
             (true, _) => "возвращать нечего".into(),
         };
-        // Решение 770: итог — в валюте сети; ввод в другой валюте — и в ней тоже.
-        let net = &self.net;
-        let worth = crate::core::deal_cash::value_in(d, &self.at, self.cur.as_deref(), got).ok().filter(|_| u != net);
-        let worth = worth.map(|x| format!(" (по K сделки — {} {net})", x.round_dp(4).normalize())).unwrap_or_default();
         let unsure = self.unsure_words();
         let unsure = unsure.map(|(at, w)| format!(". {w} — проверьте на {at}, бот этого больше не отследит")).unwrap_or_default();
         format!(
-            "Сделка {} закрыта: ваша выручка {got} {u}{worth} + выручка бота {} {net} − вложено {} − затраты {} = итог {} {unit}. {money}{unsure}",
+            "Сделка {} закрыта: ваша выручка {got} {u} + выручка бота {} {u} − вложено {} − затраты {} = итог {} {unit}. {money}{unsure}",
             d.id,
             self.bot.1,
             d.invested.round_dp(4),

@@ -61,7 +61,7 @@ fn a_retried_action_that_fails_wakes_the_check() {
         k.put(x).await;
         let key = CoinKey::of(&asset());
         assert!(coin_ride::take(k.core(), &key));
-        command(k.core(), ManualAction::SellHalted { deal_id: T.into(), net: None }).await.unwrap();
+        command(k.core(), ManualAction::SellHalted { deal_id: T.into() }).await.unwrap();
         assert_eq!(manual_wait::list(k.core()).len(), 1);
         k.spot(LEFT);
         k.refuse(refused(REST)).await;

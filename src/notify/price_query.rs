@@ -103,10 +103,6 @@ impl QuoteMessage<'_> {
                     };
                     choices.push((title.to_string(), action));
                 }
-                // Решение 770: ордер за валюту возврата уже не прошёл — выбирает человек.
-                if let Some((cur, action)) = quote.plan {
-                    choices.push((format!("Продать за {cur} на тек. месте"), action));
-                }
                 quote.text
             }
         };
@@ -212,7 +208,6 @@ mod tests {
                     record: "a.1".into(),
                     quote_id: "qid".into(),
                     away,
-                    plan: false,
                 },
                 title: String::new(),
                 question: String::new(),

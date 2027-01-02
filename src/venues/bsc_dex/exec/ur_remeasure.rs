@@ -36,7 +36,7 @@ use super::super::check::sim_base::Base;
 use super::super::num;
 use super::super::pools::registry::Entry;
 use super::chain::Step;
-use super::executor::remeasure::{bound_text_in, new_min_out};
+use super::executor::remeasure::{bound_text_in, min_out_of};
 use super::plan::Plan;
 use super::txs::Env;
 use super::{exit_gap, exit_tax, precheck_sim, ur_short};
@@ -172,7 +172,7 @@ pub async fn measure(
         return Err(add(orig, &why));
     }
     let slip = ctx.dec("exec.dex_slippage_pct")?;
-    let Some(m) = new_min_out(req, rm, bound, slip, usdt_dec) else {
+    let Some(m) = min_out_of(bound, slip, usdt_dec) else {
         return Err(add(
             orig,
             &format!("{head} — новый минимум 0, обмен без минимума не отправляется"),

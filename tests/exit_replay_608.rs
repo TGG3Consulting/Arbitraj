@@ -56,12 +56,8 @@ async fn an_ordinary_coin_is_measured_from_the_first_revert_to_the_new_plan() {
     let mut n = net("bsc").await;
     let real = to_decimal(n.received(), 18).unwrap();
     let min = n.received() + ONE;
-    // Последний случай — решение 770: человек согласился на 0,998 от вышедшего, и новый минимум не ниже, хотя допуск дал бы 0,995.
-    for (floor, least, ok) in [(None, None, false), (Some(real * d("1.01")), None, false), (Some(real * d("0.99")), None, true), (Some(real * d("0.998")), Some(d("0.998")), true)] {
-        let mut r = n.req(floor);
-        if let (Some(x), Some(k)) = (&mut r.remeasure, least) {
-            x.least = Some(real * k / r.qty);
-        }
+    for (floor, ok) in [(None, false), (Some(real * d("1.01")), false), (Some(real * d("0.99")), true)] {
+        let r = n.req(floor);
         let orig = n.check("минимум", min, &r).await.unwrap().expect("пере-замер начат");
         assert!(orig.message.contains("V3TooLittleReceived"), "{}", orig.message);
         match n.measure(&r, orig).await {
@@ -69,7 +65,7 @@ async fn an_ordinary_coin_is_measured_from_the_first_revert_to_the_new_plan() {
                 assert!(ok, "{floor:?}: {line}");
                 assert_eq!(bound, real);
                 let kept = to_decimal(plan.min_total(), 18).unwrap();
-                assert!((kept - real * least.unwrap_or(d("0.995"))).abs() < d("0.000001"), "{kept}");
+                assert!((kept - real * d("0.995")).abs() < d("0.000001"), "{kept}");
             }
             Err(e) => {
                 assert!(!ok, "{floor:?}: {}", e.message);
@@ -82,7 +78,7 @@ async fn an_ordinary_coin_is_measured_from_the_first_revert_to_the_new_plan() {
         let zero = Decimal::ZERO;
         assert_eq!(g.tax, Some(ExitTax { model_pct: zero, real_pct: zero }));
     }
-    assert_eq!(n.asked.load(Ordering::SeqCst), 8);
+    assert_eq!(n.asked.load(Ordering::SeqCst), 6);
     assert_eq!(n.env.wake.taxes.take().0.len(), 1, "обычная монета — в перепроверку, как раньше");
 }
 

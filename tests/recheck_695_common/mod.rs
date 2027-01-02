@@ -166,7 +166,7 @@ pub async fn command(core: &Core, action: ManualAction) -> Result<String, String
 }
 
 pub async fn sold(core: &Core, id: &str, usdt: &str) -> Result<String, String> {
-    let action = ManualAction::SoldManually { deal_id: id.into(), usdt: usdt.into(), at: Some(v("bingx")), cur: None };
+    let action = ManualAction::SoldManually { deal_id: id.into(), usdt: usdt.into(), at: Some(v("bingx")) };
     command(core, action).await
 }
 

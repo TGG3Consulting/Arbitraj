@@ -62,10 +62,9 @@ pub(super) fn source(b: Option<&Book>) -> Option<String> {
     Some(format!("по полному стакану REST: {} строк, просили {}", book.rows(Side::Sell).len(), asked.rows))
 }
 
-/// Цена последней строки, до которой дойдёт продажа, и сколько строк в стакане — человеку до нажатия. `cur` — валюта цены, если она не валюта сети (решение 770). None — глубины нет.
-pub(super) fn last_row(b: &Book, qty: Decimal, cur: Option<&str>) -> Option<String> {
+/// Цена последней строки, до которой дойдёт продажа, и сколько строк в стакане — человеку до нажатия. None — глубины нет.
+pub(super) fn last_row(b: &Book, qty: Decimal) -> Option<String> {
     let book = b.snap.own()?;
     let price = book.deepest(Side::Sell, qty)?.get();
-    let cur = cur.map_or(String::new(), |cur| format!(" {cur}"));
-    Some(format!("Последняя нужная цена {}{cur}, в стакане {} строк", price.normalize(), book.rows(Side::Sell).len()))
+    Some(format!("Последняя нужная цена {}, в стакане {} строк", price.normalize(), book.rows(Side::Sell).len()))
 }

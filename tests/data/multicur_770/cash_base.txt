@@ -31,7 +31,7 @@ src/core/gas_low.rs | price | 1 | постоянно: пара газа к ос�
 src/core/manual_gas.rs | probe | 1 | постоянно: газ продажи на DEX — котировка в валюте сети
 src/core/manual_own/left.rs | line | 1 | заменит П7.3
 src/core/manual_own/sold.rs | sold_manually | 1 | заменит П7.3: ввод человека — в монете площадки
-src/core/manual_price.rs | own_return_at | 1 | постоянно: продажи до снимка валют — в основной валюте площадки
+src/core/manual_price.rs | own_return_as | 1 | постоянно: продажи до снимка валют — в основной валюте площадки
 src/core/market_state.rs | apply | 1 | постоянно: список tickers события — пары к основной валюте
 src/core/native.rs | minus_sell_gas | 1 | постоянно: газ продажи на DEX — котировка в валюте сети
 src/core/precheck_withdraw.rs | current | 1 | постоянно: валюта покупки не названа — основная
@@ -57,6 +57,7 @@ src/core/sell_for.rs | again | 1 | постоянно: после отказа �
 src/core/sell_for.rs | first | 1 | постоянно: за валюту сети, когда за R плана не продать
 src/core/sell_for.rs | net | 1 | постоянно: котировка продажи за валюту сети
 src/core/sell_for.rs | paid | 1 | постоянно: котировку не переводили — заплатят валютой сети
+src/core/sell_pair.rs | seconds | 1 | постоянно: основная пара — одна из пар монеты на бирже
 src/core/sell_rest.rs | cost | 2 | заменит П7.2
 src/core/subscribe.rs | cex_pair | 1 | заменит П3.1
 src/core/subscribe_pairs.rs | base | 1 | постоянно: прежний список монет — пары к основной валюте

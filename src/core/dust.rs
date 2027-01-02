@@ -90,6 +90,10 @@ pub async fn settle(core: &Core, deal: &mut Deal, cash: &Cash, price: Decimal) {
     if qty <= Decimal::ZERO || !is_dust(core, &v, &on, cash, qty, price) {
         return;
     }
+    // Решение 770: мал этой паре, но не другой открытой паре сделки — не пыль.
+    if super::sell_pair::takes(core, deal, cash, qty, price, super::cash_route::LOCKED) {
+        return;
+    }
     let worth = super::deal_cash::value(deal, &v, cash, qty * price).unwrap_or(qty * price);
     let u = deal.cash.as_ref().map_or("USDT", |c| c.unit.as_str()).to_string();
     let text = format!(

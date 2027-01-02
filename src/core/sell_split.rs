@@ -18,7 +18,7 @@ use std::pin::Pin;
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{OwnPx, PriceLevel, Quote, Side, Unit, UnitPx};
+use crate::core::types::{Cash, OwnPx, PriceLevel, Quote, Side, Unit, UnitPx};
 use crate::gateway::events::SpotPairState;
 
 use super::deal::Deal;
@@ -133,6 +133,8 @@ pub fn cut<'a>(
     let (Some(w), Some(k)) = (worst, share(core, deal, &quote.1)) else {
         return Box::pin(ready(Cut::Kept));
     };
+    // Решение 770: уровень другой пары биржи меряют с её обменом домой.
+    let k = super::sell_pair::share(core, deal, &quote.1, k);
     if w * k >= e {
         return Box::pin(ready(Cut::Whole));
     }
@@ -145,16 +147,16 @@ pub fn cut<'a>(
         }
         // Решение 770: часть — по курсам этой же котировки.
         let unit = quote.1.raw.as_ref().and_then(|r| r.unit.clone()).or_else(|| super::cash_rate::unit_of_deal(core, deal));
-        let one = part(core, deal, book, (q, k, border), way, unit.as_ref()).await;
+        let one = part(core, deal, (book, super::sell_for::pair(deal, &quote.1)), (q, k, border), way, unit.as_ref()).await;
         one.unwrap_or(Cut::Kept)
     })
 }
 
-/// Тело cut, когда уровни ниже границы есть. Принимает: (количество, k, граница E × h), курсы котировки. None — отреза нет.
+/// Тело cut, когда уровни ниже границы есть. Принимает: стакан и его пару, (количество, k, граница E × h), курсы котировки. None — отреза нет.
 async fn part(
     core: &Core,
     deal: &Deal,
-    book: &Book,
+    (book, cash): (&Book, Cash),
     (q, k, border): (Decimal, Decimal, Decimal),
     way: Way,
     unit: Option<&Unit>,
@@ -170,7 +172,7 @@ async fn part(
     if got >= q || (way == Way::Auto && !super::relay::possible(core, deal)) {
         return None;
     }
-    let (a, cash) = (deal.held_asset(), super::deal_cash::sold_at(deal));
+    let a = deal.held_asset();
     let ticker = super::venue_ticker::ticker_on(core, a, &deal.at);
     let pair = crate::market_rd!(core.inner.market)
         .pair(&deal.at, &ticker, &cash)
@@ -201,6 +203,8 @@ async fn part(
     let raw = Box::pin(raw).await.map(|(_, (net, q, book))| (net, q.by(unit), book));
     let raw = Box::pin(super::sell_turn_fresh::settled(core, &one, raw));
     let (net, q, _) = raw.await.ok()?;
+    // Часть в другой паре — в тех же мерках, что и вся котировка (sell_pair.rs).
+    let (net, q) = super::sell_pair::even(core, &one, &super::deal_cash::planned(deal), q, net)?;
     Some(Cut::Part(Box::new(Lot {
         qty: s,
         price: floor,

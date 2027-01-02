@@ -366,11 +366,18 @@ pub(super) async fn individual_value(
 /// То же у продажи отдельной сделки здесь по котировке `q` (решение 770): возврат считается по каждой валюте выручки отдельно — и прежних продаж, и этой. Снимка валют нет —
 /// individual_value. Принимает: ядро, сделку, котировку, количество, выручку чистыми. Ошибки: как там.
 pub async fn own_return(core: &Core, deal: &Deal, q: &crate::core::types::Quote, qty: Decimal, net: Decimal) -> Result<Decimal, String> {
-    own_return_at(core, deal, &deal.at, sold_cash(core, deal, q, qty)?, net).await
+    // Другая пара биржи (sell_pair.rs) — перед ордером: к узлу ни одного вопроса.
+    let quiet = !super::sell_for::one_pair(deal, &super::sell_for::pair(deal, q), &super::deal_cash::planned(deal));
+    own_return_as(core, deal, &deal.at, sold_cash(core, deal, q, qty)?, net, quiet).await
 }
 
 /// То же у продажи на площадке `at`, за которую заплатят `cash` валюты `cur` (цель перегона). Ошибки: как там.
-pub(super) async fn own_return_at(core: &Core, deal: &Deal, at: &VenueId, (cur, cash): (Option<String>, Decimal), net: Decimal) -> Result<Decimal, String> {
+pub(super) async fn own_return_at(core: &Core, deal: &Deal, at: &VenueId, paid: (Option<String>, Decimal), net: Decimal) -> Result<Decimal, String> {
+    own_return_as(core, deal, at, paid, net, false).await
+}
+
+/// То же; `quiet` — путь домой только из памяти (cash_return_way.rs price). Ошибки: как там.
+async fn own_return_as(core: &Core, deal: &Deal, at: &VenueId, (cur, cash): (Option<String>, Decimal), net: Decimal, quiet: bool) -> Result<Decimal, String> {
     let Some(cur) = cur else { return individual_value(core, deal, at, net, cash).await };
     let Some(mut all) = super::cash_return_parts::money(deal) else {
         // Прежняя продажа — на площадке, которой нет в снимке: она была до него, в основной валюте. Эта — тоже в ней: считаем, как до снимка.
@@ -391,7 +398,7 @@ pub(super) async fn own_return_at(core: &Core, deal: &Deal, at: &VenueId, (cur, 
     for m in all {
         // Прежняя выручка этой же биржи в другой валюте: мала — вывод не состоится, она останется на месте и затрат не даст.
         let old = m.at == *at && m.cur != own;
-        match returns(core, deal, wallet.as_ref(), vec![(m.at.clone(), Some(m.cur.clone()), m.amount)]).await {
+        match returns(core, deal, wallet.as_ref(), vec![(m.at.clone(), Some(m.cur.clone()), m.amount)], quiet).await {
             Ok(x) => cost += x,
             Err(Miss::Small(why)) if old => stays(core, deal, &m, &why),
             Err(e) => return Err(no(e.text())),
@@ -425,11 +432,11 @@ async fn settlement_cost(
     cash: Decimal,
 ) -> Result<Decimal, String> {
     let parts = return_amounts(past, venue, cash).into_iter().map(|(v, x)| (v, None, x)).collect();
-    returns(core, deal, wallet, parts).await.map_err(Miss::text)
+    returns(core, deal, wallet, parts, false).await.map_err(Miss::text)
 }
 
 /// Во что обойдётся вернуть выручку: (место, валюта, сумма). Валюта None — основная валюта площадки, как до решения 770.
-async fn returns(core: &Core, deal: &Deal, wallet: Option<&DexAccountId>, parts: Vec<(VenueId, Option<String>, Decimal)>) -> Result<Decimal, Miss> {
+async fn returns(core: &Core, deal: &Deal, wallet: Option<&DexAccountId>, parts: Vec<(VenueId, Option<String>, Decimal)>, quiet: bool) -> Result<Decimal, Miss> {
     let mut total = Decimal::ZERO;
     let unit = super::cash_rate::unit_of_deal(core, deal);
     for (from, cur, budget) in parts {
@@ -439,7 +446,7 @@ async fn returns(core: &Core, deal: &Deal, wallet: Option<&DexAccountId>, parts:
         }
         if from == deal.direction.buy_on {
             // Решение 770: деньги дома, но не в валюте покупки — обмен на месте; прочее дома ничего не стоит.
-            if let Some(cost) = Box::pin(super::cash_return_way::price(core, deal, &from, (cur, budget), wallet)).await {
+            if let Some(cost) = Box::pin(super::cash_return_way::price(core, deal, &from, (cur, budget), wallet, quiet)).await {
                 total += cost?;
             }
             continue;
@@ -464,7 +471,7 @@ async fn returns(core: &Core, deal: &Deal, wallet: Option<&DexAccountId>, parts:
         };
         for (from, amount) in parts {
             // Решение 770: выручка не в валюте сети — маршрут части, с обменами (cash_return_way.rs).
-            if let Some(cost) = Box::pin(super::cash_return_way::price(core, deal, &from, (cur, amount), wallet)).await {
+            if let Some(cost) = Box::pin(super::cash_return_way::price(core, deal, &from, (cur, amount), wallet, quiet)).await {
                 total += cost?;
                 continue;
             }

@@ -89,7 +89,7 @@ fn named_round_trip() {
     let text = serde_json::to_string(&d).unwrap();
     assert!(text.contains(r#""buy_cash":"USDC","sell_cash":"USDT 0x55d398326f99059fF775485246999027B3197955""#), "{text}");
     assert_eq!(serde_json::from_str::<Direction>(&text).unwrap(), d);
-    let raw = RawQuote { cash: usdc(), avg_price: Decimal::new(101, 2), cur: String::new(), costs: vec![], unit: None, why: None };
+    let raw = RawQuote { cash: usdc(), avg_price: Decimal::new(101, 2), cur: String::new(), costs: vec![], unit: None, why: None, home: None };
     let text = serde_json::to_string(&raw).unwrap();
     assert_eq!(text, r#"{"cash":"USDC","avg_price":"1.01"}"#);
     assert_eq!(serde_json::from_str::<RawQuote>(&text).unwrap(), raw);

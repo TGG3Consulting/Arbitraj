@@ -251,6 +251,8 @@ pub(super) enum Lack {
     Address,
     /// Пары нет, сеть закрыта, настройка не та.
     Closed,
+    /// Сумма мала: после обмена дойдёт меньше минимума депозита. Ждать нечего.
+    Little,
 }
 
 /// Почему маршрута нет и чего ждать.
@@ -323,6 +325,12 @@ pub(super) fn seek(core: &Core, dir: &Direction, m: &Money, unit: &Unit) -> Resu
     }
     good.sort_by_key(|r| r.swaps().count());
     Ok(keep(good, LOCKED))
+}
+
+/// Маршрут одной этой валюты, что бы ни было с другими: с кошелька DEX едет та, что получена. Ошибки: чем она не годится.
+pub(super) fn only(core: &Core, dir: &Direction, m: &Money, unit: &Unit, cur: &str) -> Result<Route, No> {
+    let dex = |v: &VenueId| super::daily_venue::is_dex(core, &v.0);
+    one(core, dir, m, unit, cur, (dex(&dir.sell_on), dex(&dir.buy_on)))
 }
 
 /// Маршрут через одну валюту. Ошибки: чем она не годится.

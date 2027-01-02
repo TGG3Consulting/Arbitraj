@@ -133,6 +133,7 @@ async fn button_waits_for_running_deal_then_runs() {
     riding(&core, "D1", Step::Transfer).await;
     let sell = ManualAction::SellHalted {
         deal_id: "H".into(),
+        net: None,
     };
     let text = core.command(cmd(sell.clone())).await.unwrap();
     assert!(
@@ -185,6 +186,7 @@ async fn stuck_holder_refuses_at_once_and_while_waiting() {
     riding(&core, "D1", Step::Stuck).await;
     let back = ManualAction::SellHalted {
         deal_id: "H".into(),
+        net: None,
     };
     let why = core.command(cmd(back.clone())).await.unwrap_err();
     assert!(
@@ -211,6 +213,7 @@ async fn cancel_wait_does_not_run_action() {
     riding(&core, "D1", Step::Selling).await;
     core.command(cmd(ManualAction::SellHalted {
         deal_id: "H".into(),
+        net: None,
     }))
     .await
     .unwrap();
@@ -245,6 +248,7 @@ async fn normal_finish_then_release_keeps_waiting() {
     riding(&core, "D1", Step::Selling).await;
     core.command(cmd(ManualAction::SellHalted {
         deal_id: "H".into(),
+        net: None,
     }))
     .await
     .unwrap();
@@ -280,6 +284,7 @@ async fn pause_holds_until_retry_takes_coin() {
     core.inner.active.lock().unwrap().insert(key.clone());
     let sell = ManualAction::SellHalted {
         deal_id: "H".into(),
+        net: None,
     };
     core.command(cmd(sell.clone())).await.unwrap();
     // «Повтор идёт» (задача ожидания ставит его, когда монета свободна); замок снимается без пробуждения ожидания,
@@ -332,6 +337,7 @@ async fn waiting_human_holder_is_waited_for() {
     let t = core
         .command(cmd(ManualAction::SellHalted {
             deal_id: "H".into(),
+            net: None,
         }))
         .await
         .unwrap();

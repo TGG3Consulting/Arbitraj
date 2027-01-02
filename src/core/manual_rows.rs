@@ -95,14 +95,15 @@ pub fn alert_record_sized(
             // Решение 695: сверить снова (бот продолжит сам) и «Продано вручную»; прочие кнопки — после сверки.
             let action = A::CheckWithdrawalBalance { alert_id: id };
             let title = action.title();
-            vec![btn("check_auto", title, action, title.into(), None, false), ask.button()]
+            [vec![btn("check_auto", title, action, title.into(), None, false)], ask.buttons()].concat()
         } else {
-            vec![
+            [vec![
                 btn(
                     "sell_now",
                     "Продать сейчас",
                     A::SellNow {
                         alert_id: id.clone(),
+                        net: None,
                     },
                     format!("Продать {q} {t} на {v} по рынку сейчас? Порог убытка не проверяется."),
                     None,
@@ -113,6 +114,7 @@ pub fn alert_record_sized(
                     "Продать и перегнать",
                     A::SellNowReturn {
                         alert_id: id.clone(),
+                        net: None,
                     },
                     format!(
                         "Найти площадку, где {t} даст больше всего USDT после всех затрат перевода (или продать здесь, на {v}), перегнать туда {q} {t}, продать по рынку и вернуть выручку на площадку покупки? Порог убытка не проверяется."
@@ -128,8 +130,7 @@ pub fn alert_record_sized(
                     None,
                     true,
                 ),
-                ask.button(),
-            ]
+            ], ask.buttons()].concat()
         },
     }
 }
@@ -162,7 +163,7 @@ pub fn holding_record_ask(h: &ManualHolding, ask: &Ask) -> ManualRecord {
         reason: crate::notify::reason::short(&h.reason),
         reason_full: h.reason.clone(),
         holders: Vec::new(),
-        buttons: vec![
+        buttons: [vec![
             btn(
                 "return_bot",
                 "Вернуть боту",
@@ -173,8 +174,7 @@ pub fn holding_record_ask(h: &ManualHolding, ask: &Ask) -> ManualRecord {
                 None,
                 false,
             ),
-            ask.button(),
-        ],
+        ], ask.buttons()].concat(),
     }
 }
 

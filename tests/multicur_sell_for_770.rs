@@ -327,3 +327,31 @@ fn sale_for_r_is_not_deeper_than_for_d() {
     println!("стек продажи: за D {} КиБ, за R {} КиБ", d >> 10, r >> 10);
     assert!(r <= d + d / 20, "за R {r}, за D {d}");
 }
+
+/// Итог прежнего ордера сделки отдают новому запросу, а новый — может быть уже за R: валюту выручки называет сам прежний ордер (`paid_as`). Fermi и Tokenlon её не называют, поэтому спрашивать их
+/// продаже за R нельзя: выручка в валюте сети записалась бы как R.
+#[test]
+fn prior_orders_of_a_sale_for_r_name_their_money() {
+    let code = |file: &str| {
+        let text = std::fs::read_to_string(format!("{}/src/venues/bsc_dex/{file}", env!("CARGO_MANIFEST_DIR"))).unwrap_or_else(|e| panic!("{file}: {e}"));
+        text.lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n")
+    };
+    let body = |file: &str, from: &str| {
+        let text = code(file);
+        let rest = &text[text.find(from).unwrap_or_else(|| panic!("{file}: нет {from}"))..];
+        rest[..rest.find("\n}\n").expect("конец функции")].to_string()
+    };
+    let asked = |text: &str| {
+        let calls = text.split("prior(").count() - 1;
+        let mut names: Vec<String> = text.split("::").filter(|x| ["pancakex", "tristero", "ryze", "hanji", "ext_source", "fermi", "tokenlon", "hashflow"].iter().any(|n| x.trim_end().ends_with(n)))
+            .map(|x| x.rsplit(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap().to_string()).collect();
+        names.dedup();
+        (calls, names)
+    };
+    assert_eq!(asked(&body("venue_sell_for.rs", "async fn settled(")), (2, vec!["ext_source".to_string(), "hanji".into()]));
+    let (calls, names) = asked(body("ext_source/trade.rs", "async fn prior(").split_once('{').unwrap().1);
+    assert_eq!((calls, names), (3, vec!["pancakex".to_string(), "tristero".into(), "ryze".into()]));
+    for file in ["pancakex/recovery.rs", "tristero/prior.rs", "tristero/recovery.rs", "ryze/recovery.rs", "hanji/recovery.rs"] {
+        assert!(code(file).contains(".paid_as("), "{file}: чем заплатил прежний ордер, не названо");
+    }
+}

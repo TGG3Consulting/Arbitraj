@@ -35,6 +35,7 @@ pub async fn sold(core: &Core, deal: &Deal, why: &str, r: &TradeResult, left: De
         hu::qty(r.avg_price),
         super::quote_unit::fill_usd(deal, r)
     );
+    text.push_str(&super::sell_for::told(deal, r));
     if left > Decimal::ZERO {
         text.push_str(&format!(
             ", остаток {} — режим застрявшей монеты",
@@ -63,11 +64,13 @@ pub async fn sold(core: &Core, deal: &Deal, why: &str, r: &TradeResult, left: De
 /// (quote_unit.rs): сумма — монетой площадки, откуда, зачислено — монетой площадки, куда. Принимает: ядро, сделку.
 /// Возвращает: None — возврата нет. Ошибок нет.
 pub fn return_text(core: &Core, deal: &Deal) -> Option<String> {
-    let am = |v: &crate::core::types::VenueId, d: &Decimal| super::quote_unit::amount(core, v, *d);
     use super::cash_return_state::Label as L;
     let parts: Vec<String> = super::cash_return_parts::all(deal)
         .into_iter()
-        .map(|p| match p.label() {
+        .map(|p| {
+            // Решение 770: часть называет свою валюту; не названа — монета площадки.
+            let am = |v: &crate::core::types::VenueId, d: &Decimal| p.cur().map_or_else(|| super::quote_unit::amount(core, v, *d), |cur| hu::amount(*d, cur));
+            match p.label() {
             L::Going { amount, from, to } => format!(
                 "возврат {} {} начат (зачисление — отдельным сообщением)",
                 am(from, &amount),
@@ -109,6 +112,7 @@ pub fn return_text(core: &Core, deal: &Deal) -> Option<String> {
                     hu::venue(&to.0)
                 ),
             },
+            }
         })
         .collect();
     if !parts.is_empty() {
@@ -124,7 +128,9 @@ pub fn return_text(core: &Core, deal: &Deal) -> Option<String> {
 
 /// Не продано. Принимает: ядро, сделку, причину продажи, причину отказа (текст для человека). Ошибок нет.
 pub async fn failed(core: &Core, deal: &Deal, why: &str, reason: &str) {
-    send(core, deal, why, false, format!("Не продано: {reason}")).await;
+    // Решение 770: за валюту плана не продать — сразу показать другую.
+    let other = if why == super::sell::BUTTON { super::shown_net::after(core, deal).await } else { String::new() };
+    send(core, deal, why, false, format!("Не продано: {reason}{other}")).await;
 }
 
 /// Событие итога и журнал — только у продажи кнопкой. Ошибок нет.

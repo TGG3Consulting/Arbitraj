@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use super::cash::Cash;
 use super::cost::{Cost, DexRoute};
 use super::market::{Asset, VenueId};
-use super::px::OwnPx;
+use super::px::{OwnPx, Unit};
 use super::send::ChainTx;
 
 /// Часть фактической комиссии — core/types/fee.rs (вынесена: файл вырос; путь types::trade::Fee сохранён).
@@ -67,6 +67,20 @@ pub struct Quote {
 }
 
 impl Quote {
+    /// Решение 770: по какому курсу котировка переведена в валюту сети: 1 — перевода не было. None — переведена, а курсов не помнит. Ошибок нет.
+    pub fn rate(&self) -> Option<Decimal> {
+        let Some(raw) = &self.raw else { return Some(Decimal::ONE) };
+        raw.unit.as_ref()?.ratio(&self.venue, &raw.cash).ok().map(|x| x.unwrap_or(Decimal::ONE))
+    }
+
+    /// Решение 770: котировка помнит курсы своего перевода. Перевода не было — та же. Ошибок нет.
+    pub fn by(mut self, unit: Option<&Unit>) -> Quote {
+        if let Some(raw) = self.raw.as_mut() {
+            raw.unit = unit.cloned();
+        }
+        self
+    }
+
     /// Решение 770: средняя цена в валюте пары — для правил пары и ордера. Перевода через K не было — та же цена. Ошибок нет.
     pub fn own_price(&self) -> OwnPx {
         OwnPx::new(self.raw.as_ref().map_or(self.avg_price, |r| r.avg_price))
@@ -84,6 +98,16 @@ pub struct RawQuote {
     /// Затраты, как их назвала площадка.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub costs: Vec<Cost>,
+    /// Курсы, по которым переведено, — только у котировки продажи сделки: K, которого в её снимке ещё нет, запишется из них до ордера
+    /// (core/deal_cash.rs keep_rate). В запись не идёт.
+    #[serde(skip)]
+    pub unit: Option<Unit>,
+    /// Почему продаём не за валюту плана (core/sell_for.rs): строка хронологии. None — за неё. В запись не идёт.
+    #[serde(skip)]
+    pub why: Option<String>,
+    /// Котировка в другой паре биржи (core/sell_pair.rs): сколько из выручки ещё вычтет тот, кто считает путь домой своей пары; 0 — ничего, путь вычтен весь. None — пара своя. В запись не идёт.
+    #[serde(skip)]
+    pub home: Option<Decimal>,
 }
 
 /// Запрос на покупку или продажу.
@@ -152,6 +176,23 @@ pub struct Remeasure {
     /// 0), не прошла или DEX. Адаптеры не читают.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<Decimal>,
+    /// Решение 770: цена, дешевле которой человек продавать не соглашался (кнопка по показанной цене, core/shown_net.rs): ниже неё не ставится ни худшая цена ордера DEX, ни minOut после
+    /// пере-замера. None — такого предела нет.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub least: Option<Decimal>,
+}
+
+impl Remeasure {
+    /// Решение 770: наименьший выход и цена порога посчитаны в валюте сети, а площадка сверяет их в своей — перевод один раз, перед ордером (core/sell.rs).
+    /// Принимает: сколько валюты сети стоит единица её валюты, больше нуля. Ошибок нет.
+    pub fn paid_in(mut self, rate: Decimal) -> Remeasure {
+        if rate != Decimal::ONE {
+            self.floor /= rate;
+            self.limit = self.limit.map(|p| p / rate);
+            self.least = self.least.map(|p| p / rate);
+        }
+        self
+    }
 }
 
 /// Итоговое состояние исполнения.

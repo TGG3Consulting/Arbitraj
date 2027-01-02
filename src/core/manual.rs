@@ -15,7 +15,7 @@
 use chrono::Utc;
 use rust_decimal::Decimal;
 
-use crate::core::types::{BalanceRecovery, ManualHolding, StuckAlert};
+use crate::core::types::{BalanceRecovery, ManualHolding, SaleLeast, StuckAlert};
 use crate::notify::human::{self as hu, Msg};
 use crate::storage::journal::Level;
 
@@ -297,8 +297,8 @@ async fn raise(
 
 /// «Продать сейчас» по алерту: количество — по реальному балансу площадки (решение 100: после неудачной продажи
 /// монет может быть меньше или уже нет), продажа по рынку без порогов убытка (решение 235). ret — «Продать и
-/// перегнать» (решения 101, 235: лучшая площадка после затрат перевода — manual_relay.rs). Возвращает: текст для ответа. Ошибки: алерта нет, монет нет (алерт остаётся).
-pub async fn sell_now(core: &Core, alert_id: &str, ret: bool) -> Result<String, String> {
+/// перегнать» (решения 101, 235: лучшая площадка после затрат перевода — manual_relay.rs); net — предел, который назвал вопрос (решение 770). Возвращает: текст для ответа. Ошибки: алерта нет, монет нет (алерт остаётся).
+pub async fn sell_now(core: &Core, alert_id: &str, ret: bool, net: Option<&SaleLeast>) -> Result<String, String> {
     // Решение 521: «Продать сейчас» (продажа здесь) — сначала коридор цены биржи по нажатию (sell_band.rs): ордер не
     // пройдёт — не отправляется, алерт остаётся, ответ с кнопками «Продать по рынку» / «Лучшая цена».
     let snap = lk(&core.inner.alerts)
@@ -306,8 +306,10 @@ pub async fn sell_now(core: &Core, alert_id: &str, ret: bool) -> Result<String, 
         .filter(|(a, _)| a.balance_recovery.is_none())
         .map(|(_, d)| d.clone());
     if !ret && let Some(d) = snap {
+        super::sell_for::fits(&d, net)?;
         let origin = crate::core::types::ManualAction::SellNow {
             alert_id: alert_id.to_string(),
+            net: net.cloned().map(Box::new),
         };
         super::sell_band::check(core, &d.id, (&d.at, d.held_asset(), d.qty), &origin, Some(&d))
             .await?;
@@ -320,6 +322,8 @@ pub async fn sell_now(core: &Core, alert_id: &str, ret: bool) -> Result<String, 
         {
             return Err("Сначала подтвердите баланс кнопкой проверки".into());
         }
+        // Решение 770: сделка уже другая, чем в вопросе, — продажи нет, алерт остаётся.
+        alerts.get(alert_id).map_or(Ok(()), |(_, d)| super::sell_for::fits(d, net))?;
         alerts
             .remove(alert_id)
             .ok_or(format!("алерта {alert_id} нет"))?
@@ -359,6 +363,8 @@ pub async fn sell_now(core: &Core, alert_id: &str, ret: bool) -> Result<String, 
     // Решение 247, п. А (Тигран 10.11: согласовано): нажатие — новая цепочка повторов кнопки: счётчик автоматики
     // (Deal.unsent_retries) не наследуется, иначе после исчерпания автоматики кнопка давала одну попытку и Exhausted.
     deal.unsent_retries = 0;
+    // Решение 770: и отказы с порогом прежней продажи — нажатие начинает с цены за валюту плана или с той, что показали (sell_for.rs agree).
+    super::sell_for::agree(core, &mut deal, net);
     // Решение 496: и промахи продажи выхода — первое нажатие идёт по обычной цене газа.
     deal.exit_misses = 0;
     // Решение 268: и отметки «рыночный ордер отправлен» / «по коридору уходили в режим» — нажатие даёт кнопке свой

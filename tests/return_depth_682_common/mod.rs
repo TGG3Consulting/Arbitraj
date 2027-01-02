@@ -62,7 +62,7 @@ pub type Got = (Result<Parts, String>, Option<(Decimal, Decimal)>);
 /// Оценка цели `to` для сделки — как её зовут автомат и кнопка.
 pub async fn price(core: &Core, x: &Deal, to: &str, f_h: Option<Decimal>) -> Got {
     put(core, x.clone());
-    relay_part_target::parts(core, x, &v(to), &asset(), None, f_h).await
+    relay_part_target::parts(core, x, &v(to), &asset(), None, f_h, &arb::core::relay_target::Leg::default()).await
 }
 
 /// Строки журнала, где есть `what`, от старых к новым.

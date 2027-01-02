@@ -102,6 +102,7 @@ async fn telegram_only_from_configured_chat() {
     let cmd = |chat: &str| ManualCommand {
         action: ManualAction::SellNow {
             alert_id: "нет".into(),
+            net: None,
         },
         source: CommandSource::Telegram { chat: chat.into() },
         by: Some("тест".into()),

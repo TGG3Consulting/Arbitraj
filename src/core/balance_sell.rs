@@ -99,6 +99,9 @@ async fn sell(core: &Core, v: &VenueId, account: &str, ticker: &str) -> Result<S
             v.0
         ));
     }
+    if chk::is_money(core, v, ticker) {
+        return Err(format!("{ticker} — валюта торговли {}, продавать нечего", v.0));
+    }
     let a = chk::asset_of(core, v, ticker);
     // Аудит rest_02, п. 1: монеты тикера во всех сетях — остаток биржи один на все сети.
     let all = chk::assets_of(core, v, ticker);

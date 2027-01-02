@@ -64,12 +64,13 @@ async fn every_recorded_kind_is_measured_on_the_whole_path() {
 /// границы — отказ.
 #[tokio::test]
 async fn new_minimum_is_not_below_the_agreed_price() {
+    type Terms = fn(Decimal) -> Remeasure;
     fn terms(floor: Decimal, least: Option<Decimal>) -> Remeasure {
         Remeasure { floor, tax_seen_pct: None, any_executor: false, limit: None, least }
     }
     let row = rows().into_iter().find(|r| !r["case"].as_str().unwrap().starts_with(['S', 'P', 'к'])).unwrap();
     let real = arb::venues::bsc_dex::num::to_decimal(row["received"].as_str().unwrap().parse().unwrap(), 18).unwrap();
-    let all: [(fn(Decimal) -> Remeasure, &str); 3] = [
+    let all: [(Terms, &str); 3] = [
         (|_| terms(Decimal::ZERO, None), "0.995"),
         (|r| terms(r * d("0.998"), Some(r * d("0.998"))), "0.998"),
         (|r| terms(r * d("0.9"), Some(r * d("0.9"))), "0.995"),

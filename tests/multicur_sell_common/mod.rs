@@ -168,7 +168,7 @@ impl Pairs {
         }
         let scale = |k: Decimal| self.main.0.bids.lock().unwrap().iter_mut().for_each(|l| l.price *= k);
         scale(share);
-        let sold = self.order(TradeRequest { worst_price: OwnPx::new(Decimal::ZERO), ..req }, false);
+        let sold = self.order(TradeRequest { worst_price: OwnPx::for_test(Decimal::ZERO), ..req }, false);
         scale(Decimal::ONE / share);
         sold
     }

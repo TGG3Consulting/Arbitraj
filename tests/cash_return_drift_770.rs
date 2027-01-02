@@ -149,7 +149,7 @@ async fn part_sold_in_other_currency_never_goes() {
         lost(&s, &["mexc: выручка получена в USDT", "старые записи биржи — в USDC", "переведите USDT сами и", HAND]);
         assert_eq!(s.cur(), Some("USDT"), "валюта названа и в записи");
         if restored {
-            let e = press(&core, A::UsdtRetry { deal_id: id.into(), not_sent: None, small: false }).await.unwrap_err();
+            let e = press(&core, A::UsdtRetry { deal_id: id.into(), not_sent: None }).await.unwrap_err();
             assert!(e.contains("mexc: выручка получена в USDT") && e.contains("— USDC"), "{e}");
         }
         assert!(!tried(&core, id));
@@ -164,7 +164,7 @@ async fn part_sold_in_other_currency_never_goes() {
     waiting(&core, x, None);
     resume(&core);
     lost(&until(&core, "q5DOGE", gone).await, &["mexc: ", "неясно", "USDC, USDT", HAND]);
-    let e = press(&core, A::UsdtRetry { deal_id: "q5DOGE".into(), not_sent: None, small: false }).await.unwrap_err();
+    let e = press(&core, A::UsdtRetry { deal_id: "q5DOGE".into(), not_sent: None }).await.unwrap_err();
     assert!(e.contains("неясно"), "{e}");
     assert!(!tried(&core, "q5DOGE"));
 }
@@ -179,7 +179,7 @@ async fn new_part_is_signed_with_currency_of_sale() {
     assert!(tried(&core, "q6DOGE"), "{:#?}", lines(&core, "q6DOGE"));
     assert_eq!(s.cur(), Some("USDT"), "подпись пережила сбой, захват и повтор");
     quote(&core, "mexc", "USDC").await;
-    let e = press(&core, A::UsdtRetry { deal_id: "q6DOGE".into(), not_sent: None, small: false }).await.unwrap_err();
+    let e = press(&core, A::UsdtRetry { deal_id: "q6DOGE".into(), not_sent: None }).await.unwrap_err();
     assert!(e.contains("mexc: выручка получена в USDT, а основная валюта биржи (venue.quote_asset) — USDC"), "{e}");
     // Валюта менялась между началом сделки и продажей — перегон не начинается.
     let mut x = sold("q7DOGE");
@@ -278,7 +278,7 @@ async fn unread_history_is_for_human() {
     waiting(&core, sold("r7DOGE"), None);
     resume(&core);
     lost(&until(&core, "r7DOGE", gone).await, &["mexc: ", "история настройки venue.quote_asset не прочитана", HAND]);
-    let retry = || A::UsdtRetry { deal_id: "r7DOGE".into(), not_sent: None, small: false };
+    let retry = || A::UsdtRetry { deal_id: "r7DOGE".into(), not_sent: None };
     assert!(press(&core, retry()).await.unwrap_err().contains("не прочитана"));
     assert!(!tried(&core, "r7DOGE"));
     history(&path, true);
@@ -330,7 +330,7 @@ async fn manual_return_is_refused_with_reason() {
     mark(&core, "mexc", "USDC");
     finish(&core, &mut x, Step::Closed, "продано (выгодно)").await;
     lost(&until(&core, "r3DOGE", gone).await, &["mexc: ", STANDS]);
-    let retry = || A::UsdtRetry { deal_id: "r3DOGE".into(), not_sent: None, small: false };
+    let retry = || A::UsdtRetry { deal_id: "r3DOGE".into(), not_sent: None };
     let e = press(&core, retry()).await.unwrap_err();
     assert!(e.contains(STANDS), "{e}");
     until(&core, "r3DOGE", gone).await;
@@ -351,7 +351,8 @@ async fn unproven_input_waits_for_human_in_any_currency() {
         let mut x = sold(id);
         add(&core, &mut x, &v("mexc"), &Cash::Base, Decimal::from(50)).await;
         x.human_sales = vec![HumanSale {
-            venue: v("mexc"), qty: Decimal::ONE, amount: Decimal::from(50), share: Decimal::from(10), hold, seen: false, saved: false, by: "человек".into(), at: chrono::Utc::now(), cur: None }];
+            venue: v("mexc"), qty: Decimal::ONE, amount: Decimal::from(50), share: Decimal::from(10), hold, seen: false, saved: false, by: "человек".into(), at: chrono::Utc::now(),
+        }];
         x
     };
     let (mut x, mut ok) = (with_input("s1DOGE", false).await, with_input("s2DOGE", true).await);

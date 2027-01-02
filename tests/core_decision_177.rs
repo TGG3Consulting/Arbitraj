@@ -289,7 +289,6 @@ fn telegram_edits_returned_record_and_final_outcome() {
     // Нажали «Продать и перегнать»: запись ушла, итог команды «запущена» — сообщение ждёт итога продажи.
     let act = ManualAction::SellNowReturn {
         alert_id: a.id.clone(),
-        net: None,
     };
     assert!(is_sale(&act));
     assert_eq!(st.apply(&[]).gone.len(), 1);

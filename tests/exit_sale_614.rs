@@ -14,14 +14,12 @@ mod route_common;
 
 use alloy::sol_types::SolValue;
 use alloy_primitives::{Address, B256, U256, hex, keccak256};
-use arb::core::types::Remeasure;
-use arb::gateway::sell_probe::{Bound, strip};
 use arb::venues::bsc_dex::check::simulate::CallResult;
 use arb::venues::bsc_dex::exec::exit_tax::Reads;
 use buy_bound_common::d;
 use exit_core_common::{decide, sale};
 use exit_replay_common::net;
-use exit_sale_common::{rows, run, run_as};
+use exit_sale_common::{rows, run};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 
@@ -58,43 +56,6 @@ async fn every_recorded_kind_is_measured_on_the_whole_path() {
             assert_eq!(note.is_empty(), head.is_empty(), "{name}: {note}");
             assert!(note.starts_with(head), "{name}: {note}");
         }
-    }
-}
-
-/// Решение 770: кнопка по показанной цене. Вышло R, допуск 0,5 %: новый minOut — R × 0,995, как всегда; согласились на 0,998 R — не ниже них; согласие ниже R × 0,995 ничего не меняет. Вышло меньше
-/// границы — отказ.
-#[tokio::test]
-async fn new_minimum_is_not_below_the_agreed_price() {
-    type Terms = fn(Decimal) -> Remeasure;
-    fn terms(floor: Decimal, least: Option<Decimal>) -> Remeasure {
-        Remeasure { floor, tax_seen_pct: None, any_executor: false, limit: None, least }
-    }
-    let row = rows().into_iter().find(|r| !r["case"].as_str().unwrap().starts_with(['S', 'P', 'к'])).unwrap();
-    let real = arb::venues::bsc_dex::num::to_decimal(row["received"].as_str().unwrap().parse().unwrap(), 18).unwrap();
-    let all: [(Terms, &str); 3] = [
-        (|_| terms(Decimal::ZERO, None), "0.995"),
-        (|r| terms(r * d("0.998"), Some(r * d("0.998"))), "0.998"),
-        (|r| terms(r * d("0.9"), Some(r * d("0.9"))), "0.995"),
-    ];
-    for (f, want) in all {
-        let (_, out) = run_as(&row, OTHER, Decimal::ZERO, Some(f)).await;
-        let min = out.unwrap();
-        assert!((min - real * d(want)).abs() < d("0.000001"), "{min} вместо {want} от {real}");
-    }
-    // В отказе — сама граница: проба, а при налоге сети 10 % — меньше неё, модель (проба / 0,95) × 0,9. Без показанной цены метки нет.
-    let refusals: [(Terms, Option<Decimal>); 3] = [
-        (|r| terms(r * d("1.001"), Some(r * d("1.001"))), Some(real)),
-        (|r| Remeasure { tax_seen_pct: Some(d("10")), ..terms(r, Some(r)) }, Some(real / d("0.95") * d("0.9"))),
-        (|r| terms(r * d("1.001"), None), None),
-    ];
-    for (f, want) in refusals {
-        let (_, out) = run_as(&row, OTHER, Decimal::ZERO, Some(f)).await;
-        let e = out.unwrap_err().message;
-        assert!(e.contains("повтор не сделан"), "{e}");
-        let fact = Bound::parse(&e);
-        assert_eq!(fact.as_ref().map(|x| x.bound.round_dp(9)), want.map(|x| x.round_dp(9)), "{e}");
-        assert!(fact.is_none_or(|x| (x.model - real / d("0.95")).abs() < d("0.000001")), "{e}");
-        assert!(!strip(&e).contains("770") && strip(&e).contains("повтор не сделан"), "{e}");
     }
 }
 

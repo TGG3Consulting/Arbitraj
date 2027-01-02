@@ -87,8 +87,7 @@ fn every_catalog_button_maps_to_command() {
     assert_eq!(
         callback::to_action("sell_now", "A1"),
         Some(ManualAction::SellNow {
-            alert_id: "A1".into(),
-            net: None,
+            alert_id: "A1".into()
         })
     );
     assert_eq!(

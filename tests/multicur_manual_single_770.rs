@@ -317,8 +317,75 @@ fn buttons_with_the_return_say_the_same() {
         t.push("== беру на себя".into());
         let holding = id("holdings");
         t.extend(records(&r).iter().map(|x| x.replace(&holding, "<id>")));
+        for (name, book) in [("цена есть", "0.0100"), ("стакана нет", "")] {
+            let one = [(book, "500000")];
+            let rows: &[(&str, &str)] = if book.is_empty() { &[] } else { &one };
+            t.push(format!("== вопросы, {name}"));
+            t.extend(questions(rows, name == "цена есть").await);
+        }
         same("manual_button", &t);
     });
+}
+
+/// Оценка перед кнопкой продажи: ответ экрану байт в байт; вопрос в Telegram — текст и кнопки; «Отмена» и, если `sells`, «Да».
+async fn questions(book: &[(&str, &str)], sells: bool) -> Vec<String> {
+    use arb::notify::press::Ctx;
+    let r = stage(&format!("ask-{sells}"), book).await;
+    cash_nets(&r);
+    halted(&r, deal("770-P1", "9000", "90")).await;
+    let deps = &r.s.core.inner.deps;
+    let st = arb::api::state::AppState {
+        db: deps.db.clone(),
+        settings: deps.settings.clone(),
+        journal: deps.journal.clone(),
+        registry: deps.gw.clone(),
+        vault: deps.notifier.vault.clone(),
+        notifier: deps.notifier.clone(),
+        http: deps.notifier.http.clone(),
+        changes: deps.changes.clone(),
+        journal_live: tokio::sync::broadcast::channel(4).0,
+        core: r.s.core.clone(),
+        secrets_wake: std::sync::Arc::new(tokio::sync::Notify::new()),
+    };
+    let mut t = vec![];
+    for action in [json!({ "SellHalted": { "deal_id": "770-P1" } }), json!({ "SellHaltedReturn": { "deal_id": "770-P1" } }), json!({ "TakeOver": { "alert_id": "нет" } })] {
+        let body = serde_json::from_value(json!({ "action": action })).unwrap();
+        let answer = arb::api::control::sale_preview(axum::extract::State(st.clone()), axum::Json(body)).await;
+        t.push(format!("экран: {}", serde_json::to_string(&answer.0).unwrap()));
+    }
+    let (url, calls) = bot_api_613_common::bot_api().await;
+    deps.settings.set("notify.telegram_chat", Scope::Global, Some(json!("100")), "тест").await.unwrap();
+    let tg = arb::notify::telegram::Telegram::new(reqwest::Client::new(), &url, Zeroizing::new("1:t".into()), Duration::from_secs(5));
+    let (state, ctl) = (Default::default(), Default::default());
+    let ctx = Ctx { tg: &tg, chat: "100", role: arb::notify::roles::Role::General, bot: "bot", core: &r.s.core, journal: &deps.journal, settings: &deps.settings, state: &state, ctl: &ctl };
+    let press = |id: usize, data: String, text: String| {
+        let from = json!({ "id": 7, "first_name": "Человек" });
+        let q = json!({ "id": "q", "data": data, "from": from, "message": { "message_id": id, "date": 1, "chat": { "id": 100 }, "text": text } });
+        ctx.handle(serde_json::from_value(q).unwrap())
+    };
+    for (code, answer) in [("sell_ret", 1), ("sell_now", 0)] {
+        let was = calls.lock().unwrap().len();
+        press(1, format!("{code}:d.770-P1"), "запись".into()).await;
+        let find = || calls.lock().unwrap().iter().enumerate().skip(was).find(|(_, (m, _))| m == "sendMessage").map(|(i, (_, p))| (i + 1, p.clone()));
+        let mut asked = None;
+        for _ in 0..500 {
+            asked = find();
+            if asked.is_some() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let (id, p) = asked.expect("вопрос есть");
+        let button = p["reply_markup"]["inline_keyboard"][0][answer]["callback_data"].as_str().unwrap().to_string();
+        if answer == 1 || sells {
+            press(id, button, p["text"].as_str().unwrap().into()).await;
+        }
+        t.extend(calls.lock().unwrap().iter().skip(was).map(|(m, p)| format!("Telegram {m}: {p}")));
+    }
+    if sells {
+        until(&r, "770-P1", |x| x.step == Step::Closed).await;
+    }
+    t
 }
 
 /// «Продать» в «Балансах»: какой ордер и когда кнопки нет.

@@ -237,9 +237,7 @@ impl Venue for Bitget {
             .await?
             .symbol;
         // Решение 201: котировке исполнения при тихом или ещё не пришедшем стакане потока — снимок REST (rest_book.rs).
-        // Решение 770: под «только память» (quote_stage.rs memory_only) снимка REST нет.
         if crate::gateway::patience::is_exec()
-            && !crate::gateway::quote_stage::is_memory_only()
             && self.books.exec_needs_rest(&self.ctx, asset)
         {
             let book = rest_book::snapshot(&self.ctx, &symbol, asset).await?;

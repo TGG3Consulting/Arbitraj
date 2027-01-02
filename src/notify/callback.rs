@@ -89,7 +89,7 @@ pub fn keyboard(def: &EventDef, object_id: &str) -> Result<Option<Value>, Callba
 pub fn to_action(button: &str, object_id: &str) -> Option<ManualAction> {
     let alert_id = object_id.to_string();
     match button {
-        "sell_now" => Some(ManualAction::SellNow { alert_id, net: None }),
+        "sell_now" => Some(ManualAction::SellNow { alert_id }),
         "take_over" => Some(ManualAction::TakeOver { alert_id }),
         _ => None,
     }

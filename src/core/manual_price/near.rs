@@ -8,7 +8,7 @@
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Asset, Cash, DexAccountId, Quote, VenueId};
+use crate::core::types::{Asset, DexAccountId, Quote, VenueId};
 use crate::gateway::contract::VenueKind;
 
 use super::super::deal::Deal;
@@ -16,7 +16,6 @@ use super::super::engine::Core;
 use super::super::deep_book;
 use super::super::exec_book::Book;
 use super::super::return_depth::{self, Ahead};
-use super::super::relay_target::Leg;
 use super::super::return_depth_book;
 use super::super::trade_ops;
 
@@ -49,17 +48,17 @@ impl Around {
 
     /// Стакан биржи после соседей; DEX — None. Решение 751: не хватило обычного на соседей и наши `n` — самый полный. Ошибки:
     /// снимок не взят.
-    pub async fn book(&self, core: &Core, venue: &VenueId, asset: &Asset, cash: &Cash, n: Decimal) -> Result<Option<Book>, String> {
+    pub async fn book(&self, core: &Core, venue: &VenueId, asset: &Asset, n: Decimal) -> Result<Option<Book>, String> {
         if trade_ops::kind(core, venue)? != VenueKind::Cex {
             return Ok(None);
         }
-        let b = deep_book::book(core, venue, asset, cash, self.off + n).await.map_err(|e| e.message)?;
+        let b = deep_book::book(core, venue, asset, &crate::core::types::Cash::Base, self.off + n).await.map_err(|e| e.message)?;
         Ok(Some(return_depth_book::after(&b, self.off)?))
     }
 
     /// DEX: выручка и котировка наших `n` монет после соседей. None — посчитать не вышло. Ошибка: глубины на всё не осталось.
-    pub async fn dex(&self, core: &Core, wallet: Option<&DexAccountId>, venue: &VenueId, asset: &Asset, n: Decimal, leg: &Leg) -> Option<Result<(Decimal, Quote), String>> {
-        let (net, q, left) = Ahead::new(self.off, leg).sell(core, wallet, venue, asset, n).await.ok()?;
+    pub async fn dex(&self, core: &Core, wallet: Option<&DexAccountId>, venue: &VenueId, asset: &Asset, n: Decimal) -> Option<Result<(Decimal, Quote), String>> {
+        let (net, q, left) = Ahead::new(self.off).sell(core, wallet, venue, asset, n).await.ok()?;
         if left < n {
             return Some(Err(self.explain(&format!("{}: глубины хватает на {} из {n}", venue.0, left.normalize()))));
         }

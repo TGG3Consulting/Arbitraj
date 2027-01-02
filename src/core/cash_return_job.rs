@@ -24,6 +24,7 @@ use rust_decimal::Decimal;
 use crate::core::types::{ChainId, DexAccountId, VenueId};
 use crate::gateway::urgency::{self, Urgency};
 
+use super::cash_return::Who;
 use super::cash_return_parts::Spot;
 use super::cash_return_state as st;
 use super::engine::{Core, lk};
@@ -49,6 +50,7 @@ pub struct Job {
     pub(super) first: First,
     /// Решение 770: место задачи, которая ведёт часть до вывода (cash_return_unasked.rs): с ним пометка «вывода не просили» обязана стоять.
     pub(super) lead: Option<super::cash_return_twin::Lead>,
+    pub(super) who: Who,
 }
 
 /// Решение 770: что у части впереди вывода.
@@ -82,17 +84,35 @@ impl Job {
         if self.pieces.len() > 1 {
             return st::mark_not_returned(core, &self.deal, self.amount, &self.from, st::Why::unsent(why)).await;
         }
-        wait(core, &self.deal, self.amount, (&self.from, &self.to), why).await;
+        self.refuse(core, super::cash_return_drift::Verdict::Wait(why.to_string())).await;
     }
 
     /// Решение 770: можно ли отправлять часть в нынешней основной валюте биржи (cash_return_drift.rs). Нельзя — состояние части уже
     /// поставлено: «ждёт повтора» (и куски: продолжатся сами, cash_return_retry.rs) или «не вернулись». Возвращает: true — нельзя. Ошибок нет.
     async fn held(&self, core: &Core) -> bool {
-        use super::cash_return_drift::{Verdict, stop, verdict};
-        match verdict(core, &self.deal, &self.from).await {
+        self.refuse(core, super::cash_return_drift::verdict(core, &self.deal, &self.from).await).await
+    }
+
+    /// При каком состоянии части отказ до вывода её меняет. Ошибок нет.
+    fn now(&self) -> st::If {
+        if self.lead.is_some() { st::If::Unasked } else { st::If::Any }
+    }
+
+    /// Страховка до просьбы о выводе. Ошибок нет.
+    fn guard(&self, core: &Core) -> Guard {
+        let mut guard = Guard::new(core, &self.deal, self.amount, &self.from);
+        guard.now = self.now();
+        guard
+    }
+
+    /// Вывода не будет: «ждёт повтора» или «не вернулись». Часть, чьего вывода ещё не просили, человек мог закрыть сам, пока её проверяли, — его ответ остаётся. Возвращает: false — уходит. Ошибок нет.
+    async fn refuse(&self, core: &Core, what: super::cash_return_drift::Verdict) -> bool {
+        use super::cash_return_drift::{Verdict, stop};
+        let now = self.now();
+        match what {
             Verdict::Go => return false,
-            Verdict::Wait(why) => wait(core, &self.deal, self.amount, (&self.from, &self.to), &why).await,
-            Verdict::Never(cur, why) => stop(core, &self.deal, self.amount, &self.from, cur, &why).await,
+            Verdict::Wait(why) => wait(core, &self.deal, self.amount, (&self.from, &self.to), &why, now).await,
+            Verdict::Never(cur, why) => stop(core, &self.deal, self.amount, &self.from, cur, &why, now).await,
         }
         true
     }
@@ -133,6 +153,14 @@ impl Job {
         }
     }
 
+    /// Решение 770: бот не шлёт сумму, которую получатель может не зачислить (cash_return.rs little). Куски равны (coin_group_flush.rs pieces): судим по первому. Проверка — до
+    /// снятия пометки «вывода не просили». None — уходит. Ошибок нет.
+    fn little(&self, core: &Core) -> Option<String> {
+        let cargo = super::cash_return::Cargo { own: super::cex_net::Own::Coin(self.coin.as_ref()), cur: self.cur.as_deref() };
+        let sum = self.pieces.first().copied().unwrap_or(self.amount);
+        Some(self.who).filter(|w| *w == Who::Bot).and_then(|_| super::cash_return::little(core, (&self.from.at, &self.to), sum, cargo))
+    }
+
     /// Решение 731: вывод закрыт, а повторы заданы и части с вводом человека нет — причина для «ждёт повтора». None — попытка идёт. Ошибок нет.
     fn shut(&self, core: &Core) -> Option<String> {
         super::cash_return_retry::plan(core, &self.from.at)?;
@@ -154,10 +182,15 @@ impl Job {
         }
         let c = core.clone();
         tokio::spawn(urgency::scope(Urgency::Trade, async move {
-            let mut guard = Guard::new(&c, &self.deal, self.amount, &self.from);
+            let mut guard = self.guard(&c);
             // Решение 770: уходит только та валюта, в которой получена выручка.
             if Box::pin(self.held(&c)).await {
                 guard.done = true;
+                return;
+            }
+            if let Some(why) = self.little(&c) {
+                guard.done = true;
+                self.refuse(&c, super::cash_return_drift::Verdict::Never(None, why)).await;
                 return;
             }
             // Решение 394 (ревью 3, Б1): куски — по очереди, одна часть учёта (cash_return_pieces.rs).
@@ -166,6 +199,7 @@ impl Job {
                     guard.done = true;
                     return;
                 }
+                guard.now = st::If::Any;
                 return Box::pin(super::cash_return_pieces::run(&c, &self, &mut guard)).await;
             }
             let id = super::relay_owner::relay_id(&self.deal, self.from.no, "u");
@@ -187,11 +221,12 @@ impl Job {
                 guard.done = true;
                 return;
             }
+            guard.now = st::If::Any;
             let res = if super::cash_return_retry::plan(&c, &self.from.at).is_some() {
-                super::cash_return::relay_try(&c, &id, &self.from.at, &self.to, acc, self.amount, cargo)
+                super::cash_return::relay_try(&c, &id, &self.from.at, &self.to, acc, self.amount, cargo, self.who)
                     .await
             } else {
-                super::cash_return::relay(&c, &id, &self.from.at, &self.to, acc, self.amount, cargo)
+                super::cash_return::relay(&c, &id, &self.from.at, &self.to, acc, self.amount, cargo, self.who)
                     .await
             };
             guard.done = true;
@@ -223,9 +258,9 @@ impl Job {
 
 /// Перевод не начат: часть «ждёт повтора» с причиной, повторы usdt.return_retry_*; не заданы — «не вернулись» со страховкой.
 /// Принимает: ядро, сделку, сумму части, откуда и куда, причину. Ошибок нет.
-pub(super) async fn wait(core: &Core, deal: &str, amount: Decimal, way: (&Spot, &VenueId), why: &str) {
+pub(super) async fn wait(core: &Core, deal: &str, amount: Decimal, way: (&Spot, &VenueId), why: &str, now: st::If) {
     let e = super::op_error::OpError::from(why.to_string());
-    if super::cash_return_retry::fail(core, deal, amount, way, 0, &e).await {
+    if super::cash_return_retry::fail_if(core, deal, amount, way, 0, &e, now).await {
         super::cash_return_retry::schedule(core, deal, way.0);
     }
 }
@@ -237,13 +272,15 @@ pub(super) struct Guard {
     deal: String,
     pub(super) amount: Decimal,
     from: Spot,
+    /// Решение 770: до вывода части, которую ведёт cash_return_unasked.rs, — If::Unasked: человек мог закрыть её сам.
+    now: st::If,
     pub(super) done: bool,
 }
 
 impl Guard {
     /// Страховка попытки. Принимает: ядро, сделку, сумму части, её место. Ошибок нет.
     pub(super) fn new(core: &Core, deal: &str, amount: Decimal, from: &Spot) -> Self {
-        Self { core: core.clone(), deal: deal.to_string(), amount, from: from.clone(), done: false }
+        Self { core: core.clone(), deal: deal.to_string(), amount, from: from.clone(), now: st::If::Any, done: false }
     }
 }
 
@@ -255,16 +292,21 @@ impl Drop for Guard {
         let Ok(h) = tokio::runtime::Handle::try_current() else {
             return;
         };
-        let (c, d, a, f) = (
+        let (c, d, a, f, now) = (
             self.core.clone(),
             self.deal.clone(),
             self.amount,
             self.from.clone(),
+            self.now,
         );
         h.spawn(async move {
             let why =
                 "задача перегона оборвалась до итога — проверьте обе площадки, перевод мог уйти";
-            st::mark_not_returned(&c, &d, a, &f, st::Why::maybe(why)).await;
+            st::lost(&c, &d, a, f, st::Why::maybe(why), now).await;
         });
     }
 }
+
+#[cfg(test)]
+#[path = "cash_return_job_tests.rs"]
+mod tests;

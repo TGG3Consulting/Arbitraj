@@ -35,8 +35,9 @@ pub fn fits(d: &Deal, got: Decimal) -> Result<(), String> {
 /// количество изменилось; решение 236 — ввод больше стоимости остатка по рынку больше чем на manual.sold_max_over_pct %;
 /// бот нашёл свою продажу части монет — остаток другой, ввести снова.
 /// Решение 770: сделка ждёт K — принимается только 0.
+/// cur — валюта выручки, которую назвал вопрос (human_sale.rs named); в учёт она идёт один раз, через K сделки.
 /// Решение 621: at — площадка, которую назвал вопрос; сменилась или не названа — отказ, деньги не записаны.
-pub async fn sold_manually(core: &Core, deal_id: &str, usdt: &str, at: Option<&VenueId>, who: &str) -> Result<String, String> {
+pub async fn sold_manually(core: &Core, deal_id: &str, (usdt, cur): (&str, Option<&str>), at: Option<&VenueId>, who: &str) -> Result<String, String> {
     let got = Decimal::from_str(usdt.trim().replace(',', ".").as_str())
         .map_err(|_| format!("выручка «{usdt}» — не число"))?;
     if got < Decimal::ZERO {
@@ -67,7 +68,8 @@ pub async fn sold_manually(core: &Core, deal_id: &str, usdt: &str, at: Option<&V
     if let Some(to) = stop_book::place_of(&snap) {
         snap.at = to;
     }
-    let checked = sold_check::check(core, &snap, got).await?;
+    let cur = human_sale::named(core, &snap, &snap.at, cur)?;
+    let checked = sold_check::check(core, &snap, (got, cur.as_deref())).await?;
     // Решение 118 (Я-2): одна сделка на монету; решение 405 — занята: ждём окончания её сделок, команда повторится сама.
     let key = crate::core::coin_key::CoinKey::of(snap.held_asset());
     let ticker = snap.direction.asset.ticker.clone();
@@ -87,17 +89,21 @@ pub async fn sold_manually(core: &Core, deal_id: &str, usdt: &str, at: Option<&V
     if let Some(to) = &late {
         deal.at = to.clone();
     }
-    let ask = Ask::of(core, &deal);
+    let ask = Ask::of_cur(core, &deal, cur.clone());
     credit_fact::set_rest(&mut deal, Decimal::ZERO);
     let share = human_sale::share(&deal, snap.qty);
-    let hold = late.is_none() && human_sale::goes_itself(checked.passed, got, share);
-    // Ввод — в монете площадки, где лежали монеты; в proceeds и в human_sales — одной записью сделки.
     let at = deal.at.clone();
-    Box::pin(proceeds_ledger::add(core, &mut deal, &at, &crate::core::types::Cash::Base, got)).await;
+    // Вложено — в валюте сети; K валюты ввода нет — сравнить не с чем: без проверки по рынку сам он не поедет.
+    let worth = crate::core::deal_cash::value_in(&deal, &at, cur.as_deref(), got).unwrap_or(Decimal::MAX);
+    let hold = late.is_none() && human_sale::goes_itself(checked.passed, worth, share);
+    // Ввод — в валюте вопроса; в proceeds и в human_sales — одной записью сделки.
+    let cash = human_sale::pair(&deal, &at, cur.as_deref());
+    Box::pin(proceeds_ledger::add(core, &mut deal, &at, &cash, got)).await;
     deal.human_sales.push(human_sale::HumanSale {
         venue: at,
         qty: snap.qty,
         amount: got,
+        cur,
         share,
         hold,
         seen: false,

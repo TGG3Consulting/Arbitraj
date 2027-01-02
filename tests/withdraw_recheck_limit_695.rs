@@ -47,7 +47,7 @@ async fn away(k: &Desk, record: &str) -> ManualAction {
 fn the_button_still_relays_after_the_limit() {
     alone(async {
         let (k, id) = stopped("limit-button", refused(REST), 0).await;
-        command(k.core(), ManualAction::SellNowReturn { alert_id: id }).await.unwrap();
+        command(k.core(), ManualAction::SellNowReturn { alert_id: id, net: None }).await.unwrap();
         k.closed(REST).await;
         assert_eq!((k.sent(), k.c.r.there()), ((2, 0), vec![landed()]), "{:#?}", k.lines(REST));
     });

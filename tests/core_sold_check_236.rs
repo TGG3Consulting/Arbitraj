@@ -34,8 +34,7 @@ async fn sold(core: &Core, id: &str, usdt: &str) -> Result<String, String> {
         action: ManualAction::SoldManually {
             deal_id: id.into(),
             usdt: usdt.into(),
-            at: core.deals().into_iter().find(|x| x.id == id).map(|x| x.at),
-        },
+            at: core.deals().into_iter().find(|x| x.id == id).map(|x| x.at), cur: None },
         source: CommandSource::Ui,
         by: Some("тест".into()),
         at: chrono::Utc::now(),

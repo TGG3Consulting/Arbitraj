@@ -559,11 +559,16 @@ fn row_20_floor() {
         assert_eq!(Some(plain), floor(&deal, value, gross, g));
         assert_eq!(plain, d("999.06"), "вложено 998 + потрачено 1 + газ 0,06");
         deal.cash = deal_cash::entry(&t.core, &way, &plan).unwrap();
-        let sold = of_at(&t.core, &deal, value, gross, g).await.unwrap().floor;
+        // Котировка продажи за USDC; своих курсов не помнит — берутся курсы сделки.
+        let mut q = plan.sell_quote.clone();
+        let raw = arb::core::types::RawQuote { cash: deal_cash::sold_at(&deal), avg_price: q.avg_price, cur: "USDC".into(), costs: vec![], unit: None, why: None, home: None };
+        (q.venue, q.raw) = (way.sell_on.clone(), Some(Box::new(raw)));
+        let bound = async |deal: &arb::core::deal::Deal| deal_cash::floor_in_pair(&t.core, deal, &q, of_at(&t.core, deal, value, gross, g).await);
+        let sold = bound(&deal).await.unwrap().unwrap().floor;
         assert_eq!((sold * d("0.9980")).round_dp(12), plain, "в USDC по K биржи покупки: {sold}");
-        // K в снимке нет — границу не перевести: пере-замера нет.
+        // K в снимке нет — границу не перевести: ордера не будет.
         deal.cash.as_mut().unwrap().k.clear();
-        assert!(of_at(&t.core, &deal, value, gross, g).await.is_none());
+        assert!(bound(&deal).await.unwrap_err().starts_with("курсы сделки не записаны (USDC на "));
     });
 }
 

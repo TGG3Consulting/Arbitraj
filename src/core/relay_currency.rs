@@ -18,7 +18,8 @@ use super::types::VenueId;
 /// прочитана у цели или у площадки покупки — ограничения нет, как раньше у цели без валюты).
 pub(super) fn block(core: &Core, deal: &Deal, to: &VenueId) -> Option<String> {
     let buy = &deal.direction.buy_on;
-    if to == buy {
+    // Решение 770: со снимком валют путь домой считает relay_target.rs Back. Пока стоит замок обменов — прежний отказ и для такой сделки.
+    if to == buy || (deal.cash.is_some() && !super::cash_route::LOCKED) {
         return None;
     }
     let (Ok(there), Ok(home)) = (

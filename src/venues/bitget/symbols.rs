@@ -336,7 +336,8 @@ impl Symbols {
     /// Ошибки: как rules и ensure_pair.
     pub async fn get_exec(&self, ctx: &Ctx, on: &Pair) -> GatewayResult<SymbolRules> {
         match self.rules(ctx, &on.ticker, on.cash()) {
-            Err(_) if crate::gateway::patience::is_exec() => {
+            // Решение 770: котировка только из памяти (quote_stage.rs memory_only) справочник не догружает — отказ сразу.
+            Err(_) if crate::gateway::patience::is_exec() && !crate::gateway::quote_stage::is_memory_only() => {
                 self.ensure_pair(ctx, on.cash()).await?;
                 self.rules(ctx, &on.ticker, on.cash())
             }

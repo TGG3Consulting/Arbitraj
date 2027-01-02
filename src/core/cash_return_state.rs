@@ -196,7 +196,7 @@ pub fn not_returned_text(
         crate::notify::human::amount(amount, unit),
         crate::notify::human::venue(&at.0),
         why.text,
-        super::manual_cash_credit::by_hand(why.maybe)
+        super::manual_cash_credit::by_hand(why)
     )
 }
 
@@ -236,7 +236,7 @@ async fn told(core: &Core, deal: &str, amount: Decimal, at: &VenueId, why: Why<'
     let tg = h::Msg::new(h::WARN, format!("{unit} не вернулись на площадку покупки"))
         .kv("Сумма", format!("{} — лежат на {}", h::amount(amount, unit), h::venue(&at.0)))
         .reason(why.text)
-        .todo(super::manual_cash_credit::by_hand(why.maybe))
+        .todo(super::manual_cash_credit::by_hand(why))
         .id(deal)
         .render();
     core.inner.deps.notify("usdt.not_returned", Some(&at.0), &tg).await;
@@ -247,11 +247,27 @@ async fn told(core: &Core, deal: &str, amount: Decimal, at: &VenueId, why: Why<'
 /// Решение 236: часть стала «вернулись» — её затраты вычитаются из итога сделки (deal_return_cost.rs: итог дня,
 /// статистика монеты, журнал); возврат закончен — уходит отложенное уведомление deal.closed (deal_closed.rs).
 pub async fn set(core: &Core, deal: &str, state: UsdtReturn, note: &str) {
+    set_if(core, deal, state, note, If::Any).await;
+}
+
+/// Решение 770: при каком нынешнем состоянии части его меняют.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum If {
+    Any,
+    /// Вывода части ещё не просили: её ведёт задача cash_return_unasked.rs, а человек мог закрыть часть, пока та считала маршрут.
+    Unasked,
+}
+
+/// Как set, но только если часть сейчас в состоянии `now`: проверка и запись — под одним замком. Возвращает: нет — часть уже другая (или сделки нет), ничего не изменено. Ошибок нет.
+pub(super) async fn set_if(core: &Core, deal: &str, state: UsdtReturn, note: &str, now: If) -> bool {
     let (d, delta, notice, total) = {
         let mut deals = lk(&core.inner.deals);
         let Some(d) = deals.get_mut(deal) else {
-            return;
+            return false;
         };
+        if now == If::Unasked && super::cash_return_parts::part(d, &state.spot()).and_then(UsdtReturn::unasked).is_none() {
+            return false;
+        }
         // Решение 405 (ревью 5, Н1): часть закончена — записи «вывод принят» этой площадки не нужны (cash_accepted.rs);
         // «не вернулись» и повторы — остаются (деньги принятого вывода ушли, резерв их не держит).
         if state.finished() {
@@ -281,15 +297,21 @@ pub async fn set(core: &Core, deal: &str, state: UsdtReturn, note: &str) {
     if let Some(t) = total {
         Box::pin(super::group_notice::send(core, &d, &t)).await;
     }
+    true
 }
 
 /// Не вернулись: состояние сделки + страховка. Принимает: ядро, id сделки, сумму, место части, причину. Ошибок нет.
 pub async fn mark_not_returned(core: &Core, deal: &str, amount: Decimal, spot: impl Into<Spot>, why: Why<'_>) {
-    let spot = spot.into();
+    lost(core, deal, amount, spot.into(), why, If::Any).await;
+}
+
+/// Решение 770: то же, но только в состоянии `now`. Часть тем временем закрыл человек — его ответ остаётся, и страховки нет. Ошибок нет.
+pub(super) async fn lost(core: &Core, deal: &str, amount: Decimal, spot: Spot, why: Why<'_>, now: If) {
     let full = lk(&core.inner.deals).get(deal).map(|d| settle(d, &spot, why));
     let (text, maybe) = full.unwrap_or_else(|| (why.text.to_string(), why.maybe));
     let why = Why { text: &text, maybe };
     let line = not_returned_text(deal, amount, &spot.at, why, &unit(core, deal, &spot));
-    set(core, deal, why.state(amount, &spot), &line).await;
-    alarm(core, deal, amount, &spot, why).await;
+    if set_if(core, deal, why.state(amount, &spot), &line, now).await {
+        alarm(core, deal, amount, &spot, why).await;
+    }
 }

@@ -175,7 +175,8 @@ fn alert_buttons_match_screen() {
         sm.action_with(Some(" 24.44 ")),
         ManualAction::SoldManually {
             deal_id: alert().deal_id,
-            usdt: "24.44".into(), at: Some(alert().venue), cur: None }
+            usdt: "24.44".into(), at: Some(alert().venue)
+        }
     );
     assert_eq!(
         sm.confirm_with(Some("24.44")),

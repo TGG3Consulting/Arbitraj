@@ -503,12 +503,13 @@ fn target_without_a_way_home_is_not_a_target() {
 
 /// Остаток сравнили со всеми: цель 8967 × 0,0199 = 178,4433 − 0,1784433 − вывод 1 = 177,2649 хуже, чем здесь 179,82 − 0,18 (обмен; вывод у остатка общий с уже проданной тысячей, он её и без того ждёт). Под
 /// ходом здесь должно быть не меньше 177,2649 + 0,18 = 177,4447: путь домой в той выручке не вычтен. Пока оценивали, цена здесь упала. До 0,0099 — 178,0218: продано; со своим выводом у остатка порог был
-/// бы 178,4447. До 0,00986 — 177,3025: условие не подтвердилось.
+/// бы 178,4447. До 0,00986 — 177,3025: условие не подтвердилось, и продают
+/// здесь уже по порогу убытка.
 #[test]
 fn rest_is_compared_with_its_own_way_home() {
     alone(async {
-        for (now, sold) in [("0.0099", true), ("0.00986", false)] {
-            let (t, mut x) = to_usdc(&format!("rest-{sold}"), "W8").await;
+        for (now, holds) in [("0.0099", true), ("0.00986", false)] {
+            let (t, mut x) = to_usdc(&format!("rest-{holds}"), "W8").await;
             t.swap("bingx", "0.5");
             here_at(&t, &[("0.0100", "500000")]);
             *t.r.s.polo.0.bids.lock().unwrap() = bids(&[("0.0199", "500000")]);
@@ -519,8 +520,8 @@ fn rest_is_compared_with_its_own_way_home() {
             let b = x.buy.as_mut().unwrap();
             (b.filled_qty, b.avg_price) = (d("10000"), d("0.022"));
             let lines = relay(&t, &x).await;
-            assert_eq!((t.sold(&BASE).len(), t.sold_here(&BASE).first().map(|x| x.0)), (0, sold.then(|| d(QTY))), "{now}: {lines:#?}");
-            assert_ne!(sold, has(&lines, "условие не подтвердилось"), "{lines:#?}");
+            assert_eq!((t.sold(&BASE).len(), t.sold_here(&BASE)), (0, vec![(d(QTY), d(now))]), "{now}: {lines:#?}");
+            assert_ne!(holds, has(&lines, "условие не подтвердилось"), "{now}: {lines:#?}");
         }
     });
 }

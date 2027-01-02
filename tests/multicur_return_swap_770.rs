@@ -648,7 +648,8 @@ fn unproven_input_stops_only_its_own_currency() {
         let mut x = sold(&core, "a1", &[("mexc", "USDC", "40"), ("mexc", "USDT", "10")]).await;
         arb::core::proceeds_ledger::add(&core, &mut x, &v("mexc"), &Cash::Base, d("30")).await;
         x.human_sales.push(arb::core::manual_own::human_sale::HumanSale {
-            venue: v("mexc"), qty: Decimal::ONE, amount: d("30"), share: d("1"), hold: false, seen: false, saved: true, by: "тест".into(), at: chrono::Utc::now(), cur: None });
+            venue: v("mexc"), qty: Decimal::ONE, amount: d("30"), share: d("1"), hold: false, seen: false, saved: true, by: "тест".into(), at: chrono::Utc::now(),
+        });
         close(&core, x).await;
         let at = |cur: &str| arb::core::cash_return_parts::all(&of(&core, "a1")).into_iter().find(|p| p.cur() == Some(cur)).cloned().unwrap();
         until("USDC дома", &core, || matches!(at("USDC"), UsdtReturn::Done { .. })).await;

@@ -95,9 +95,9 @@ pub fn alert_record_sized(
             // Решение 695: сверить снова (бот продолжит сам) и «Продано вручную»; прочие кнопки — после сверки.
             let action = A::CheckWithdrawalBalance { alert_id: id };
             let title = action.title();
-            [vec![btn("check_auto", title, action, title.into(), None, false)], ask.buttons()].concat()
+            vec![btn("check_auto", title, action, title.into(), None, false), ask.button()]
         } else {
-            [vec![
+            vec![
                 btn(
                     "sell_now",
                     "Продать сейчас",
@@ -128,7 +128,8 @@ pub fn alert_record_sized(
                     None,
                     true,
                 ),
-            ], ask.buttons()].concat()
+                ask.button(),
+            ]
         },
     }
 }
@@ -161,7 +162,7 @@ pub fn holding_record_ask(h: &ManualHolding, ask: &Ask) -> ManualRecord {
         reason: crate::notify::reason::short(&h.reason),
         reason_full: h.reason.clone(),
         holders: Vec::new(),
-        buttons: [vec![
+        buttons: vec![
             btn(
                 "return_bot",
                 "Вернуть боту",
@@ -172,7 +173,8 @@ pub fn holding_record_ask(h: &ManualHolding, ask: &Ask) -> ManualRecord {
                 None,
                 false,
             ),
-        ], ask.buttons()].concat(),
+            ask.button(),
+        ],
     }
 }
 

@@ -52,7 +52,8 @@ async fn sale(core: &Core, x: &mut Deal, (at, cur, sum, fees): Sale<'_>) {
 async fn by_hand(core: &Core, x: &mut Deal, at: &str, sum: &str) {
     arb::core::proceeds_ledger::add(core, x, &v(at), &Cash::Base, d(sum)).await;
     x.human_sales.push(HumanSale {
-        venue: v(at), qty: d("1"), amount: d(sum), share: d(sum), hold: true, seen: false, saved: false, by: "тест".into(), at: chrono::Utc::now(), cur: None });
+        venue: v(at), qty: d("1"), amount: d(sum), share: d(sum), hold: true, seen: false, saved: false, by: "тест".into(), at: chrono::Utc::now(),
+    });
 }
 
 /// Закрывается, как после последней продажи.

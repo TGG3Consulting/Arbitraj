@@ -28,21 +28,27 @@ struct Third {
     lost: Vec<String>,
 }
 
-/// Итог ордера `sent` — в сделку. Шаг уже другой — итог засчитан раньше или ордер сочли несуществующим по ответу человека (again.rs heard). Ошибок нет.
-pub(super) async fn apply(core: &Core, key: &Key, sent: &Change, r: &TradeResult) {
-    let buy = r.request.side == Side::Buy;
+/// Сколько отдано и получено ордером, каждое в своей валюте и с комиссией в ней же, и прочие комиссии. Ошибок нет.
+pub(super) fn sums<'a>(r: &'a TradeResult, give: &str, take: &str) -> (Decimal, Decimal, Vec<&'a Fee>) {
     let (qty, sum) = (r.filled_qty, r.filled_qty * r.avg_price);
-    let (mut out, mut got) = if buy { (sum, qty) } else { (qty, sum) };
+    let (mut out, mut got) = if r.request.side == Side::Buy { (sum, qty) } else { (qty, sum) };
     let mut others = vec![];
     for f in &r.fees {
-        if f.usd.is_none() && f.asset == sent.give {
+        if f.usd.is_none() && f.asset == give {
             out += f.amount;
-        } else if f.usd.is_none() && f.asset == sent.take {
+        } else if f.usd.is_none() && f.asset == take {
             got -= f.amount;
         } else {
             others.push(f);
         }
     }
+    (out, got, others)
+}
+
+/// Итог ордера `sent` — в сделку. Шаг уже другой — итог засчитан раньше или ордер сочли несуществующим по ответу человека (again.rs heard). Ошибок нет.
+pub(super) async fn apply(core: &Core, key: &Key, sent: &Change, r: &TradeResult) {
+    let (out, got, others) = sums(r, &sent.give, &sent.take);
+    let qty = r.filled_qty;
     let third = third(core, key, sent, &others).await;
     let text = format!("Обмен на {}: {} → {}", h::venue(&sent.at.0), h::amount(out, &sent.give), h::amount(got, &sent.take));
     let done = commit::commit_sure(core, &key.deal, &sent.at, |d| {

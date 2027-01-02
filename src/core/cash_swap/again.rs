@@ -146,14 +146,12 @@ async fn came(core: &Core, deal: &str, x: &Prior, r: &TradeResult) {
         return;
     }
     let (at, id) = (&x.at, client(&x.sent).unwrap_or_default());
+    let (out, got, _) = super::settle::sums(r, &x.give, &x.take);
     let text = format!(
-        "Прежний обмен {} → {} на {} всё-таки исполнился: {} по {}, на {} (ордер {id}, {}). Деньги поменяны дважды, в учёт сделки он не вошёл — сверьте остатки",
-        x.give,
-        x.take,
+        "Прежний обмен на {} всё-таки исполнился: {} → {} (ордер {id}, {}). Деньги поменяны дважды, в учёт сделки он не вошёл — сверьте остатки",
         h::venue(&at.0),
-        r.filled_qty.normalize(),
-        r.avg_price.normalize(),
-        (r.filled_qty * r.avg_price).round_dp(4).normalize(),
+        h::amount(out, &x.give),
+        h::amount(got, &x.take),
         r.venue_ref
     );
     // Итог мог прийти сразу двумя путями, а сказать надо один раз: говорит тот, кто снял строку.

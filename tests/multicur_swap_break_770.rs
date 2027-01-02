@@ -496,7 +496,7 @@ fn old_order_found_after_the_new_one_is_told() {
         let x = core.deals().into_iter().find(|x| x.id == "a1").unwrap();
         assert_eq!((bank.sent().len(), x.cash.as_ref().unwrap().priors.len(), back(&core, "a1").amount()), (2, 1, d("99.99")));
         bank.st().finds = true;
-        let told = || core.deals().iter().find(|x| x.id == "a1").unwrap().timeline.iter().filter(|(_, t)| t.contains("Прежний обмен USDC → USDT") && t.contains("100 по 0.9999") && t.contains("учёт сделки он не вошёл")).count();
+        let told = || core.deals().iter().find(|x| x.id == "a1").unwrap().timeline.iter().filter(|(_, t)| t.contains("Прежний обмен на ") && t.contains(": 100.00 USDC → 99.99 USDT (ордер ") && t.contains("учёт сделки он не вошёл")).count();
         until("нашёлся", &core, || told() == 1).await;
         until("строка снята", &core, || core.deals().iter().find(|x| x.id == "a1").unwrap().cash.as_ref().unwrap().priors.is_empty()).await;
         a_while().await;

@@ -43,7 +43,7 @@ fn to(from: &str, at: &str) -> Direction {
 fn swap(step: Swap, no: Option<u32>) -> UsdtReturn {
     UsdtReturn::Converting {
         amount: d("300"), give: "USDC".into(), take: "USDT".into(), at: v("mexc"), from: v("mexc"), to: v("bingx"), cur: Some("USDT".into()), no,
-        after: false, given: d("100"), got: d("99"), fee: d("0.02"), n: 2, burnt: 0, block: None, step,
+        after: false, given: d("100"), got: d("99"), fee: d("0.02"), n: 2, burnt: 0, step,
     }
 }
 

@@ -251,7 +251,8 @@ fn deal_without_currencies_reads_no_other_pair() {
     alone(async {
         let t = desk("bare", &[("0.9960", "500000")], &[("1.9990", "500000")]).await;
         let listed = at_home("E1");
-        let bare = Deal { cash: None, ..listed.clone() };
+        let mut bare = listed.clone();
+        bare.cash = None;
         let core = &t.s.core;
         assert_eq!(sell_pair::seconds(core, &listed, &BASE, false), vec![usdc()]);
         assert!(sell_pair::seconds(core, &bare, &BASE, false).is_empty() && relay_part::mark(core, &bare, false).is_none());

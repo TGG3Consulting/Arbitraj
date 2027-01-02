@@ -89,7 +89,7 @@ impl Ask {
         let mut a = make(cur.or_else(|| first.clone()));
         // Выручка ждёт K — вводить нечего ни в какой валюте.
         if a.waits.is_none() {
-            a.also = super::human_sale::others(x, &x.at).into_iter().map(|c| make(Some(c))).filter(|b| b.cur != a.cur).collect();
+            a.also = super::human_sale::others(core, x, &x.at).into_iter().map(|c| make(Some(c))).filter(|b| b.cur != a.cur).collect();
         }
         a
     }

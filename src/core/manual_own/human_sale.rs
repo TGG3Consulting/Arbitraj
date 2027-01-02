@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use crate::core::cash_return_job::Job;
 use crate::core::cash_return_parts::Spot;
 use crate::core::deal::{Deal, Step};
-use crate::core::engine::{Core, lk};
+use crate::core::engine::{Core, lk, rd};
 use crate::core::types::{Cash, VenueId};
 
 /// Продажа человека по кнопке «Продано вручную».
@@ -76,24 +76,37 @@ pub fn asked(d: &Deal, v: &VenueId) -> Option<String> {
     name(d, v, &planned_at(d, v))
 }
 
-/// Прочие валюты, в которых человек мог продать на этой площадке: валюта сети, основная и все, чей K есть в снимке сделки. Ошибок нет.
-pub fn others(d: &Deal, v: &VenueId) -> Vec<String> {
+/// Прочие валюты, в которых человек мог продать на этой площадке: валюта сети, основная и те, за которые здесь торгуют монетой (bought), — чей K есть в снимке сделки. Ошибок нет.
+pub fn others(core: &Core, d: &Deal, v: &VenueId) -> Vec<String> {
     let Some(c) = d.cash.as_ref() else { return vec![] };
-    let first = asked(d, v);
+    let (first, pairs) = (asked(d, v), pairs(core, d, v));
     let main = c.main.iter().filter(|x| x.0 == *v).map(|x| &x.1);
-    let all = c.k.iter().filter(|r| r.venue == *v).map(|r| &r.cur).chain(main).chain([&c.unit]);
+    let known = c.k.iter().filter(|r| r.venue == *v).map(|r| &r.cur).filter(|cur| pairs.as_ref().is_none_or(|all| all.contains(cur)));
+    let all = known.chain(main).chain([&c.unit]);
     let all: std::collections::BTreeSet<String> = all.filter(|cur| Some(*cur) != first.as_ref()).cloned().collect();
     all.into_iter().collect()
 }
 
-/// Валюта команды: названа — одна из известных сделке, не названа — та, что в вопросе. Ошибки: такой валюты у сделки нет.
-pub fn named(d: &Deal, v: &VenueId, cur: Option<&str>) -> Result<Option<String>, String> {
-    let first = asked(d, v);
+/// Валюты пар монеты сделки на бирже, и закрытых тоже. None — у DEX списка пар нет. Монеты в справочнике нет — пусто. Ошибок нет.
+fn pairs(core: &Core, d: &Deal, v: &VenueId) -> Option<Vec<String>> {
+    if crate::core::daily_venue::is_dex(core, &v.0) {
+        return None;
+    }
+    let coins = rd(&core.inner.coins);
+    let found = crate::core::ticker_index::find(core, &coins, d.held_asset()).and_then(|e| e.at(v));
+    Some(found.map(|p| p.more.iter().filter_map(|x| crate::core::deal_cash::name(d, v, &x.cash)).collect()).unwrap_or_default())
+}
+
+/// Валюта команды: одна из тех, о которых спрашивали. Ошибки: такой у сделки нет; валют несколько, а команда своей не назвала (страница старше вопроса) — угадывать её нельзя.
+pub fn named(core: &Core, d: &Deal, v: &VenueId, cur: Option<&str>) -> Result<Option<String>, String> {
+    let (first, others) = (asked(d, v), others(core, d, v));
+    let no = |what: String| Err(format!("{what} — сумма не записана, обновите экран"));
     match cur {
-        Some(c) if first.as_deref() != Some(c) && !others(d, v).iter().any(|x| x == c) => {
-            Err(format!("валюты {c} у сделки {} на {} нет — сумма не записана, обновите экран", d.id, crate::notify::human::venue(&v.0)))
+        Some(c) if first.as_deref() != Some(c) && !others.iter().any(|x| x == c) => {
+            no(format!("валюты {c} у сделки {} на {} нет", d.id, crate::notify::human::venue(&v.0)))
         }
         Some(c) => Ok(Some(c.to_string())),
+        None if !others.is_empty() => no(format!("не названо, в какой валюте выручка: у сделки {} их несколько", d.id)),
         None => Ok(first),
     }
 }

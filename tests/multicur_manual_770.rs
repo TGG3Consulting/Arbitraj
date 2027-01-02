@@ -109,12 +109,52 @@ fn sold_by_hand_in_other_pair() {
         press(&t, sold("S2", "90", Some("USDT"))).await.unwrap();
         let y = t.s.saved("S2");
         assert_eq!((y.proceeds, y.human_sales[0].cur.as_deref(), y.cash_parts[0].quote.as_str()), (d("90"), Some("USDT"), "USDT"));
-        // Валюты не назвали — та, что в вопросе; чужую не принимаем.
+        // Чужую валюту не принимаем. И без валюты — тоже: какую из двух ввёл человек, не угадать.
         halted(&t, "S3").await;
         let e = press(&t, sold("S3", "90", Some("FDUSD"))).await.unwrap_err();
         assert!(e.contains("валюты FDUSD у сделки S3 на BingX нет"), "{e}");
-        press(&t, sold("S3", "180", None)).await.unwrap();
-        assert_eq!(t.s.saved("S3").proceeds, d("90.0"));
+        let e = press(&t, sold("S3", "180", None)).await.unwrap_err();
+        assert!(e.contains("не названо, в какой валюте выручка") && e.contains("сумма не записана"), "{e}");
+        let y = t.s.saved("S3");
+        assert_eq!((y.step, y.proceeds, y.human_sales.len()), (Step::Halted, d("0"), 0));
+    });
+}
+
+/// У сделки записаны K трёх валют, а монетой на бирже торгуют только за USDT и USDC: о FDUSD не спрашивают. Появилась такая пара — спрашивают и о ней.
+#[test]
+fn only_currencies_of_the_coin_are_asked() {
+    alone(async {
+        let t = desk("pairs", &[("0.0100", "500000")], &[("0.0200", "500000")], &[]).await;
+        let mut x = halted(&t, "S4").await;
+        let cash = x.cash.as_mut().unwrap();
+        let fdusd = arb::core::deal_cash::Rate { cur: "FDUSD".into(), ..cash.k.iter().find(|r| r.venue == v("bingx")).unwrap().clone() };
+        cash.k.push(fdusd);
+        for (pairs, want) in [(vec!["USDC"], vec!["sold_man", "sold_man.USDT"]), (vec!["USDC", "FDUSD"], vec!["sold_man", "sold_man.FDUSD", "sold_man.USDT"])] {
+            {
+                let mut coins = t.s.core.inner.coins.write().unwrap();
+                let mut all = coins.live.as_ref().clone();
+                for p in all.iter_mut().flat_map(|c| c.presence.iter_mut()).filter(|p| p.venue == v("bingx")) {
+                    p.more = pairs.iter().map(|c| arb::core::registry::PairSide { cash: Cash::Named((*c).into()), can_buy: true, can_sell: true, excluded: vec![] }).collect();
+                }
+                coins.live = std::sync::Arc::new(all);
+            }
+            let codes: Vec<_> = Ask::of(&t.s.core, &x).buttons().into_iter().map(|b| b.code).collect();
+            assert_eq!(codes, want);
+        }
+    });
+}
+
+/// Ждали монету с кнопкой «за USDT», и бот перезапустился: сообщение о потере даёт её же, а не первую — «за USDC».
+#[test]
+fn lost_wait_gives_the_same_button() {
+    alone(async {
+        let t = desk("lost", &[("0.0100", "500000")], &[("0.0200", "500000")], &[]).await;
+        for (id, cur, code) in [("W1", "USDT", "sold_man.USDT"), ("W2", "USDC", "sold_man")] {
+            halted(&t, id).await;
+            let cmd = ManualCommand { action: sold(id, "90", Some(cur)), source: CommandSource::Ui, by: Some("тест".into()), at: Utc::now() };
+            let (title, data) = arb::core::manual_wait_mark::button(&t.s.core, &cmd).unwrap();
+            assert_eq!((title, data), (format!("Продано вручную за {cur}"), format!("{code}:d.{id}")));
+        }
     });
 }
 

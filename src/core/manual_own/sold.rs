@@ -68,7 +68,7 @@ pub async fn sold_manually(core: &Core, deal_id: &str, (usdt, cur): (&str, Optio
     if let Some(to) = stop_book::place_of(&snap) {
         snap.at = to;
     }
-    let cur = human_sale::named(&snap, &snap.at, cur)?;
+    let cur = human_sale::named(core, &snap, &snap.at, cur)?;
     let checked = sold_check::check(core, &snap, (got, cur.as_deref())).await?;
     // Решение 118 (Я-2): одна сделка на монету; решение 405 — занята: ждём окончания её сделок, команда повторится сама.
     let key = crate::core::coin_key::CoinKey::of(snap.held_asset());

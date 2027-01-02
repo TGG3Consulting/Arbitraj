@@ -171,7 +171,7 @@ fn sold_by_hand_is_booked_the_same() {
             halted(&r, x).await;
             t.push(format!("== {name}"));
             t.extend(records(&r));
-            t.push(press(&r, ManualAction::SoldManually { deal_id: "770-P1".into(), usdt: got.into(), at: Some(v("bingx")), cur: None }).await);
+            t.push(press(&r, made(json!({ "SoldManually": { "deal_id": "770-P1", "usdt": got, "at": "bingx" } }))).await);
             t.extend(shown(&r, "770-P1"));
         }
         same("manual_sold", &t);
@@ -242,6 +242,82 @@ fn coins_go_to_the_human_and_back_the_same() {
         until(&r, "770-P1r", |x| matches!(x.step, Step::Closed | Step::Halted)).await;
         t.extend(shown(&r, "770-P1r"));
         same("manual_back", &t);
+    });
+}
+
+/// Команда из JSON, как её шлёт экран: прежняя сборка новых полей не знает.
+fn made(x: Value) -> ManualAction {
+    serde_json::from_value(x).unwrap()
+}
+
+/// Итоги кнопок продажи, как их читает человек.
+async fn outcomes(r: &Range) -> Vec<String> {
+    let log = r.s.core.inner.deps.journal.list(1000, None).await.unwrap();
+    log.iter().filter(|x| x.kind == "core.manual_sale").map(|x| format!("итог кнопки: {}", x.message)).collect()
+}
+
+/// Возврат выручки включён. «Продано вручную», когда часть бот уже продал сам: вопрос, ответ и сделка — сети USDT у бирж есть и нет; «Продать сейчас»: отказ без стакана и продажа с возвратом;
+/// алерт и монеты «Беру на себя» — со всеми кнопками.
+#[test]
+fn buttons_with_the_return_say_the_same() {
+    alone(async {
+        let mut t = vec![];
+        for nets in [true, false] {
+            let r = stage(&format!("with-{nets}"), &[("0.0100", "500000")]).await;
+            r.s.set("usdt_return.mode", None, json!("per_trade")).await;
+            r.settled().await;
+            if nets {
+                cash_nets(&r);
+            }
+            let mut x = deal("770-P1", "9000", "90");
+            let mut sale = x.buy.clone().unwrap();
+            (sale.request.side, sale.request.venue, sale.avg_price, sale.filled_qty, sale.venue_ref) = (Side::Sell, v("bingx"), d("0.01"), d("4000"), "стенд-продажа".into());
+            x.sells.push(sale);
+            (x.qty, x.proceeds) = (d("5000"), d("40"));
+            halted(&r, x).await;
+            t.push(format!("== бот продал часть, сети USDT {nets}"));
+            t.extend(records(&r));
+            t.push(press(&r, made(json!({ "SoldManually": { "deal_id": "770-P1", "usdt": "49", "at": "bingx" } }))).await);
+            let x = r.s.saved("770-P1");
+            t.push(format!("шаг {:?}, выручка {}, затраты {}, итог {:?}, ввод {}", x.step, x.proceeds, x.spent, x.result_usd, timeless(&x.human_sales)));
+        }
+        for (name, book) in [("отказ", ""), ("продано", "0.0100")] {
+            let one = [(book, "500000")];
+            let rows: &[(&str, &str)] = if book.is_empty() { &[] } else { &one };
+            let r = stage(&format!("press-{}", t.len()), rows).await;
+            r.s.set("usdt_return.mode", None, json!("per_trade")).await;
+            r.settled().await;
+            halted(&r, deal("770-P1", "9000", "90")).await;
+            t.push(format!("== {name}"));
+            t.push(press(&r, made(json!({ "SellHalted": { "deal_id": "770-P1" } }))).await);
+            for _ in 0..1000 {
+                if !outcomes(&r).await.is_empty() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            t.extend(outcomes(&r).await);
+            if name == "отказ" {
+                t.extend(records(&r));
+                t.extend(shown(&r, "770-P1"));
+            }
+        }
+        let r = stage("alert", &[("0.0050", "500000")]).await;
+        *r.s.bingx.0.coin.lock().unwrap() = d("9000");
+        let mut x = deal("770-P1", "9000", "90");
+        x.step = Step::Stuck;
+        ledger::save(&r.s.core, &x).await;
+        arb::core::stuck::handle_as_is(&r.s.core, x, arb::core::stuck_reason::StuckReason::Unprofitable).await;
+        // ID записей случайны.
+        let id = |what: &str| r.s.core.manual()[what][0]["id"].as_str().expect("запись").to_string();
+        let alert = id("alerts");
+        t.push("== алерт".into());
+        t.extend(records(&r).iter().map(|x| x.replace(&alert, "<id>")));
+        press(&r, ManualAction::TakeOver { alert_id: alert }).await;
+        t.push("== беру на себя".into());
+        let holding = id("holdings");
+        t.extend(records(&r).iter().map(|x| x.replace(&holding, "<id>")));
+        same("manual_button", &t);
     });
 }
 

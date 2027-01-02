@@ -63,7 +63,8 @@ pub fn halted_record_ask(d: &Deal, ask: &Ask) -> ManualRecord {
     // остановленной сделки в записи нет — «не известна».
     text = super::manual_rows::problem_figures(text, d.invested, d.provisional_usd, None);
     if d.proceeds > Decimal::ZERO {
-        text = text.kv("Выручка бота", usd(d.proceeds));
+        // Решение 770: учёт — в валюте сети.
+        text = text.kv("Выручка бота", d.cash.as_ref().map_or_else(|| usd(d.proceeds), |c| crate::notify::human::amount(d.proceeds, &c.unit)));
     }
     if let Some(sums) = &wait {
         text = text.kv("Выручка записана, ждём K", sums);
@@ -90,7 +91,7 @@ pub fn halted_record_ask(d: &Deal, ask: &Ask) -> ManualRecord {
         reason: crate::notify::reason::short(&full),
         reason_full: full.clone(),
         holders: Vec::new(),
-        buttons: vec![
+        buttons: [vec![
             btn(
                 "sell_now",
                 "Продать сейчас",
@@ -117,8 +118,7 @@ pub fn halted_record_ask(d: &Deal, ask: &Ask) -> ManualRecord {
                 empty,
                 false,
             ),
-            ask.button(),
-        ],
+        ], ask.buttons()].concat(),
     }
 }
 

@@ -55,7 +55,7 @@ fn entry(k: &str) -> Option<Box<DealCash>> {
         back: None,
         goes: None,
         unpriced: Decimal::ZERO,
-        closing: None, steps: vec![], ways: vec![], moved: None,
+        closing: None, steps: vec![], ways: vec![], moved: None, priors: vec![], swapped: vec![],
     }))
 }
 
@@ -158,7 +158,7 @@ fn swap(at: &str, from: &str, home: &str, after: bool, (given, got, wait): (&str
     };
     UsdtReturn::Converting {
         amount: d("300"), give: "USDC".into(), take: "USDT".into(), at: v(at), from: v(from), to: v(home), cur: None, no: None, after, given: d(given), got: d(got), fee: Decimal::ZERO,
-        n: 1, burnt: 0, step,
+        n: 1, burnt: 0, block: None, step,
     }
 }
 

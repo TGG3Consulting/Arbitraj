@@ -29,9 +29,9 @@ const RECORDS: [(&str, usize); 10] = [
 ];
 
 /// Имена полей, которые решение 770 добавило в записи.
-const NEW: [&str; 14] = [
+const NEW: [&str; 16] = [
     "buy_cash", "sell_cash", "cash", "raw", "client_id", "cash_net", "cur", "no", "unasked", "cost", "swaps", "rest",
-    "more", "base_off",
+    "more", "base_off", "priors", "swapped",
 ];
 
 fn read(file: &str) -> String {

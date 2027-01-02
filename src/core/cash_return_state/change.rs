@@ -35,15 +35,67 @@ impl std::fmt::Debug for Account {
     }
 }
 
+/// Прежний ордер обмена, о котором по нажатию человека решили «его не было» (core/cash_swap/hand.rs): учёт больше не ждёт его, а бот ищет дальше — найдётся, скажет.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Prior {
+    /// Место части: площадка-отправитель и номер.
+    pub from: VenueId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no: Option<u32>,
+    /// Где меняли и что на что.
+    pub at: VenueId,
+    pub give: String,
+    pub take: String,
+    /// Номер ордера обмена (Change.n) и сколько к нему уже было отдано: с тех пор ничего не отдано — нового итога ещё нет.
+    pub n: u32,
+    pub given: Decimal,
+    /// Сам отправленный ордер: запрос, «чем найти», время, окно, счёт.
+    pub sent: Swap,
+    /// Уходы с кошелька, о которых человек сказал «это не обмен»: второй раз о них не спрашивают.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub seen: Vec<String>,
+    /// Доказать было нечем: человек проверил сам.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sure: bool,
+    /// Биржа отклоняет повтор ID: следующий ордер ставят с прежним.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub same_id: bool,
+    pub by: String,
+}
+
+/// Последний обмен части кошельком DEX, который уже в учёте: его блок. Уход валюты с кошелька в нём — законный (core/cash_swap/proof.rs). Лежит в снимке валют (Deal.cash), а не в части: сделка едет по пути
+/// продажи по значению, и каждый её байт ложится на стек.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Swapped {
+    pub from: VenueId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no: Option<u32>,
+    pub block: u64,
+}
+
+impl Prior {
+    /// Место части. Ошибок нет.
+    pub fn spot(&self) -> Spot {
+        Spot { at: self.from.clone(), no: self.no }
+    }
+}
+
 /// Сделка для экрана, живого потока и выгрузок: без отпечатка счёта — он нужен только базе. Прятать нечего — та же сделка, без копии. Ошибок нет.
 pub fn shown(d: &Deal) -> Cow<'_, Deal> {
-    let has = |p: &UsdtReturn| p.swap().is_some_and(|c| matches!(c.step, Swap::Sent { account: Some(_), .. }));
-    if d.usdt_return.iter().chain(&d.usdt_return_parts).all(|p| !has(p)) {
+    let named = |s: &Swap| matches!(s, Swap::Sent { account: Some(_), .. });
+    let has = |p: &UsdtReturn| p.swap().is_some_and(|c| named(&c.step));
+    let prior = d.cash.as_ref().is_some_and(|c| c.priors.iter().any(|x| named(&x.sent)));
+    if !prior && d.usdt_return.iter().chain(&d.usdt_return_parts).all(|p| !has(p)) {
         return Cow::Borrowed(d);
     }
     let mut copy = d.clone();
     for p in copy.usdt_return.iter_mut().chain(&mut copy.usdt_return_parts) {
         if let UsdtReturn::Converting { step: Swap::Sent { account, .. }, .. } = p {
+            *account = None;
+        }
+    }
+    for x in copy.cash.iter_mut().flat_map(|c| &mut c.priors) {
+        if let Swap::Sent { account, .. } = &mut x.sent {
             *account = None;
         }
     }

@@ -112,6 +112,7 @@ pub fn resume(core: &Core) {
         let old = client(&c.step).map(str::to_string);
         spawn(core, key, old);
     }
+    super::again::resume(core);
     crate::core::cash_return_unasked::go_on(core);
 }
 

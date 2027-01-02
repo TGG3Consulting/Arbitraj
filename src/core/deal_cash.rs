@@ -72,6 +72,12 @@ pub struct DealCash {
     /// Перегон на третью биржу за пару не к основной валюте: биржа и тикер валюты. Пишется при каждом перегоне; прочие площадки — None: их пары говорит направление.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub moved: Option<(VenueId, String)>,
+    /// Прежние ордера обмена, которых «не было» по ответу человека (core/cash_swap/hand.rs).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub priors: Vec<super::cash_return_state::Prior>,
+    /// Последние обмены частей кошельком DEX: блоки.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub swapped: Vec<super::cash_return_state::Swapped>,
 }
 
 /// Свой маршрут части возврата.
@@ -249,6 +255,7 @@ pub fn entry(core: &Core, d: &crate::core::types::Direction, plan: &Calc) -> Res
         steps: vec![],
         ways: vec![],
         moved: None,
+        priors: vec![], swapped: vec![],
     };
     let cex = exchange(core, d);
     for v in [&d.buy_on, &d.sell_on] {
@@ -405,6 +412,7 @@ pub fn learn(core: &Core, deal: &mut Deal, venue: &VenueId) {
             steps: vec![],
             ways: vec![],
             moved: None,
+            priors: vec![], swapped: vec![],
         };
         for v in sides {
             if let Some((main, from)) = source(core, v, &net, cex, &unit.base) {

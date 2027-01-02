@@ -155,6 +155,8 @@ impl Core {
                 .iter()
                 .flat_map(|d| super::manual_cash::usdt_records(self, d)),
         );
+        // Решение 770: обмен выручки, чей исход бот не узнал.
+        v.extend(super::cash_swap::records(self));
         // Решение 577: деньги сделки с неизвестным итогом внутреннего перевода или вывода (книга денег сделки).
         v.extend(super::fund_book_rows::records());
         // Решение 611: переводы USDT вне сделки с неизвестным исходом.

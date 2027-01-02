@@ -538,6 +538,13 @@ impl Venue for BscDex {
         super::ext_source::trade::pending(&self.p, deal).await
     }
 
+    /// Решение 770, П7.3: уходы токена с кошелька — wallet/left.rs. Документы — там же.
+    async fn left_wallet(&self, asset: &Asset, ask: &crate::gateway::left_wallet::LeftAsk) -> GatewayResult<crate::gateway::left_wallet::LeftWallet> {
+        self.p.ctx.bound()?;
+        let token = asset.contract.ok_or_else(|| self.p.ctx.err(ErrorCode::NotApplicable, format!("у {} нет адреса токена", asset.ticker)))?;
+        wallet::left::left(&self.p, token, ask).await
+    }
+
     /// Решение 497 (M1, Р16.1): знак человека на повторный вопрос «Продать?» — трекеру транзакции с этим nonce
     /// (wallet/queue_stall.rs answer); вопроса нет — «уже разрешилось». Документации площадки нет: внутренний контракт.
     async fn manual_gas(&self, nonce: u64, yes: bool) -> GatewayResult<String> {

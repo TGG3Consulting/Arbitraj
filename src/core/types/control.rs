@@ -283,6 +283,14 @@ pub enum ManualAction {
     FundReconciled { key: String, withdraw_acc: bool },
     /// Решение 611: «Проверено, снять» — перевод USDT вне сделки `id` с неизвестным исходом проверен человеком.
     UsdtMoveChecked { id: String },
+    /// Решение 770: «Обмена не было — обменять» у обмена выручки, чей исход не узнан (core/cash_swap/hand.rs). deal_id — ключ части, mark — каким обмен видел человек; seen — второе нажатие,
+    /// «Проверено: обмена не было»: уходы с кошелька, которые бот показал.
+    CashSwap {
+        deal_id: String,
+        mark: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seen: Option<Vec<String>>,
+    },
     /// Решение 621: «Прекратить ожидание» зачисления по сделке; sure — второе подтверждение.
     StopTransferWait { deal_id: String, sure: bool },
     /// Решение 497 (M1): [Нет] на вопрос «Продать?» — потолок сохранён, сделка в прежнем меню.
@@ -336,6 +344,8 @@ impl ManualAction {
             Self::BuyGas { .. } => "Купить газ",
             Self::RetryGasWithdraw { .. } => "Повторить вывод газа",
             Self::GasBuyChecked { .. } | Self::UsdtMoveChecked { .. } => "Проверено, снять",
+            Self::CashSwap { seen: None, .. } => "Обмена не было — обменять",
+            Self::CashSwap { .. } => "Проверено: обмена не было",
             Self::StopTransferWait { .. } => "Прекратить ожидание",
             Self::GasConfirm { .. } => "Да, продать",
             Self::GasConfirmNo { .. } => "Нет",

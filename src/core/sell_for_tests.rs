@@ -30,6 +30,7 @@ fn deal() -> Deal {
         steps: vec![],
         ways: vec![],
         moved: None,
+        priors: vec![], swapped: vec![],
     }));
     x
 }

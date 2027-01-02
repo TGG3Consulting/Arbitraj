@@ -50,6 +50,11 @@ async fn proven(ctx: &Ctx, heads: &Heads, from: Address, (nonce, hash): (u64, B2
     Ok(Some(miss))
 }
 
+/// Доказан ли невход этой закрытой транзакции (решение 770: кнопка «Обмена не было», wallet/left.rs). Очередь и записи не трогает. Ошибки: как у proven.
+pub async fn missed(p: &Parts, from: Address, at: (u64, B256)) -> GatewayResult<bool> {
+    Ok(proven(&p.ctx, &p.heads, from, at).await?.is_some())
+}
+
 /// Невход записан и под наблюдением до окончательности блока (closed/watch.rs). Ошибок нет: ключ кошелька не читается —
 /// запись журнала.
 pub async fn note(ctx: &Ctx, heads: &Heads, stats: &Stats, queue: QueueRef, miss: Miss) {

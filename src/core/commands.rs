@@ -184,6 +184,10 @@ impl Core {
         if let Some(r) = super::manual_cash::command(self, &cmd.action, &who(cmd)).await {
             return r;
         }
+        // Решение 770: «Обмена не было — обменять» у обмена выручки — cash_swap/hand.rs.
+        if let Some(r) = super::cash_swap::command(self, &cmd.action, &who(cmd)).await {
+            return r;
+        }
         // Решение 408 (t193): «Снять очередь кошелька», «Открыть вход монеты», «Убрать из чёрного списка», «Развернуть
         // исполнитель» — commands_ext.rs.
         if let Some(r) = super::commands_ext::command(self, &cmd.action, &who(cmd)).await {

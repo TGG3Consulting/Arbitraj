@@ -1,0 +1,148 @@
+//! Файл: venues/bsc_dex/wallet/left.rs
+//! Что делает: решение 770, П7.3, часть 3 — уходил ли токен с кошелька после записи обмена и может ли обмен ещё войти (Venue::left_wallet). Только чтение, по нажатию человека и перед новым обменом
+//! после его ответа «обмена не было»; на пути сделки не зовётся.
+//! - Границу снизу ищут по времени блоков: двоичным поиском, не раньше блока после прошлого обмена этих денег. Часы компьютера и узла расходятся — запас назад равен нынешнему расхождению с головой.
+//! - Уходы — события Transfer токена с кошелька: нулевые и самому себе пропускаются (events_log.rs parse): `transferFrom(кошелёк, …, 0)` может вызвать кто угодно.
+//! - Ждать нечего: nonce обмена занят на глубине send.replaced_confirm_blocks или невход закрытой транзакции доказан (closed/late.rs). Хеш и nonce неизвестны — у узла нет отправленных и не вошедших
+//!   транзакций кошелька («pending» равно «latest»).
+//! - Узел отвечает на логи головы, а на нужные блоки — нет, или самих блоков у него нет: старых он не хранит, доказать нечем (NotApplicable). Иначе сбой — ошибка: спросить позже.
+//! Кто вызывает: venue.rs (left_wallet). От чего зависит: node/{rpc, call, heads}.rs, wallet/{events_log, signer}.rs, closed/late.rs, tokens.rs, num.rs.
+//! Настройки: feed.stale_after_ms (свежесть головы), send.replaced_confirm_blocks.
+//!
+//! eth_getLogs, eth_getBlockByNumber, eth_getTransactionByHash, eth_getTransactionCount(«latest», «pending», номер) — https://github.com/ethereum/execution-apis (src/eth).
+
+use alloy::rpc::types::Log;
+use alloy::sol_types::SolEvent;
+use alloy_primitives::{Address, B256, U64};
+use chrono::{DateTime, Utc};
+use serde::Deserialize;
+use serde_json::json;
+
+use crate::gateway::errors::{ErrorCode, GatewayResult};
+use crate::gateway::left_wallet::{Left, LeftAsk, LeftWallet};
+
+use super::super::node::{abi::IERC20, call::block_tag, rpc};
+use super::super::parts::Parts;
+use super::super::{ctx::Ctx, num};
+use super::{events_log, signer};
+
+#[derive(Deserialize)]
+struct Time {
+    timestamp: U64,
+}
+
+#[derive(Deserialize)]
+struct Nonce {
+    nonce: U64,
+}
+
+/// Время блока, секунды Unix. None — у узла такого блока нет. Ошибки: узел.
+async fn time(ctx: &Ctx, block: u64) -> GatewayResult<Option<i64>> {
+    let b: Option<Time> = rpc::call(ctx, "eth_getBlockByNumber", json!([block_tag(block), false])).await?;
+    Ok(b.and_then(|b| i64::try_from(b.timestamp.to::<u64>()).ok()))
+}
+
+/// Старых блоков узел не хранит: доказать нечем.
+fn forgotten(ctx: &Ctx, block: u64) -> crate::gateway::errors::GatewayError {
+    ctx.err(ErrorCode::NotApplicable, format!("узел не хранит блоки от {block} — уходил ли токен с кошелька, не узнать"))
+}
+
+/// Последний блок не новее `when` (секунды Unix), но не раньше `low`. Ошибки: узел; NotApplicable — нужных блоков у него нет.
+async fn block_before(ctx: &Ctx, (head, now): (u64, i64), when: i64, low: u64) -> GatewayResult<u64> {
+    if now <= when || head <= low {
+        return Ok(head.max(low));
+    }
+    // Назад — удвоением шага: сколько блоков в секунде, у сетей разное.
+    let (mut new, mut step) = (head, 1u64);
+    let mut old = loop {
+        let n = head.saturating_sub(step).max(low);
+        match time(ctx, n).await? {
+            Some(t) if t <= when => break n,
+            Some(_) if n == low => return Ok(low),
+            Some(_) => (new, step) = (n, step.saturating_mul(2)),
+            None => return Err(forgotten(ctx, n)),
+        }
+    };
+    while new - old > 1 {
+        let n = old + (new - old) / 2;
+        match time(ctx, n).await? {
+            Some(t) if t <= when => old = n,
+            Some(_) => new = n,
+            None => return Err(forgotten(ctx, n)),
+        }
+    }
+    Ok(old)
+}
+
+/// Логи Transfer токена с кошелька за блоки. Ошибки: узел.
+async fn logs(ctx: &Ctx, token: Address, wallet: Address, (from, to): (u64, u64)) -> GatewayResult<Vec<Log>> {
+    let topics = json!([IERC20::Transfer::SIGNATURE_HASH, B256::left_padding_from(wallet.as_slice())]);
+    let f = json!([{ "fromBlock": block_tag(from), "toBlock": block_tag(to), "address": token, "topics": topics }]);
+    rpc::call(ctx, "eth_getLogs", f).await
+}
+
+/// Сколько транзакций кошелька: nonce следующей. Ошибки: узел.
+async fn count(ctx: &Ctx, wallet: Address, tag: &str) -> GatewayResult<u64> {
+    let n: U64 = rpc::call(ctx, "eth_getTransactionCount", json!([wallet, tag])).await?;
+    Ok(n.to())
+}
+
+/// Почему обмен ещё может войти. None — не войдёт. Ошибки: узел, StaleData, NotConfigured.
+async fn open(p: &Parts, wallet: Address, head: u64, tx: Option<(B256, u64)>) -> GatewayResult<Option<String>> {
+    let ctx = &p.ctx;
+    let Some((hash, nonce)) = tx else {
+        let (latest, pending) = (count(ctx, wallet, "latest").await?, count(ctx, wallet, "pending").await?);
+        return Ok((pending != latest).then(|| format!("у кошелька есть отправленные транзакции, которые ещё не вошли: {}", pending.saturating_sub(latest))));
+    };
+    let deep = head.saturating_sub(ctx.int("send.replaced_confirm_blocks")?);
+    if count(ctx, wallet, &block_tag(deep)).await? > nonce || super::super::closed::late::missed(p, wallet, (nonce, hash)).await? {
+        return Ok(None);
+    }
+    Ok(Some(format!("транзакция {hash} не вошла, но её место (nonce {nonce}) ещё свободно или занято только что")))
+}
+
+/// Что делает: см. шапку. Принимает: окружение, токен, что известно об обмене. Ошибки: узел, StaleData, ключ — спросить позже; NotApplicable — старых блоков узел не хранит.
+pub async fn left(p: &Parts, token: Address, ask: &LeftAsk) -> GatewayResult<LeftWallet> {
+    let ctx = &p.ctx;
+    let wallet = signer::address(ctx)?;
+    let bad = |what: &str| ctx.err(ErrorCode::BadResponse, what.to_string());
+    let tx = match &ask.tx {
+        Some((hash, nonce)) => Some((hash.parse::<B256>().map_err(|_| bad("хеш обмена не разобрать"))?, *nonce)),
+        None => None,
+    };
+    let dec = p.tokens.decimals(ctx, token).await?;
+    // Может ли войти — раньше логов, а голову для логов спрашивают у узла после: вошедшую между чтениями логи уже покажут. Опрос голов мог отстать, он здесь — только свежесть узла.
+    let head = p.heads.fresh(ctx)?.number;
+    let open = open(p, wallet, head, tx).await?;
+    let head: u64 = rpc::call::<U64>(ctx, "eth_blockNumber", json!([])).await?.to();
+    let now = time(ctx, head).await?.ok_or_else(|| bad("узел не знает свою голову"))?;
+    let skew = (Utc::now().timestamp() - now).abs();
+    let low = ask.after.map_or(0, |b| b + 1);
+    let from = block_before(ctx, (head, now), ask.since.timestamp() - skew, low).await?;
+    let all = match logs(ctx, token, wallet, (from, head)).await {
+        Ok(all) => all,
+        Err(_) if logs(ctx, token, wallet, (head, head)).await.is_ok() => logs(ctx, token, wallet, (from, head)).await.map_err(|_| forgotten(ctx, from))?,
+        Err(e) => return Err(e),
+    };
+    let mut gone: Vec<Left> = vec![];
+    for log in &all {
+        let Some(m) = events_log::parse(log, wallet).map_err(|e| bad(&e))?.filter(|m| !m.inbound && !m.removed && m.token == token) else { continue };
+        let sum = num::to_decimal(m.units, dec).ok_or_else(|| bad("сумма Transfer не число"))?;
+        let hash = m.tx.to_string();
+        if let Some(x) = gone.iter_mut().find(|x| x.tx == hash) {
+            x.sum += sum;
+            continue;
+        }
+        let same_nonce = match tx {
+            Some((own, nonce)) if own != m.tx => {
+                let t: Option<Nonce> = rpc::call(ctx, "eth_getTransactionByHash", json!([m.tx])).await?;
+                // С кошелька токен мог увести и чужой вызов (transferFrom по разрешению): его nonce — не наш.
+                t.is_some_and(|t| t.nonce.to::<u64>() == nonce)
+            }
+            _ => false,
+        };
+        let at = time(ctx, m.block).await?.and_then(|t| DateTime::<Utc>::from_timestamp(t, 0));
+        gone.push(Left { tx: hash, sum, at, block: m.block, same_nonce });
+    }
+    Ok(LeftWallet { gone, open })
+}

@@ -1,0 +1,146 @@
+//! Файл: core/cash_swap/proof.rs
+//! Что делает: решение 770, П7.3, часть 3 — человек говорит «обмена не было», а бот это проверяет сам: меняет заново, только если прежний ордер точно не исполнился и уже не исполнится.
+//! - Биржа: срок, в который она ещё приняла бы прошлый запрос, вышел, и на вопрос о нашем ID она дважды ответила «нет», пока такие ID помнит (правила — resolve.rs no_order). Не умеет или забыла —
+//!   второй вопрос человеку. Сбой, лимит, другой ключ — отказ: спросить позже.
+//! - Кошелёк: уходил ли R после записи обмена (gateway/left_wallet.rs). Не уходил, и войти обмен уже не может — его не было. Уход бот относит к другой своей операции, только если хеш записан у покупки
+//!   или продажи в учёте; любой другой — второй вопрос, со всеми хешами. Сумма, время и получатель ничего не доказывают.
+//! Только чтение. Кто вызывает: hand.rs (нажатие), wallet.rs (перед новым обменом после него). От чего зависит: resolve.rs, gateway/{order_proof, left_wallet}.rs, dex_account.rs. Настройки: через resolve.rs и
+//! run.rs — risk.outcome_poll_s, venue.order_poll_ms.
+
+use std::collections::HashSet;
+
+use chrono::{DateTime, TimeDelta, Utc};
+
+use crate::core::cash_return_state::{Change, Swap};
+use crate::core::dex_account;
+use crate::core::engine::{Core, lk};
+use crate::gateway::contract::Venue;
+use crate::gateway::errors::ErrorCode;
+use crate::gateway::left_wallet::{Left, LeftAsk};
+use crate::gateway::order_proof::{OrderFound, OrderProof};
+use crate::notify::human as h;
+
+use super::resolve::{Absent, Hunt, Whose, whose};
+use super::run::{Key, client, rest};
+
+/// Что известно о прежнем ордере.
+pub(super) enum Proof {
+    /// Его не было. `same_id` — новый ставят с прежним ID: повтор биржа отклонит сама.
+    Never { same_id: bool },
+    /// Он есть: номер или хеш.
+    There(String),
+    /// Сейчас не узнать или он ещё может исполниться; почему.
+    Later(String),
+    /// Доказать нечем: решает человек. Что ему сказать и какие уходы с кошелька он при этом видит.
+    Ask { why: String, seen: Vec<String> },
+}
+
+/// Был ли ордер `c`. `known` — уходы, о которых человек уже сказал «это не обмен». Ошибок нет.
+pub(super) async fn look(core: &Core, key: &Key, c: &Change, known: &[String]) -> Proof {
+    if super::send::on_wallet(core, &c.at) { wallet(core, key, c, known).await } else { exchange(core, c).await }
+}
+
+fn clock(t: DateTime<Utc>) -> String {
+    t.format("%H:%M:%S UTC").to_string()
+}
+
+/// До какого времени биржа ещё могла бы принять прошлый запрос. Ошибок нет.
+fn closes(p: &OrderProof, sent: DateTime<Utc>, window: Option<u64>, born: DateTime<Utc>) -> DateTime<Utc> {
+    let ms = |x: u64| TimeDelta::milliseconds(i64::try_from(x).unwrap_or(i64::MAX / 2));
+    sent.max(born) + ms(window.unwrap_or_default().max(p.window_ms)) + ms(p.lead_ms)
+}
+
+async fn exchange(core: &Core, c: &Change) -> Proof {
+    let Swap::Sent { req, pending, order_id, at, window_ms, account, .. } = &c.step else { return Proof::Later("ордер не отправлен".into()) };
+    if let Some(id) = order_id {
+        return Proof::There(id.clone());
+    }
+    let ask = |why: String| Proof::Ask { why, seen: vec![] };
+    let x = match core.inner.deps.gw.get(&c.at).await {
+        Ok(x) => x,
+        Err(e) => return Proof::Later(e.message),
+    };
+    let unknown = match whose(x.as_ref(), account.as_ref(), client(&c.step).unwrap_or_default()) {
+        Whose::Same => false,
+        Whose::Unknown => true,
+        Whose::Locked => return Proof::Later("ключи биржи закрыты паролем".into()),
+        Whose::Other => return Proof::Later("ключ биржи сменён после отправки ордера — на другом счёте его не найти; верните прежний".into()),
+    };
+    let Some(p) = x.order_proof() else { return ask("биржа не называет, сколько принимает запрос и помнит ID".into()) };
+    let born = core.inner.swaps.born;
+    let until = closes(&p, *at, *window_ms, born);
+    if Utc::now() < until {
+        return Proof::Later(format!("биржа ещё может принять прошлый запрос — повторите после {}", clock(until)));
+    }
+    let mut hunt = Hunt::new();
+    loop {
+        let asked = Utc::now();
+        match x.find_order(pending, *at).await {
+            Ok(OrderFound::There(id)) => return Proof::There(id),
+            Ok(OrderFound::Absent) if unknown => return ask("биржа такого ордера не знает, но на каком счёте он стоял, неизвестно".into()),
+            Ok(OrderFound::Absent) => match hunt.no_order(&p, *at, *window_ms, born, asked) {
+                Absent::Proven => return Proof::Never { same_id: p.same_id && req.client_id.is_some() },
+                Absent::Early => rest(core, &c.at).await,
+                Absent::Late => return ask("биржа уже не помнит такие ID ордеров".into()),
+            },
+            Err(e) if e.code == ErrorCode::NotApplicable => return ask(e.message),
+            Err(e) => return Proof::Later(format!("биржа не ответила об ордере: {}", e.message)),
+        }
+    }
+}
+
+/// Хеши покупок и продаж из учёта: их уходы — не обмен. Итог обмена туда не пишется. Ошибок нет.
+fn traded(core: &Core) -> HashSet<String> {
+    let deals = lk(&core.inner.deals);
+    let all = deals.values().flat_map(|d| d.buy.iter().chain(&d.sells));
+    all.filter_map(|r| r.chain.as_ref()).map(|t| t.hash.to_string()).collect()
+}
+
+/// Блок последнего обмена этой части, который уже в учёте. Ошибок нет.
+fn swapped(core: &Core, key: &Key) -> Option<u64> {
+    let deals = lk(&core.inner.deals);
+    let all = &deals.get(&key.deal)?.cash.as_ref()?.swapped;
+    all.iter().find(|x| x.from == key.spot.at && x.no == key.spot.no).map(|x| x.block)
+}
+
+/// Обмен кошельком DEX. `known` — как у look. Ошибок нет.
+pub(super) async fn wallet(core: &Core, key: &Key, c: &Change, known: &[String]) -> Proof {
+    let Swap::Sent { req, pending, at, .. } = &c.step else { return Proof::Later("обмен не отправлен".into()) };
+    let x = match dex_account::venue_deal(core, &key.deal, &c.at).await {
+        Ok(x) => x,
+        Err(why) => return Proof::Later(why),
+    };
+    // Хеш мог остаться в строке попыток кошелька.
+    let row = if pending.venue_ref.is_some() {
+        (**pending).clone()
+    } else {
+        match x.pending_for(&req.deal_id).await {
+            Ok(row) => row.map(|(_, p)| p).unwrap_or_default(),
+            Err(e) => return Proof::Later(e.message),
+        }
+    };
+    let own = row.venue_ref.clone();
+    let ask = LeftAsk { since: *at, after: swapped(core, key), tx: own.clone().zip(row.nonce) };
+    let left = match x.left_wallet(&req.asset, &ask).await {
+        Ok(left) => left,
+        Err(e) if e.code == ErrorCode::NotApplicable => return Proof::Ask { why: e.message, seen: vec![] },
+        Err(e) => return Proof::Later(e.message),
+    };
+    if let Some(own) = own.filter(|own| left.gone.iter().any(|x| x.tx == *own)) {
+        return Proof::There(own);
+    }
+    if let Some(why) = left.open {
+        return Proof::Later(format!("обмен ещё может войти: {why}"));
+    }
+    let traded = traded(core);
+    let rest: Vec<&Left> = left.gone.iter().filter(|x| !traded.contains(&x.tx) && !known.contains(&x.tx)).collect();
+    if rest.is_empty() {
+        return Proof::Never { same_id: false };
+    }
+    let one = |x: &&Left| format!("{}{}, транзакция {}", h::amount(x.sum, &c.give), x.at.map_or(String::new(), |t| format!(" в {}", clock(t))), x.tx);
+    let all: Vec<String> = rest.iter().map(one).collect();
+    // Подсказка человеку; сам бот по ней ничего не решает.
+    let hint = if let [x] = rest[..] && x.same_nonce { "; похоже на наш обмен, хеш другой" } else { "" };
+    let seen = rest.iter().map(|x| x.tx.clone()).collect();
+    Proof::Ask { why: format!("после отправки обмена с кошелька уходило: {}{hint}", all.join("; ")), seen }
+}

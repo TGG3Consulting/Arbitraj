@@ -244,6 +244,31 @@ fn other_pair_may_be_the_network_currency() {
     });
 }
 
+/// Снимка валют у сделки нет, а у монеты на бирже есть пара к USDC, дороже, и замок снят: других пар для неё нет, кадр USDC не спрашивают ни разу, котировка та же, что под замком. Граница владельца:
+/// нынешние боты перед ордером ничего лишнего не читают.
+#[test]
+fn deal_without_currencies_reads_no_other_pair() {
+    alone(async {
+        let t = desk("bare", &[("0.9960", "500000")], &[("1.9990", "500000")]).await;
+        let listed = at_home("E1");
+        let bare = Deal { cash: None, ..listed.clone() };
+        let core = &t.s.core;
+        assert_eq!(sell_pair::seconds(core, &listed, &BASE, false), vec![usdc()]);
+        assert!(sell_pair::seconds(core, &bare, &BASE, false).is_empty() && relay_part::mark(core, &bare, false).is_none());
+        looks(&t);
+        let now = quote(&t, &bare, false).await.unwrap();
+        let was = quote(&t, &bare, true).await.unwrap();
+        assert_eq!((now.0, &now.1.cash, &now.1.raw), (was.0, &was.1.cash, &None));
+        let got = (was.0, was.1.clone(), was.2);
+        let same = sell_pair::better(core, &bare, &BASE, got, false);
+        assert_eq!((same.0, same.1.cash), (was.0, was.1.cash));
+        assert_eq!((looks(&t).1, *t.at.rests.lock().unwrap()), (0, 0));
+        // У сделки со снимком её спросили бы.
+        assert_eq!(told(quote(&t, &listed, false).await).0, usdc());
+        assert!(looks(&t).1 > 0);
+    });
+}
+
 /// Та же валюта под именем — та же пара: справочник назвал основную тикером, второй пары нет.
 #[test]
 fn main_currency_by_name_is_not_another_pair() {

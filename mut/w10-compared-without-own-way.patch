@@ -1,0 +1,11 @@
+--- a/src/core/relay.rs
++++ b/src/core/relay.rs
+@@ -643,7 +643,7 @@
+             if full && profit_first && max_loss.is_some() && super::sell_rest::is_rest(&deal) {
+                 // Там выручка здесь — без пути домой: к оценке цели он прибавлен, чтобы сравнить то же.
+                 let own = whole_here.zip(comparison_here).map_or(Decimal::ZERO, |(whole, left)| whole - left);
+-                let f = super::relay_here::sell_compared(core, deal, &why, e.net() + own);
++                let f = super::relay_here::sell_compared(core, deal, &why, e.net() + own * Decimal::ZERO);
+                 return Box::pin(super::relay_part::scoped(cap, f)).await;
+             }
+             let f = super::relay_here::sell_here_as(core, deal, &why, profit_first);

@@ -1,0 +1,11 @@
+--- a/src/core/relay.rs
++++ b/src/core/relay.rs
+@@ -408,7 +408,7 @@
+                 deal = *d;
+                 if let Some((v, avg)) = q {
+                     // Котировки под ходом здесь нет: она могла быть уже за другую валюту. Другая пара биржи — с её меткой пути домой.
+-                    paid = super::relay_target::paid_as(&deal, super::relay_part::noted(&mark));
++                    let _ = &paid;
+                     here = Some(v);
+                     here_avg = Some(avg);
+                 }

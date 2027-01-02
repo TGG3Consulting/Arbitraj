@@ -1,5 +1,5 @@
 # Временная ветка test/multicur-snap-770 решения 770 (не вливать): снимок прежней сборки для multicur_group_single_770.
-name: Multicur 770 rp1
+name: Multicur 770 p73b
 on:
   push:
     branches: ["test/multicur-snap-770"]
@@ -18,4 +18,5 @@ jobs:
         with:
           shared-key: multicur-770
       - run: sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
-      - run: cargo test --locked --no-fail-fast --test multicur_pair_770
+      - run: cargo test --locked --no-fail-fast --test multicur_sell_instead_770 --test multicur_sell_770 --test core_manual_sell_235 --test manual_price_near_732
+      - run: cargo test --locked --lib sell_for

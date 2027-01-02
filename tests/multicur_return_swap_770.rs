@@ -899,7 +899,7 @@ fn button_wins_over_a_late_minimum() {
     std::thread::Builder::new().stack_size(32 << 20).spawn(run).unwrap().join().unwrap();
 }
 
-/// Вывода ещё не просили, повторы заданы. Бот несколько раз спрашивает, открыт ли вывод: пока ищет маршрут, перед самим выводом и когда ждёт его. На каждом из этих вопросов биржа закрывает вывод по частоте,
+/// Вывода ещё не просили, повторы заданы. Бот дважды спрашивает, открыт ли вывод: не отложить ли часть на повтор (shut) и перед самой отправкой (opened). На каждом из этих вопросов биржа закрывает вывод по частоте,
 /// и тут же человек отвечает «Перегнано вручную»: его ответ остаётся, вывода нет ни сейчас, ни повтором.
 #[test]
 fn answer_during_any_check_wins_over_a_shut_withdrawal() {
@@ -942,7 +942,7 @@ fn answer_during_any_check_wins_over_a_shut_withdrawal() {
             if k == 0 {
                 until("вернулась", &core, || back(&core, "a1", "mexc")).await;
                 all = tills.st().looks;
-                assert!(all >= 3, "вопросов {all}");
+                assert_eq!(all, 2, "вопросов {all}");
             } else {
                 until("нажато", &core, || pressed.load(std::sync::atomic::Ordering::SeqCst)).await;
                 tokio::time::sleep(Duration::from_millis(1600)).await;

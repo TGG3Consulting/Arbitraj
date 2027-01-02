@@ -146,9 +146,10 @@ impl Core {
             record,
             quote_id,
             away,
+            plan,
         } = &cmd.action
         {
-            return self.execute_sale_price(record, quote_id, *away).await;
+            return self.execute_sale_price(record, quote_id, (*away, *plan)).await;
         }
         // Решение 176: «Перевести USDT» (Telegram «Управление» и интерфейс) — cash_transfer.rs.
         if let Some(r) = super::cash_transfer::command(self, &cmd.action, &who(cmd)).await {

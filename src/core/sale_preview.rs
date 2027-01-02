@@ -2,7 +2,7 @@
 use rust_decimal::Decimal;
 
 use super::{deal::Deal, engine::Core, manual_price, manual_price_exec, sale_price};
-use crate::core::types::{ManualAction, NetLeast, Side};
+use crate::core::types::{ManualAction, SaleLeast, Side};
 use crate::notify::human;
 
 impl ManualAction {
@@ -17,6 +17,9 @@ impl ManualAction {
         }
     }
 }
+
+/// Предел продажи и предел второй кнопки, за валюту возврата (shown_net.rs).
+type Limits = (Box<SaleLeast>, Option<Box<SaleLeast>>);
 
 /// A direct CEX snapshot only for a user-requested preview. No changes to the shared order cache. Решение 751: мало — самый полный.
 pub(super) async fn rest_book(
@@ -95,23 +98,30 @@ impl Core {
         key: &str,
         with_return: bool,
     ) -> Result<String, String> {
-        self.sale_preview_as(key, with_return).await.map(|(text, _)| text)
+        self.sale_preview_as(key, with_return, false).await.map(|(text, _)| text)
     }
 
-    /// Оценка и предел, который в ней назван: за валюту возврата не продать, продажа — за валюту сети (shown_net.rs). Ошибки: оценки нет — и предела нет.
+    /// Оценка и предел, который в ней назван: за валюту возврата не продать, продажа — за валюту сети (shown_net.rs), и рядом — предел второй кнопки. `plan` — её саму и нажали: только за валюту
+    /// возврата. Ошибки: оценки нет — и предела нет.
     pub(super) async fn sale_preview_as(
         &self,
         key: &str,
         with_return: bool,
-    ) -> Result<(String, Option<Box<NetLeast>>), String> {
+        plan: bool,
+    ) -> Result<(String, Option<Limits>), String> {
         let (_, original) = sale_price::record(self, key)?;
         let qty = manual_price_exec::quote_qty(self, &original).await?;
         let mut position = original.clone();
         position.qty = qty;
         let past = manual_price::previous_cash(self, &position)?;
         // За валюту возврата не продать — цена и дальше за валюту сети.
-        let (net, other) = super::shown_net::look(self, &position).await.unzip();
-        position.sale_for.net = net.is_some();
+        let (net, other) = if plan {
+            let (least, text) = super::shown_net::look_plan(self, &position).await?;
+            (Some((least, None)), Some(text))
+        } else {
+            super::shown_net::look(self, &position).await.map(|x| ((x.least, x.plan), x.text)).unzip()
+        };
+        position.sale_for.net = net.is_some() && !plan;
         let wallet = manual_price_exec::wallet(self, &position, &position.at)?;
         let mut book = rest_book(self, &position).await?;
         // Решение 770: цены стакана — в валюте сети, по курсам сделки: цена покупки и комиссия — в ней же.

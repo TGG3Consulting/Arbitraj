@@ -99,6 +99,8 @@
         // Решение 770: предел, который назвала оценка, едет в самой команде.
         action = preview.action ?? action;
         question += '\n\n' + (preview.ok ? preview.details : 'Оценка недоступна: ' + preview.details);
+        // Оценка могла назвать вторую кнопку, за валюту возврата: она — в записи.
+        manual.reload();
       }
       if (!confirm(question) || (second && !confirm(second.question))) return;
       result = await post('/api/manual/command', { action: second?.action ?? action });

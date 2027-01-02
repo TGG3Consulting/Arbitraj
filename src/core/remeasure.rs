@@ -112,7 +112,8 @@ pub async fn of_at(
     use super::sell_rest::{Cost, cost, is_rest};
     super::closed_rule::decided(deal, g); // Решение 670: по какому правилу решена продажа — повтору после невхода.
     if let Some(least) = super::sell_for::least(deal).filter(|_| g == Guard::Any) {
-        return Some(shown(deal, value, gross, least));
+        // Путь домой, который из этой выручки ещё не вычтен, тоже должен остаться.
+        return Some(shown(deal, value, gross, least + super::shown_net::due(core, deal)));
     }
     // Решение 751: цена порога нужна только лимитному ордеру биржи; у DEX запрос прежний.
     let cex = super::trade_ops::kind(core, &deal.at) == Ok(crate::gateway::contract::VenueKind::Cex);

@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{DexAccountId, ManualAction, NetLeast, RecordKind};
+use crate::core::types::{DexAccountId, ManualAction, SaleLeast, RecordKind};
 use crate::settings::read::At;
 
 use super::deal::{Deal, Step};
@@ -20,6 +20,8 @@ pub struct SalePriceReply {
     pub at_origin: bool,
     pub here: Option<ManualAction>,
     pub away: Option<ManualAction>,
+    /// Решение 770: «здесь» за валюту возврата, хотя её ордер уже не прошёл: её тикер и команда.
+    pub plan: Option<(String, ManualAction)>,
 }
 
 #[derive(Clone)]
@@ -32,7 +34,9 @@ pub(super) struct Ticket {
     here_wallet: Option<DexAccountId>,
     target: Option<super::recovery_route::Route>,
     /// Решение 770: «здесь» — за валюту сети, не хуже этого.
-    net: Option<Box<NetLeast>>,
+    net: Option<Box<SaleLeast>>,
+    /// И вторая кнопка: за валюту возврата.
+    plan: Option<Box<SaleLeast>>,
 }
 
 /// Доделка шага 10: сделка записи запроса цены (вопрос «Продать?», core/manual_gas.rs). Ошибок нет.
@@ -99,9 +103,10 @@ impl Core {
         let best = rates.better_target();
         let target = best.and_then(|(to, _)| rates.routes.get(to).cloned());
         let mut reply = super::sale_price_text::render(self, &deal, qty, &rates);
-        let (net, text) = offer.filter(|_| here).unzip();
-        if let Some(text) = text {
-            reply.text.push_str(&format!("\nЗдесь: {text}."));
+        let (mut net, mut plan) = (None, None);
+        if let Some(x) = offer.filter(|_| here) {
+            reply.text.push_str(&format!("\nЗдесь: {}.", x.text));
+            (net, plan) = (Some(x.least), x.plan);
         }
         let ttl = match self.quote_ttl() {
             Ok(ttl) if started.elapsed() <= ttl => ttl,
@@ -119,12 +124,14 @@ impl Core {
             }
         };
         let id = super::ids::uuid_v4()?;
-        let action = |away| ManualAction::QuotedSale {
+        let action = |away, plan| ManualAction::QuotedSale {
             record: key.into(),
             quote_id: id.clone(),
             away,
+            plan,
         };
-        (reply.here, reply.away) = (here.then(|| action(false)), target.as_ref().map(|_| action(true)));
+        (reply.here, reply.away) = (here.then(|| action(false, false)), target.as_ref().map(|_| action(true, false)));
+        reply.plan = plan.as_ref().and_then(|_| Some((super::shown_net::planned(&deal)?.to_string(), action(false, true))));
         let mut tickets = lk(&self.inner.sale_quotes);
         tickets.retain(|_, t| t.started.elapsed() <= ttl);
         if tickets.get(key).is_some_and(|t| t.started > started) {
@@ -142,6 +149,7 @@ impl Core {
                 here_wallet,
                 target,
                 net,
+                plan,
             },
         );
         Ok(reply)
@@ -151,7 +159,7 @@ impl Core {
         &self,
         key: &str,
         id: &str,
-        away: bool,
+        (away, plan): (bool, bool),
     ) -> Result<String, String> {
         let ttl = self.quote_ttl()?;
         let ticket = lk(&self.inner.sale_quotes)
@@ -163,7 +171,7 @@ impl Core {
         if !manual_price_exec::matches(&ticket.deal, &current) {
             return Err(STALE.into());
         }
-        let (qty, mut rates, _) = estimate(self, &current, false, ticket.net.is_some()).await?;
+        let (qty, mut rates, _) = estimate(self, &current, false, ticket.net.is_some() && !plan).await?;
         if qty != ticket.qty {
             return Err(STALE.into());
         }
@@ -185,11 +193,14 @@ impl Core {
             }
             (&current.at, ticket.here_wallet.as_ref())
         };
+        // Решение 770: предел — у того, что нажали.
+        let net = if plan { Some(ticket.plan.as_deref().ok_or(STALE)?) } else { ticket.net.as_deref() };
+        let net = net.filter(|_| !away);
         // Решение 770: ордер на цели — в той паре и по тому K, по которым её сейчас посчитали.
         let then = rates.then.remove(to).filter(|_| away);
         // Доделка шага 10 (Р13.12, «любая ручная кнопка исполнения»): продажа на DEX при газе выше потолка — сначала
         // вопрос «Продать?» (core/manual_gas.rs); запрос цены не тратится.
-        let action = crate::core::types::ManualAction::QuotedSale { record: key.into(), quote_id: id.into(), away };
+        let action = crate::core::types::ManualAction::QuotedSale { record: key.into(), quote_id: id.into(), away, plan };
         if let Some(r) = super::manual_gas::probe(self, (to, wallet), current.held_asset(), qty, &current.id, &action).await {
             return r;
         }
@@ -216,7 +227,7 @@ impl Core {
             &current,
             qty,
             (to, wallet),
-            (ticket.target.as_ref().filter(|_| away), then, ticket.net.as_deref().filter(|_| !away)),
+            (ticket.target.as_ref().filter(|_| away), then, net),
         )
         .await
     }

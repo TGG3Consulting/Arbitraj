@@ -15,7 +15,7 @@
 use chrono::Utc;
 use rust_decimal::Decimal;
 
-use crate::core::types::{BalanceRecovery, ManualHolding, NetLeast, StuckAlert};
+use crate::core::types::{BalanceRecovery, ManualHolding, SaleLeast, StuckAlert};
 use crate::notify::human::{self as hu, Msg};
 use crate::storage::journal::Level;
 
@@ -298,7 +298,7 @@ async fn raise(
 /// «Продать сейчас» по алерту: количество — по реальному балансу площадки (решение 100: после неудачной продажи
 /// монет может быть меньше или уже нет), продажа по рынку без порогов убытка (решение 235). ret — «Продать и
 /// перегнать» (решения 101, 235: лучшая площадка после затрат перевода — manual_relay.rs); net — предел, который назвал вопрос (решение 770). Возвращает: текст для ответа. Ошибки: алерта нет, монет нет (алерт остаётся).
-pub async fn sell_now(core: &Core, alert_id: &str, ret: bool, net: Option<&NetLeast>) -> Result<String, String> {
+pub async fn sell_now(core: &Core, alert_id: &str, ret: bool, net: Option<&SaleLeast>) -> Result<String, String> {
     // Решение 521: «Продать сейчас» (продажа здесь) — сначала коридор цены биржи по нажатию (sell_band.rs): ордер не
     // пройдёт — не отправляется, алерт остаётся, ответ с кнопками «Продать по рынку» / «Лучшая цена».
     let snap = lk(&core.inner.alerts)

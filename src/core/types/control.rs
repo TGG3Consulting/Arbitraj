@@ -99,9 +99,9 @@ pub enum CommandSource {
 }
 
 /// Решение 770: за валюту возврата на DEX не продать, и человеку показали продажу за валюту сети — не хуже этого. Число едет в самой команде: другой вопрос его не сменит (core/shown_net.rs).
-/// Деньги — в валюте сети.
+/// Или человек выбрал саму валюту возврата, чей ордер не прошёл (`plan`). Деньги — в валюте сети.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct NetLeast {
+pub struct SaleLeast {
     /// Где продают и на сколько монет показывали.
     pub at: VenueId,
     pub qty: Decimal,
@@ -112,6 +112,9 @@ pub struct NetLeast {
     pub way: Option<Decimal>,
     /// Домой выручка сама не уедет: останется на кошельке DEX.
     pub stays: bool,
+    /// За валюту возврата, без замены: прежний отказ её ордера забыт, валюту сети не предлагают и сами на неё не переходят.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub plan: bool,
 }
 
 /// Команда человека ядру.
@@ -122,7 +125,7 @@ pub enum ManualAction {
         alert_id: String,
         /// Решение 770: предел продажи за валюту сети, который назвал вопрос. None — его не показывали.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        net: Option<Box<NetLeast>>,
+        net: Option<Box<SaleLeast>>,
     },
     /// Решение 695: после отказа вывода снова прочитать Spot и Funding; монеты на месте — бот ведёт сделку дальше сам. Поле auto старых
     /// команд не читается.
@@ -135,7 +138,7 @@ pub enum ManualAction {
     SellHalted {
         deal_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        net: Option<Box<NetLeast>>,
+        net: Option<Box<SaleLeast>>,
     },
     /// Решение 588: «Продать на бирже сейчас» у ждущей частичной покупки — монеты там, где куплены (partial_cmd.rs).
     PartialSell { deal_id: String },
@@ -146,19 +149,22 @@ pub enum ManualAction {
     SellNowReturn {
         alert_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        net: Option<Box<NetLeast>>,
+        net: Option<Box<SaleLeast>>,
     },
     /// «Продать и перегнать» для остановленной сделки (решение 101).
     SellHaltedReturn {
         deal_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        net: Option<Box<NetLeast>>,
+        net: Option<Box<SaleLeast>>,
     },
     /// One of the two choices in a Telegram quote. The core owns the actual destination.
     QuotedSale {
         record: String,
         quote_id: String,
         away: bool,
+        /// Решение 770: на месте, за валюту возврата, хотя её ордер уже не прошёл (SaleLeast.plan).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        plan: bool,
     },
     /// «Продано вручную»: usdt — полученная выручка (строка-число) в монете площадки at, которую назвал вопрос; at сменилась — отказ (621).
     /// Решение 770: cur — валюта выручки, которую назвал вопрос; None — у сделки она одна.

@@ -32,13 +32,13 @@ pub struct CommandBody {
 }
 
 /// Read-only estimate for an existing sale button. It neither creates a ticket nor sends an order.
-/// Решение 770: action — та же команда с пределом, который назвала оценка (core/shown_net.rs): её и посылает «Да».
+/// Решение 770: action — та же команда с пределом, который назвала оценка (core/shown_net.rs): её и посылает «Да». Вторая кнопка, за валюту возврата, — в самой записи.
 pub async fn sale_preview(
     State(st): State<AppState>,
     Json(mut b): Json<CommandBody>,
 ) -> Json<serde_json::Value> {
     let asked = st.core.sale_question(&mut b.action).await;
-    let result = asked.unwrap_or_else(|| Err("У этой команды нет оценки продажи".into()));
+    let result = asked.map_or_else(|| Err("У этой команды нет оценки продажи".into()), |q| q.text);
     let ok = result.is_ok();
     let details = result.unwrap_or_else(|e| e);
     Json(serde_json::json!({ "ok": ok, "details": details, "action": b.action }))

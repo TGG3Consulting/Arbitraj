@@ -7,7 +7,7 @@ use super::coin_key::CoinKey;
 use super::deal::{Deal, Step};
 use super::engine::{Core, lk};
 use super::remain_others::Own;
-use crate::core::types::{DexAccountId, NetLeast, RecordKind, VenueId};
+use crate::core::types::{DexAccountId, SaleLeast, RecordKind, VenueId};
 use crate::gateway::contract::VenueKind;
 
 const STALE: &str = "Сделка или условия перевода изменились. Запросите цену ещё раз.";
@@ -197,7 +197,7 @@ pub(super) async fn execute(
     expected: &Deal,
     quoted_qty: Decimal,
     destination: (&VenueId, Option<&DexAccountId>),
-    (chosen, then, net): (Option<&super::recovery_route::Route>, Option<Box<Deal>>, Option<&NetLeast>),
+    (chosen, then, net): (Option<&super::recovery_route::Route>, Option<Box<Deal>>, Option<&SaleLeast>),
 ) -> Result<String, String> {
     let (to, wallet) = destination;
     if quoted_qty <= Decimal::ZERO {

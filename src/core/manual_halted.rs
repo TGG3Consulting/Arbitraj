@@ -17,7 +17,7 @@
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Asset, NetLeast, VenueId};
+use crate::core::types::{Asset, SaleLeast, VenueId};
 
 use super::deal::{Deal, Step};
 use super::engine::{Core, lk};
@@ -109,7 +109,7 @@ pub fn set_qty(deal: &mut Deal, qty: Decimal, note: Option<String>) {
 }
 
 /// «Продать сейчас» для остановленной сделки; ret — «Продать и перегнать» (решение 101); net — предел, который назвал вопрос (решение 770). Возвращает: текст. Ошибки: сделки нет, не остановлена, монет нет.
-pub async fn sell_halted(core: &Core, deal_id: &str, ret: bool, net: Option<&NetLeast>) -> Result<String, String> {
+pub async fn sell_halted(core: &Core, deal_id: &str, ret: bool, net: Option<&SaleLeast>) -> Result<String, String> {
     // Решение 621: монеты ещё в пути — продавать нечего. Решение 521: сначала коридор цены биржи (sell_band.rs): не пройдёт — ордера нет.
     super::manual_own::stop_book::blocked(deal_id).map_or(Ok(()), Err)?;
     let snap = lk(&core.inner.deals)

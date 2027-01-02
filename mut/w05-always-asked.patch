@@ -1,0 +1,11 @@
+--- a/src/core/relay_target.rs
++++ b/src/core/relay_target.rs
+@@ -123,7 +123,7 @@
+         // Здесь — на той же копии, что и в here: площадки, где лежит монета, в снимке могло не быть.
+         let there = super::deal_cash::sent(core, deal, &deal.at, &own);
+         let straight = |to: &VenueId, a: &Asset| legs(core, deal, to, a, super::cash_route::LOCKED).iter().all(|leg| plain(leg.deal(deal), to, &leg.cash));
+-        Back { asks: !plain(there.as_deref().unwrap_or(deal), &deal.at, &own) || !targets.all(|(to, a)| super::relay_currency::block(core, deal, to).is_some() || straight(to, a)) }
++        Back { asks: deal.cash.is_some() || !plain(there.as_deref().unwrap_or(deal), &deal.at, &own) || !targets.all(|(to, a)| super::relay_currency::block(core, deal, to).is_some() || straight(to, a)) }
+     }
+ 
+     /// Выручка здесь `v` (на любое количество, в валюте сети) за вычетом пути домой; пути нет или его не посчитать — как есть. `cash` — за что заплатят (paid): валюта сети вместо R плана —

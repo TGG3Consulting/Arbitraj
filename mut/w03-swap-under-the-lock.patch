@@ -1,0 +1,11 @@
+--- a/src/core/relay_target.rs
++++ b/src/core/relay_target.rs
+@@ -159,7 +159,7 @@
+         let (then, cur) = known.ok_or_else(|| format!("валюта выручки с {at} не известна: пути домой не посчитать"))?;
+         let wallet = super::manual_price_exec::wallet(core, then, to)?;
+         match super::cash_return_way::home_from(core, then, to, (&cur, cash), wallet.as_ref()).await {
+-            (Home::Costs(_), true) if locked => Err(format!("выручку {cur} с {at} без обмена домой не вернуть, а обмены ещё не включены (решение 770)")),
++            (Home::Costs(c), true) if locked && c.is_sign_negative() => Err(format!("выручку {cur} с {at} без обмена домой не вернуть, а обмены ещё не включены (решение 770)")),
+             (Home::Costs(cost), _) => Ok(cost),
+             (Home::NoWay(why), _) => Err(format!("выручке {cur} с {at} домой пути нет: {why}")),
+             (Home::Unknown, _) => Err(format!("затраты возврата {cur} с {at} сейчас не посчитать")),

@@ -1,5 +1,5 @@
 # Временная ветка test/multicur-snap-770 решения 770 (не вливать): два теста сети денег.
-name: Multicur 770 p72g-mut
+name: Multicur 770 p72f-mut
 on:
   push:
     branches: ["test/multicur-snap-770"]
@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       max-parallel: 30
       matrix:
-        m: ["g11-limits-ignored", "g12-step-ignored", "00-base", "g01-never-other", "g02-always-other", "g03-gross-compared", "g04-lock-reads-other", "g05-no-snapshot-reads-other", "g06-whole-way-out", "g07-no-way-out", "g08-group-pays-twice", "g09-unknown-way-is-free", "g10-frame-before-own-sale", "g14-rules-of-own-pair", "g15-fallback-on-a-failure", "g16-closed-pair-sells", "g17-closed-and-silent-is-a-failure", "g18-no-depth-is-a-failure", "g19-split-not-compared", "g20-split-always-wins", "g21-rest-below-minimum-is-split", "g22-asks-rest", "lib-g23-pair-not-kept", "g40-earlier-refusal-is-lost-with-the-order", "lib-g24-pair-of-a-failed-order-stays", "lib-g25-pair-of-a-filled-order-stays", "lib-g26-pair-of-any-venue", "lib-g27-own-pair-is-remembered", "lib-g33-quote-without-a-rate-is-own", "g33-quote-without-a-rate-is-own", "g34-name-is-another-pair", "g35-denied-is-taken-again", "lib-g36-unknown-order-forgets-its-pair", "lib-g37-any-failure-denies", "g38-sale-does-not-go-on", "g39-first-refusal-is-not-told", "g28-part-of-own-pair-only", "g29-first-part-wins", "g30-part-of-a-whole", "g31-bitget-reads-the-listing", "g41-bitget-reads-the-book", "g32-wallet-way-counted", "v1-capped-part-is-split-again", "v2-button-gets-the-refusal", "v2-relay-does-not-split", "v3-time-of-own-is-erased", "v4-market-order-for-the-other", "v5-group-asks-the-wallet", "v6-earlier-money-is-not-seen", "d1-way-is-taken-twice", "d2-other-wins-with-own-unknown", "d3-dust-by-the-last-pair", "d4-refusal-is-a-retry", "d5-dex-part-by-the-plan", "d7-border-without-the-swap", "d8-order-in-the-other-pair-loses-it"]
+        m: ["00-base", "r05-rates-of-now-not-used-for-target", "w01-only-the-target-pays", "w18-here-judged-without-the-copy", "w19-here-priced-without-the-copy", "w20-no-snapshot-is-no-way", "w02-only-here-pays", "w03-swap-under-the-lock", "w04-unknown-way-is-free", "w05-always-asked", "w06-rejected-target-counts", "w07-straight-money-not-asked", "w08-home-to-itself", "w09-threshold-after-the-way", "w10-compared-without-own-way", "w11-gate-before-the-way", "w12-no-way-is-dust", "w13-way-counted-twice-on-dex", "w14-button-here-without-the-way", "w15-way-of-the-whole-for-a-part", "w16-way-of-a-fixed-sum", "w17-button-target-without-the-way", "e01-empty-pair-hides-an-unseen", "e02-unseen-way-hidden", "e03-pays-to-leave", "e04-rest-compared-with-nothing"]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.97.0
@@ -26,6 +26,6 @@ jobs:
       - run: sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
       - run: git apply mut/${{ matrix.m }}.patch
       - if: ${{ !startsWith(matrix.m, 'lib') }}
-        run: cargo test --locked --no-fail-fast --test multicur_pair_770 --test multicur_orders_770 --test multicur_partial_770 --test multicur_sell_instead_770
+        run: cargo test --locked --no-fail-fast --test multicur_sale_770 --test multicur_relay_770 --test multicur_sell_770 --test multicur_sell_instead_770 --test multicur_wired_770 --test multicur_relay_single_770
       - if: ${{ startsWith(matrix.m, 'lib') }}
-        run: cargo test --locked --lib -- sell_for
+        run: cargo test --locked --lib -- relay

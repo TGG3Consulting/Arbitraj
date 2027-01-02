@@ -403,7 +403,10 @@ fn market_order_is_kept_for_own_pair() {
             for cur in &no {
                 t.at.fail.lock().unwrap().insert((*cur).into(), [ErrorCode::PriceOutOfRange].into());
             }
-            sell(&t, &at_home(id)).await;
+            // Потрачено 18: при вложенных 980 продажа за 1004,994 выгодна. Убыточной ветка 268 рыночного ордера не даёт никому — и проверять было бы нечего.
+            let mut x = at_home(id);
+            x.invested = d("980");
+            sell(&t, &x).await;
             let (x, lines) = (t.s.saved(id), t.s.lines(id));
             assert_eq!((t.sent(&usdc()), t.sent(&BASE)), (to_second, to_own), "{id}: {lines:#?}");
             let band = lines.iter().filter(|x| x.contains("Биржа отклонила лимитный ордер продажи")).count();
@@ -768,7 +771,7 @@ fn button_forgets_the_refusal_of_the_pair() {
         assert_eq!(told(quote(&t, &x, false).await).0, BASE);
         x.step = Step::Halted;
         ledger::save(&t.s.core, &x).await;
-        let action = ManualAction::SellHalted { deal_id: "B7".into(), net: None };
+        let action = ManualAction::SellHalted { deal_id: "B7".into() };
         t.s.core.command(ManualCommand { action, source: CommandSource::Ui, by: Some("тест".into()), at: Utc::now() }).await.unwrap();
         for _ in 0..500 {
             if t.s.saved("B7").step == Step::Closed {

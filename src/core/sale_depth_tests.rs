@@ -86,7 +86,7 @@ fn job(core: &Core, how: How, mut d: Deal) -> Job {
 /// Кнопка остановленной сделки — командой, как из интерфейса; до конца продажи.
 async fn press(core: Core, deal_id: String, ret: bool) {
     let id = deal_id.clone();
-    let action = if ret { ManualAction::SellHaltedReturn { deal_id, net: None } } else { ManualAction::SellHalted { deal_id, net: None } };
+    let action = if ret { ManualAction::SellHaltedReturn { deal_id } } else { ManualAction::SellHalted { deal_id } };
     core.command(ManualCommand { action, source: CommandSource::Ui, by: None, at: chrono::Utc::now() }).await.unwrap();
     while !matches!(deal(&core, &id).step, Step::Closed | Step::Halted | Step::WaitingHuman) {
         tokio::time::sleep(Duration::from_millis(10)).await;

@@ -209,9 +209,6 @@ pub async fn probe(
         let why = format!("{head} — новый minOut 0, обмен без минимума не отправляется");
         return Err(add(orig, &why));
     };
-    // Решение 770: человек согласился на показанную цену — minOut не ниже неё (граница выхода её уже прошла).
-    let least = rm.least.and_then(|p| num::to_units(p * req.qty, usdt_dec)).unwrap_or_default();
-    let m = m.max(least);
     c.min_out = m;
     let new = num::to_decimal(m, usdt_dec).unwrap_or_default();
     let line = format!(

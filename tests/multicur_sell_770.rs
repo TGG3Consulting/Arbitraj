@@ -720,7 +720,7 @@ fn band(min: &str) -> SellBand {
 }
 
 async fn press(t: &Two, x: &Deal) -> Result<(), String> {
-    let origin = ManualAction::SellHalted { deal_id: x.id.clone(), net: None };
+    let origin = ManualAction::SellHalted { deal_id: x.id.clone() };
     sell_band::check(&t.s.core, &x.id, (&x.at, x.held_asset(), x.qty), &origin, Some(x)).await
 }
 
@@ -793,7 +793,7 @@ fn market_button_takes_the_rates_of_the_quote() {
             ledger::save(&t.s.core, &x).await;
             press(&t, &x).await.unwrap_err();
             let best = told(&t, ManualAction::SellBandBest { key: id.into() }).await.unwrap();
-            assert!(best.contains("лучший покупатель 0.0202 USDC; граница лимитной продажи 0.0205 USDC"), "{best}");
+            assert!(best.contains("лучший покупатель 0.0202; граница лимитной продажи 0.0205"), "{best}");
             let ask = told(&t, ManualAction::SellBandMarket { key: id.into() }).await;
             let quote = trade_ops::deal_quote(&t.s.core, &x).await;
             if k.is_empty() {

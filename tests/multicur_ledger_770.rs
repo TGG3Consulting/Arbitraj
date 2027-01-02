@@ -258,11 +258,11 @@ fn sale_without_rate_closes_when_rate_comes() {
         assert!(card.text.contains("Выручка записана, ждём K") && card.text.contains("100.00 USDC на MEXC"), "{}", card.text);
         let ask = card.buttons.iter().find(|b| b.code == "sold_man").and_then(|b| b.input.clone()).unwrap();
         assert!(ask.contains("100.00 USDC на MEXC") && ask.contains("только 0"), "{ask}");
-        let e = manual_own::sold::sold_manually(&c, "w1", ("100", None), Some(&v("mexc")), "тест").await.unwrap_err();
+        let e = manual_own::sold::sold_manually(&c, "w1", "100", Some(&v("mexc")), "тест").await.unwrap_err();
         assert!(e.contains("100.00 USDC на MEXC уже записана, ждём K"), "{e}");
         assert_eq!((now(&c, "w1").step, now(&c, "w1").human_sales.len(), now(&c, "w1").proceeds), (Step::Halted, 0, Decimal::ZERO));
         // Нажатие человека без K ничего не портит: сделка ждёт дальше.
-        manual_own::sold::sold_manually(&c, "w1", ("0", None), Some(&v("mexc")), "тест").await.unwrap();
+        manual_own::sold::sold_manually(&c, "w1", "0", Some(&v("mexc")), "тест").await.unwrap();
         // Другую человек взял себе — она уже не ждёт.
         let mut taken = halted(&c, "w2").await;
         ledger::finish(&c, &mut taken, Step::TakenOver, "взял человек").await;

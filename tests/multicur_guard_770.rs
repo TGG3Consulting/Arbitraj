@@ -932,7 +932,7 @@ fn single_currency_sell_band_cmd() {
         let bal = sell_band::balance_key(&x.at, "", COIN);
         for (key, deal) in [("770-P1", Some(&x)), (bal.as_str(), None)] {
             *d1.r.s.bingx.0.bids.lock().unwrap() = levels(&[("0.0080", "10000"), ("0.0070", "5000")]);
-            let origin = ManualAction::SellHalted { deal_id: key.into(), net: None };
+            let origin = ManualAction::SellHalted { deal_id: key.into() };
             t.push(format!("{:?}", sell_band::check(core, key, (&x.at, x.held_asset(), d("14000")), &origin, deal).await));
             t.push(format!("{:?}", sell_band_cmd::command(core, &ManualAction::SellBandBest { key: key.into() }, "тест").await));
             t.push(format!("{:?}", sell_band_cmd::command(core, &ManualAction::SellBandMarket { key: key.into() }, "тест").await));

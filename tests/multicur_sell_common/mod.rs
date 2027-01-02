@@ -105,10 +105,6 @@ pub struct Pairs {
     pub fills: Arc<Mutex<HashMap<String, Decimal>>>,
     /// Сколько раз стакан просили по REST.
     pub rests: Arc<Mutex<usize>>,
-    /// Чем кончилась продажа, исход которой был неизвестен. None — площадка искать не умеет.
-    pub found: Arc<Mutex<Option<TradeResult>>>,
-    /// DEX: какую долю обещанного котировкой продажа за USDT даёт на деле — проба видит это до отправки. None — ровно обещанное.
-    pub real: Arc<Mutex<Option<Decimal>>>,
     /// Бюджет чаевых каждого ордера: прибыль.
     pub tips: Arc<Mutex<Vec<Option<Decimal>>>>,
 }
@@ -130,7 +126,7 @@ impl Pairs {
             withdrawals: Default::default(),
             deep: Default::default(),
         }));
-        Pairs { main: main.clone(), second, frame: Default::default(), floor: Default::default(), gate: Default::default(), look: Default::default(), mined: Default::default(), asked: Default::default(), no: Default::default(), fail: Default::default(), swap: Default::default(), gas: Default::default(), then: Default::default(), bid: Default::default(), mute: Default::default(), fills: Default::default(), rests: Default::default(), found: Default::default(), real: Default::default(), tips: Default::default() }
+        Pairs { main: main.clone(), second, frame: Default::default(), floor: Default::default(), gate: Default::default(), look: Default::default(), mined: Default::default(), asked: Default::default(), no: Default::default(), fail: Default::default(), swap: Default::default(), gas: Default::default(), then: Default::default(), bid: Default::default(), mute: Default::default(), fills: Default::default(), rests: Default::default(), tips: Default::default() }
     }
 
     pub fn of(&self, c: &Cash) -> &Shop {
@@ -153,24 +149,6 @@ impl Pairs {
             Some(Some(code)) => Err(GatewayError::new(code, Some(self.id()), "составлено: кадра нет")),
             Some(None) => std::future::pending().await,
         }
-    }
-
-    /// Пере-замер, как у своего исполнителя DEX (venues/bsc_dex/exec/executor/remeasure.rs): на деле выйдет `share` от котировки. Меньше худшей цены ордера — продают, только если выход не ниже
-    /// границы ядра, и не дешевле согласованной цены; иначе отказ до отправки с фактом пробы.
-    fn measured(&self, req: TradeRequest, share: Decimal) -> GatewayResult<TradeResult> {
-        let model = self.main.0.bids.lock().unwrap()[0].price * req.qty;
-        let real = model * share;
-        let bound = req.remeasure.clone().filter(|r| real >= r.floor);
-        if real < req.worst_price.get() * req.qty && bound.is_none() {
-            self.main.0.orders.lock().unwrap().push((req, false));
-            let probe = arb::gateway::sell_probe::SellProbe { min_out: true, real_out: Some(real), model, unit: "USDT".into(), block: 1, ts: 1 };
-            return Err(GatewayError::new(ErrorCode::NoRoute, Some(self.id()), format!("составлено: {}", probe.text(&[model]))));
-        }
-        let scale = |k: Decimal| self.main.0.bids.lock().unwrap().iter_mut().for_each(|l| l.price *= k);
-        scale(share);
-        let sold = self.order(TradeRequest { worst_price: OwnPx::new(Decimal::ZERO), ..req }, false);
-        scale(Decimal::ONE / share);
-        sold
     }
 
     fn order(&self, req: TradeRequest, market: bool) -> GatewayResult<TradeResult> {
@@ -256,15 +234,8 @@ impl Venue for Pairs {
             }
             return Err(GatewayError::new(code, Some(self.id()), "составлено: до отправки"));
         }
-        if let Some(share) = self.real.lock().unwrap().filter(|_| req.cash.is_base()) {
-            return self.measured(req, share);
-        }
         let tx = self.mined.lock().unwrap().as_ref().map(|x| x.1.clone());
         self.order(req, false).map(|r| TradeResult { chain: tx.or(r.chain.clone()), ..r })
-    }
-    async fn resolve_trade(&self, _: TradeRequest, _: &arb::gateway::pending::PendingRef) -> GatewayResult<Option<TradeResult>> {
-        let found = self.found.lock().unwrap().take();
-        found.map(Some).ok_or_else(|| GatewayError::new(ErrorCode::NotApplicable, Some(self.id()), "составлено: искать не умеет"))
     }
     async fn trade_market_sell(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         self.order(req, true)

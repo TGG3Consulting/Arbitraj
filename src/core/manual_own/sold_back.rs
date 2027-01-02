@@ -20,58 +20,37 @@ use crate::notify::human as hu;
 /// Что будет с деньгами после закрытия.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Back {
-    /// Бот везёт на `to` свою выручку `own` (суммы и валюты) и ввод человека; без проверки ввода — не больше `share`. Решение 770: `swap` — ввод уже дома, но в другой валюте: его меняют на эту.
-    Goes { to: String, own: Vec<(Decimal, String)>, share: Decimal, swap: Option<String> },
+    /// Бот везёт на `to` свою выручку `own` и ввод человека; без проверки ввода — не больше `share`.
+    Goes { to: String, own: Decimal, share: Decimal },
     /// Ввод уже на площадке покупки; `text` — что бот везёт сам (или «перевода не будет»).
     Stays(String),
 }
 
 /// «N USDT своей выручки (за вычетом комиссии) и » — или пусто, если бот ничего не везёт. Ошибок нет.
-pub(super) fn own_words(own: &[(Decimal, String)]) -> String {
-    if own.is_empty() {
+pub(super) fn own_words(own: Decimal, unit: &str) -> String {
+    if own <= Decimal::ZERO {
         return String::new();
     }
-    format!("{} своей выручки (за вычетом комиссии) и ", sums(own))
+    format!("{} своей выручки (за вычетом комиссии) и ", hu::amount(own, unit))
 }
 
-/// «N USDT» — или «N USDT и M USDC», если валют несколько. Ошибок нет.
-pub(super) fn sums(own: &[(Decimal, String)]) -> String {
-    own.iter().map(|(a, cur)| hu::amount(*a, cur)).collect::<Vec<_>>().join(" и ")
-}
-
-/// Части, которые бот повезёт сам: площадка, сумма, валюта. Решение 770: со снимком валют — каждая валюта отдельно, уже лежащая дома — нет. Ошибок нет.
-fn bot_parts(core: &Core, d: &Deal, unit: &str) -> Vec<(VenueId, Decimal, String)> {
-    let to = &d.direction.buy_on;
-    let all: Vec<_> = match crate::core::cash_return_parts::money(d) {
-        Some(all) => all.into_iter().filter(|m| !crate::core::cash_return_way::home(d, &m.at, &m.cur)).map(|m| (m.at, m.amount, m.cur)).collect(),
-        None => {
-            let venues = crate::core::cash_return_parts::sell_venues(d).into_iter().filter(|v| v != to);
-            venues.map(|v| (v.clone(), ret::amount_of(core, d, &v), unit.to_string())).collect()
-        }
-    };
-    all.into_iter().filter(|(v, a, _)| *a > Decimal::ZERO && (v == to || ret::return_block(core, d, v, to).is_none())).collect()
-}
-
-/// Куда уйдут деньги после закрытия. Принимает: ядро, сделку, остаток человека, валюту ввода. Ошибок нет.
+/// Куда уйдут деньги после закрытия. Принимает: ядро, сделку, остаток человека, монету площадки. Ошибок нет.
 pub(super) fn plan(core: &Core, d: &Deal, qty: Decimal, unit: &str) -> Back {
     let (to, here) = (&d.direction.buy_on, hu::venue(&d.at.0));
     if crate::core::circle_legacy::is_cycle(d) {
         return Back::Stays(format!("Возврата у сделки круга нет — деньги останутся на {here}"));
     }
     // Части бота — как их посчитает закрытие: площадка продаж, выручка минус комиссия, перевод разрешён.
-    let parts = bot_parts(core, d, unit);
-    let mut own: Vec<(Decimal, String)> = vec![];
-    for (_, a, cur) in &parts {
-        match own.iter_mut().find(|x| x.1 == *cur) {
-            Some(x) => x.0 += a,
-            None => own.push((*a, cur.clone())),
-        }
-    }
+    let venues = crate::core::cash_return_parts::sell_venues(d).into_iter();
+    let own: Vec<(VenueId, Decimal)> = venues
+        .filter(|v| v != to && ret::return_block(core, d, v, to).is_none())
+        .map(|v| (v.clone(), ret::amount_of(core, d, &v)))
+        .filter(|(_, a)| *a > Decimal::ZERO)
+        .collect();
+    let sum = own.iter().map(|p| p.1).sum();
     let on = ret::wanted(core, d);
-    // Решение 770: ввод дома, но не в той валюте, за которую покупали, — его меняют.
-    let swap = d.cash.as_ref().filter(|_| d.at == *to && !crate::core::cash_return_way::home(d, to, unit)).map(|c| c.buy.clone());
-    if d.at == *to && swap.is_none() {
-        let from: Vec<String> = parts.iter().map(|(v, a, cur)| format!("{} с {}", hu::amount(*a, cur), hu::venue(&v.0))).collect();
+    if d.at == *to {
+        let from: Vec<String> = own.iter().map(|(v, a)| format!("{} с {}", hu::amount(*a, unit), hu::venue(&v.0))).collect();
         return Back::Stays(if on && !from.is_empty() {
             format!("Ваши деньги уже на {here}; бот вернёт {}", from.join(", "))
         } else {
@@ -81,11 +60,11 @@ pub(super) fn plan(core: &Core, d: &Deal, qty: Decimal, unit: &str) -> Back {
     if !on {
         return Back::Stays(format!("Возврат по сделке выключен (usdt_return.mode не per_trade) — деньги останутся на {here}"));
     }
-    if let Some(why) = ret::return_block(core, d, &d.at, to).filter(|_| swap.is_none()) {
+    if let Some(why) = ret::return_block(core, d, &d.at, to) {
         return Back::Stays(format!("Перевод с {here} бот не начнёт: {why} — деньги останутся на {here}"));
     }
     let share = super::human_sale::share(d, qty);
-    Back::Goes { to: hu::venue(&to.0), own, share, swap }
+    Back::Goes { to: hu::venue(&to.0), own: sum, share }
 }
 
 /// Три числа неподтверждённого ввода и чьи деньги уйдут — причина «не вернулись» и вопрос «Перегнать». Принимает: сделку,
@@ -93,12 +72,10 @@ pub(super) fn plan(core: &Core, d: &Deal, qty: Decimal, unit: &str) -> Back {
 pub fn numbers(d: &Deal, v: &VenueId, part: Decimal, unit: &str) -> String {
     let got = super::human_sale::sum_at(d, v);
     let share: Decimal = d.human_sales.iter().filter(|h| h.venue == *v).map(|h| h.share).sum();
-    // Вложено — в валюте сети.
-    let net = d.cash.as_ref().map_or(unit, |c| c.unit.as_str());
     format!(
         "ввод {}; вложено в остаток {}; вся сумма {}. Бот не видит, чьи это деньги: уйдут свободные деньги {}, не больше этой суммы",
         hu::amount(got, unit),
-        hu::amount(share, net),
+        hu::amount(share, unit),
         hu::amount(part, unit),
         hu::venue(&v.0)
     )
@@ -116,7 +93,7 @@ pub fn retry(d: &Deal, v: &VenueId, part: Decimal, unit: &str) -> String {
 pub(super) fn states(d: &Deal, unit: &str) -> String {
     let to = hu::venue(&d.direction.buy_on.0);
     let word = |p: &UsdtReturn| {
-        let (at, unit) = (hu::venue(&p.venue().0), p.cur().unwrap_or(unit));
+        let at = hu::venue(&p.venue().0);
         match p.label() {
             Label::Going { amount, .. } => format!("{} {at} → {to}: перевод начат", hu::amount(amount, unit)),
             Label::Waits { amount, .. } => format!("{} {at} → {to}: ждёт повтора", hu::amount(amount, unit)),

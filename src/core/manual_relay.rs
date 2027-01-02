@@ -79,8 +79,6 @@ pub async fn run(core: &Core, deal: Deal) {
         deal.note("Продать и перегнать: остаток зачисления на этой бирже не решён — перегона нет, продажа здесь");
         return Box::pin(super::sell::market(core, deal, BUTTON)).await;
     }
-    // Решение 770: «здесь» — по цене, которую даст сама продажа кнопкой.
-    super::sell_for::who(&mut deal, true);
     let a = deal.held_asset().clone();
     let raw = super::relay_part::with_parts(super::trade_ops::deal_quote(core, &deal)).await;
     let upper_here = raw.as_ref().ok().map(|(amount, _, _)| *amount);

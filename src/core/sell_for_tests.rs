@@ -131,19 +131,6 @@ fn table_of_choice() {
     }
 }
 
-/// Предел кнопки без затрат, на всё количество.
-fn floor(gross: &str) -> Floor {
-    Floor { gross: gross.parse().unwrap(), costs: Decimal::ZERO, qty: Decimal::ZERO }
-}
-
-/// Показанное 86,1 — это выручка 89,1 без газа 3. Остатку в девять раз меньше — 9,9 − 3 = 6,9: газ у него свой, целиком. Делили бы готовое число — вышло бы 9,57.
-#[test]
-fn gas_of_the_rest_is_not_shared() {
-    let n = |x: &str| x.parse::<Decimal>().unwrap();
-    let x = Floor { gross: n("89.1"), costs: n("3"), qty: n("9000") };
-    assert_eq!((x.at(n("9000")), x.at(n("1000"))), (n("86.1"), n("6.9")));
-}
-
 /// Кнопка порога не знает: D — не хуже худшей цены отказанного ордера за R после его пути домой. 90,9 − 1 % = 89,991.
 #[test]
 fn button_takes_net_money_down_to_the_worst_price_of_the_refused_order() {
@@ -151,12 +138,12 @@ fn button_takes_net_money_down_to_the_worst_price_of_the_refused_order() {
     let mut x = deal();
     x.qty = Decimal::ONE;
     let q = Quote { avg_price: n("90.9"), qty: Decimal::ONE, ..quote() };
-    let any = Remeasure { floor: Decimal::ZERO, tax_seen_pct: None, any_executor: false, limit: None, least: None };
+    let any = Remeasure { floor: Decimal::ZERO, tax_seen_pct: None, any_executor: false, limit: None };
     take(&mut x, &q, Some(&any), Some(n("90.9")), true);
     x.sale_for.net = false;
     let e = OpError { code: Some(ErrorCode::QuoteMismatch), ..OpError::from("составлено".to_string()) };
     refused(&mut x, &q, &e, Some(n("89.991")));
-    assert_eq!(x.sale_for.limit, Limit::Any(Some(Floor { qty: Decimal::ONE, ..floor("89.991") })));
+    assert_eq!(x.sale_for.limit, Limit::Any(Some(n("89.991"))));
     for (left, r, want) in [("89.991", None, true), ("89.99", None, false), ("89.5", Some(n("0.5")), true), ("50", None, false)] {
         assert_eq!(passes(&x, true, n(left), r), want, "{left}");
     }
@@ -166,7 +153,7 @@ fn button_takes_net_money_down_to_the_worst_price_of_the_refused_order() {
     take(&mut x, &d, Some(&any), Some(n("90")), true);
     assert!(x.sale_for.net);
     refused(&mut x, &d, &e, Some(n("89.1")));
-    assert_eq!(x.sale_for.limit, Limit::Any(Some(Floor { qty: Decimal::ONE, ..floor("89.991") })));
+    assert_eq!(x.sale_for.limit, Limit::Any(Some(n("89.991"))));
     assert!(!passes(&x, true, n("50"), None));
     // Путь R домой стоит 0,5 — и D можно дешевле на столько же.
     let (way, free) = (Home::Costs(n("0.5")), Home::Costs(Decimal::ZERO));
@@ -188,7 +175,7 @@ fn button_takes_net_money_down_to_the_worst_price_of_the_refused_order() {
 fn zero_bound_of_the_bot_is_a_threshold() {
     let mut x = deal();
     x.qty = Decimal::ONE;
-    let bound = Remeasure { floor: Decimal::ZERO, tax_seen_pct: None, any_executor: false, limit: None, least: None };
+    let bound = Remeasure { floor: Decimal::ZERO, tax_seen_pct: None, any_executor: false, limit: None };
     take(&mut x, &quote(), Some(&bound), Some(Decimal::ONE), false);
     assert_eq!(x.sale_for.limit, Limit::Least(Decimal::ZERO));
     assert!(passes(&x, true, Decimal::ONE, None));
@@ -200,7 +187,7 @@ fn button_keeps_its_limit_when_the_route_is_broken() {
     let n = |x: &str| x.parse::<Decimal>().unwrap();
     let (free, mut x) = (Home::Costs(Decimal::ZERO), deal());
     let c = |net: bool, state, broken, left: &str| Choice { net, way: &free, state, broken, left: n(left) };
-    for (limit, left, r) in [(Limit::Any(Some(floor("89.991"))), "50", true), (Limit::Any(Some(floor("89.991"))), "90", false), (Limit::Least(n("88")), "50", false)] {
+    for (limit, left, r) in [(Limit::Any(Some(n("89.991"))), "50", true), (Limit::Any(Some(n("89.991"))), "90", false), (Limit::Least(n("88")), "50", false)] {
         x.sale_for.limit = limit;
         let (a, b) = (c(false, State::Same, true, "90.9"), c(true, State::Free, false, left));
         let (first, why) = pick(&x, "USDC", (&a, a.left), (&b, b.left));
@@ -215,7 +202,7 @@ fn button_keeps_its_limit_when_money_stays_on_the_wallet() {
     let n = |x: &str| x.parse::<Decimal>().unwrap();
     let (free, closed, mut x) = (Home::Costs(Decimal::ZERO), Home::NoWay("вход закрыт".into()), deal());
     let a = Choice { net: false, way: &closed, state: State::Same, broken: false, left: n("90.9") };
-    for (limit, left, r) in [(Limit::Any(Some(floor("89.991"))), "50", true), (Limit::Any(Some(floor("89.991"))), "90", false), (Limit::Least(n("88")), "50", false)] {
+    for (limit, left, r) in [(Limit::Any(Some(n("89.991"))), "50", true), (Limit::Any(Some(n("89.991"))), "90", false), (Limit::Least(n("88")), "50", false)] {
         x.sale_for.limit = limit;
         let b = Choice { net: true, way: &free, state: State::Free, broken: false, left: n(left) };
         let (first, why) = pick(&x, "USDC", (&a, a.left), (&b, b.left));
@@ -225,7 +212,7 @@ fn button_keeps_its_limit_when_money_stays_on_the_wallet() {
     }
     // D откатилась, цена её та же: снова R — и слова те же. Автоматике их говорить некому.
     let b = Choice { net: true, way: &free, state: State::Same, broken: true, left: n("90") };
-    for (limit, said) in [(Limit::Any(Some(floor("89.991"))), true), (Limit::Least(n("88")), false)] {
+    for (limit, said) in [(Limit::Any(Some(n("89.991"))), true), (Limit::Least(n("88")), false)] {
         x.sale_for.limit = limit;
         let (first, why) = pick(&x, "USDC", (&a, a.left), (&b, b.left));
         assert_eq!((first, why.is_some_and(|w| w.ends_with("USDC домой сама не уедет и останется на кошельке DEX: вход закрыт"))), (true, said));
@@ -247,9 +234,9 @@ fn memory_belongs_to_the_one_who_sells() {
     assert_eq!((&x.sale_for.limit, &x.sale_for.refused), (&Limit::Least(Decimal::ONE), &all));
     who(&mut x, true);
     assert_eq!((&x.sale_for.limit, x.sale_for.refused.len()), (&Limit::Any(None), 0));
-    (x.sale_for.limit, x.sale_for.refused) = (Limit::Any(Some(floor("1"))), all.clone());
+    (x.sale_for.limit, x.sale_for.refused) = (Limit::Any(Some(Decimal::ONE)), all.clone());
     who(&mut x, true);
-    assert_eq!((&x.sale_for.limit, &x.sale_for.refused), (&Limit::Any(Some(floor("1"))), &all));
+    assert_eq!((&x.sale_for.limit, &x.sale_for.refused), (&Limit::Any(Some(Decimal::ONE)), &all));
     who(&mut x, false);
     assert_eq!((&x.sale_for.limit, &x.sale_for.refused), (&Limit::Profit, &all));
     x.cash = None;
@@ -265,7 +252,7 @@ fn threshold_is_net_of_the_sale_costs() {
     let mut x = deal();
     x.qty = Decimal::ONE;
     let q = Quote { avg_price: n("90"), ..quote() };
-    let bound = Remeasure { floor: n("89"), tax_seen_pct: None, any_executor: false, limit: None, least: None };
+    let bound = Remeasure { floor: n("89"), tax_seen_pct: None, any_executor: false, limit: None };
     take(&mut x, &q, Some(&bound), Some(n("89")), false);
     assert_eq!(x.sale_for.limit, Limit::Least(n("88")));
     valued(&mut x, n("89"));

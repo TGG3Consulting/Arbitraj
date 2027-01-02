@@ -154,7 +154,7 @@ fn sell_now_by_alert_goes_through_locked() {
         arb::core::manual::raise_alert(&core, a, None, "тест".into(), None).await;
         let id = alert_of(&core, "S1");
         busy_neighbor(&core, "P3").await;
-        let e = arb::core::manual::sell_now(&core, &id, false, None)
+        let e = arb::core::manual::sell_now(&core, &id, false)
             .await
             .unwrap_err();
         assert!(e.contains("счёт занят"), "{e}");
@@ -162,7 +162,7 @@ fn sell_now_by_alert_goes_through_locked() {
         let mut p = mem(&core, "P3");
         p.step = Step::Closed;
         arb::core::ledger::save(&core, &p).await;
-        assert!(arb::core::manual::sell_now(&core, &id, false, None).await.is_ok());
+        assert!(arb::core::manual::sell_now(&core, &id, false).await.is_ok());
         let s = mem(&core, "S1");
         assert_eq!((s.qty, rest(&s)), (d("0.5"), None), "добрано до продажи");
         *stand.btc.lock().unwrap() = "0".into();
@@ -170,7 +170,7 @@ fn sell_now_by_alert_goes_through_locked() {
         arb::core::ledger::save(&core, &b).await;
         arb::core::manual::raise_alert(&core, b, None, "тест".into(), None).await;
         let id = alert_of(&core, "S2");
-        let ok = arb::core::manual::sell_now(&core, &id, false, None)
+        let ok = arb::core::manual::sell_now(&core, &id, false)
             .await
             .unwrap();
         assert!(ok.contains("фантом"), "{ok}");

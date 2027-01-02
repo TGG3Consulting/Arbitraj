@@ -55,7 +55,7 @@ fn gateway_retry_returns_the_first_refusal() {
         arb::storage::rules::create(&s.core.inner.deps.db, rule, "тест").await.unwrap();
         s.replies(&[Reply::Empty]);
         let (_, q, book) = trade_ops::sell_quote(&s.core, None, &v("bingx"), &asset(), d(ALL)).await.unwrap();
-        let floor = arb::core::types::Remeasure { floor: d("0"), tax_seen_pct: None, any_executor: false, limit: Some(d("0.00000004")), least: None };
+        let floor = arb::core::types::Remeasure { floor: d("0"), tax_seen_pct: None, any_executor: false, limit: Some(d("0.00000004")) };
         let mut seen = None;
         let e = trade_ops::trade_seen(&s.core, "751-RETRY", &v("bingx"), &asset(), Side::Sell, d(ALL), &Cash::Base, None, q.avg_price, None, None, book, &mut seen, None, Some(floor), false)
             .await

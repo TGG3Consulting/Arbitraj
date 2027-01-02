@@ -98,32 +98,11 @@ pub enum CommandSource {
     Telegram { chat: String },
 }
 
-/// Решение 770: за валюту возврата на DEX не продать, и человеку показали продажу за валюту сети — не хуже этого. Число едет в самой команде: другой вопрос его не сменит (core/shown_net.rs).
-/// Деньги — в валюте сети.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct NetLeast {
-    /// Где продают и на сколько монет показывали.
-    pub at: VenueId,
-    pub qty: Decimal,
-    /// Выручка по худшей цене ордера и затраты вне цены.
-    pub gross: Decimal,
-    pub costs: Decimal,
-    /// Путь домой. None — не посчитан.
-    pub way: Option<Decimal>,
-    /// Домой выручка сама не уедет: останется на кошельке DEX.
-    pub stays: bool,
-}
-
 /// Команда человека ядру.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ManualAction {
     /// «Продать сейчас» по алерту.
-    SellNow {
-        alert_id: String,
-        /// Решение 770: предел продажи за валюту сети, который назвал вопрос. None — его не показывали.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        net: Option<Box<NetLeast>>,
-    },
+    SellNow { alert_id: String },
     /// Решение 695: после отказа вывода снова прочитать Spot и Funding; монеты на месте — бот ведёт сделку дальше сам. Поле auto старых
     /// команд не читается.
     CheckWithdrawalBalance { alert_id: String },
@@ -132,28 +111,16 @@ pub enum ManualAction {
     /// «Вернуть боту» — возврат по реальному балансу площадки.
     ReturnToBot { holding_id: String },
     /// «Продать сейчас» для остановленной сделки (Halted) — по реальному балансу площадки (решение 100).
-    SellHalted {
-        deal_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        net: Option<Box<NetLeast>>,
-    },
+    SellHalted { deal_id: String },
     /// Решение 588: «Продать на бирже сейчас» у ждущей частичной покупки — монеты там, где куплены (partial_cmd.rs).
     PartialSell { deal_id: String },
     /// Решение 588: «Беру на себя» у ждущей частичной покупки; 670 — у идущей закрытой продажи (core/closed_take.rs).
     PartialTake { deal_id: String },
     ClosedTake { deal_id: String },
     /// «Продать и перегнать» по алерту: продажа по рынку, затем выручка USDT — на площадку покупки (решение 101).
-    SellNowReturn {
-        alert_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        net: Option<Box<NetLeast>>,
-    },
+    SellNowReturn { alert_id: String },
     /// «Продать и перегнать» для остановленной сделки (решение 101).
-    SellHaltedReturn {
-        deal_id: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        net: Option<Box<NetLeast>>,
-    },
+    SellHaltedReturn { deal_id: String },
     /// One of the two choices in a Telegram quote. The core owns the actual destination.
     QuotedSale {
         record: String,
@@ -161,15 +128,7 @@ pub enum ManualAction {
         away: bool,
     },
     /// «Продано вручную»: usdt — полученная выручка (строка-число) в монете площадки at, которую назвал вопрос; at сменилась — отказ (621).
-    /// Решение 770: cur — валюта выручки, которую назвал вопрос; None — у сделки она одна.
-    SoldManually {
-        deal_id: String,
-        usdt: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        at: Option<VenueId>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        cur: Option<String>,
-    },
+    SoldManually { deal_id: String, usdt: String, #[serde(default, skip_serializing_if = "Option::is_none")] at: Option<VenueId> },
     /// Решение 163: «Перегнать» — ещё одна попытка возврата выручки закрытой сделки («выручка не вернулась»). Решение 611:
     /// not_sent — второе подтверждение «прошлый перевод не ушёл»: метка записи, которую человек видел. Решение 770: small — отдельное согласие послать сумму, которая дойдёт
     /// меньше минимума депозита; старая запись команды без него — согласия нет.

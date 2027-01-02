@@ -20,7 +20,7 @@ use arb::core::registry::PairSide;
 use arb::core::sell_for::Got;
 use arb::core::types::*;
 use arb::core::sell_range::Rule;
-use arb::core::{dust, dust_pair, ledger, relay_part, relay_target, sale_marks, sell, sell_for, sell_loop, sell_pair, sell_turn, sell_turn_fresh};
+use arb::core::{dust, ledger, relay_part, relay_target, sale_marks, sell, sell_for, sell_loop, sell_pair, sell_turn, sell_turn_fresh};
 use arb::gateway::errors::{ErrorCode, GatewayError};
 use arb::gateway::events::{MarketEvent, SpotPairState};
 use chrono::Utc;
@@ -534,28 +534,38 @@ fn way_is_not_taken_twice() {
     });
 }
 
-/// После продажи за USDC осталось 8 монет, а минимум USDC — 10: своя пара берёт и 1, так что это не пыль. 0,5 не возьмёт никто — пыль.
+/// 992 из 1000 проданы по 1, осталось 8. Продали в паре, где минимум ордера 10:
+/// - в своей, USDT: пыль, хотя USDC взяла бы и 5, — как у одной валюты;
+/// - в USDC, а USDT берёт от 5 и вывод USDT — от 1: остаток продадут в ней, не пыль. 0,5 не возьмёт и она;
+/// - то же, но вывод USDT — от 10: этим 8 домой пути нет — пыль, и у отдельной сделки группы тоже. Монета куплена здесь же — путь не нужен, продадут;
+/// - то же, но продажа за USDT закрыта: меряют парой, где продали, — пыль;
+/// - USDT берёт от 8, а 8 USDC — это 7,992 USDT: пыль.
 #[test]
-fn rest_is_dust_only_if_no_pair_takes_it() {
+fn rest_is_dust_only_if_own_pair_does_not_take_it() {
     alone(async {
-        let t = desk("dust", &[("1.0060", "500000")], &[("1.0090", "500000")]).await;
-        listing(&t, vec![SpotPairState { cash: usdc(), min_notional: Some(d("10")), ..pair(None) }]);
-        for (left, sold, dust) in [("8", usdc(), "0"), ("0.5", usdc(), "0.5"), ("0.5", BASE, "0.5")] {
-            let mut x = at_home("U1");
-            x.qty = d(left);
-            dust::settle(&t.s.core, &mut x, &sold, d("1")).await;
-            assert_eq!(x.dust, d(dust), "{left} {sold:?}");
+        for (name, left, cash, least_usdt, least_usdc, out, dust) in [
+            ("own", "8", BASE, "10", "5", "1", "8"),
+            ("other", "8", usdc(), "5", "10", "1", "0"),
+            ("tiny", "0.5", usdc(), "5", "10", "1", "0.5"),
+            ("no-way", "8", usdc(), "5", "10", "10", "8"),
+            ("group", "8", usdc(), "5", "10", "10", "8"),
+            ("home", "8", usdc(), "5", "10", "10", "0"),
+            ("shut", "8", usdc(), "5", "10", "1", "8"),
+            ("rate", "8", usdc(), "8", "10", "1", "8"),
+        ] {
+            let t = desk(&format!("dust-{name}"), &[("1.0000", "500000")], &[("1.0000", "500000")]).await;
+            listing_of(&t, least(least_usdt), vec![SpotPairState { cash: usdc(), ..least(least_usdc) }]);
+            withdraw_from(&t, "USDT", out);
+            open(&t, name != "shut");
+            let mut x = left_of(if name == "home" { at_home("U1") } else { sold_there("U1") }, left, cash.clone());
+            if name == "group" {
+                let mut g = DealGroup::new("U1");
+                g.left = true;
+                x.group = Some(Box::new(g));
+            }
+            dust::settle(&t.s.core, &mut x, &cash, d("1")).await;
+            assert_eq!((x.dust, x.qty), (d(dust), d(left) - d(dust)), "{name}");
         }
-        // Продали в своей: мало своей — взяла бы вторая.
-        listing(&t, vec![SpotPairState { cash: usdc(), min_notional: Some(d("0.1")), ..pair(None) }]);
-        let mut x = at_home("U2");
-        x.qty = d("8");
-        listing_of(&t, least("10"), vec![SpotPairState { cash: usdc(), ..least("5") }]);
-        let takes = |locked| sell_pair::takes(&t.s.core, &x, &BASE, d("1"), locked);
-        assert!(takes(false) && !takes(true));
-        // Её кадра сейчас нет — продать остаток нечем: пыль.
-        t.at.mute.lock().unwrap().insert("USDC".into(), Some(ErrorCode::StaleData));
-        assert!(!takes(false));
     });
 }
 
@@ -571,78 +581,31 @@ fn withdraw_from(t: &Two, ticker: &str, min: &str) {
     all.iter_mut().filter(|x| x.asset.ticker == ticker).for_each(|x| x.withdraw_min = Some(d(min)));
 }
 
-/// 992 из 1000 проданы за `cash` по 1, осталось 8.
-fn eight_left(t: &Two, id: &str, cash: Cash) -> (Deal, TradeResult) {
-    let mut x = sold_there(id);
+/// Из 1000 монет 992 уже проданы за `cash` по 1, осталось `left`.
+fn left_of(mut x: Deal, left: &str, cash: Cash) -> Deal {
     let mut r = x.buy.clone().unwrap();
     (r.request.venue, r.request.side, r.request.cash, r.request.qty) = (v("bingx"), Side::Sell, cash, d("992"));
-    (r.filled_qty, r.avg_price, r.fees, r.venue_ref) = (d("992"), d("1"), vec![], format!("{id}-992"));
-    (x.qty, x.proceeds) = (d("8"), d("992"));
-    x.sells = vec![r.clone()];
-    *t.at.main.0.coin.lock().unwrap() = d("8");
-    (x, r)
-}
-
-/// Остаток после исполнения: пыль или продажа. Возвращает: сделку, как её записали.
-async fn rest_ends(t: &Two, (mut x, r): (Deal, TradeResult), before: impl FnOnce(&Two)) -> Deal {
-    let spared = dust::settle_as(&t.s.core, &mut x, &r.request.cash, d("1"), false).await;
-    before(t);
-    if spared {
-        let job = dust_pair::job(&t.s.core, x.clone(), r, d("1"), "выгодно", false);
-        tokio::time::timeout(Duration::from_secs(20), sell_loop::hop(job)).await.expect("круг не кончился");
-        x = t.s.saved(&x.id);
-    }
+    (r.filled_qty, r.avg_price, r.fees) = (d("992"), d("1"), vec![]);
+    (x.qty, x.proceeds, x.sells) = (d(left), d("992"), vec![r]);
     x
 }
 
-/// За USDT продано 992, осталось 8: минимум ордера USDT — 10, USDC — 5. Домой USDC едут через обмен, вывод — от 1: 8 продают за USDC. Вывод от 10 — этим 8 домой пути нет: пыль, как раньше, и 992 не
-/// ждут человека. То же, если к моменту ордера кадра USDC уже нет или биржа отклонила в ней ордер.
+/// Ордер на 1000, а покупателей за USDT — на 992: остаток 8 мал паре USDT. Сделка закрыта, 992 едут домой, человека никто не зовёт — со списком валют и без него.
 #[test]
-fn rest_small_for_own_pair_is_sold_or_written_off() {
+fn small_rest_does_not_hold_the_return() {
     alone(async {
-        for (name, min, gone, refused, dust) in [("sold", "1", false, false, "0"), ("no-way", "10", false, false, "8"), ("gone", "1", true, false, "8"), ("refused", "1", false, true, "8")] {
-            let t = desk(&format!("rest-{name}"), &[("1.0000", "500000")], &[("1.0000", "500000")]).await;
+        for listed in [true, false] {
+            let t = desk(&format!("tail-{listed}"), &[("1.0060", "500000")], &[("0.5000", "500000")]).await;
             listing_of(&t, least("10"), vec![SpotPairState { cash: usdc(), ..least("5") }]);
-            ["USDT", "USDC"].map(|cur| withdraw_from(&t, cur, min));
-            if refused {
-                t.at.fail.lock().unwrap().insert("USDC".into(), [ErrorCode::OrderRejected].into());
+            let mut x = sold_there("V1");
+            if !listed {
+                x.cash = None;
             }
-            let left = eight_left(&t, "V1", BASE);
-            let x = rest_ends(&t, left, |t| {
-                if gone {
-                    t.at.mute.lock().unwrap().insert("USDC".into(), Some(ErrorCode::StaleData));
-                }
-            })
-            .await;
-            let lines = t.s.lines("V1");
-            assert_eq!((x.dust, t.sent(&BASE).len(), alerts(&t).len()), (d(dust), 0, 0), "{name}: {lines:#?}");
-            let sent: Vec<_> = t.sent(&usdc()).into_iter().map(|x| x.1).collect();
-            assert_eq!(sent, if name == "sold" || refused { vec![d("8")] } else { vec![] }, "{name}");
-            if name != "no-way" {
-                assert_eq!(x.step, Step::Closed, "{name}: {lines:#?}");
-                assert!(x.usdt_return.is_some(), "{name}: проданные 992 едут домой");
-            }
-        }
-    });
-}
-
-/// Наоборот: 992 проданы за USDC, её минимум — 10, а своя USDT берёт от 5. Эти 8 USDT сами домой не уедут — вывод от 10, — но продажу это не держит, и у отдельной сделки группы тоже.
-#[test]
-fn rest_small_for_the_other_pair_is_sold_in_own() {
-    alone(async {
-        for group in [false, true] {
-            let t = desk(&format!("back-{group}"), &[("1.0000", "500000")], &[("1.0000", "500000")]).await;
-            listing_of(&t, least("5"), vec![SpotPairState { cash: usdc(), ..least("10") }]);
-            withdraw_from(&t, "USDT", "10");
-            let (mut x, r) = eight_left(&t, "V2", usdc());
-            if group {
-                let mut g = DealGroup::new("V2");
-                g.left = true;
-                x.group = Some(Box::new(g));
-            }
-            let x = rest_ends(&t, (x, r), |_| ()).await;
-            let sent: Vec<_> = t.sent(&BASE).into_iter().map(|x| x.1).collect();
-            assert_eq!((x.step, x.dust, sent, t.sent(&usdc()).len(), alerts(&t).len()), (Step::Closed, d("0"), vec![d("8")], 0, 0), "{group}: {:#?}", t.s.lines("V2"));
+            ledger::save(&t.s.core, &x).await;
+            t.at.main.0.replies.lock().unwrap().push_back(shop::Reply::Upto("992"));
+            sell(&t, &x).await;
+            let y = t.s.saved("V1");
+            assert_eq!((y.step, y.dust, alerts(&t).len(), y.usdt_return.is_some()), (Step::Closed, d("8"), 0, true), "{listed}: {:#?}", t.s.lines("V1"));
         }
     });
 }
@@ -652,7 +615,8 @@ fn rest_small_for_the_other_pair_is_sold_in_own() {
 fn own_pair_that_does_not_take_the_order_is_not_chosen() {
     alone(async {
         let t = desk("small", &[("1.5000", "500000")], &[("0.9990", "500000")]).await;
-        let (mut x, _) = eight_left(&t, "V3", BASE);
+        let mut x = sold_there("V3");
+        x.qty = d("8");
         for (min, cash) in [("12.01", usdc()), ("12", BASE)] {
             listing_of(&t, least(min), vec![SpotPairState { cash: usdc(), ..least("5") }]);
             assert_eq!(told(quote(&t, &x, false).await).0, cash, "{min}");

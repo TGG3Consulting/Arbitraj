@@ -35,7 +35,7 @@ async fn late_coins_are_booked_once_and_nothing_is_sent() {
     c.stop().await;
     c.halt().await;
     assert!(c.closed("sell_now").unwrap().contains("в пути"));
-    for a in [ManualAction::SellHalted { deal_id: c.id.into() }, ManualAction::SellHaltedReturn { deal_id: c.id.into() }] {
+    for a in [ManualAction::SellHalted { deal_id: c.id.into(), net: None }, ManualAction::SellHaltedReturn { deal_id: c.id.into(), net: None }] {
         assert!(c.press(a).await.unwrap_err().contains("в пути"));
     }
     c.arrive("сделка остановлена — продайте кнопкой").await;

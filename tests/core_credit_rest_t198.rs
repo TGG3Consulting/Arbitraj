@@ -175,7 +175,7 @@ async fn sell_now_busy_and_wait_limit() {
     arb::core::ledger::save(&core, &a).await;
     let p = credited("P8", "mexc", d("10"));
     arb::core::ledger::save(&core, &p).await;
-    let e = arb::core::manual_halted::sell_halted(&core, "N8", false)
+    let e = arb::core::manual_halted::sell_halted(&core, "N8", false, None)
         .await
         .unwrap_err();
     assert!(e.contains("счёт занят"), "{e}");

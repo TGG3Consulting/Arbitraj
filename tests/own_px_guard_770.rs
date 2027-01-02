@@ -28,7 +28,7 @@ const PLACES: &[(&str, &str, usize, &str)] = &[
     ("src/core/buy_bound_read.rs", OWN, 1, "граница покупки на DEX: валюта сети и есть валюта пары"),
     ("src/core/card.rs", OWN_BOOK, 1, "карточка: показ стакана биржи"),
     ("src/core/costs_types.rs", OWN, 1, "плана денег нет — валюта одна"),
-    ("src/core/deep_book_rule.rs", OWN, 1, "цена порога биржи (Remeasure.limit)"),
+    ("src/core/deep_book_rule.rs", OWN, 2, "цена порога биржи (Remeasure.limit); цена, на которую согласился человек (Remeasure.least): обе уже в валюте пары — deal_cash::floor_in_pair"),
     ("src/core/gas_buy_plan.rs", OWN, 1, "уровень стакана биржи в валюте пары"),
     ("src/core/proceeds_deal.rs", OWN, 1, "продажа выручки круга за монету сети"),
     ("src/core/types/trade.rs", OWN, 1, "цена котировки до перевода"),

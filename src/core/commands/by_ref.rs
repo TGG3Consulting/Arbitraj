@@ -11,8 +11,8 @@ use crate::core::types::ManualAction;
 /// Возвращает: id сделки или None. Ошибок нет.
 pub(super) fn deal_of(a: &ManualAction) -> Option<&str> {
     match a {
-        ManualAction::SellHalted { deal_id }
-        | ManualAction::SellHaltedReturn { deal_id }
+        ManualAction::SellHalted { deal_id, .. }
+        | ManualAction::SellHaltedReturn { deal_id, .. }
         | ManualAction::SoldManually { deal_id, .. }
         | ManualAction::PartialSell { deal_id }
         | ManualAction::PartialTake { deal_id }
@@ -37,8 +37,8 @@ impl Core {
             return None;
         }
         match a {
-            ManualAction::SellNow { alert_id }
-            | ManualAction::SellNowReturn { alert_id }
+            ManualAction::SellNow { alert_id, .. }
+            | ManualAction::SellNowReturn { alert_id, .. }
             | ManualAction::TakeOver { alert_id }
             | ManualAction::CheckWithdrawalBalance { alert_id } => {
                 // Аудит 5 N4: алерт не найден — мог относиться к сделке в выяснении: отказ «выясняется».

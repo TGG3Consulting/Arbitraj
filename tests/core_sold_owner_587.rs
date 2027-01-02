@@ -68,12 +68,12 @@ async fn sell_now_and_input() {
     core.inner.alerts.lock().unwrap().insert(a.clone(), row);
     sold_manually(&core, "a1PIT", "0").await.unwrap();
     // Обратный порядок: ввод уже закрыл сделку — «Продать сейчас» её не находит и закрытие не затирает.
-    assert!(sell_now(&core, &a, false).await.unwrap_err().contains("нет"));
+    assert!(sell_now(&core, &a, false, None).await.unwrap_err().contains("нет"));
     closed_once(&deal(&core, "a1PIT"), "0");
     assert_eq!(entries(&j, "core.usdt_return", "a1PIT: возврат USDT").await.len(), 1);
     // Настоящее нажатие «Продать сейчас» без площадок: сбой, алерт на месте, ввод проходит.
     let b = waiting(&core, "a2PIT").await;
-    assert!(sell_now(&core, &b, false).await.is_err());
+    assert!(sell_now(&core, &b, false, None).await.is_err());
     sold_manually(&core, "a2PIT", "0").await.unwrap();
     closed_once(&deal(&core, "a2PIT"), "0");
 }
@@ -91,10 +91,10 @@ async fn sell_halted_and_input() {
     // Продажа не удалась (площадок нет) — снова остановлена, ввод проходит; после него продажа отказывает.
     x.step = Step::Halted;
     save(&core, &x).await;
-    assert!(sell_halted(&core, "g1PIT", false).await.is_err());
+    assert!(sell_halted(&core, "g1PIT", false, None).await.is_err());
     assert_eq!(deal(&core, "g1PIT").step, Step::Halted);
     sold_manually(&core, "g1PIT", "0").await.unwrap();
-    assert!(sell_halted(&core, "g1PIT", false).await.unwrap_err().contains("не остановлена"));
+    assert!(sell_halted(&core, "g1PIT", false, None).await.unwrap_err().contains("не остановлена"));
     closed_once(&deal(&core, "g1PIT"), "0");
 }
 

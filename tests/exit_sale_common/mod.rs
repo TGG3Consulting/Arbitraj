@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use alloy_primitives::{Address, U256};
+use arb::core::types::Remeasure;
 use arb::gateway::errors::GatewayError;
 use arb::settings::scope::Scope;
 use arb::venues::bsc_dex::exec::executor::remeasure;
@@ -63,6 +64,12 @@ async fn node(row: Value) -> String {
 /// Пере-замер продажи записи без разрешения повтора: выход модели на 5 % больше полученного. Принимает: запись, адрес
 /// dex.native_wrapped, модельный налог. Возвращает: окружение (события, очереди) и отказ с числами замера.
 pub async fn run(row: &Value, wrapped: Address, tax: Decimal) -> (Net, GatewayError) {
+    let (n, out) = run_as(row, wrapped, tax, None).await;
+    (n, out.unwrap_err())
+}
+
+/// То же с условиями повтора `floor` (от полученного). Возвращает: окружение и новый minOut вызова либо отказ.
+pub async fn run_as(row: &Value, wrapped: Address, tax: Decimal, floor: Option<fn(Decimal) -> Remeasure>) -> (Net, Result<Decimal, GatewayError>) {
     let n = net("bsc").await;
     let (mut call, wallet, _) = sale(row);
     let url = node(row.clone()).await;
@@ -74,8 +81,11 @@ pub async fn run(row: &Value, wrapped: Address, tax: Decimal) -> (Net, GatewayEr
     let mut r = n.req(None);
     r.asset.contract = Some(call.token_in);
     call.min_out = got + U256::ONE;
+    r.remeasure = floor.map(|f| f(to_decimal(got, 18).unwrap()));
+    // Цена согласия — за монету: ордер на одну.
+    r.qty = Decimal::ONE;
     let exp = [(to_decimal(got, 18).unwrap() / d("0.95"), tax)];
     let (at, ctx) = ((141_187_461, 1_798_102_000), n.env.ctx.clone());
     let out = remeasure::probe(&ctx, &r, &mut call, wallet, at, (18, 18), "", &exp, &n.env).await;
-    (n, out.unwrap_err())
+    (n, out.map(|_| to_decimal(call.min_out, 18).unwrap()))
 }

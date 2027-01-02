@@ -97,6 +97,7 @@ pub(super) fn render(core: &Core, deal: &Deal, qty: Decimal, rates: &Comparison)
         best_venue,
         here: None,
         away: None,
+        plan: None,
         at_origin,
     }
 }

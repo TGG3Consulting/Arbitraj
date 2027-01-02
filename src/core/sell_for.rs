@@ -18,7 +18,7 @@ use std::pin::Pin;
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Cash, Quote, RawQuote, Remeasure, Side, TradeResult, VenueId};
+use crate::core::types::{Cash, SaleLeast, Quote, RawQuote, Remeasure, Side, TradeResult, VenueId};
 use crate::gateway::errors::ErrorCode;
 
 use super::cash_return_way::Home;
@@ -30,7 +30,7 @@ use super::op_error::OpError;
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SaleFor(Option<Box<Memory>>);
 
-static EMPTY: Memory = Memory { pair: None, denied: Vec::new(), button: false, net: false, value: None, limit: Limit::Profit, per: Decimal::ZERO, stays: None, refused: Vec::new() };
+static EMPTY: Memory = Memory { pair: None, denied: Vec::new(), button: false, net: false, value: None, limit: Limit::Profit, stays: None, refused: Vec::new() };
 
 impl std::ops::Deref for SaleFor {
     type Target = Memory;
@@ -59,8 +59,6 @@ pub struct Memory {
     /// Чистая выручка последней котировки, по которой решали (valued).
     value: Option<Decimal>,
     limit: Limit,
-    /// На сколько монет посчитан предел кнопки: остаток продают не хуже той же доли. 0 — на всё.
-    per: Decimal,
     /// Кнопке: выручка за R останется на кошельке DEX (STAYS).
     stays: Option<String>,
     refused: Vec<Refused>,
@@ -75,9 +73,25 @@ enum Limit {
     /// Чистая выручка не меньше этой.
     Least(Decimal),
     /// Кнопка человека: порога нет. Вторая валюта — не хуже худшей цены, по которой продал бы отказанный ордер за R: сколько он выручил бы. None — ещё не посчитано: вторую не берут.
-    Any(Option<Decimal>),
+    Any(Option<Floor>),
     /// Кнопка по показанной цене (shown_net.rs): за R не продать, и человек согласился на валюту сети не хуже этого — выручка по худшей цене ордера и её путь домой. Отказ за R предела не меняет.
-    Shown { before: Decimal, way: Decimal },
+    /// `plan` — согласился он на R, хотя её ордер уже не прошёл: за валюту сети в это нажатие не продают.
+    Shown { floor: Floor, way: Option<Decimal>, stays: bool, plan: bool },
+}
+
+/// Предел кнопки: выручка ордера по его худшей цене и затраты вне цены, на столько монет. Продали часть — у остатка выручка меньше во столько же раз, а затраты свои и те же: газ не делится.
+#[derive(Debug, Clone, PartialEq)]
+struct Floor {
+    gross: Decimal,
+    costs: Decimal,
+    qty: Decimal,
+}
+
+impl Floor {
+    /// Сколько должно остаться от продажи `qty` монет. Ошибок нет.
+    fn at(&self, qty: Decimal) -> Decimal {
+        (self.gross * qty).checked_div(self.qty).unwrap_or(self.gross) - self.costs
+    }
 }
 
 /// Последний отказ ордера за одну из двух валют.
@@ -231,6 +245,7 @@ fn neither(deal: &Deal, no: OpError, e: OpError) -> OpError {
 pub(super) fn quote<'a>(core: &'a Core, deal: &'a Deal, r: Cash) -> Ask<'a> {
     Box::pin(async move {
         match &deal.sale_for.limit {
+            Limit::Shown { plan: true, .. } => chosen(core, deal, &r).await,
             Limit::Shown { .. } => agreed(core, deal, &r).await,
             _ if deal.sale_for.refused.is_empty() => first(core, deal, &r).await,
             _ => again(core, deal, &r).await,
@@ -255,57 +270,152 @@ async fn first(core: &Core, deal: &Deal, r: &Cash) -> Result<Got, OpError> {
     }
 }
 
-/// Человек видел цену за валюту сети и согласился на неё (Limit::Shown). R снова продаётся, доедет домой и по этой цене не отказана — за неё, как в плане; иначе D, не хуже показанного. Ошибки: D
-/// хуже — с нынешней её ценой; продать нельзя ни за одну — обе причины.
+/// Почему за R не продать, хотя цена есть: домой не уедет; маршрут её ордера не исполнился — при любой цене; ордер отклонён по этой самой цене. У отказанного ордера — и сколько вышло бы по котировке:
+/// человек сравнит. None — продать можно. Ошибок нет.
+async fn barred(core: &Core, deal: &Deal, r: &Cash, a: &Got, way: &Home) -> Option<String> {
+    let (had, r) = (&deal.sale_for, name(r));
+    let sum = || format!("по котировке вышло бы {}", crate::notify::human::amount(left(a, way), unit(deal)));
+    match way {
+        Home::NoWay(no) => Some(format!("{r} домой не уедет: {no}")),
+        _ if had.broken(false) => Some(format!("ордер за {r} не исполнился, {}", sum())),
+        _ if had.state(false, worst(core, deal, &a.1).await) == State::Same => Some(format!("ордер за {r} по этой цене отклонён, {}", sum())),
+        _ => None,
+    }
+}
+
+/// Человек выбрал R, хотя её ордер уже не прошёл: только она и не хуже показанного. Ошибки: R не котируется, подешевела или домой теперь не уедет.
+async fn chosen(core: &Core, deal: &Deal, r: &Cash) -> Result<Got, OpError> {
+    let a = match Box::pin(super::trade_ops::quote_in(core, deal, r.clone())).await {
+        Ok(a) => a,
+        Err(no) => return Err(OpError { message: format!("за {} не продать: {}", name(r), no.e.message), ..no.e }),
+    };
+    let way = home(core, deal, &a).await;
+    let sum = left(&a, &way);
+    match &way {
+        Home::NoWay(no) => Err(OpError::from(format!("{} домой не уедет: {no}", name(r)))),
+        _ if passes(deal, false, sum, None) => {
+            super::shown_net::owes(core, deal, &way);
+            Ok(a)
+        }
+        _ => Err(OpError::from(below(name(r), sum, LESS))),
+    }
+}
+
+/// Человек видел цену за валюту сети и согласился на неё (Limit::Shown). R снова продаётся (barred) и после дороги даёт не меньше показанного — за неё, как в плане; иначе D, если она проходит.
+/// Ошибки: не проходит ни одна или D теперь останется на кошельке, а человеку этого не говорили, — обе причины, с нынешними ценами.
 async fn agreed(core: &Core, deal: &Deal, r: &Cash) -> Result<Got, OpError> {
+    let Limit::Shown { way: told, stays, .. } = deal.sale_for.limit else { return first(core, deal, r).await };
     let ask = |c: &Cash| Box::pin(super::trade_ops::quote_in(core, deal, c.clone()));
     let (a, b) = futures_util::future::join(ask(r), ask(&Cash::Base)).await;
-    // Сбой R — на час: остаться на кошельке из-за него выручка D не должна (таблица only).
-    let soon = a.as_ref().is_err_and(|no| !no.no_way);
     let no = match a {
-        Ok(a) => match home(core, deal, &a).await {
-            Home::NoWay(no) => OpError::from(format!("{} домой не уедет: {no}", name(r))),
-            _ if deal.sale_for.state(false, worst(core, deal, &a.1).await) != State::Same => return Ok(a),
-            _ => OpError::from(format!("ордер за {} по этой цене отклонён", name(r))),
-        },
+        Ok(a) => {
+            let way = home(core, deal, &a).await;
+            let sum = left(&a, &way);
+            match barred(core, deal, r, &a, &way).await {
+                Some(why) => OpError::from(why),
+                None if passes(deal, false, sum, None) => {
+                    super::shown_net::owes(core, deal, &way);
+                    return Ok(a);
+                }
+                None => OpError::from(below(name(r), sum, LESS)),
+            }
+        }
         Err(no) => OpError { message: format!("за {} не продать: {}", name(r), no.e.message), ..no.e },
     };
     let b = match b {
         Ok(b) => b,
         Err(e) => return Err(neither(deal, no, e.e)),
     };
-    let way = home(core, deal, &b).await;
+    let way = match (home(core, deal, &b).await, told) {
+        // Сейчас путь не посчитать — берут тот, что показали.
+        (Home::Unknown, Some(cost)) => Home::Costs(cost),
+        (way, _) => way,
+    };
     let sum = left(&b, &way);
-    if passes(deal, true, sum, None) && !(soon && matches!(way, Home::NoWay(_))) {
-        return Ok(net(core, deal, b, &way, no.message));
-    }
-    Err(OpError { message: format!("{}; {}", no.message, below(deal, sum)), ..no })
+    let why = match &way {
+        Home::NoWay(no) if !stays => format!("{} домой сама не уедет: {no}; этого не показывали", unit(deal)),
+        _ if passes(deal, true, sum, None) => {
+            super::shown_net::owes(core, deal, &Home::Unknown);
+            return Ok(net(core, deal, b, &way, no.message));
+        }
+        _ => below(unit(deal), sum, LESS),
+    };
+    Err(OpError { message: format!("{}; {why}", no.message), ..no })
 }
 
-/// Что показать человеку, когда за R не продать: чистая выручка за валюту сети по худшей цене ордера, её путь домой и почему не R. R продаётся и доедет, или её сбой — на час: None. Отказ её ордера
-/// помнит сделка. Котировок две, ордеров нет. Ошибок нет: не котируется и валюта сети — None.
-pub(super) async fn offer(core: &Core, deal: &Deal) -> Option<(Decimal, Decimal, String)> {
+/// Что показать человеку, когда за R не продать: продажу за валюту сети по худшей цене ордера, её путь домой и почему не R. Сбой R на час — None; R продаётся (barred) — тоже, но если человек уже
+/// соглашался на показанное и не прошла ни одна, показывают D, когда она даёт больше. `real` — какую долю выхода модели дала на деле проба прошлого ордера. Третьим — сама R, если она котируется, доедет
+/// домой, а мешает только отказ её ордера: выбирает человек. Котировок две, ордеров нет. Ошибок нет: не котируется и валюта сети — None.
+pub(super) async fn offer(core: &Core, deal: &Deal, real: Option<Decimal>) -> Option<(SaleLeast, String, Option<SaleLeast>)> {
     let r = planned(deal)?;
     let ask = |c: &Cash| Box::pin(super::trade_ops::quote_in(core, deal, c.clone()));
-    let why = match ask(&r).await {
-        Err(no) if no.no_way => format!("за {} не продать: {}", name(&r), no.e.message),
+    let (why, rival, plan) = match ask(&r).await {
+        Err(no) if no.no_way => (format!("за {} не продать: {}", name(&r), no.e.message), None, None),
         Err(_) => return None,
-        Ok(got) => match home(core, deal, &got).await {
-            Home::NoWay(no) => format!("{} домой не уедет: {no}", name(&r)),
-            _ if deal.sale_for.state(false, worst(core, deal, &got.1).await) == State::Same => format!("ордер за {} по этой цене отклонён", name(&r)),
-            _ => return None,
-        },
+        Ok(got) => {
+            let way = home(core, deal, &got).await;
+            let sum = left(&got, &way);
+            match barred(core, deal, &r, &got, &way).await {
+                Some(why) => (why, None, shown(core, deal, &got, &way, None).await.filter(|x| !x.stays)),
+                // Её и выбирали, а она подешевела: снова обе.
+                None if matches!(deal.sale_for.limit, Limit::Shown { plan: true, .. }) => {
+                    let why = format!("за {} по котировке вышло бы {}", name(&r), crate::notify::human::amount(sum, unit(deal)));
+                    (why, None, shown(core, deal, &got, &way, None).await)
+                }
+                None if matches!(deal.sale_for.limit, Limit::Shown { .. }) => (below(name(&r), sum, "меньше"), Some(sum), None),
+                None => return None,
+            }
+        }
     };
     let got = ask(&Cash::Base).await.ok()?;
-    let way = if let Home::Costs(cost) = home(core, deal, &got).await { cost } else { Decimal::ZERO };
-    let part = worst(core, deal, &got.1).await?.checked_div(got.1.own_price().get())?;
-    Some((got.0 - deal.qty * got.1.avg_price * (Decimal::ONE - part), way, why))
+    let way = home(core, deal, &got).await;
+    if rival.is_some_and(|r| r >= left(&got, &way)) {
+        return None;
+    }
+    Some((shown(core, deal, &got, &way, real).await?, why, plan.map(|x| SaleLeast { plan: true, ..x })))
 }
 
-/// Кнопка нажата по показанной цене: её порог. `qty` — на сколько монет показывали. Ошибок нет.
-pub(super) fn agree(deal: &mut Deal, (before, way, qty): (Decimal, Decimal, Decimal)) {
-    deal.sale_for = SaleFor::default();
-    (deal.sale_for.button, deal.sale_for.limit, deal.sale_for.per) = (true, Limit::Shown { before, way }, qty);
+/// Только R — её выбрал человек: предел этой продажи. Ошибки: R не котируется или домой не уедет.
+pub(super) async fn offer_plan(core: &Core, deal: &Deal) -> Result<SaleLeast, String> {
+    let r = planned(deal).ok_or("сделка продаёт за одну валюту")?;
+    let got = Box::pin(super::trade_ops::quote_in(core, deal, r.clone())).await.map_err(|no| format!("за {} не продать: {}", name(&r), no.e.message))?;
+    let way = home(core, deal, &got).await;
+    if let Home::NoWay(no) = &way {
+        return Err(format!("{} домой не уедет: {no}", name(&r)));
+    }
+    let x = shown(core, deal, &got, &way, None).await.ok_or("худшую цену ордера не посчитать")?;
+    Ok(SaleLeast { plan: true, ..x })
+}
+
+/// Предел продажи по этой котировке: выручка по худшей цене ордера, затраты и путь домой. `real` — как у offer. None — худшую цену не посчитать. Ошибок нет.
+async fn shown(core: &Core, deal: &Deal, got: &Got, way: &Home, real: Option<Decimal>) -> Option<SaleLeast> {
+    let (qty, part) = (super::relay_part::qty(deal), worst(core, deal, &got.1).await?.checked_div(got.1.own_price().get())?);
+    let sum = qty * got.1.avg_price;
+    Some(SaleLeast {
+        at: deal.at.clone(),
+        qty,
+        gross: sum * part * real.unwrap_or(Decimal::ONE),
+        costs: sum - got.0,
+        way: if let Home::Costs(cost) = way { Some(*cost) } else { None },
+        stays: matches!(way, Home::NoWay(_)),
+        plan: false,
+    })
+}
+
+/// Кнопка нажата: прежние отказы и пороги забыты — начинают с цены за R. По показанной цене `net` — она и есть порог, а отказ за R помнят: из-за него и показывали D. Выбрали саму R — забывают и его.
+/// Ошибок нет.
+pub(super) fn agree(deal: &mut Deal, net: Option<&SaleLeast>) {
+    let had = std::mem::take(&mut deal.sale_for);
+    let Some(x) = net.filter(|x| x.at == deal.at && planned(deal).is_some()) else { return };
+    let floor = Floor { gross: x.gross, costs: x.costs, qty: x.qty };
+    (deal.sale_for.button, deal.sale_for.limit) = (true, Limit::Shown { floor, way: x.way, stays: x.stays, plan: x.plan });
+    deal.sale_for.refused = had.refused.iter().filter(|old| !old.net && !x.plan).cloned().collect();
+}
+
+/// Сколько должно остаться от этого ордера у кнопки по показанной цене. None — продают не по ней. Ошибок нет.
+pub(super) fn least(deal: &Deal) -> Option<Decimal> {
+    let Limit::Shown { floor, way, .. } = &deal.sale_for.limit else { return None };
+    Some(floor.at(super::relay_part::qty(deal)) - way.unwrap_or_default())
 }
 
 /// Ордер уже отклоняли: обе рядом, а не по очереди — срок один. Ошибки: как у quote.
@@ -330,13 +440,12 @@ async fn again(core: &Core, deal: &Deal, r: &Cash) -> Result<Got, OpError> {
 /// | сбой: ответит позже | любой | D, если проходит порог последней продажи и доедет домой; иначе отказ |
 /// | пути нет | автоматика | D: её порог проверит сама продажа |
 /// | пути нет | кнопка | D, если не хуже худшей цены отказанного ордера за R; иначе отказ с ценой D |
-/// | не настроена: не котируется вовсе | кнопка, за R ещё не отказывали | D: показать человеку нечего; итог кнопки называет валюту и цену. Единственное исключение |
+/// | пути нет, R не настроена | кнопка, за R ещё не отказывали | отказ: сравнить не с чем. Цену D человеку покажут, и продаст следующее нажатие (shown_net.rs) |
 fn only(core: &Core, deal: &Deal, r: &str, no: Miss, d: Got, way: &Home) -> Result<Got, OpError> {
     let (limit, sum) = (&deal.sale_for.limit, left(&d, way));
     let pass = passes(deal, true, sum, None);
     let sells = match (no.no_way, limit) {
         (false, _) => pass && !matches!(way, Home::NoWay(_)),
-        (true, Limit::Any(None)) => no.e.code == Some(ErrorCode::NotConfigured),
         (true, Limit::Any(_)) => pass,
         (true, _) => true,
     };
@@ -345,15 +454,21 @@ fn only(core: &Core, deal: &Deal, r: &str, no: Miss, d: Got, way: &Home) -> Resu
         return Ok(net(core, deal, d, way, format!("за {r} не продать: {e}")));
     }
     if limit.button() {
-        e.message = format!("за {r} не продать: {}; {}", e.message, below(deal, sum));
+        e.message = format!("за {r} не продать: {}; {}", e.message, lower(deal, sum));
     }
     Err(e)
 }
 
+const LESS: &str = "ниже показанного";
+
+/// Сколько сейчас останется от продажи за валюту `cur` и чем это плохо. Ошибок нет.
+fn below(cur: &str, sum: Decimal, why: &str) -> String {
+    format!("за {cur} сейчас {} — {why}", sum.round_dp(4).normalize())
+}
+
 /// Почему кнопке не дали D: цена и с чем её сравнили. Ошибок нет.
-fn below(deal: &Deal, sum: Decimal) -> String {
-    let why = if matches!(deal.sale_for.limit, Limit::Any(None)) { "сравнить не с чем" } else { "ниже показанного" };
-    format!("за {} сейчас {} — {why}", unit(deal), sum.round_dp(4).normalize())
+fn lower(deal: &Deal, sum: Decimal) -> String {
+    below(unit(deal), sum, if matches!(deal.sale_for.limit, Limit::Any(None)) { "сравнить не с чем" } else { LESS })
 }
 
 /// Останется после пути домой. Ошибок нет.
@@ -363,13 +478,12 @@ fn left(got: &Got, way: &Home) -> Decimal {
 
 /// Проходит ли выручка `left` порог последней продажи. Кнопка порога не знает: валюта сети не хуже худшей цены отказанного ордера за R, тоже после его пути домой (`r` — его затраты). Ошибок нет.
 fn passes(deal: &Deal, net: bool, left: Decimal, r: Option<Decimal>) -> bool {
-    // Продали часть — предел остатка меньше во столько же раз; путь домой у остатка свой, его не делят.
-    let of = |sum: Decimal| (sum * deal.qty).checked_div(deal.sale_for.per).unwrap_or(sum);
     match &deal.sale_for.limit {
         Limit::Profit => super::sell::profitable(deal, left),
         Limit::Least(least) => left >= *least,
-        Limit::Any(least) => !net || least.is_some_and(|least| left >= of(least) - r.unwrap_or_default()),
-        Limit::Shown { before, way } => !net || left >= of(*before) - way,
+        Limit::Any(floor) => !net || floor.as_ref().is_some_and(|x| left >= x.at(super::relay_part::qty(deal)) - r.unwrap_or_default()),
+        // Показанное — предел любой из двух: за R продают, только если она не хуже.
+        Limit::Shown { .. } => least(deal).is_some_and(|least| left >= least),
     }
 }
 
@@ -426,7 +540,7 @@ fn table(deal: &Deal, r: &str, (x, sum_x): (&Choice, Decimal), (y, sum_y): (&Cho
     }
     if let (Home::NoWay(why), false, true) = (x.way, stays(y), runs(y)) {
         if button && !pass(y) {
-            return (true, Some(below(deal, y.left)));
+            return (true, Some(lower(deal, y.left)));
         }
         return (false, Some(format!("{r} домой не уедет: {why}")));
     }
@@ -444,7 +558,7 @@ fn table(deal: &Deal, r: &str, (x, sum_x): (&Choice, Decimal), (y, sum_y): (&Cho
         }
         // Кнопке отказывают — человеку видно, почему не за валюту сети.
         let what = if x.broken { "маршрут не исполняется" } else { "цена отклонена" };
-        let less = || format!("за {r} {what}, а {}", below(deal, y.left));
+        let less = || format!("за {r} {what}, а {}", lower(deal, y.left));
         return (true, button.then(less));
     }
     if x.state < y.state {
@@ -621,10 +735,11 @@ pub(super) fn refused(deal: &mut Deal, q: &Quote, e: &OpError, worst: Option<Dec
     }
     let price = e.code == Some(ErrorCode::QuoteMismatch);
     // Сколько ордер за R выручил бы по худшей своей цене: меньше на разницу цен, затраты те же.
-    let gross = deal.qty * q.avg_price;
+    let qty = super::relay_part::qty(deal);
+    let gross = qty * q.avg_price;
     let part = worst.and_then(|w| w.checked_div(q.own_price().get()));
     if let (Limit::Any(_), false, Some(part), Some(value)) = (&deal.sale_for.limit, net, part, deal.sale_for.value) {
-        (deal.sale_for.limit, deal.sale_for.per) = (Limit::Any(Some(value - gross * (Decimal::ONE - part))), deal.qty);
+        deal.sale_for.limit = Limit::Any(Some(Floor { gross: gross * part, costs: gross - value, qty }));
     }
     let all = &mut deal.sale_for.refused;
     all.retain(|x| x.net != net);

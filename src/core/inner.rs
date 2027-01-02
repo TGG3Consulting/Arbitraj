@@ -207,7 +207,7 @@ pub struct Inner {
     /// Алерты «убыток выше порога» и их сделки (manual.rs).
     pub alerts: Mutex<HashMap<String, (StuckAlert, Deal)>>,
     pub(super) sale_quotes: Mutex<HashMap<String, super::sale_price::Ticket>>,
-    /// Решение 770: цена за валюту сети, которую показали человеку, по сделкам (shown_net.rs).
+    /// Решение 770: что предложил человеку отказ кнопки — продажа за валюту сети, по сделкам (shown_net.rs).
     pub(super) net_shown: Mutex<HashMap<String, super::shown_net::Shown>>,
     /// Алерт «мало USDT» (low_cash.rs): площадка → ниже порога; площадки, о которых уже записано «не задано».
     pub usdt_below: Mutex<HashMap<VenueId, bool>>,

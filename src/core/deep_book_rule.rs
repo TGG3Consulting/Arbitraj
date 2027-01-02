@@ -45,8 +45,12 @@ pub(super) fn is_off() -> bool {
 /// цену части (решение 661), границу продажи (remeasure.rs), рыночный ли ордер. Возвращает: ниже какой цены лимит не ставить;
 /// None — стакан обычный, ордер рыночный или нажал человек без порога. Ошибка: порога нет, а продаёт автомат — ордера нет.
 pub(super) fn guard(book: Option<&Book>, part: Option<OwnPx>, sale: Option<&Remeasure>, market: bool) -> Result<Option<OwnPx>, OpError> {
-    if market || book.is_none_or(|b| b.snap.asked().is_none()) {
+    if market {
         return Ok(None);
+    }
+    if book.is_none_or(|b| b.snap.asked().is_none()) {
+        // Решение 770: человек продаёт по показанной цене — дешевле неё ордера нет (remeasure.rs). Прочим её никто не ставит.
+        return Ok(sale.and_then(|r| r.least).map(OwnPx::new));
     }
     let limit = part.or(sale.and_then(|r| r.limit).map(OwnPx::new));
     if limit.is_none() && !super::risk_count::is_manual() {

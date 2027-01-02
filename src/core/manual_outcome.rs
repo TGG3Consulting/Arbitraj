@@ -129,7 +129,7 @@ pub fn return_text(core: &Core, deal: &Deal) -> Option<String> {
 /// Не продано. Принимает: ядро, сделку, причину продажи, причину отказа (текст для человека). Ошибок нет.
 pub async fn failed(core: &Core, deal: &Deal, why: &str, reason: &str) {
     // Решение 770: за валюту плана не продать — сразу показать другую.
-    let other = if why == super::sell::BUTTON { super::shown_net::after(core, deal).await } else { String::new() };
+    let other = if why == super::sell::BUTTON { super::shown_net::after(core, deal, reason).await } else { String::new() };
     send(core, deal, why, false, format!("Не продано: {reason}{other}")).await;
 }
 

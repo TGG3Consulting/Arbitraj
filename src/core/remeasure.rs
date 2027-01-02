@@ -35,7 +35,7 @@ pub enum Guard {
     /// t78: первая продажа сделки, «Вернуть боту», «Ожидание» по истечении stuck.wait_ms, частичная покупка — с порогом
     /// «итог ≥ 0» (t81: PROFITABLE_OPEN).
     Off,
-    /// Кнопка человека (решение 235: без порогов убытка) — пере-замер всегда, граница 0.
+    /// Кнопка человека (решение 235: без порогов убытка) — пере-замер всегда, граница 0. Решение 770: человек продаёт по показанной цене (sell_for.rs least) — граница она.
     Any,
     /// Автоматика: убыток при реальном выходе не больше этого порога, % (stuck.max_loss_pct — «Порог убытка»;
     /// stuck.relay_max_loss_pct — продажа здесь в «Перегоне»; 0 — итог сделки ≥ 0, PROFITABLE: «Ожидание: стало выгодно»,
@@ -111,6 +111,10 @@ pub async fn of_at(
 ) -> Option<Remeasure> {
     use super::sell_rest::{Cost, cost, is_rest};
     super::closed_rule::decided(deal, g); // Решение 670: по какому правилу решена продажа — повтору после невхода.
+    if let Some(least) = super::sell_for::least(deal).filter(|_| g == Guard::Any) {
+        // Путь домой, который из этой выручки ещё не вычтен, тоже должен остаться.
+        return Some(shown(deal, value, gross, least + super::shown_net::due(core, deal)));
+    }
     // Решение 751: цена порога нужна только лимитному ордеру биржи; у DEX запрос прежний.
     let cex = super::trade_ops::kind(core, &deal.at) == Ok(crate::gateway::contract::VenueKind::Cex);
     let price = |v_min: Decimal| limit(deal, value, gross, v_min).filter(|_| cex);
@@ -134,10 +138,19 @@ pub async fn of_at(
                 any_executor: matches!(g, Guard::Open(_)),
                 // «Итог сделки ≥ 0» требует и порога всей сделки (sell_here_ok.rs holds): при пороге 0 — большее из двух, если котировка
                 // прошла и его; решено по себестоимости остатка («Порог убытка» = 0) — только она.
+                least: None,
                 limit: v_deal(deal, g).filter(|_| max.is_zero()).and_then(|v| price(v.max(v_min))).or(price(v_min)),
             })
         }
     }
+}
+
+/// Решение 770: кнопка по показанной цене — граница не 0, а `least`: столько должно остаться от этого ордера. Затраты — те же, что в котировке. Ниже неё и цену ордера не ставят. Ошибок нет.
+fn shown(deal: &Deal, value: Decimal, gross: Decimal, least: Decimal) -> Remeasure {
+    let sold = super::relay_part::qty(deal);
+    let gross = (gross * sold).checked_div(deal.qty).unwrap_or(gross);
+    let floor = (gross + least - value).max(Decimal::ZERO);
+    Remeasure { floor, tax_seen_pct: tax_seen_pct(deal), any_executor: false, limit: None, least: floor.checked_div(sold) }
 }
 
 /// Решение 751: выручка чистыми, при которой убыток сделки равен порогу. None — порога нет или вложено 0. Ошибок нет.
@@ -165,6 +178,7 @@ pub fn of(deal: &Deal, value: Decimal, gross: Decimal, g: Guard) -> Option<Remea
         tax_seen_pct: tax_seen_pct(deal),
         any_executor: matches!(g, Guard::Open(_)),
         limit: None,
+        least: None,
     })
 }
 

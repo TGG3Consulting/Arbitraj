@@ -226,7 +226,7 @@ fn best_price_names_its_currency() {
         let t = desk("best", &[("0.0100", "500000")], &[("0.0200", "500000")], &[]).await;
         let x = halted(&t, "G1").await;
         t.at.floor.lock().unwrap().insert("USDC".into(), SellBand { limit_min: Some(d("0.0210")), market_min: Some(d("0.0190")), note: "составлено".into(), ..Default::default() });
-        let origin = ManualAction::SellHalted { deal_id: "G1".into() };
+        let origin = ManualAction::SellHalted { deal_id: "G1".into(), net: None };
         let _ = sell_band::check(&t.s.core, "G1", (&x.at, x.held_asset(), x.qty), &origin, Some(&x)).await;
         let text = sell_band_cmd::command(&t.s.core, &ManualAction::SellBandBest { key: "G1".into() }, "тест").await.unwrap().unwrap();
         assert!(text.contains("лучший покупатель 0.02 USDC"), "{text}");

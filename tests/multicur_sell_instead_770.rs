@@ -457,7 +457,8 @@ fn broken_route_gives_way_at_once() {
     });
 }
 
-/// R нет в промежуточных монетах сети: площадка отвечает «не настроено» — дело в самой R, сделка не останавливается: 90 за USDT. Человеку в итог кнопки — валюта и цена.
+/// R нет в промежуточных монетах сети: площадка отвечает «не настроено» — дело в самой R, сделка не останавливается: 90 за USDT. Кнопка без показанной цены за D не продаёт: её отказ показывает D, и
+/// продаёт следующее нажатие. Человеку в его итог — валюта и цена.
 #[test]
 fn currency_out_of_the_list_does_not_stop_the_sale() {
     alone(async {
@@ -466,8 +467,11 @@ fn currency_out_of_the_list_does_not_stop_the_sale() {
             t.dex.no.lock().unwrap().insert("USDC".into(), ErrorCode::NotConfigured);
             let x = gain("Q1");
             if button {
-                ledger::save(&t.s.core, &x).await;
-                arb::core::sell::market(&t.s.core, x, arb::core::sell::BUTTON).await;
+                market(&t, x, arb::core::sell::BUTTON).await;
+                assert_eq!((orders(&t), t.s.saved("Q1").step), ((0, 0), Step::Halted), "{:#?}", t.s.lines("Q1"));
+                let action = button_of(&t, "Q1", false);
+                assert!(net(&action).is_some());
+                sells(&t, "Q1", action).await;
             } else {
                 t.sell(&x).await;
             }
@@ -751,17 +755,18 @@ fn button_without_a_price_of_the_plan_does_not_sell() {
     });
 }
 
-/// Второе нажатие не помнит первого. Тогда R стоила 60,6 и не исполнилась — предел около 60; теперь R 90,9, D 70: продают за R. Все три входа: алерт, остановленная сделка, запрос цены.
+/// Второе нажатие не помнит первого. Тогда R стоила 60,6 и не исполнилась — предел около 60; теперь R 90,9, D 70: продают за R. Все три входа: алерт, остановленная сделка, запрос цены. Запрос цены
+/// помнит, что ордер за R не исполнился, и предлагает обе: за D — кнопкой «здесь», не ниже показанного, за R — второй.
 #[test]
 fn new_press_forgets_the_old_limit() {
     alone(async {
-        for entry in ["alert", "halted", "quoted"] {
+        for entry in ["alert", "halted", "quoted", "quoted-d"] {
             let t = desk(&format!("in-press-{entry}"), "0.0055", "0.013467").await;
             t.s.set("notify.dialog_ttl_s", None, json!(600)).await;
             fail(&t, "USDC", &[ErrorCode::SwapReverted; 20]);
             let mut x = gain("M1");
             // Запрос цены считает выручку до площадки покупки: без пути домой кнопки у него нет.
-            if entry == "quoted" {
+            if entry.starts_with("quoted") {
                 home(&t, &mut x, "0.5").await;
             }
             market(&t, x, arb::core::sell::BUTTON).await;
@@ -770,22 +775,26 @@ fn new_press_forgets_the_old_limit() {
             price(&t, Some("0.007778"), Some("0.0202"));
             let (alert_id, mut x) = handed(&t, "M1");
             let action = match entry {
-                "alert" => ManualAction::SellNow { alert_id },
+                "alert" => ManualAction::SellNow { alert_id, net: None },
                 "halted" => {
                     t.s.core.inner.alerts.lock().unwrap().remove(&alert_id);
                     x.step = Step::Halted;
                     ledger::save(&t.s.core, &x).await;
-                    ManualAction::SellHalted { deal_id: x.id.clone() }
+                    ManualAction::SellHalted { deal_id: x.id.clone(), net: None }
                 }
                 _ => {
                     let asked = t.s.core.sale_price_query(&format!("a.{alert_id}")).await.unwrap();
-                    asked.here.unwrap_or_else(|| panic!("{}", asked.text))
+                    assert!(asked.text.contains("ордер за USDC не исполнился, по котировке вышло бы ") && asked.text.contains("или кнопкой «Продать за USDC» — за USDC, не меньше "), "{}", asked.text);
+                    let (cur, plan) = asked.plan.unwrap_or_else(|| panic!("{}", asked.text));
+                    assert_eq!(cur, "USDC");
+                    if entry == "quoted" { plan } else { asked.here.unwrap() }
                 }
             };
             let pressed = ManualCommand { action, source: CommandSource::Ui, by: None, at: Utc::now() };
             t.s.core.command(pressed).await.unwrap();
             until("продажа", &t, || t.s.saved("M1").proceeds > d("0")).await;
-            assert_eq!((orders(&t), t.s.saved("M1").proceeds), ((4, 0), d("90.9")), "{entry}: {:#?}", t.s.lines("M1"));
+            let want = if entry == "quoted-d" { ((3, 1), d("70.002")) } else { ((4, 0), d("90.9")) };
+            assert_eq!((orders(&t), t.s.saved("M1").proceeds), want, "{entry}: {:#?}", t.s.lines("M1"));
         }
     });
 }
@@ -854,39 +863,85 @@ async fn waits(t: &Two, mut x: Deal) {
     ledger::save(&t.s.core, &x).await;
 }
 
-/// Вопрос кнопки «Продать сейчас» в записи экрана.
-fn question(t: &Two, id: &str) -> String {
+/// Команда кнопки «Продать сейчас» (или «Продать и перегнать») в записи экрана — с пределом, если его назвал отказ.
+fn button_of(t: &Two, id: &str, ret: bool) -> ManualAction {
     let all = t.s.core.manual_records();
-    all.iter().find(|r| r.deal_id == id).and_then(|r| r.button("sell_now")).expect("кнопка").confirm.clone()
+    let r = all.iter().find(|r| r.deal_id == id).expect("записи нет");
+    r.button(if ret { "sell_ret" } else { "sell_now" }).expect("кнопка").action.clone()
 }
 
-/// П7.3, часть 2. За R пути нет: предпросмотр показывает D — 9000 × 0,0100 = 90, по худшей цене ордера (на 1 % ниже) 89,10 — и говорит почему. «Продать» и «Продать и перегнать» после него продают за D. Без
-/// предпросмотра продажи нет, но отказ сам показывает то же число, оно и в вопросе кнопки, и следующее нажатие продаёт.
+fn net(a: &ManualAction) -> Option<&SaleLeast> {
+    match a {
+        ManualAction::SellHalted { net, .. } | ManualAction::SellHaltedReturn { net, .. } | ManualAction::SellNow { net, .. } | ManualAction::SellNowReturn { net, .. } => net.as_deref(),
+        _ => panic!("не продажа: {a:?}"),
+    }
+}
+
+/// Вопрос перед «Да»: текст оценки и команда, которую пошлёт «Да».
+async fn asks(t: &Two, id: &str, ret: bool) -> (String, ManualAction) {
+    let (text, action, _) = question(t, button_of(t, id, ret)).await;
+    (text, action)
+}
+
+/// То же о любой команде; третьей — вторая кнопка вопроса.
+async fn question(t: &Two, mut action: ManualAction) -> (String, ManualAction, Option<(String, ManualAction)>) {
+    let q = t.s.core.sale_question(&mut action).await.expect("у продажи есть оценка");
+    (q.text.unwrap_or_else(|e| format!("Оценка недоступна: {e}")), action, q.other)
+}
+
+/// Вторые кнопки записи: код, надпись и команда.
+fn others(t: &Two, id: &str) -> Vec<(String, String, ManualAction)> {
+    let all = t.s.core.manual_records();
+    let r = all.into_iter().find(|r| r.deal_id == id).expect("записи нет");
+    r.buttons.into_iter().filter(|b| b.code.ends_with("_r")).map(|b| (b.code, b.title, b.action)).collect()
+}
+
+/// Нажали — и сделка продана.
+async fn sells(t: &Two, id: &str, action: ManualAction) {
+    press(t, action).await.unwrap();
+    until("продажа", t, || t.s.saved(id).step == Step::Closed).await;
+}
+
+/// Нажали — и отказ: сделка снова ждёт, а сказали `text`.
+async fn refuses(t: &Two, id: &str, action: ManualAction, text: &str) {
+    press(t, action).await.unwrap();
+    until_said(t, text).await;
+    until("отказ", t, || matches!(t.s.saved(id).step, Step::Halted | Step::WaitingHuman)).await;
+}
+
+/// П7.3, часть 2. За R пути нет: оценка показывает D — 9000 × 0,0100 = 90, по худшей цене ордера (на 1 % ниже) 89,10 — и говорит почему. Число — в самой команде, «Да» продаёт по ней. Без
+/// оценки продажи нет, но отказ сам показывает то же число, оно в команде кнопки, и следующее нажатие продаёт.
 #[test]
 fn no_route_for_r_shows_and_sells_d() {
     alone(async {
-        for (entry, look) in [("sell", true), ("sell", false), ("return", true), ("return", false)] {
-            let t = desk(&format!("in-shown-{entry}-{look}"), "0.0100", "0.0202").await;
+        for (ret, look) in [(false, true), (false, false), (true, true), (true, false)] {
+            let t = desk(&format!("in-shown-{ret}-{look}"), "0.0100", "0.0202").await;
             t.dex.no.lock().unwrap().insert("USDC".into(), ErrorCode::NoRoute);
             waits(&t, gain("S1")).await;
-            assert!(!question(&t, "S1").contains("за USDT"));
-            let action = || if entry == "sell" { ManualAction::SellHalted { deal_id: "S1".into() } } else { ManualAction::SellHaltedReturn { deal_id: "S1".into() } };
-            let offer = "продажа — за USDT, не меньше 89.10 USDT после пути домой";
-            if look {
-                let text = t.s.core.manual_sale_preview("d.S1", false).await.unwrap();
-                assert!(text.contains("+90.00 USDT") && text.contains("за USDC не продать: ") && text.contains(offer), "{text}");
+            let bare = button_of(&t, "S1", ret);
+            assert_eq!(net(&bare), None);
+            let offer = "продажа — за USDT, не меньше 89.10 USDT; путь домой не посчитан";
+            let action = if look {
+                let (text, action) = asks(&t, "S1", ret).await;
+                assert!(ret || text.contains("+90.00 USDT") && text.contains("за USDC не продать: ") && text.contains(offer), "{text}");
+                // Оценки нет — нет и числа.
+                assert_eq!(net(&action).is_none(), text.starts_with("Оценка недоступна"), "{text}");
+                action
             } else {
-                press(&t, action()).await.unwrap();
-                until("отказ", &t, || t.s.saved("S1").step == Step::Halted && question(&t, "S1").contains(offer)).await;
+                bare
+            };
+            let action = if net(&action).is_some() {
+                action
+            } else {
+                refuses(&t, "S1", action, offer).await;
                 assert_eq!(orders(&t), (0, 0));
-                until_said(&t, "нажмите «Продать сейчас» ещё раз").await;
                 // «Здесь» у оценки площадок — то, что даст сама кнопка: за D без показанной цены она не продаёт.
-                assert!(entry == "sell" || t.s.lines("S1").iter().any(|x| x.contains("здесь (bsc_dex): нет котировки")), "{:#?}", t.s.lines("S1"));
-            }
-            assert!(question(&t, "S1").contains(offer), "{}", question(&t, "S1"));
-            press(&t, action()).await.unwrap();
-            until("продажа", &t, || t.s.saved("S1").step == Step::Closed).await;
-            assert_eq!((orders(&t), t.s.saved("S1").proceeds), ((0, 1), d("90")), "{entry} {look}: {:#?}", t.s.lines("S1"));
+                assert!(!ret || t.s.lines("S1").iter().any(|x| x.contains("здесь (bsc_dex): нет котировки")), "{:#?}", t.s.lines("S1"));
+                button_of(&t, "S1", ret)
+            };
+            assert_eq!(net(&action).map(|x| (x.gross, x.costs, x.way, x.stays)), Some((d("89.1"), d("0"), None, false)));
+            sells(&t, "S1", action).await;
+            assert_eq!((orders(&t), t.s.saved("S1").proceeds), ((0, 1), d("90")), "{ret} {look}: {:#?}", t.s.lines("S1"));
         }
     });
 }
@@ -901,46 +956,282 @@ async fn until_said(t: &Two, text: &str) {
     panic!("не сказано: {text}");
 }
 
-/// Показали 89,10 за D. Она упала до 50 — не продают, и отказ показывает новое число: 49,50; на него человек и нажимает. R снова продаётся — продают за неё, как в плане.
+/// Показали 89,10 за D. Она упала до 50 — не продают, и отказ показывает новое число: 49,50; на него человек и нажимает.
 #[test]
 fn shown_price_is_the_limit() {
     alone(async {
-        let t = desk("in-limit", "0.0100", "0.0202").await;
+        let t = desk("in-limit-shown", "0.0100", "0.0202").await;
         t.dex.no.lock().unwrap().insert("USDC".into(), ErrorCode::NoRoute);
         waits(&t, gain("L1")).await;
-        t.s.core.manual_sale_preview("d.L1", false).await.unwrap();
+        let (_, action) = asks(&t, "L1", false).await;
         price(&t, Some("0.005555"), None);
-        press(&t, ManualAction::SellHalted { deal_id: "L1".into() }).await.unwrap();
-        until_said(&t, "за USDT сейчас 49.995 — ниже показанного").await;
-        until("новое число", &t, || question(&t, "L1").contains("не меньше 49.50 USDT")).await;
+        refuses(&t, "L1", action, "за USDT сейчас 49.995 — ниже показанного").await;
+        until_said(&t, "не меньше 49.50 USDT").await;
         assert_eq!(orders(&t), (0, 0));
-        press(&t, ManualAction::SellHalted { deal_id: "L1".into() }).await.unwrap();
-        until("продажа", &t, || t.s.saved("L1").step == Step::Closed).await;
+        sells(&t, "L1", button_of(&t, "L1", false)).await;
         assert_eq!((orders(&t), t.s.saved("L1").proceeds), ((0, 1), d("49.995")));
-
-        *t.s.dex.0.coin.lock().unwrap() = d(QTY);
-        waits(&t, gain("L2")).await;
-        t.s.core.manual_sale_preview("d.L2", false).await.unwrap();
-        t.dex.no.lock().unwrap().clear();
-        press(&t, ManualAction::SellHalted { deal_id: "L2".into() }).await.unwrap();
-        until("продажа", &t, || t.s.saved("L2").step == Step::Closed).await;
-        assert_eq!((orders(&t), t.s.saved("L2").proceeds), ((1, 1), d("90.9")), "{:#?}", t.s.lines("L2"));
     });
 }
 
-/// Предел остатка — та же доля. Показано 89,10 на 9000 монет, ушло 8000: остатку 1000 — 9,90. За 9,91 продают, за 9,85 — нет. То же с пределом от отказанного ордера за R: 89,991 на 9000 — 9,999 на 1000, и за 10
-/// остаток продают за D сразу, без лишнего ордера за R.
+/// Сама цена ордера — не ниже показанной. Показано 89,10; D теперь 89,208 — проходит, но на 1 % ниже это 88,32. Ордер ставят по 89,10 за всё: 0,0099 за монету.
+#[test]
+fn order_is_not_cheaper_than_shown() {
+    alone(async {
+        let t = desk("in-floor", "0.0100", "0.0202").await;
+        t.dex.no.lock().unwrap().insert("USDC".into(), ErrorCode::NoRoute);
+        waits(&t, gain("W1")).await;
+        let (_, action) = asks(&t, "W1", false).await;
+        price(&t, Some("0.009912"), None);
+        sells(&t, "W1", action).await;
+        let worst: Vec<_> = t.dex.main.0.orders.lock().unwrap().iter().map(|(r, _)| r.worst_price.get()).collect();
+        assert_eq!((worst, t.s.saved("W1").proceeds), (vec![d("0.0099")], d("89.208")));
+    });
+}
+
+/// Котировка обещает 90, а на деле выходит 63 (налог, которого модель не знает): проба видит это до отправки. Показано 89,10 — за 63 не продают. Отказ показывает число от настоящего выхода,
+/// 63 − 1 % = 62,37, а не снова 89,10 от котировки: второе нажатие продаёт.
+#[test]
+fn real_exit_below_the_shown_price_is_refused_and_shown() {
+    alone(async {
+        let t = desk("in-real", "0.0100", "0.0202").await;
+        t.dex.no.lock().unwrap().insert("USDC".into(), ErrorCode::NoRoute);
+        *t.dex.real.lock().unwrap() = Some(d("0.7"));
+        t.s.set("stuck.unsent_retries_max", None, json!(0)).await;
+        waits(&t, gain("T1")).await;
+        let (text, action) = asks(&t, "T1", false).await;
+        assert!(text.contains("не меньше 89.10 USDT"), "{text}");
+        refuses(&t, "T1", action, "не меньше 62.37 USDT").await;
+        assert_eq!(t.s.saved("T1").proceeds, d("0"), "{:#?}", t.s.lines("T1"));
+        // И новая оценка — от того же выхода.
+        let (text, action) = asks(&t, "T1", false).await;
+        assert!(text.contains("не меньше 62.37 USDT"), "{text}");
+        sells(&t, "T1", action).await;
+        assert_eq!(t.s.saved("T1").proceeds, d("63"), "{:#?}", t.s.lines("T1"));
+    });
+}
+
+/// Число — в команде, а не общее на сделку. Один вопрос назвал 89,10; D упала, другой вопрос назвал 49,50, его отменили. «Да» на первый за 49,995 не продаёт. То же — с кнопкой запроса цены.
+#[test]
+fn another_question_does_not_change_the_number() {
+    alone(async {
+        for asked in [false, true] {
+            let t = desk(&format!("in-two-{asked}"), "0.0100", "0.0202").await;
+            t.s.set("notify.dialog_ttl_s", None, json!(600)).await;
+            let mut x = gain("U1");
+            home(&t, &mut x, "0.5").await;
+            t.dex.no.lock().unwrap().insert("USDC".into(), ErrorCode::NoRoute);
+            waits(&t, x).await;
+            let action = if asked {
+                let r = t.s.core.sale_price_query("d.U1").await.unwrap();
+                assert!(r.text.contains(" USDT после пути домой"), "{}", r.text);
+                r.here.unwrap()
+            } else {
+                asks(&t, "U1", false).await.1
+            };
+            price(&t, Some("0.005555"), None);
+            let (text, _) = asks(&t, "U1", false).await;
+            assert!(text.contains("не меньше 4") && text.contains(" USDT после пути домой"), "{text}");
+            refuses(&t, "U1", action, "ниже показанного").await;
+            assert_eq!(orders(&t), (0, 0), "{:#?}", t.s.lines("U1"));
+        }
+    });
+}
+
+/// R снова продаётся. Даёт 90,9 или 89,55 — за неё, как в плане. Даёт 29,7 при показанных 89,10 — за D, пока та проходит; D упала до 49,995 — ни за одну, и отказ показывает D: она даёт больше.
+#[test]
+fn return_currency_is_back_only_at_the_shown_price() {
+    alone(async {
+        for (id, usdt, usdc, sold, proceeds) in [("V1", "0.0100", "0.0202", (1, 0), "90.9"), ("V4", "0.0100", "0.0199", (1, 0), "89.55"), ("V2", "0.0100", "0.0066", (0, 1), "90"), ("V3", "0.005555", "0.0066", (0, 1), "49.995")] {
+            let t = desk(&format!("in-back-{id}"), "0.0100", usdc).await;
+            t.dex.no.lock().unwrap().insert("USDC".into(), ErrorCode::NoRoute);
+            waits(&t, gain(id)).await;
+            let (_, mut action) = asks(&t, id, false).await;
+            t.dex.no.lock().unwrap().clear();
+            price(&t, Some(usdt), None);
+            if id == "V3" {
+                refuses(&t, id, action, "за USDC сейчас 29.7 — ниже показанного; за USDT сейчас 49.995 — ниже показанного").await;
+                until_said(&t, "не меньше 49.50 USDT").await;
+                assert_eq!(orders(&t), (0, 0));
+                action = button_of(&t, id, false);
+            }
+            sells(&t, id, action).await;
+            assert_eq!((orders(&t), t.s.saved(id).proceeds), (sold, d(proceeds)), "{id}: {:#?}", t.s.lines(id));
+            if sold == (1, 0) {
+                // Предел уходит в запрос в валюте пары: 89,10 по K 0,5 — 178,2 USDC за всё и 0,0198 за монету. На 1 % ниже котировки V4 — 0,019701, это дешевле показанного.
+                let r = t.dex.second.0.orders.lock().unwrap()[0].0.clone();
+                let bound = r.remeasure.unwrap();
+                let worst = if id == "V4" { "0.0198" } else { "0.019998" };
+                assert_eq!((bound.floor, bound.least, r.worst_price.get()), (d("178.2"), Some(d("0.0198")), d(worst)), "{id}");
+            }
+        }
+    });
+}
+
+/// Маршрут R есть, а её ордер откатывается каждый раз; повторов 0, и цена R всё время другая. Первое нажатие показывает D, второе продаёт за неё: снова R пробовать незачем. Отказ R по цене держит
+/// её так же, пока цена та же.
+#[test]
+fn broken_order_of_r_gives_way_to_d_on_the_second_press() {
+    alone(async {
+        for (code, moves, why) in [(ErrorCode::SwapReverted, true, "ордер за USDC не исполнился"), (ErrorCode::QuoteMismatch, false, "ордер за USDC по этой цене отклонён")] {
+            let t = desk(&format!("in-reverts-{moves}"), "0.0100", "0.0202").await;
+            t.s.set("stuck.unsent_retries_max", None, json!(0)).await;
+            fail(&t, "USDC", &[code; 20]);
+            if moves {
+                t.dex.second.0.after_order.lock().unwrap().extend(["0.0203", "0.0204", "0.0205"].map(|p| level(p, "500000")));
+            }
+            waits(&t, gain("R1")).await;
+            let (text, action) = asks(&t, "R1", false).await;
+            assert_eq!(net(&action), None, "{text}");
+            refuses(&t, "R1", action, why).await;
+            until_said(&t, "не меньше 89.10 USDT").await;
+            assert_eq!(orders(&t), (1, 0), "{:#?}", t.s.lines("R1"));
+            let (text, action) = asks(&t, "R1", false).await;
+            assert!(text.contains(why), "{text}");
+            sells(&t, "R1", action).await;
+            assert_eq!((orders(&t), t.s.saved("R1").proceeds), ((1, 1), d("90")), "{:#?}", t.s.lines("R1"));
+        }
+    });
+}
+
+/// Ордер за R не исполнился, D дешевле: 70,002 против 90,9. Человек видит обе цены и две кнопки — в отказе, в записи и в вопросе. «Продать за USDC» продаёт только за неё: откатилась опять — снова обе, и бот сам
+/// на D не перешёл; подешевела ниже показанного (не меньше 89,991) — отказ с новыми числами; исполнилась — 90,9. Просмотр и отмена памяти об отказе не трогают.
+#[test]
+fn person_chooses_between_two_currencies() {
+    alone(async {
+        for ret in [false, true] {
+            let t = desk(&format!("in-choice-{ret}"), "0.007778", "0.0202").await;
+            t.s.set("stuck.unsent_retries_max", None, json!(0)).await;
+            fail(&t, "USDC", &[ErrorCode::SwapReverted; 2]);
+            let mut x = gain("C1");
+            home(&t, &mut x, "0.5").await;
+            // Возврат выключен: числа — без пути домой.
+            x.cash.as_mut().unwrap().goes = Some(Goes::Off);
+            waits(&t, x).await;
+            assert!(others(&t, "C1").is_empty());
+            let first = button_of(&t, "C1", ret);
+            refuses(&t, "C1", first, "ордер за USDC не исполнился, по котировке вышло бы 90.90 USDT; продажа — за USDT").await;
+            let both = "продажа — за USDT, не меньше 69.30 USDT; или кнопкой «Продать за USDC» — за USDC, не меньше 89.99 USDT";
+            until_said(&t, both).await;
+            let two = others(&t, "C1");
+            assert_eq!(two.iter().map(|x| (x.0.as_str(), x.1.as_str())).collect::<Vec<_>>(), [("sell_now_r", "Продать за USDC"), ("sell_ret_r", "Продать за USDC и перегнать")]);
+            // Посмотрели и отменили — и D, и R, дважды: всё то же.
+            for _ in 0..2 {
+                let (text, action, other) = question(&t, button_of(&t, "C1", ret)).await;
+                assert!(text.contains(both), "{text}");
+                assert!(net(&action).is_some_and(|x| !x.plan));
+                let (title, other) = other.expect("вторая кнопка вопроса");
+                assert_eq!((title.as_str(), net(&other).is_some_and(|x| x.plan)), (two[usize::from(ret)].1.as_str(), true));
+                let (text, action, other) = question(&t, two[usize::from(ret)].2.clone()).await;
+                assert!(text.contains("продажа — за USDC, не меньше 89.99 USDT") && !text.contains("за USDT,"), "{text}");
+                assert!(net(&action).is_some_and(|x| x.plan) && other.is_none());
+            }
+            // За USDC: откатилась опять.
+            let (_, action, _) = question(&t, two[usize::from(ret)].2.clone()).await;
+            let was = messages(&t, both).await;
+            press(&t, action).await.unwrap();
+            for _ in 0..500 {
+                if messages(&t, both).await > was { break }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            assert_eq!((orders(&t), messages(&t, both).await > was), ((2, 0), true), "{:#?}", t.s.lines("C1"));
+            // Подешевела до 81 ниже показанного.
+            let action = others(&t, "C1")[usize::from(ret)].2.clone();
+            price(&t, None, Some("0.0180"));
+            refuses(&t, "C1", action, "за USDC сейчас 81 — ниже показанного").await;
+            until_said(&t, "за USDT, не меньше 69.30 USDT").await;
+            assert_eq!(orders(&t), (2, 0), "{:#?}", t.s.lines("C1"));
+            // Вернулась.
+            price(&t, None, Some("0.0202"));
+            let sent = t.dex.second.0.orders.lock().unwrap().len();
+            let (text, action, _) = question(&t, others(&t, "C1")[usize::from(ret)].2.clone()).await;
+            sells(&t, "C1", action).await;
+            assert_eq!((orders(&t), t.s.saved("C1").proceeds), ((3, 0), d("90.9")), "{text}: {:#?}", t.s.lines("C1"));
+            let r = t.dex.second.0.orders.lock().unwrap()[sent].0.clone();
+            assert!(r.remeasure.is_some_and(|x| x.least.is_some()), "предел — и у ордера за USDC");
+        }
+    });
+}
+
+/// Сколько раз бот это сказал.
+async fn messages(t: &Two, text: &str) -> usize {
+    let log = t.s.core.inner.deps.journal.list(1000, None).await.unwrap();
+    log.iter().filter(|r| r.message.contains(text)).count()
+}
+
+/// Ордер за R не исполнился, а домой она теперь не уедет: выбирать не из чего — кнопка одна, за D.
+#[test]
+fn second_button_needs_the_way_home() {
+    alone(async {
+        let t = desk("in-choice-shut", "0.0100", "0.0202").await;
+        t.s.set("stuck.unsent_retries_max", None, json!(0)).await;
+        fail(&t, "USDC", &[ErrorCode::SwapReverted]);
+        let mut x = gain("C2");
+        home(&t, &mut x, "0.5").await;
+        waits(&t, x).await;
+        refuses(&t, "C2", button_of(&t, "C2", false), "ордер за USDC не исполнился").await;
+        until("вторая кнопка", &t, || others(&t, "C2").len() == 2).await;
+        for i in t.s.core.inner.networks.write().unwrap().values_mut().flat_map(|rows| std::sync::Arc::make_mut(rows).iter_mut()).filter(|i| i.asset.ticker == "USDC") {
+            i.deposit_enabled = false;
+        }
+        let (text, action, other) = question(&t, button_of(&t, "C2", false)).await;
+        assert!(text.contains("USDC домой не уедет") && other.is_none() && net(&action).is_some(), "{text}");
+        assert!(others(&t, "C2").is_empty());
+    });
+}
+
+/// Вход USDT на биржу покупки закрыт: выручка за D домой не уедет. Это говорит и вопрос «Продать сейчас», и — раз оценки «с возвратом» тогда нет — отказ «Продать и перегнать» и следующий его
+/// вопрос. Продаёт нажатие, которому это сказали. Вход закрылся уже после вопроса — не продают, а говорят.
+#[test]
+fn money_that_stays_on_the_dex_is_named() {
+    alone(async {
+        for (ret, late) in [(false, false), (true, false), (false, true)] {
+            let t = desk(&format!("in-stays-{ret}-{late}"), "0.0100", "0.0202").await;
+            let mut x = gain("M1");
+            home(&t, &mut x, "0.5").await;
+            x.cash.as_mut().unwrap().buy = "USDT".into();
+            t.dex.no.lock().unwrap().insert("USDC".into(), ErrorCode::NoRoute);
+            waits(&t, x).await;
+            let shut = || {
+                for i in t.s.core.inner.networks.write().unwrap().values_mut().flat_map(|rows| std::sync::Arc::make_mut(rows).iter_mut()).filter(|i| i.asset.ticker == "USDT") {
+                    i.deposit_enabled = false;
+                }
+            };
+            if !late {
+                shut();
+            }
+            let (text, mut action) = asks(&t, "M1", ret).await;
+            let stays = "домой она сама не уедет, останется на DEX";
+            assert_eq!((text.contains(stays), net(&action).is_some_and(|x| x.stays)), (!ret && !late, !ret && !late), "{text}");
+            if ret || late {
+                shut();
+                refuses(&t, "M1", action, stays).await;
+                assert_eq!(orders(&t), (0, 0), "{:#?}", t.s.lines("M1"));
+                let (text, now) = asks(&t, "M1", ret).await;
+                assert!(text.contains(stays), "{text}");
+                action = now;
+            }
+            assert!(net(&action).is_some_and(|x| x.stays));
+            sells(&t, "M1", action).await;
+            assert_eq!((orders(&t), t.s.saved("M1").proceeds), ((0, 1), d("90")), "{ret} {late}: {:#?}", t.s.lines("M1"));
+        }
+    });
+}
+
+/// Предел остатка — та же доля. Показано 89,10 на 9000 монет, ушло 8000: остатку 1000 — 9,90. За 9,91 продают, за 9,85 — нет. Газ 3 остаток платит целиком: показано 89,1 − 3 = 86,10, остатку — 9,9 − 3,
+/// и при той же цене он продаётся. То же с пределом от отказанного ордера за R: 89,991 на 9000 — 9,999 на 1000: остаток продают за D сразу, без лишнего ордера за R.
 #[test]
 fn limit_shrinks_with_the_rest() {
     alone(async {
-        for (rest, sold) in [("0.00991", true), ("0.00985", false)] {
-            let t = desk(&format!("in-share-{sold}"), "0.0100", "0.0202").await;
+        for (rest, gas, sold) in [("0.00991", None, true), ("0.00985", None, false), ("0.0100", Some("3"), true)] {
+            let t = desk(&format!("in-share-{rest}"), "0.0100", "0.0202").await;
             t.dex.no.lock().unwrap().insert("USDC".into(), ErrorCode::NoRoute);
+            *t.dex.gas.lock().unwrap() = gas.map(d);
             waits(&t, gain("H1")).await;
-            t.s.core.manual_sale_preview("d.H1", false).await.unwrap();
+            let (text, action) = asks(&t, "H1", false).await;
+            assert!(text.contains(if gas.is_some() { "не меньше 86.10 USDT" } else { "не меньше 89.10 USDT" }), "{text}");
             t.dex.main.0.replies.lock().unwrap().push_back(Reply::Upto("8000"));
             t.dex.main.0.after_order.lock().unwrap().push_back(level(rest, "500000"));
-            press(&t, ManualAction::SellHalted { deal_id: "H1".into() }).await.unwrap();
+            press(&t, action).await.unwrap();
             until("конец", &t, || matches!(t.s.saved("H1").step, Step::Closed | Step::Halted) && orders(&t).1 > 0).await;
             let x = t.s.saved("H1");
             assert_eq!((orders(&t).1, x.qty), if sold { (2, d("0")) } else { (1, d("1000")) }, "{rest}: {:#?}", t.s.lines("H1"));

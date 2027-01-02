@@ -1,92 +1,210 @@
 //! Файл: core/shown_net.rs
-//! Что делает: решение 770, П7.3, часть 2 — «Продать», когда за валюту возврата R монету на DEX не продать (пути нет, домой R не уедет, её ордер отклонён), а за валюту сети D — можно. Предпросмотр, запрос цены
-//! и отказ кнопки показывают D: сколько останется по худшей цене ордера после пути домой и почему не R. Показанное число помнится; нажатие «Продать» или «Продать и перегнать» продаёт за D не хуже него
-//! (sell_for.rs Limit::Shown). Числа нет (ничего не показывали, бот перезапущен) — за D не продают: отказ сам его покажет, и следующее нажатие — уже по нему.
-//! Это предел одной продажи, без прежних; остаток после части — не хуже той же доли. R к нажатию снова продаётся — продают за неё, как в плане.
-//! Кто вызывает: sale_preview.rs, sale_price.rs (look, seen), manual_outcome.rs (after), manual.rs, manual_halted.rs, manual_price_exec.rs (agree), manual_feed.rs (ask). От чего зависит: sell_for.rs (offer, agree),
-//! engine.rs. Память — в процессе. Настройки: нет.
+//! Что делает: решение 770, П7.3, часть 2 — «Продать», когда за валюту возврата R монету на DEX не продать (пути нет, домой R не уедет, её ордер отклонён или не исполнился), а за валюту сети D — можно.
+//! Предпросмотр, запрос цены и отказ кнопки показывают D: сколько останется по худшей цене ордера, что с путём домой и почему не R. Число едет в самой команде (types/control.rs SaleLeast): «Да» на
+//! один вопрос продаёт не хуже цифры из него, что бы ни показал другой. Команда без числа за D не продаёт: её отказ сам его покажет и положит в кнопку записи — для следующего нажатия.
+//! R котируется и доедет, а мешает только отказ её ордера — выбирает человек: рядом вторая кнопка, «Продать за R», тоже с числом (SaleLeast.plan). Она забывает прежний отказ R и на D сама не переходит;
+//! просмотр и отмена памяти об отказе не трогают.
+//! Это предел одной продажи, без прежних; остаток после части — не хуже той же доли. R к нажатию снова продаётся и не хуже показанного — продают за неё (sell_for.rs agreed).
+//! Проба ордера дала меньше модели — следующее число считают от настоящего выхода: от котировки кнопка отказывала бы вечно.
+//! Кто вызывает: sale_preview.rs, sale_price.rs (look, look_plan), manual_outcome.rs (after), manual_feed.rs (fill), sell_for.rs (owes), remeasure.rs (due), api/control.rs и notify/press_confirm.rs
+//! (Core::sale_question). От чего зависит: sell_for.rs (offer), gateway/sell_probe.rs, engine.rs. Память — в процессе. Настройки: нет.
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{ManualRecord, VenueId};
+use crate::core::types::{ManualAction, ManualButton, ManualRecord, SaleLeast};
+use crate::gateway::sell_probe::SellProbe;
 use crate::notify::human as hu;
 
+use super::cash_return_way::Home;
 use super::deal::{Deal, Step};
 use super::engine::{Core, lk};
 
-/// Что человек видел.
-#[derive(Debug, Clone, PartialEq)]
+/// Что сделка помнит после отказа кнопки.
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Shown {
-    at: VenueId,
-    qty: Decimal,
-    /// Выручка этой продажи по худшей цене ордера и её путь домой, в валюте сети.
-    before: Decimal,
-    way: Decimal,
-    unit: String,
-    why: String,
+    /// Что предложили отказом: оно — в кнопках записи.
+    least: Option<Box<SaleLeast>>,
+    /// Вторая кнопка: за R, с её тикером. Её узнаёт и просмотр — отказ мог получить не человек, а бот.
+    plan: Option<(Box<SaleLeast>, String)>,
+    /// Путь домой, которого выручка последней котировки по показанной цене ещё не потеряла.
+    owes: Decimal,
+    /// Какую долю выхода модели дала на деле последняя проба ордера за D.
+    real: Option<Decimal>,
 }
 
-impl Shown {
-    /// «за USDC не продать: …; продажа — за USDT, не меньше 89.95 USDT после пути домой». Ошибок нет.
-    fn words(&self) -> String {
-        format!("{}; продажа — за {}, не меньше {} после пути домой", self.why, self.unit, hu::amount(self.before - self.way, &self.unit))
-    }
+/// Что предложить: предел для команды, слова о нём и вторая кнопка — за R.
+pub(super) struct Offer {
+    pub least: Box<SaleLeast>,
+    pub text: String,
+    pub plan: Option<Box<SaleLeast>>,
 }
 
-/// За R не продать — посчитать D, запомнить и отдать слова для человека. None — продажа идёт за R или сделка не такая. Принимает: ядро, сделку с количеством, которое продадут. Ошибок нет.
-pub async fn look(core: &Core, deal: &Deal) -> Option<String> {
-    let found = Box::pin(super::sell_for::offer(core, deal)).await;
-    let Some((before, way, why)) = found else {
-        lk(&core.inner.net_shown).remove(&deal.id);
-        return None;
+/// Котировка по показанной цене: за R — её путь домой из выручки не вычтен, за D — вычтен (`Unknown` — вычитать нечего). Нужен границе ордера (remeasure.rs). Ошибок нет.
+pub(super) fn owes(core: &Core, deal: &Deal, way: &Home) {
+    let cost = if let Home::Costs(cost) = way { *cost } else { Decimal::ZERO };
+    lk(&core.inner.net_shown).entry(deal.id.clone()).or_default().owes = cost;
+}
+
+/// Что записал owes. Ошибок нет.
+pub(super) fn due(core: &Core, deal: &Deal) -> Decimal {
+    lk(&core.inner.net_shown).get(&deal.id).map_or(Decimal::ZERO, |x| x.owes)
+}
+
+/// Тикер валюты возврата этой сделки. None — на DEX она продаёт за одну валюту. Ошибок нет.
+pub(super) fn planned(deal: &Deal) -> Option<&str> {
+    deal.cash.as_ref()?.dex_out.as_ref().map(|x| x.ticker.as_str())
+}
+
+/// «за USDT, не меньше 89.95 USDT после пути домой»: три разных конца — путь посчитан, не посчитан, домой выручка сама не уедет. Возврат ничего не стоит — конца нет. Ошибок нет.
+fn words(x: &SaleLeast, deal: &Deal) -> Option<String> {
+    let unit = deal.cash.as_ref()?.unit.as_str();
+    let cur = if x.plan { planned(deal)? } else { unit };
+    let sum = x.gross - x.costs - x.way.unwrap_or_default();
+    let tail = match x.way {
+        _ if x.stays => "; домой она сама не уедет, останется на DEX",
+        None => "; путь домой не посчитан",
+        Some(cost) if cost.is_zero() => "",
+        Some(_) => " после пути домой",
     };
-    let unit = deal.cash.as_ref()?.unit.clone();
-    let x = Shown { at: deal.at.clone(), qty: deal.qty, before, way, unit, why };
-    let text = x.words();
-    // Сделки, которых человек больше не ждёт, — из памяти.
-    let waits: std::collections::HashSet<String> = lk(&core.inner.deals).values().filter(|d| waits(d.step)).map(|d| d.id.clone()).collect();
-    let mut all = lk(&core.inner.net_shown);
-    all.retain(|id, _| waits.contains(id));
-    all.insert(deal.id.clone(), x);
-    Some(text)
+    Some(format!("за {cur}, не меньше {}{tail}", hu::amount(sum, unit)))
 }
 
-fn waits(step: Step) -> bool {
-    matches!(step, Step::Halted | Step::WaitingHuman)
-}
-
-/// Показывали ли D по этой сделке там, где монета сейчас. Ошибок нет.
-pub fn seen(core: &Core, deal: &Deal) -> bool {
-    lk(&core.inner.net_shown).get(&deal.id).is_some_and(|x| x.at == deal.at)
-}
-
-/// Кнопка нажата: прежние отказы забыты, показанное число — её предел; одно нажатие — одно число. Ошибок нет.
-pub(super) fn agree(core: &Core, deal: &mut Deal) {
-    deal.sale_for = Default::default();
-    if let Some(x) = lk(&core.inner.net_shown).remove(&deal.id).filter(|x| x.at == deal.at) {
-        super::sell_for::agree(deal, (x.before, x.way, x.qty));
+/// За R не продать — посчитать D. None — продажа идёт за R или сделка не такая. Принимает: ядро, сделку с количеством, которое продадут. Ошибок нет.
+pub(super) async fn look(core: &Core, deal: &Deal) -> Option<Offer> {
+    let real = lk(&core.inner.net_shown).get(&deal.id).and_then(|x| x.real);
+    let found = Box::pin(super::sell_for::offer(core, deal, real)).await;
+    let plan = found.as_ref().and_then(|x| x.2.clone()).map(Box::new);
+    if let Some((x, r)) = plan.clone().zip(planned(deal)) {
+        lk(&core.inner.net_shown).entry(deal.id.clone()).or_default().plan = Some((x, r.to_string()));
+    } else if let Some(x) = lk(&core.inner.net_shown).get_mut(&deal.id) {
+        x.plan = None;
     }
+    let (least, why, _) = found?;
+    let text = format!("{why}; продажа — {}{}", words(&least, deal)?, also(plan.as_deref(), deal));
+    Some(Offer { least: Box::new(least), text, plan })
 }
 
-/// Кнопка не продала, и сделка снова ждёт человека: что предложить — к её отказу. Пусто — нечего. Ошибок нет.
-pub(super) async fn after(core: &Core, deal: &Deal) -> String {
-    let now = lk(&core.inner.deals).get(&deal.id).is_some_and(|d| waits(d.step));
+/// Человек выбрал R: её предел и слова о нём. Ошибки: R не котируется или домой не уедет.
+pub(super) async fn look_plan(core: &Core, deal: &Deal) -> Result<(Box<SaleLeast>, String), String> {
+    let least = Box::pin(super::sell_for::offer_plan(core, deal)).await?;
+    let text = words(&least, deal).map_or(String::new(), |t| format!("продажа — {t}"));
+    Ok((Box::new(least), text))
+}
+
+/// «; или кнопкой «Продать за USDC» — за USDC, не меньше 89.99 USDT». Второй кнопки нет — пусто. Ошибок нет.
+fn also(plan: Option<&SaleLeast>, deal: &Deal) -> String {
+    let text = plan.and_then(|x| Some(format!("; или кнопкой «{}» — {}", title(planned(deal)?, false), words(x, deal)?)));
+    text.unwrap_or_default()
+}
+
+/// Надпись второй кнопки. Ошибок нет.
+pub(super) fn title(r: &str, ret: bool) -> String {
+    format!("Продать за {r}{}", if ret { " и перегнать" } else { "" })
+}
+
+/// Кнопка не продала, и сделка снова ждёт человека: что предложить — к её отказу и в кнопки записи. Принимает: причину отказа (в ней — факт пробы). Пусто — нечего. Ошибок нет.
+pub(super) async fn after(core: &Core, deal: &Deal, why: &str) -> String {
+    let Some(unit) = deal.cash.as_ref().filter(|_| planned(deal).is_some()).map(|c| c.unit.as_str()) else { return String::new() };
+    let now = lk(&core.inner.deals).get(&deal.id).is_some_and(|d| matches!(d.step, Step::Halted | Step::WaitingHuman));
     if !now || deal.qty <= Decimal::ZERO {
         return String::new();
     }
-    look(core, deal).await.map_or(String::new(), |t| format!(". {t} — нажмите «Продать сейчас» ещё раз"))
+    let probe = SellProbe::parse(why).filter(|p| p.min_out && p.unit == unit);
+    let real = probe.and_then(|p| p.real_out?.checked_div(p.model)).filter(|x| *x > Decimal::ZERO && *x < Decimal::ONE);
+    {
+        // Закрытых сделок в памяти не держат.
+        let open: std::collections::HashSet<String> = lk(&core.inner.deals).values().filter(|d| d.step != Step::Closed).map(|d| d.id.clone()).collect();
+        let mut all = lk(&core.inner.net_shown);
+        all.retain(|id, _| open.contains(id));
+        let x = all.entry(deal.id.clone()).or_default();
+        (x.least, x.plan, x.real) = (None, None, real.or(x.real));
+    }
+    let Some(offer) = look(core, deal).await else { return String::new() };
+    if let Some(x) = lk(&core.inner.net_shown).get_mut(&deal.id) {
+        x.least = Some(offer.least);
+    }
+    let both = if offer.plan.is_some() { "выберите кнопку" } else { "нажмите «Продать сейчас» ещё раз" };
+    format!(". {} — {both}", offer.text)
 }
 
-/// Вопрос кнопок продажи — с показанным числом. Ошибок нет.
-pub(super) fn ask(core: &Core, all: &mut [ManualRecord]) {
-    let shown = lk(&core.inner.net_shown);
+/// Предел команды кнопки продажи. None — команда другая. Ошибок нет.
+fn slot(a: &mut ManualAction) -> Option<&mut Option<Box<SaleLeast>>> {
+    use ManualAction as A;
+    match a {
+        A::SellNow { net, .. } | A::SellNowReturn { net, .. } | A::SellHalted { net, .. } | A::SellHaltedReturn { net, .. } => Some(net),
+        _ => None,
+    }
+}
+
+/// Кнопки продажи записей — с пределом, который назвал отказ, и рядом с каждой — вторая, за R. В тексте вопроса предела нет: число там одно, из предпросмотра (sale_question). Ошибок нет.
+pub(super) fn fill(core: &Core, all: &mut [ManualRecord]) {
+    let shown: std::collections::HashMap<String, Shown> = lk(&core.inner.net_shown).clone();
     if shown.is_empty() {
         return;
     }
     for r in all {
-        let Some(x) = shown.get(&r.deal_id).filter(|x| x.at.0 == r.venue) else { continue };
-        for b in r.buttons.iter_mut().filter(|b| matches!(b.code.as_str(), "sell_now" | "sell_ret")) {
-            b.confirm.push_str(&format!(" {}.", x.words()));
-        }
+        let Some(x) = shown.get(&r.deal_id) else { continue };
+        let least = x.least.clone().filter(|x| x.at.0 == r.venue);
+        let plan = x.plan.as_ref().filter(|(x, _)| x.at.0 == r.venue);
+        r.buttons = std::mem::take(&mut r.buttons).into_iter().flat_map(|mut b| {
+            let other = plan.and_then(|(x, cur)| second(&b, x, cur));
+            if let Some(net) = slot(&mut b.action) {
+                net.clone_from(&least);
+            }
+            std::iter::once(b).chain(other)
+        }).collect();
+    }
+}
+
+/// Вторая кнопка рядом с `b`: то же, но за R. None — `b` не о продаже. Ошибок нет.
+fn second(b: &ManualButton, x: &SaleLeast, cur: &str) -> Option<ManualButton> {
+    let mut b = b.clone();
+    *slot(&mut b.action)? = Some(Box::new(x.clone()));
+    (b.code, b.title) = (format!("{}_r", b.code), title(cur, b.code == "sell_ret"));
+    Some(b)
+}
+
+/// Оценка перед кнопкой продажи.
+pub struct Question {
+    /// Сама оценка; ошибка — её нет, с причиной.
+    pub text: Result<String, String>,
+    /// Вторая кнопка: надпись и команда.
+    pub other: Option<(String, ManualAction)>,
+}
+
+impl Core {
+    /// Вопрос кнопки продажи: оценка — и её предел в самой команде. Оценки нет, а предел уже назвал отказ — он остаётся, и вопрос говорит о нём. Принимает: команду. Возвращает: None — у команды
+    /// оценки нет. Ошибок нет: оценка недоступна — так и сказано в ответе.
+    pub async fn sale_question(&self, action: &mut ManualAction) -> Option<Question> {
+        let (key, with_return) = action.sale_preview_record()?;
+        let plan = slot(action).and_then(|x| x.as_ref()).is_some_and(|x| x.plan);
+        let asked = Box::pin(self.sale_preview_as(&key, with_return, plan)).await;
+        let deal = super::sale_price::record_deal(self, &key);
+        // То же нажатие, но за R.
+        let button = |action: &ManualAction, x: Option<Box<SaleLeast>>| {
+            let (x, cur) = x.zip(deal.as_ref().and_then(planned))?;
+            let mut a = action.clone();
+            *slot(&mut a)? = Some(x);
+            Some((title(cur, with_return), a))
+        };
+        let mut other = None;
+        let text = match asked {
+            Ok((text, now)) => {
+                let (least, plan) = now.unzip();
+                other = button(action, plan.flatten());
+                if let Some(net) = slot(action) {
+                    *net = least;
+                }
+                Ok(text)
+            }
+            Err(e) => {
+                let had = slot(action).and_then(|x| x.clone()).zip(deal.as_ref());
+                let Some((x, d)) = had else { return Some(Question { text: Err(e), other }) };
+                let second = lk(&self.inner.net_shown).get(&d.id).and_then(|s| s.plan.clone()).map(|(x, _)| x).filter(|_| !x.plan);
+                other = button(action, second.clone());
+                Err(words(&x, d).map_or(e.clone(), |t| format!("{e}. Раньше показано: продажа — {t}{}", also(second.as_deref(), d))))
+            }
+        };
+        Some(Question { text, other })
     }
 }

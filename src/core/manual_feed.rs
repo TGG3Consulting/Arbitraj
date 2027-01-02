@@ -97,6 +97,7 @@ pub fn halted_record_ask(d: &Deal, ask: &Ask) -> ManualRecord {
                 "Продать сейчас",
                 A::SellHalted {
                     deal_id: d.id.clone(),
+                    net: None,
                 },
                 format!(
                     "Продать {t} сделки {} на {v} по рынку сейчас? Количество — по реальному балансу, порог убытка не проверяется.",
@@ -110,6 +111,7 @@ pub fn halted_record_ask(d: &Deal, ask: &Ask) -> ManualRecord {
                 "Продать и перегнать",
                 A::SellHaltedReturn {
                     deal_id: d.id.clone(),
+                    net: None,
                 },
                 format!(
                     "Найти площадку, где {t} сделки {} даст больше всего USDT после всех затрат перевода (или продать здесь, на {v}), перегнать туда, продать по рынку и вернуть выручку на {buy}? Порог убытка не проверяется.",
@@ -161,8 +163,8 @@ impl Core {
         v.extend(super::manual_own::stop_row::records());
         // Решение 588: частичные покупки, ждущие разбора другой сделки.
         v.extend(super::manual_own::partial_row::records(self));
-        // Решение 770: за валюту возврата не продать — вопрос называет показанную цену.
-        super::shown_net::ask(self, &mut v);
+        // Решение 770: за валюту возврата не продать — предел, который назвал отказ, едет в команде кнопки.
+        super::shown_net::fill(self, &mut v);
         v
     }
 

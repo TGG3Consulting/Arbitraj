@@ -720,7 +720,7 @@ fn band(min: &str) -> SellBand {
 }
 
 async fn press(t: &Two, x: &Deal) -> Result<(), String> {
-    let origin = ManualAction::SellHalted { deal_id: x.id.clone() };
+    let origin = ManualAction::SellHalted { deal_id: x.id.clone(), net: None };
     sell_band::check(&t.s.core, &x.id, (&x.at, x.held_asset(), x.qty), &origin, Some(x)).await
 }
 

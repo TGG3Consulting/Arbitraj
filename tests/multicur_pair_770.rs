@@ -555,8 +555,8 @@ fn way_is_not_taken_twice() {
         assert_eq!(told(Ok((net, q, book))), (BASE, d("1000.9970")));
         // Цель вмещает 500, и «здесь» — на столько же: 501,5 − 0,5015 − 1.
         *t.dex.main.0.bids.lock().unwrap() = rows(&[("1.0030", "500")]);
-        let (_, at, went) = relay_target::price_as(&t.s.core, &x, &v("bsc_dex"), &asset(), None, (None, back, Some(net)), false).await;
-        assert_eq!((at.map(|x| x.0), went.here), (Some(d("500")), Some(d("499.9985"))));
+        let (r, at, went) = relay_target::price_as(&t.s.core, &x, &v("bsc_dex"), &asset(), None, (None, back, Some(net)), false).await;
+        assert_eq!((at.map(|x| x.0), went.here), (Some(d("500")), Some(d("499.9985"))), "{r:?}");
     });
 }
 
@@ -742,6 +742,12 @@ fn button_forgets_the_refusal_of_the_pair() {
         ledger::save(&t.s.core, &x).await;
         let action = ManualAction::SellHalted { deal_id: "B7".into() };
         t.s.core.command(ManualCommand { action, source: CommandSource::Ui, by: Some("тест".into()), at: Utc::now() }).await.unwrap();
+        for _ in 0..500 {
+            if t.s.saved("B7").step == Step::Closed {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
         let mut y = t.s.saved("B7");
         assert_eq!((y.step, t.sent(&BASE).len()), (Step::Closed, 1), "{:#?}", t.s.lines("B7"));
         (y.qty, y.sells) = (d(QTY), vec![]);

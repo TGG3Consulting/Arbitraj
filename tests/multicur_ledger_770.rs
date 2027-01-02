@@ -620,7 +620,7 @@ fn gas_and_return_fee_use_entry_rates() {
     });
 }
 
-/// Пыль после продажи во второй паре: порог — по её правилам и цене, стоимость в тексте — в валюте сети.
+/// Пыль после продажи в своей паре, не основной: порог — по её правилам и цене, стоимость в тексте — в валюте сети. Мал одной паре, но не другой — multicur_pair_770.rs.
 #[test]
 fn dust_is_measured_in_the_sold_pair() {
     big(async {
@@ -644,7 +644,7 @@ fn dust_is_measured_in_the_sold_pair() {
         let ev = MarketEvent::SpotPairs { venue: v("mexc"), tickers: vec!["XCOIN".into()], pairs, loaded_at: chrono::Utc::now(), cut: vec![] };
         c.inner.market.write().unwrap().apply(ev);
         for (cash, dust) in [(B, "0"), (cur("USDC"), "2")] {
-            let mut x = deal("u1", &ETHEREUM, ("ethereum_dex", B), ("mexc", B));
+            let mut x = deal("u1", &ETHEREUM, ("ethereum_dex", B), ("mexc", cash.clone()));
             x.cash = entry("USDT", &[("ethereum_dex", "USDT"), ("mexc", "USDT")], &[("USDC", "0.5")]);
             (x.at, x.qty) = (v("mexc"), d("2"));
             arb::core::dust::settle(&c, &mut x, &cash, d("2")).await;

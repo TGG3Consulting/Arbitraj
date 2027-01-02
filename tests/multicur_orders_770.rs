@@ -240,3 +240,66 @@ async fn binance_own_sale_marks_its_currency() {
     s.x.trade(s.ask(&on, Side::Sell)).await.unwrap_or_else(|e| panic!("{}", e.message));
     assert!(since_trade("FDUSD").is_some() && since_trade(coin(v)).is_some());
 }
+
+/// П7.2, часть 6 (core/sell_pair.rs): кадр другой пары перед ордером берут только из памяти — ответ готов с первого опроса, задач и запросов к бирже нет; так и когда кадр есть, и когда пары нет в
+/// справочнике, и когда справочник не загружен. Работа кончилась сама — брошенного места в очереди запросов после неё нет. Bitget при обычной котировке ордера незагруженный справочник, как и раньше, читает.
+#[tokio::test]
+async fn memory_frame_asks_nothing() {
+    use arb::gateway::{patience::exec_scope, quote_stage::memory_only, step_meter};
+    use futures_util::FutureExt;
+    for v in MULTI {
+        let hush = async |s: &Shop| {
+            // Подписка ещё дочитывает ставки и снимки: ждём тишины.
+            let mut n = s.e.srv.hits("");
+            loop {
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                let now = s.e.srv.hits("");
+                if now == n {
+                    return n;
+                }
+                n = now;
+            }
+        };
+        let look = async |s: &Shop, on: &Pair| {
+            let before = hush(s).await;
+            let rec = step_meter::Rec::new();
+            let tasks = tokio::runtime::Handle::current().metrics().num_alive_tasks();
+            let work = step_meter::scope(rec.clone(), exec_scope(memory_only(s.x.quote_snapshot(on, Side::Sell))));
+            let got = tokio::task::unconstrained(Box::pin(work)).now_or_never().unwrap_or_else(|| panic!("{v} {on}: кадра ждут"));
+            // Цена монеты, которой биржа берёт комиссию, — тем же путём, что и котировка пары.
+            let work = step_meter::scope(rec.clone(), exec_scope(memory_only(s.x.quote(on, Side::Buy, Decimal::ONE))));
+            let price = tokio::task::unconstrained(Box::pin(work)).now_or_never().unwrap_or_else(|| panic!("{v} {on}: цены ждут"));
+            assert_eq!(price.is_ok(), got.is_ok(), "{v} {on}");
+            assert_eq!(tokio::runtime::Handle::current().metrics().num_alive_tasks(), tasks, "{v} {on}: задача");
+            assert!(rec.take().is_empty(), "{v} {on}: {:?}", rec.take());
+            assert_eq!(hush(s).await, before, "{v} {on}: запрос");
+            got
+        };
+        let s = shop("memory-cold", v).await;
+        assert!(look(&s, &of(v, "USDT")).await.is_err(), "{v}: справочника нет");
+        assert_eq!(s.listings(), 0, "{v}");
+        if v == "bitget" {
+            assert!(exec_scope(s.x.quote_snapshot(&of(v, "USDT"), Side::Sell)).await.is_err());
+            assert_eq!(s.listings(), 1);
+            // Справочник есть, кадра потока нет: цена для ордера — по снимку REST, как и раньше; «только память» его не просит.
+            let books = || s.e.srv.hits(multicur_pairs_common::book_path(v));
+            assert!(look(&s, &of(v, "USDT")).await.is_err());
+            assert_eq!(books(), 0);
+            let _ = exec_scope(s.x.quote(&of(v, "USDT"), Side::Sell, Decimal::ONE)).await;
+            assert_eq!(books(), 1);
+        }
+        let s = live("memory", v).await;
+        let (_rx, _, rules) = s.subscribe(three(v), &BOTH).await;
+        snapshot(&s, &of(v, "USDC")).await;
+        // Имя пары у стакана и у справочника — одно: по нему сверяют кадр с прежней продажей и берут правила.
+        for quote in BOTH {
+            let on = of(v, quote);
+            snapshot(&s, &on).await;
+            let got = look(&s, &on).await.unwrap_or_else(|e| panic!("{v}: {}", e.message));
+            let book = got.book().unwrap();
+            assert_eq!((&book.venue.0[..], &book.asset.ticker, &book.cash), (v, &on.asset().ticker, on.cash()), "{v} {quote}");
+            assert!(rules.iter().any(|p| p.ticker == on.asset().ticker && p.cash == *on.cash()), "{v} {quote}: правил нет");
+        }
+        assert!(look(&s, &pair("NOPAIR", named("USDC"))).await.is_err(), "{v}");
+    }
+}

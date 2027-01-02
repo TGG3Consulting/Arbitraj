@@ -87,6 +87,15 @@ pub async fn once(core: &Core, deal: &Deal) -> Quoted {
     q
 }
 
+/// То же; `locked` — стоит ли замок обменов: под ним другие пары биржи не смотрят (решение 770). Возвращает и ошибки: как once.
+pub(super) async fn once_as(core: &Core, deal: &Deal, locked: bool) -> Quoted {
+    let mut t = super::sell_turn::take(&deal.at, deal.held_asset()).await;
+    let f = || Box::pin(super::trade_ops::deal_quote_as(core, deal, locked));
+    let q = Box::pin(quote_with(core, deal, &mut t, Use::Decision, f)).await;
+    drop(t);
+    q
+}
+
 /// Что делает: как once, в форме trade_ops::deal_value (выручка и котировка, ошибка — текстом). Принимает: ядро,
 /// сделку. Ошибки: текст причины.
 pub async fn value(core: &Core, deal: &Deal) -> Result<(Decimal, Quote), String> {
@@ -136,6 +145,8 @@ where
         let early = pools_fresh(core, v, &last);
         let q = f().await;
         let fresh = match &q {
+            // Решение 770: продаём в другой паре, чем та, чьего кадра ждём: её кадр уже сверен с её продажей (sell_pair.rs frame). Своего никто не видел — время её продажи остаётся.
+            Ok((_, x, _)) if pair.as_ref().is_some_and(|own| !super::sell_for::one_pair(deal, &super::sell_for::pair(deal, x), own)) => return q,
             Ok((_, x, _)) => after(core, v, &last, early, x),
             Err(_) => return q,
         };
@@ -155,7 +166,7 @@ where
 /// это DEX: след очереди, как раньше. Ошибок нет.
 fn own_pair(core: &Core, deal: &Deal) -> Option<Cash> {
     deal.cash.as_ref().filter(|_| core.inner.cash_rates.any())?;
-    (super::trade_ops::kind(core, &deal.at) == Ok(VenueKind::Cex)).then(|| super::deal_cash::sold_at(deal))
+    (super::trade_ops::kind(core, &deal.at) == Ok(VenueKind::Cex)).then(|| super::deal_cash::planned(deal))
 }
 
 /// След продажи пары: у биржи нужно только её время. Ошибок нет.
@@ -164,7 +175,7 @@ fn of_pair(at: DateTime<Utc>) -> Last {
 }
 
 /// feed.stale_after_ms площадки (None — не задана). Ошибок нет.
-fn stale_ms(core: &Core, v: &VenueId) -> Option<u64> {
+pub(super) fn stale_ms(core: &Core, v: &VenueId) -> Option<u64> {
     let at = At {
         venue: Some(&v.0),
         coin: None,

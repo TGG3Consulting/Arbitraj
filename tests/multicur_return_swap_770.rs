@@ -989,7 +989,7 @@ fn own_return_pays_for_each_currency() {
             let mut x = sold(&core, id, &[("mexc", before, "100")]).await;
             x.cash.as_mut().unwrap().k.iter_mut().filter(|k| k.cur == "USDC").for_each(|k| k.k = d("0.5"));
             let mut q: Quote = serde_json::from_value(json!({"venue": "mexc", "asset": x.direction.asset, "side": "Sell", "qty": "50", "fillable_qty": "50", "avg_price": "1", "costs": [], "route": null, "at": chrono::Utc::now()})).unwrap();
-            q.raw = Some(Box::new(RawQuote { cash: Cash::Named("USDC".into()), avg_price: d("2"), cur: "USDC".into(), costs: vec![], unit: None, why: None }));
+            q.raw = Some(Box::new(RawQuote { cash: Cash::Named("USDC".into()), avg_price: d("2"), cur: "USDC".into(), costs: vec![], unit: None, why: None, home: None }));
             let net = arb::core::manual_price::own_return(&core, &x, &q, d("50"), d("50")).await.unwrap();
             assert_eq!(d("50") - net, want, "{before}");
         }
@@ -1443,7 +1443,7 @@ fn small_earlier_money_does_not_block_the_sale() {
             cash.k.iter_mut().filter(|k| k.cur == "USDC").for_each(|k| k.k = d("0.5"));
             let mut q: Quote = serde_json::from_value(json!({"venue": at, "asset": x.direction.asset, "side": "Sell", "qty": "50", "fillable_qty": "50", "avg_price": "1", "costs": [], "route": null, "at": chrono::Utc::now()})).unwrap();
             if cur == "USDC" {
-                q.raw = Some(Box::new(RawQuote { cash: Cash::Named("USDC".into()), avg_price: d(sum) / d("50"), cur: "USDC".into(), costs: vec![], unit: None, why: None }));
+                q.raw = Some(Box::new(RawQuote { cash: Cash::Named("USDC".into()), avg_price: d(sum) / d("50"), cur: "USDC".into(), costs: vec![], unit: None, why: None, home: None }));
             }
             arb::core::manual_price::own_return(&core, &x, &q, d("50"), d("90.8")).await
         };

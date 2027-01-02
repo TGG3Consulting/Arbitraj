@@ -43,6 +43,8 @@ pub struct Leg {
     pub then: Option<Box<Deal>>,
     /// Её курсы. None — валюта одна.
     pub unit: Option<Unit>,
+    /// Замок обменов снят: «здесь» на части — и в другой паре биржи.
+    pub open: bool,
     /// Приход — один на все пары цели. None — пара одна: спрашивает каждый расчёт, как раньше.
     pub trip: Option<Arc<OnceCell<Arrived>>>,
 }
@@ -80,10 +82,34 @@ impl Leg {
 
 /// За что заплатят здесь по котировке `q`: на бирже — пара сделки; у продажи на DEX за R плана — то, что назвала котировка: за R не вышло — валюта сети (sell_for.rs). None — у такой продажи
 /// котировки перед глазами нет, и валюта не известна. Ошибок нет.
-pub fn paid(deal: &Deal, q: Option<&Quote>) -> Option<Cash> {
+pub fn paid(deal: &Deal, q: Option<&Quote>) -> Option<Paid> {
+    let home = q.and_then(|q| q.raw.as_ref()?.home);
     match super::deal_cash::planned(deal) {
-        Cash::Token(_) => q.map(super::sell_for::paid),
-        cash => Some(cash),
+        Cash::Token(_) => q.map(|q| Paid::from(super::sell_for::paid(q))),
+        cash => Some(Paid { cash, home }),
+    }
+}
+
+/// То же, когда от котировки осталось одно число: `home` — её метка (relay_part.rs marking). Ошибок нет.
+pub fn paid_as(deal: &Deal, home: Option<Decimal>) -> Option<Paid> {
+    Some(Paid { home, ..paid(deal, None)? })
+}
+
+/// То же у части, посчитанной в другой паре биржи. None — часть в своей. Ошибок нет.
+pub(super) fn paid_part(deal: &Deal, p: &super::relay_part::Part) -> Option<Paid> {
+    Some(Paid { cash: super::deal_cash::planned(deal), home: Some(p.home?) })
+}
+
+/// За что заплатят здесь. Выручка другой пары биржи приходит уже приведённой к своей (sell_pair.rs even): `cash` — своя, `home` — сколько из выручки осталось вычесть.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Paid {
+    pub cash: Cash,
+    home: Option<Decimal>,
+}
+
+impl From<Cash> for Paid {
+    fn from(cash: Cash) -> Self {
+        Paid { cash, home: None }
     }
 }
 
@@ -95,11 +121,11 @@ pub struct Back {
 
 impl Back {
     /// Принимает: ядро, сделку, цели с монетой на них, за что заплатят здесь (paid). Возврата нет или его затраты уже в оценке (отдельная сделка группы) — не спрашивают. Только память. Ошибок нет.
-    pub fn of<'a>(core: &Core, deal: &Deal, mut targets: impl Iterator<Item = (&'a VenueId, &'a Asset)>, here: Option<&Cash>) -> Back {
+    pub fn of<'a>(core: &Core, deal: &Deal, mut targets: impl Iterator<Item = (&'a VenueId, &'a Asset)>, here: Option<&Paid>) -> Back {
         if (deal.cash.is_none() && super::cash_rate::listed(core).is_none()) || !super::cash_return_deal::wanted(core, deal) || super::manual_price::needs_individual_return(core, deal) {
             return Back::default();
         }
-        let own = here.cloned().unwrap_or_else(|| super::deal_cash::planned(deal));
+        let own = here.map_or_else(|| super::deal_cash::planned(deal), |x| x.cash.clone());
         let plain = |d: &Deal, at: &VenueId, cash: &Cash| d.cash.is_none() || super::deal_cash::name(d, at, cash).is_some_and(|cur| super::cash_return_way::plain(d, at, &cur));
         // Здесь — на той же копии, что и в here: площадки, где лежит монета, в снимке могло не быть.
         let there = super::deal_cash::sent(core, deal, &deal.at, &own);
@@ -109,11 +135,15 @@ impl Back {
 
     /// Выручка здесь `v` (на любое количество, в валюте сети) за вычетом пути домой; пути нет или его не посчитать — как есть. `cash` — за что заплатят (paid): валюта сети вместо R плана —
     /// путь в `v` уже учтён (sell_for.rs). Ошибок нет.
-    pub async fn here(self, core: &Core, deal: &Deal, v: Option<Decimal>, cash: Option<&Cash>) -> Option<Decimal> {
-        let (sum, Some(cash)) = (v?, cash) else { return v };
+    pub async fn here(self, core: &Core, deal: &Deal, v: Option<Decimal>, paid: Option<&Paid>) -> Option<Decimal> {
+        let (sum, Some(Paid { cash, home })) = (v?, paid) else { return v };
         let counted = cash.is_base() && matches!(super::deal_cash::planned(deal), Cash::Token(_));
         if !self.asks || counted {
             return v;
+        }
+        // Другая пара биржи: путь домой уже посчитан, второй раз — не тем маршрутом — не вычитаем.
+        if let Some(home) = home {
+            return Some(sum - home);
         }
         let way = Box::pin(async {
             // Снимок — как у цели: этой площадки или его самого у сделки могло ещё не быть.
@@ -121,8 +151,7 @@ impl Back {
             let cur = super::deal_cash::name(&d, &d.at, cash)?;
             let rate = super::deal_cash::value(&d, &d.at, cash, Decimal::ONE).ok()?;
             let wallet = super::manual_price_exec::wallet(core, &d, &d.at).ok()?;
-            let (way, _) = super::cash_return_way::home_from(core, &d, &d.at, (&cur, sum.checked_div(rate)?), wallet.as_ref()).await;
-            if let Home::Costs(cost) = way { Some(cost) } else { None }
+            super::cash_return_way::more(core, &d, &d.at, (&cur, sum.checked_div(rate)?), wallet.as_ref()).await
         });
         Some(sum - way.await.unwrap_or_default())
     }
@@ -136,7 +165,8 @@ impl Back {
         let known = leg.then.as_deref().and_then(|then| Some((then, leg.cur(then, to)?)));
         let (then, cur) = known.ok_or_else(|| format!("валюта выручки с {at} не известна: пути домой не посчитать"))?;
         let wallet = super::manual_price_exec::wallet(core, then, to)?;
-        match super::cash_return_way::home_from(core, then, to, (&cur, cash), wallet.as_ref()).await {
+        // Прежняя выручка там же и в той же валюте едет тем же выводом: цель платит только прибавку, как и «здесь».
+        match super::cash_return_way::more_from(core, then, to, (&cur, cash), wallet.as_ref()).await {
             (Home::Costs(_), true) if locked => Err(format!("выручку {cur} с {at} без обмена домой не вернуть, а обмены ещё не включены (решение 770)")),
             (Home::Costs(cost), _) => Ok(cost),
             (Home::NoWay(why), _) => Err(format!("выручке {cur} с {at} домой пути нет: {why}")),
@@ -230,7 +260,7 @@ pub fn legs(core: &Core, deal: &Deal, to: &VenueId, a: &Asset, locked: bool) -> 
     let leg = |cash: Cash| {
         let then = super::deal_cash::sent(core, deal, to, &cash);
         let unit = then.as_ref().and_then(|d| super::cash_rate::unit_of_deal(core, d));
-        Leg { cash, then, unit, trip: trip.clone() }
+        Leg { cash, then, unit, open: !locked, trip: trip.clone() }
     };
     all.into_iter().map(leg).collect()
 }
@@ -267,13 +297,15 @@ pub fn price_as<'a>(core: &'a Core, deal: &'a Deal, to: &'a VenueId, a: &'a Asse
 #[allow(clippy::too_many_arguments)]
 fn one<'a>(core: &'a Core, deal: &'a Deal, to: &'a VenueId, a: &'a Asset, acc: Option<&'a DexAccountId>, f_h: Option<Decimal>, (back, locked): (Back, bool), leg: Leg) -> Ask<'a> {
     Box::pin(async move {
-        let (r, at) = super::relay_part_target::parts(core, deal, to, a, acc, f_h, &leg).await;
+        // «Здесь» на части могло посчитаться в другой паре биржи — с меткой её пути домой.
+        let mark = super::relay_part::mark(core, deal, locked);
+        let (r, at) = super::relay_part::marking(&mark, Box::pin(super::relay_part_target::parts(core, deal, to, a, acc, f_h, &leg))).await;
         let way = match &r {
             Ok(p) if p.net > Decimal::ZERO => back.there(core, to, &leg, p.cash, locked).await,
             _ => Ok(Decimal::ZERO),
         };
         let own = at.map(|x| x.1);
-        let here = back.here(core, deal, own, paid(deal, None).as_ref()).await;
+        let here = back.here(core, deal, own, paid_as(deal, super::relay_part::noted(&mark)).as_ref()).await;
         (r, at, Box::new(Went { leg, way, here, route: None, own: None }))
     })
 }

@@ -12,7 +12,7 @@
 //! Решение 771: сделка, которая ждала разбора чужой (сколько угодно), перед «довезти» один раз смотрит в справочник сетей ядра, не закрылись ли за это время вывод монеты на A и ввод на B
 //! (shut, без запросов). Закрыты, записи больше нет или она устарела — «довезти» нет, а «продать на A» — в пределах stuck.relay_max_loss_pct, иначе решает человек. Не ждавшая и ждавшая только ордер в полёте — без проверки.
 //! Кто вызывает: core/executor.rs.
-//! От чего зависит: dirctx.rs, costs.rs, trade_ops.rs, deal.rs, sale_marks.rs, ride_cross.rs (held), cash_route_sale.rs (held), relay_here.rs (decide), sell.rs (profitable).
+//! От чего зависит: dirctx.rs, costs.rs, trade_ops.rs, deal.rs, sale_marks.rs, ride_cross.rs (held), cash_route_sale.rs (held), relay_here.rs (decide), sell.rs (profitable), sell_pair.rs (better).
 //! Настройки: через costs.rs и dirctx.rs; stuck.relay_max_loss_pct (решение 771).
 //!
 //! Довоз — с остатка deal.qty после комиссий; понесённые расходы и выручка обоих путей — из учёта (deal.result_if).
@@ -202,10 +202,14 @@ pub async fn choose(core: &Core, deal: &mut Deal) -> Choice {
         // Решение 751: выбор — по обычному стакану, как раньше: у продажи обратно порога убытка нет.
         Ok(acc) => super::deep_book_rule::off(super::trade_ops::sell_quote_unit(core, acc.as_ref(), &deal.direction.buy_on, &deal.direction.asset, &deal.direction.buy_cash, deal.qty, None, None, unit.as_ref()))
         .await
-        .map(|(adapter, (v, _, book))| {
+        .map(|(adapter, got)| {
+            // Решение 770: на A монету могут брать и в другой валюте — ордер пойдёт туда, где останется больше (sell_pair.rs).
+            let locked = super::cash_route::LOCKED || deal.at != deal.direction.buy_on;
+            let (v, q, book) = super::sell_pair::better(core, deal, &deal.direction.buy_cash, got, locked);
+            let cash = super::sell_for::pair(deal, &q);
             value = Some(v);
             let rules =
-                move || adapter.local_sell_rules(&|| local_sell_order(core, deal, book.as_ref()));
+                move || adapter.local_sell_rules(&|| local_sell_order(core, deal, book.as_ref(), &cash));
             (deal.result_if(v), rules)
         })
         .map_err(|e| e.message),
@@ -251,6 +255,7 @@ fn local_sell_order(
     core: &Core,
     deal: &Deal,
     book: Option<&super::exec_book::Book>,
+    cash: &crate::core::types::Cash,
 ) -> Option<LocalSellOrder> {
     let venue = &deal.direction.buy_on;
     let book = book?;
@@ -261,6 +266,5 @@ fn local_sell_order(
     }
     let best_bid = snapshot.best(Side::Sell)?;
     let worst = super::worst::worst_of(venue, book, Side::Sell, deal.qty).ok()?;
-    let cash = &deal.direction.buy_cash;
     Some(super::ask::local_order(on, cash, deal.qty, worst.price, best_bid))
 }

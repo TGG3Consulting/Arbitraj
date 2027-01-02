@@ -307,7 +307,7 @@ fn sell_boxed<'a>(
 /// (sell_here_ok.rs). Решение 661: `lot` — часть (sell_split.rs): её количество и нижняя цена заявки, котировка q — уже
 /// её; None — всё количество, как раньше. Часть живёт до учёта этого одного ордера.
 #[allow(clippy::too_many_arguments)]
-pub(super) async fn sell(
+pub async fn sell(
     core: &Core,
     mut deal: Deal,
     (q, book, turn, proceeds): (
@@ -411,7 +411,9 @@ pub(super) async fn sell(
     // площадку в сделке); его итог (факт или ошибка) разбирается ниже тем же кодом, что у лимитного. Обычная продажа
     // невыгодна — режим застрявшей монеты (раз на площадку); условие режима не выполнено, продажа без порога — как
     // раньше, алерт. Настройка выключена, DEX — ветки нет (sell_range.rs).
-    let branch = matches!(&res, Err(e) if super::sell_range::wanted(core, &deal, e, rule));
+    // Решение 770: ордер был в другой паре монеты — ветки нет: рыночный ордер у площадки один, и он — своей пары.
+    let other = super::sell_for::ended(&mut deal, &res);
+    let branch = other.is_none() && matches!(&res, Err(e) if super::sell_range::wanted(core, &deal, e, rule));
     // Итог ветки кладётся в то же место, что итог лимитного ордера; Gone — сделка ушла в режим застрявшей монеты.
     let mut dust = lot.as_ref().and_then(|l| l.dust);
     if branch {
@@ -507,7 +509,10 @@ pub(super) async fn sell(
           deal.refused_worst = (e.code == Some(ErrorCode::QuoteMismatch) && !e.sent)
               .then(|| seen.as_ref().map(|w| w.price.get()))
               .flatten();
-          super::sell_for::refused(&mut deal, &q, &e, seen.as_ref().map(|w| w.price.get()));
+          // Решение 770: биржа отклонила другую пару монеты — продаём снова, уже без неё; пар меньше с каждым отказом, круг конечен.
+          if let Some(job) = super::sell_pair::refused(core, &mut deal, other, &q, &mut e, seen.as_ref().map(|w| w.price.get()), (why, part)) {
+              return super::sell_loop::hop(job).await;
+          }
           match super::sell_unsent::decide(core, &deal, &e, why) {
             // Решение 235: повтор кнопки — снова продажа по рынку кнопкой (manual_sell.rs), не режим застрявшей
             // монеты с его порогами; признак задачи остаётся ручным, итог кнопки — один, в конце.

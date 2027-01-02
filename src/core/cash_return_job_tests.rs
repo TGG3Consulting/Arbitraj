@@ -58,3 +58,27 @@ async fn no_refusal_before_the_withdrawal_undoes_the_answer() {
         assert_eq!(now == hand, what != "panic-late", "{what}: {now:?}");
     }
 }
+
+/// Пометка «вывода не просили» снята, а база ещё не ответила: задача оборвалась здесь — деньги могли уйти, страховка обязана сказать. Поэтому она меняется вместе с пометкой, а не после записи.
+#[tokio::test]
+async fn guard_changes_together_with_the_mark() {
+    let mexc = VenueId("mexc".into());
+    let (core, _dex) = stand("job-mark").await;
+    let mut x = selling("J3");
+    x.usdt_return = Some(UsdtReturn::Pending { amount: Decimal::from(100), from: mexc.clone(), to: VenueId("eth_dex".into()), cur: Some("USDT".into()), no: None, unasked: true });
+    x.usdt_return_parts = vec![];
+    ledger::save(&core, &x).await;
+    let from = Spot::from(&mexc);
+    let lead = crate::core::cash_return_twin::lead(&core, "J3", &from);
+    let job = Job { deal: "J3".into(), amount: Decimal::from(100), from, to: VenueId("eth_dex".into()), acc: None, pieces: vec![], tag: String::new(), coin: None, cur: Some("USDT".into()), first: First::Nothing, lead, who: Who::Bot };
+    let mut guard = job.guard(&core);
+    assert_eq!(guard.now, st::If::Unasked);
+    {
+        // Один шаг задачи: до ответа базы.
+        let mut asked = Box::pin(job.asked(&core, &mut guard));
+        assert!(futures_util::poll!(&mut asked).is_pending(), "запись в базу ждут");
+    }
+    assert!(deal(&core, "J3").usdt_return.unwrap().unasked().is_none(), "пометка снята");
+    assert_eq!(guard.now, st::If::Any);
+    guard.done = true;
+}

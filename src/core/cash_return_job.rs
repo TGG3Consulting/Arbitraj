@@ -118,8 +118,9 @@ impl Job {
     }
 
     /// Решение 770: сейчас попросим вывод — пометка «вывода не просили» (впереди был обмен) снимается отдельной записью. База её не приняла — вывода нет: после перезапуска
-    /// он ушёл бы второй раз. Пометки нет — ничего, записи нет. Возвращает: false — пометка обязана быть, а её нет: вывод уже просит другой. Ошибки: ответ базы.
-    async fn asking(&self, core: &Core) -> Result<bool, String> {
+    /// он ушёл бы второй раз. Пометки нет — ничего, записи нет. Возвращает: false — пометка обязана быть, а её нет: вывод уже просит другой. Страховка `guard` меняется вместе с пометкой: снята — деньги могут уйти. Ошибки:
+    /// ответ базы.
+    async fn asking(&self, core: &Core, guard: &mut Guard) -> Result<bool, String> {
         let mark = |on: bool| {
             let mut deals = lk(&core.inner.deals);
             let part = deals.get_mut(&self.deal).and_then(|d| super::cash_return_parts::edit(d, &self.from, |p| p.mark_unasked(on)));
@@ -128,17 +129,19 @@ impl Job {
         if !mark(false) {
             return Ok(self.lead.is_none());
         }
+        guard.now = st::If::Any;
         let Some(e) = super::ledger::save_now(core, &self.deal).await else { return Ok(true) };
         mark(true);
+        guard.now = self.now();
         Err(human_sale::no_record(&e))
     }
 
     /// То же до ответа базы «записано»: деньги на месте, вывода не просили — ждать можно сколько угодно, повторы usdt.return_retry_* тут ни при чём. Возвращает: false — отправлять
     /// нельзя: стало нельзя, пока ждали (held), или вывод уже просит другой. Ошибок нет.
-    async fn asked(&self, core: &Core) -> bool {
+    async fn asked(&self, core: &Core, guard: &mut Guard) -> bool {
         let mut told = false;
         loop {
-            let why = match self.asking(core).await {
+            let why = match self.asking(core, guard).await {
                 Ok(ours) => return ours,
                 Err(why) => why,
             };
@@ -195,11 +198,10 @@ impl Job {
             }
             // Решение 394 (ревью 3, Б1): куски — по очереди, одна часть учёта (cash_return_pieces.rs).
             if self.pieces.len() > 1 {
-                if !Box::pin(self.asked(&c)).await {
+                if !Box::pin(self.asked(&c, &mut guard)).await {
                     guard.done = true;
                     return;
                 }
-                guard.now = st::If::Any;
                 return Box::pin(super::cash_return_pieces::run(&c, &self, &mut guard)).await;
             }
             let id = super::relay_owner::relay_id(&self.deal, self.from.no, "u");
@@ -217,11 +219,10 @@ impl Job {
                 guard.done = true;
                 return;
             }
-            if !Box::pin(self.asked(&c)).await {
+            if !Box::pin(self.asked(&c, &mut guard)).await {
                 guard.done = true;
                 return;
             }
-            guard.now = st::If::Any;
             let res = if super::cash_return_retry::plan(&c, &self.from.at).is_some() {
                 super::cash_return::relay_try(&c, &id, &self.from.at, &self.to, acc, self.amount, cargo, self.who)
                     .await

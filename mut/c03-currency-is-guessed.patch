@@ -1,0 +1,11 @@
+--- a/src/core/manual_own/human_sale.rs
++++ b/src/core/manual_own/human_sale.rs
+@@ -106,7 +106,7 @@
+             no(format!("валюты {c} у сделки {} на {} нет", d.id, crate::notify::human::venue(&v.0)))
+         }
+         Some(c) => Ok(Some(c.to_string())),
+-        None if !others.is_empty() => no(format!("не названо, в какой валюте выручка: у сделки {} их несколько", d.id)),
++        None if !others.is_empty() && d.id.is_empty() => no(format!("не названо, в какой валюте выручка: у сделки {} их несколько", d.id)),
+         None => Ok(first),
+     }
+ }

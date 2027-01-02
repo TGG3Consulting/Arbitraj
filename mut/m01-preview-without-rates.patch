@@ -1,0 +1,11 @@
+--- a/src/core/sale_preview.rs
++++ b/src/core/sale_preview.rs
+@@ -126,7 +126,7 @@
+         let mut book = rest_book(self, &position).await?;
+         // Решение 770: цены стакана — в валюте сети, по курсам сделки: цена покупки и комиссия — в ней же.
+         if let (Some(b), Some(unit)) = (book.as_mut(), super::cash_rate::unit_of_deal(self, &position)) {
+-            b.snap = b.snap.clone().within(Some(&unit))?;
++            let _ = (&b.snap, unit);
+         }
+         let paid = paid_in(&position);
+         // Решение 661: хвост дешевле цены покупки — человек видит его до нажатия.

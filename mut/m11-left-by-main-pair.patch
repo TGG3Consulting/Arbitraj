@@ -1,0 +1,11 @@
+--- a/src/core/manual_own/left.rs
++++ b/src/core/manual_own/left.rs
+@@ -29,7 +29,7 @@
+     };
+     let on = crate::core::venue_ticker::ticker_on(core, &d.direction.asset, &d.at);
+     // Решение 770: пыль — по правилам пары, в которой продал человек.
+-    let cash = super::human_sale::pair(d, &d.at, super::human_sale::cur_at(d, &d.at));
++    let cash = super::human_sale::pair(d, &d.at, None);
+     let small = |q| crate::core::dust::is_dust(core, &d.at, &on, &cash, q, Decimal::ZERO);
+     text(free, &on_account(core, d, &d.at), &v, t, small)
+ }

@@ -1,0 +1,11 @@
+--- a/src/core/sale_price.rs
++++ b/src/core/sale_price.rs
+@@ -74,7 +74,7 @@
+     position.qty = qty;
+     // Решение 770: за валюту возврата не продать — «здесь» за валюту сети. При исполнении предел — из самого запроса (`net`), его не пересчитывают.
+     let offer = if fresh_here { super::shown_net::look(core, &position).await } else { None };
+-    position.sale_for.net = net || offer.is_some();
++    position.sale_for.net = net;
+     Ok((
+         qty,
+         manual_price::compare(core, &position, fresh_here).await?,

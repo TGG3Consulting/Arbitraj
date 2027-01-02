@@ -1,0 +1,11 @@
+--- a/src/core/sale_preview.rs
++++ b/src/core/sale_preview.rs
+@@ -88,7 +88,7 @@
+         deal.held_asset().ticker,
+         human::qty(e),
+         // Решение 770: выручка — в валюте сети; снимка валют нет — монета площадки.
+-        deal.cash.as_ref().map_or_else(|| super::quote_unit::amount(core, &deal.at, cash), |c| human::amount(cash, &c.unit))
++        super::quote_unit::amount(core, &deal.at, cash)
+     ))
+ }
+ 

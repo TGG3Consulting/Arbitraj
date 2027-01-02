@@ -1,0 +1,11 @@
+--- a/src/core/manual_own/sold.rs
++++ b/src/core/manual_own/sold.rs
+@@ -103,7 +103,7 @@
+         venue: at,
+         qty: snap.qty,
+         amount: got,
+-        cur,
++        cur: cur.filter(|_| got.is_sign_negative()),
+         share,
+         hold,
+         seen: false,

@@ -1,0 +1,11 @@
+--- a/src/core/manual_own/sold_back.rs
++++ b/src/core/manual_own/sold_back.rs
+@@ -94,7 +94,7 @@
+     let got = super::human_sale::sum_at(d, v);
+     let share: Decimal = d.human_sales.iter().filter(|h| h.venue == *v).map(|h| h.share).sum();
+     // Вложено — в валюте сети.
+-    let net = d.cash.as_ref().map_or(unit, |c| c.unit.as_str());
++    let net = unit;
+     format!(
+         "ввод {}; вложено в остаток {}; вся сумма {}. Бот не видит, чьи это деньги: уйдут свободные деньги {}, не больше этой суммы",
+         hu::amount(got, unit),

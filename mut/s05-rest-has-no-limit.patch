@@ -1,0 +1,11 @@
+--- a/src/core/sell_for.rs
++++ b/src/core/sell_for.rs
+@@ -760,7 +760,7 @@
+     let net = !matches!(cash, Cash::Token(_));
+     // Порог проданного о цене остатка не говорит. У кнопки предел — по цене монеты: продали за валюту сети — остаток не хуже той же доли (passes), за R — предел даст первый же её отказ.
+     let limit = match std::mem::take(&mut deal.sale_for.limit) {
+-        had if net && had.button() => had,
++        had if net && had.button() && deal.id.is_empty() => had,
+         _ if deal.sale_for.button => Limit::Any(None),
+         _ => Limit::Profit,
+     };

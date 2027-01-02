@@ -1,0 +1,11 @@
+--- a/src/core/sell_for.rs
++++ b/src/core/sell_for.rs
+@@ -483,7 +483,7 @@
+         Limit::Least(least) => left >= *least,
+         Limit::Any(floor) => !net || floor.as_ref().is_some_and(|x| left >= x.at(super::relay_part::qty(deal)) - r.unwrap_or_default()),
+         // Показанное — предел любой из двух: за R продают, только если она не хуже.
+-        Limit::Shown { .. } => least(deal).is_some_and(|least| left >= least),
++        Limit::Shown { .. } => least(deal).is_some_and(|least| left >= least || net),
+     }
+ }
+ 

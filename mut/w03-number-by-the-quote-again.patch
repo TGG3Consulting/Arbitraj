@@ -1,0 +1,11 @@
+--- a/src/core/shown_net.rs
++++ b/src/core/shown_net.rs
+@@ -117,7 +117,7 @@
+         let mut all = lk(&core.inner.net_shown);
+         all.retain(|id, _| open.contains(id));
+         let x = all.entry(deal.id.clone()).or_default();
+-        (x.least, x.plan, x.real) = (None, None, real.or(x.real));
++        (x.least, x.plan, x.real) = (None, None, real.and(x.real));
+     }
+     let Some(offer) = look(core, deal).await else { return String::new() };
+     if let Some(x) = lk(&core.inner.net_shown).get_mut(&deal.id) {

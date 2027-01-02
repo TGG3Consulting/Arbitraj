@@ -1,0 +1,11 @@
+--- a/src/core/sale_preview.rs
++++ b/src/core/sale_preview.rs
+@@ -121,7 +121,7 @@
+         } else {
+             super::shown_net::look(self, &position).await.map(|x| ((x.least, x.plan), x.text)).unzip()
+         };
+-        position.sale_for.net = net.is_some() && !plan;
++        position.sale_for.net = false;
+         let wallet = manual_price_exec::wallet(self, &position, &position.at)?;
+         let mut book = rest_book(self, &position).await?;
+         // Решение 770: цены стакана — в валюте сети, по курсам сделки: цена покупки и комиссия — в ней же.

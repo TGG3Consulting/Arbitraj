@@ -1,0 +1,33 @@
+--- a/src/core/manual_halted.rs
++++ b/src/core/manual_halted.rs
+@@ -195,7 +195,8 @@
+     // (Deal.unsent_retries) не наследуется, иначе после исчерпания автоматики кнопка давала одну попытку и Exhausted.
+     deal.unsent_retries = 0;
+     // Решение 770: и отказы с порогом прежней продажи — нажатие начинает с цены за валюту плана или с той, что показали (sell_for.rs agree).
+-    super::sell_for::agree(&mut deal, net);
++    let last = super::shown_net::last(core, &deal);
++    super::sell_for::agree(&mut deal, last.as_deref().or(net));
+     // Решение 496: и промахи продажи выхода — первое нажатие идёт по обычной цене газа.
+     deal.exit_misses = 0;
+     // Решение 268: и отметки «рыночный ордер отправлен» / «по коридору уходили в режим» — нажатие даёт кнопке свой
+--- a/src/core/shown_net.rs
++++ b/src/core/shown_net.rs
+@@ -43,6 +43,10 @@
+ pub(super) fn owes(core: &Core, deal: &Deal, way: &Home) {
+     let cost = if let Home::Costs(cost) = way { *cost } else { Decimal::ZERO };
+     lk(&core.inner.net_shown).entry(deal.id.clone()).or_default().owes = cost;
++}
++
++pub(super) fn last(core: &Core, deal: &Deal) -> Option<Box<SaleLeast>> {
++    lk(&core.inner.net_shown).get(&deal.id).and_then(|x| x.least.clone())
+ }
+ 
+ /// Что записал owes. Ошибок нет.
+@@ -81,6 +85,7 @@
+     }
+     let (least, why, _) = found?;
+     let text = format!("{why}; продажа — {}{}", words(&least, deal)?, also(plan.as_deref(), deal));
++    lk(&core.inner.net_shown).entry(deal.id.clone()).or_default().least = Some(Box::new(least.clone()));
+     Some(Offer { least: Box::new(least), text, plan })
+ }
+ 

@@ -1,0 +1,11 @@
+--- a/src/core/sell_for.rs
++++ b/src/core/sell_for.rs
+@@ -293,7 +293,7 @@
+     let sum = left(&a, &way);
+     match &way {
+         Home::NoWay(no) => Err(OpError::from(format!("{} домой не уедет: {no}", name(r)))),
+-        _ if passes(deal, false, sum, None) => {
++        _ if passes(deal, false, sum, None) || !sum.is_zero() => {
+             super::shown_net::owes(core, deal, &way);
+             Ok(a)
+         }

@@ -1,0 +1,11 @@
+--- a/src/core/sell_for.rs
++++ b/src/core/sell_for.rs
+@@ -360,7 +360,7 @@
+                 // Её и выбирали, а она подешевела: снова обе.
+                 None if matches!(deal.sale_for.limit, Limit::Shown { plan: true, .. }) => {
+                     let why = format!("за {} по котировке вышло бы {}", name(&r), crate::notify::human::amount(sum, unit(deal)));
+-                    (why, None, shown(core, deal, &got, &way, None).await)
++                    (why, None, None)
+                 }
+                 None if matches!(deal.sale_for.limit, Limit::Shown { .. }) => (below(name(&r), sum, "меньше"), Some(sum), None),
+                 None => return None,

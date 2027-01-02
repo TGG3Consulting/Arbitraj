@@ -1,0 +1,11 @@
+--- a/src/core/manual_own/sold_text.rs
++++ b/src/core/manual_own/sold_text.rs
+@@ -233,7 +233,7 @@
+         };
+         // Решение 770: итог — в валюте сети; ввод в другой валюте — и в ней тоже.
+         let net = &self.net;
+-        let worth = crate::core::deal_cash::value_in(d, &self.at, self.cur.as_deref(), got).ok().filter(|_| u != net);
++        let worth = crate::core::deal_cash::value_in(d, &self.at, self.cur.as_deref(), got).ok().filter(|_| u != net && u.is_empty());
+         let worth = worth.map(|x| format!(" (по K сделки — {} {net})", x.round_dp(4).normalize())).unwrap_or_default();
+         let unsure = self.unsure_words();
+         let unsure = unsure.map(|(at, w)| format!(". {w} — проверьте на {at}, бот этого больше не отследит")).unwrap_or_default();

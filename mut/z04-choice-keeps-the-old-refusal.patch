@@ -1,0 +1,11 @@
+--- a/src/core/sell_for.rs
++++ b/src/core/sell_for.rs
+@@ -409,7 +409,7 @@
+     let Some(x) = net.filter(|x| x.at == deal.at && planned(deal).is_some()) else { return };
+     let floor = Floor { gross: x.gross, costs: x.costs, qty: x.qty };
+     (deal.sale_for.button, deal.sale_for.limit) = (true, Limit::Shown { floor, way: x.way, stays: x.stays, plan: x.plan });
+-    deal.sale_for.refused = had.refused.iter().filter(|old| !old.net && !x.plan).cloned().collect();
++    deal.sale_for.refused = had.refused.iter().filter(|old| !old.net).cloned().collect();
+ }
+ 
+ /// Сколько должно остаться от этого ордера у кнопки по показанной цене. None — продают не по ней. Ошибок нет.

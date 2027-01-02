@@ -1,0 +1,11 @@
+--- a/src/core/sale_preview.rs
++++ b/src/core/sale_preview.rs
+@@ -134,7 +134,7 @@
+             Some(b) => tail_text(self, &position, qty, b).await,
+             None => None,
+         };
+-        let last = book.as_ref().and_then(|b| super::deep_book_text::last_row(b, qty, paid.as_deref())); // Решение 751.
++        let last = book.as_ref().and_then(|b| super::deep_book_text::last_row(b, qty, None)); // Решение 751.
+         let value = manual_price::scenario(
+             self,
+             &position,

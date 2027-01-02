@@ -1,0 +1,11 @@
+--- a/src/core/shown_net.rs
++++ b/src/core/shown_net.rs
+@@ -151,7 +151,7 @@
+             if let Some(net) = slot(&mut b.action) {
+                 net.clone_from(&least);
+             }
+-            std::iter::once(b).chain(other)
++            std::iter::once(b).chain(other.filter(|x| x.code.is_empty()))
+         }).collect();
+     }
+ }

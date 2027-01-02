@@ -77,14 +77,23 @@ fn due(core: &Core, deal: &str) -> Vec<Prior> {
     all.into_iter().filter(|x| !waits(x)).collect()
 }
 
-/// Новый обмен встал: денег на него нет, `why` — с нынешней суммой. Их мог забрать прежний, которого не увидели. Один вопрос на остановку: новая — другая сумма; не чаще паузы опроса. Возвращает: None — прежний
-/// есть, обмен снова ждёт его; Some(когда спросить ещё): сбой или рано; None внутри — незачем. Ошибок нет.
-pub(super) async fn stopped(core: &Core, key: &Key, c: &Change, why: &str) -> Option<Option<Duration>> {
-    let Some(x) = prior(core, key, c) else { return Some(None) };
+/// Что с прежним ордером, пока нового ещё нет.
+pub(super) enum Old {
+    /// Он есть: обмен снова ждёт его.
+    Back,
+    /// Не нашёлся, спрошен раньше или его и не было.
+    Absent,
+    /// Не узнали: спросить через столько. None — по событию.
+    Unsure(Option<Duration>),
+}
+
+/// Новому обмену денег не хватает — совсем или на весь остаток: `why` — с нынешней суммой. Их мог забрать прежний, которого не увидели. Один вопрос на остановку: новая — другая сумма; не чаще паузы опроса. Ошибок нет.
+pub(super) async fn stopped(core: &Core, key: &Key, c: &Change, why: &str) -> Old {
+    let Some(x) = prior(core, key, c) else { return Old::Absent };
     let (place, every) = ((key.deal.clone(), key.spot.clone()), poll(core, &c.at));
     let wait = match core.inner.swaps.stop(&place, why, every) {
-        Ask::No => return Some(None),
-        Ask::In(wait) => return Some(Some(wait)),
+        Ask::No => return Old::Absent,
+        Ask::In(wait) => return Old::Unsure(Some(wait)),
         Ask::Now => every,
     };
     let (there, again) = if super::send::on_wallet(core, &x.at) {
@@ -99,18 +108,19 @@ pub(super) async fn stopped(core: &Core, key: &Key, c: &Change, why: &str) -> Op
             // Ждём ключей: они будят обмен и сами.
             End::Locked => {
                 core.inner.swaps.unanswered(&place);
-                return Some(None);
+                return Old::Unsure(None);
             }
             End::Again => (false, true),
         }
     };
     if there {
-        return None;
+        return Old::Back;
     }
     if again {
         core.inner.swaps.unanswered(&place);
+        return Old::Unsure(wait);
     }
-    Some(wait.filter(|_| again))
+    Old::Absent
 }
 
 /// Чем кончился один вопрос о строке.

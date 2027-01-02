@@ -159,13 +159,14 @@ pub(super) async fn wallet(core: &Core, key: &Key, c: &Change, known: &[String])
         return there(own);
     }
     // Тот же кошелёк, тот же nonce и ровно та же сумма — это он и есть. Сумма другая — могла быть и другая наша операция на освободившемся месте: решает человек.
-    if let Some(x) = left.gone.iter().find(|x| x.same_nonce && x.whole) {
+    // Хеш из учёта — не он: на освободившемся месте прошла покупка или продажа.
+    let traded = traded(core);
+    if let Some(x) = left.gone.iter().find(|x| x.same_nonce && x.whole && !traded.contains(&x.tx)) {
         return Proof::There { id: x.tx.clone(), other: true };
     }
     if let Some(why) = left.open {
         return Proof::Later(format!("обмен ещё может войти: {why}"));
     }
-    let traded = traded(core);
     let rest: Vec<&Left> = left.gone.iter().filter(|x| !traded.contains(&x.tx) && !known.contains(&x.tx)).collect();
     if rest.is_empty() && unknown {
         return Proof::Ask { why: "с какого адреса отправляли обмен, не записано: с нынешнего токен не уходил".into(), seen: vec![] };

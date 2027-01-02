@@ -1424,7 +1424,8 @@ fn recorded_hashes_are_told_apart() {
         (y.step, y.sells) = (Step::Closed, vec![sale]);
         keep(&t.core, &[y]).await;
         let name = mine.to_string();
-        t.answers(move |_| only(vec![gone(&name, "50", false)], None));
+        // Второй раз — ровно та же сумма и наш же nonce: место прежнего освободилось, и прошла продажа. Деньги обмена целы.
+        t.answers(move |n| only(vec![if n == 1 { gone(&name, "50", false) } else { gone(&name, "100", true) }], None));
         t.press("swap_no").await.unwrap();
         t.over().await;
         assert_eq!(t.w.sent(), 2);

@@ -436,6 +436,10 @@ async fn lost(name: &str, placed: bool, proof: Option<OrderProof>) -> (Core, Ban
 async fn lost_of(name: &str, placed: bool, proof: Option<OrderProof>, (give, take): (&str, &str)) -> (Core, Bank) {
     let (core, bank) = stand(name).await;
     bank.put(give, "100");
+    // Сроков биржа не называет — и «такого ордера нет» сказать не умеет: у настоящих одно без другого не бывает.
+    if proof.is_none() {
+        bank.st().ask = Ask::NotKnown;
+    }
     (bank.st().proof, bank.st().finds) = (proof, false);
     bank.act(&[Act::Lost { placed }]);
     keep(&core, &[sold("a1", change(give, take, "100", "bingx", ready()))]).await;
@@ -551,7 +555,7 @@ fn order_is_searched_before_every_question() {
     pressing(async {
         for known in [false, true] {
             let (core, bank) = lost(&format!("770-press-search-{known}"), true, known.then(proof)).await;
-            bank.st().ask = if known { Ask::NotKnown } else { Ask::Truth };
+            bank.st().ask = Ask::NotKnown;
             // Фоновый поиск — раз в минуту: отвечает только нажатие.
             set(&core, "venue.order_poll_ms", Scope::Venue("mexc".into()), json!(60_000)).await;
             tokio::time::sleep(Duration::from_millis(400)).await;
@@ -598,6 +602,35 @@ fn swap_without_money_looks_for_the_old_order() {
             a_while().await;
             assert_eq!((bank.sent().len(), priors(&core), back(&core, "a1").amount()), (1, 0, d("99.99")), "{broken}");
             assert_eq!(lines(&core, "прежний ордер всё-таки исполнился — нового ордера не будет, снова ждём прежний").len(), 1);
+        }
+    });
+}
+
+/// Прежний забрал 100, а на счёте лежат ещё 50 — чужих. Ордер на них не ставят, пока не спросят о прежнем: есть — обмен ждёт его, второго ордера нет; не было — ордер на 50 уходит.
+#[test]
+fn smaller_balance_asks_before_the_order() {
+    pressing(async {
+        for placed in [true, false] {
+            let (core, bank) = lost(&format!("770-press-half-{placed}"), placed, None).await;
+            bank.put("USDC", "0");
+            insists(&core).await;
+            until("денег нет", &core, || why(&core).contains("свободно 0 USDC")).await;
+            a_while().await;
+            let asked = bank.st().asked[1];
+            bank.st().finds = true;
+            bank.put("USDC", "50");
+            core.inner.swaps.pairs();
+            if placed {
+                over(&core).await;
+                a_while().await;
+                assert_eq!((bank.sent(), back(&core, "a1").amount(), priors(&core)), (vec![d("100")], d("99.99"), 0));
+            } else {
+                until("ордер на 50", &core, || bank.sent().len() == 2).await;
+                until("строка снята", &core, || priors(&core) == 0).await;
+                a_while().await;
+                assert_eq!(bank.sent(), [d("100"), d("50")]);
+                assert_eq!(bank.st().asked[1], asked + 2, "перед ордером и после его итога");
+            }
         }
     });
 }

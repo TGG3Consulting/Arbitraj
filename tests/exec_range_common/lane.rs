@@ -140,6 +140,7 @@ impl Venue for Lane {
         tokio::time::sleep(Duration::from_millis(50)).await;
         let mut sent = self.way.sent.lock().unwrap();
         sent.push((self.shop.0.id, req.amount));
+        self.way.what.lock().unwrap().push(req.asset.ticker.clone());
         if *self.way.refuse.lock().unwrap() {
             let t = "составлено по формату: вывод отклонён";
             return Err(GatewayError::new(ErrorCode::WithdrawRejected, Some(req.venue), t));

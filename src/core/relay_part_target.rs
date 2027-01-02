@@ -71,7 +71,7 @@ pub fn eval<'a>(
             .ok()?
             .0;
         // Котировки здесь на S нет — сравнивать не с чем: оценки нет (цель не оценена, не «лучше вслепую»).
-        let here = super::relay_part::quote_at(core, deal, s).await?;
+        let here = super::relay_part::quote_at(core, deal, s, !leg.open).await?;
         Some(AtS { s, there, here })
     })
 }
@@ -182,7 +182,7 @@ async fn priced(core: &Core, deal: &Deal, to: &VenueId, a: &Asset, acc: Option<&
         return Ok((Ok(p), None));
     }
     let Some(s) = part.or(f_h).filter(|s| *s < deal.qty) else { return Ok((Ok(p), None)) };
-    let here = super::relay_part::quote_at(core, deal, s).await.ok_or("котировки здесь на доступной части нет")?;
+    let here = super::relay_part::quote_at(core, deal, s, !leg.open).await.ok_or("котировки здесь на доступной части нет")?;
     Ok((Ok(p), Some((s, here))))
 }
 

@@ -17,7 +17,7 @@
 //!
 //! Пара одна, снимка валют нет, это DEX или стоит замок (cash_route.rs LOCKED) — другие пары не читаются вовсе: путь прежний.
 //! Кто вызывает: trade_ops.rs (deal_quote), sell.rs (refused), sell_split.rs (even, share), relay_part.rs (seconds, second, frame, even), partial.rs
-//! (better), dust.rs (takes). От чего зависит: ask.rs, trade_ops.rs, cash_return_way.rs, manual_price.rs,
+//! (better), dust.rs (takes), dust_pair.rs (fits), relay_part.rs (mark). От чего зависит: ask.rs, trade_ops.rs, cash_return_way.rs, manual_price.rs,
 //! registry.rs, sale_marks.rs. Настройки: venue.book_stale_ms — через адаптер.
 
 use std::future::Future;
@@ -47,14 +47,19 @@ pub fn quote<'a>(core: &'a Core, deal: &'a Deal, own: Cash, locked: bool) -> Ask
     let first = Box::pin(super::trade_ops::quote_in(core, deal, own.clone()));
     let all = seconds(core, deal, &own, locked);
     if all.is_empty() {
+        if deal.cash.is_some() {
+            super::relay_part::note(None);
+        }
         return Box::pin(async move { first.await.map_err(|no| told(deal, no.e)) });
     }
     Box::pin(async move {
-        match first.await {
+        let got = match first.await {
             Ok(got) if !shut(core, deal, &own) => Ok(chosen(core, deal, &own, got, all)),
             Ok(got) => Ok(instead(core, deal, &own, all).unwrap_or(got)),
             Err(no) => other(core, deal, &own, no, all).map_err(|e| told(deal, e)),
-        }
+        };
+        super::relay_part::note(got.as_ref().ok().and_then(|x| x.1.raw.as_ref()?.home));
+        got
     })
 }
 
@@ -83,12 +88,24 @@ pub fn better(core: &Core, deal: &Deal, own: &Cash, got: Got, locked: bool) -> G
 }
 
 fn chosen(core: &Core, deal: &Deal, own: &Cash, got: Got, all: Vec<Cash>) -> Got {
+    // Ордера меньше своего минимума биржа не примет: своей пары нет. Той же мерой остаток не считают пылью (takes).
+    if !fits(core, deal, &got) {
+        return instead(core, deal, own, all).unwrap_or(got);
+    }
     // Пути своей не посчитать — сравнить не с чем: своя.
     let Some(here) = way(core, deal, &got.1) else { return got };
     match best(core, deal, own, all) {
         Some((left, x)) if left > got.0 - here => x,
         _ => got,
     }
+}
+
+/// Не меньше ли ордер по этой котировке минимумов её пары, по худшей его цене. Правил пары нет — не известно, да. Ошибок нет.
+pub(super) fn fits(core: &Core, deal: &Deal, (_, q, book): &Got) -> bool {
+    let Some(p) = rules(core, deal, &super::sell_for::pair(deal, q)) else { return true };
+    let qty = super::costs_quote::floor_step(super::relay_part::qty(deal), Some(&p));
+    let worst = book.as_ref().and_then(|b| super::worst::worst_of(&deal.at, b, Side::Sell, qty).ok());
+    !super::dust::below_order(&p, qty, worst.map_or(q.own_price().get(), |w| w.price.get()))
 }
 
 /// Лучшая из других пар, когда своей нет. None — ни одна не годится. Ошибок нет.
@@ -140,6 +157,11 @@ pub fn refused(core: &Core, deal: &mut Deal, other: Option<(VenueId, Cash)>, q: 
 /// Продажа заново после отказа в другой паре. Ошибок нет.
 fn without(core: &Core, mut deal: Deal, e: &OpError, why: &str, part: bool) -> Job {
     deal.note(format!("Биржа отклонила ордер в другой паре монеты: {e} — продаём без неё (решение 770)"));
+    // Остаток, который мал паре прежней продажи: не возьмёт никто — пыль, а не вопрос человеку.
+    if let Some(r) = deal.sells.last().filter(|r| super::dust::small(core, &deal, &r.request.cash, r.avg_price)).cloned() {
+        let price = r.avg_price;
+        return super::dust_pair::job(core, deal, r, price, why, super::cash_route::LOCKED);
+    }
     if !part && why != super::sell::BUTTON {
         return super::sell_next::stuck(core, deal, super::stuck_reason::StuckReason::Unsent(e.message.clone()), true);
     }
@@ -165,21 +187,25 @@ pub fn again(core: &Core, id: &str, v: &VenueId, cash: &Cash, side: Side, locked
     Some(frame(core, &deal, cash).map(|snap| super::exec_book::Book { snap, rest: false }).ok_or_else(text))
 }
 
-/// Возьмёт ли остаток `qty` другая открытая пара сделки, если паре `cash` он мал (dust.rs). `price` — цена продажи в паре `cash`. Только память. Ошибок нет.
-pub fn takes(core: &Core, deal: &Deal, cash: &Cash, qty: Decimal, price: Decimal, locked: bool) -> bool {
+/// Возьмёт ли остаток сделки другая её открытая пара, если паре `cash`, где только что продали, он мал (dust.rs): своя — по своим правилам, прочие — если котируются прямо сейчас и после пути домой
+/// что-то останется, той же мерой, что и у самой продажи (chosen). `price` — цена продажи в паре `cash`. Только память. Ошибок нет.
+pub fn takes(core: &Core, deal: &Deal, cash: &Cash, price: Decimal, locked: bool) -> bool {
     let own = super::deal_cash::planned(deal);
+    let sold_here = super::sell_for::one_pair(deal, cash, &own);
     let mut all = seconds(core, deal, &own, locked);
-    if all.is_empty() && super::sell_for::one_pair(deal, cash, &own) {
+    if all.is_empty() && sold_here {
         return false;
     }
-    if !shut(core, deal, &own) {
-        all.push(own);
-    }
     let worth = |c: &Cash, sum: Decimal| super::deal_cash::value(deal, &deal.at, c, sum).ok();
-    all.iter().filter(|c| !super::sell_for::one_pair(deal, c, cash)).any(|c| {
-        let price = || worth(cash, price)?.checked_div(worth(c, Decimal::ONE)?);
-        rules(core, deal, c).zip(price()).is_some_and(|(p, price)| !super::dust::below_order(&p, qty, price))
-    })
+    let own_takes = || {
+        let price = worth(cash, price)?.checked_div(worth(&own, Decimal::ONE)?)?;
+        Some(!super::dust::below_order(&rules(core, deal, &own)?, deal.qty, price))
+    };
+    if !sold_here && !shut(core, deal, &own) && own_takes() == Some(true) {
+        return true;
+    }
+    all.retain(|c| !super::sell_for::one_pair(deal, c, cash));
+    best(core, deal, &own, all).is_some_and(|x| x.0 > Decimal::ZERO)
 }
 
 /// Доля выручки, которая останется от цены стакана другой пары после комиссии `k` и пути домой сверх своего, — ею меряют границу части (sell_split.rs). Пара своя или пути не посчитать — `k`.

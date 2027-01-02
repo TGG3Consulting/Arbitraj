@@ -87,6 +87,15 @@ pub async fn once(core: &Core, deal: &Deal) -> Quoted {
     q
 }
 
+/// То же; `locked` — стоит ли замок обменов: под ним другие пары биржи не смотрят (решение 770). Возвращает и ошибки: как once.
+pub(super) async fn once_as(core: &Core, deal: &Deal, locked: bool) -> Quoted {
+    let mut t = super::sell_turn::take(&deal.at, deal.held_asset()).await;
+    let f = || Box::pin(super::trade_ops::deal_quote_as(core, deal, locked));
+    let q = Box::pin(quote_with(core, deal, &mut t, Use::Decision, f)).await;
+    drop(t);
+    q
+}
+
 /// Что делает: как once, в форме trade_ops::deal_value (выручка и котировка, ошибка — текстом). Принимает: ядро,
 /// сделку. Ошибки: текст причины.
 pub async fn value(core: &Core, deal: &Deal) -> Result<(Decimal, Quote), String> {

@@ -19,6 +19,7 @@
 
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::{Arc, Mutex};
 
 use rust_decimal::Decimal;
 
@@ -26,7 +27,7 @@ use crate::core::types::{Cash, Side};
 use crate::gateway::contract::VenueKind;
 
 use super::deal::Deal;
-use super::engine::{Core, rd};
+use super::engine::{Core, lk, rd};
 
 /// Доступная часть продажи здесь.
 #[derive(Clone, PartialEq)]
@@ -84,6 +85,35 @@ tokio::task_local! {
     static CAP: Option<Cap>;
     /// Решение 770: тот, кто спрашивает котировку, умеет продать и часть (whole).
     static PARTS: ();
+    /// Решение 770: сюда котировка продажи кладёт свою метку пути домой (marking).
+    static MARK: Mark;
+}
+
+/// Метка последней котировки продажи: другая пара биржи — сколько из выручки ещё вычесть на путь домой (types/trade.rs RawQuote.home), своя — пусто. Нужна там, где от котировки остаётся одно число.
+pub type Mark = Arc<Mutex<Option<Decimal>>>;
+
+/// Место под метку. None — других пар у сделки нет или стоит замок: области не будет, путь прежний. Ошибок нет.
+pub fn mark(core: &Core, deal: &Deal, locked: bool) -> Option<Mark> {
+    let others = super::sell_pair::seconds(core, deal, &super::deal_cash::planned(deal), locked);
+    (!others.is_empty()).then(Mark::default)
+}
+
+/// Работа, чьи котировки пишут метку в `mark`; None — та же работа, без области. Ошибок нет.
+pub fn marking<'a, T: 'a>(mark: &Option<Mark>, work: Pin<Box<dyn Future<Output = T> + Send + 'a>>) -> Pin<Box<dyn Future<Output = T> + Send + 'a>> {
+    match mark {
+        Some(mark) => Box::pin(MARK.scope(mark.clone(), work)),
+        None => work,
+    }
+}
+
+/// Котировка продажи выбрана: её метка — в область, если её поставили. Ошибок нет.
+pub(super) fn note(home: Option<Decimal>) {
+    let _ = MARK.try_with(|x| *lk(x) = home);
+}
+
+/// Что записала последняя котировка под областью. Ошибок нет.
+pub fn noted(mark: &Option<Mark>) -> Option<Decimal> {
+    mark.as_ref().and_then(|x| *lk(x))
 }
 
 /// Котировка всего количества для того, кто, не получив её, возьмёт часть (here): «Перегон» и «Продать и перегнать». Только у него «не хватило» может значить «частями выгоднее» (sell_pair.rs). Ошибок нет.
@@ -113,11 +143,11 @@ pub fn here<'a>(
 }
 
 /// Решение 528 (Б1): «здесь» на количестве s — котировка продажи s кошельком сделки (непроданное = 0). Принимает:
-/// ядро, сделку, s. Возвращает: выручку чистыми; None — котировки нет. Ошибок нет.
-pub async fn quote_at(core: &Core, deal: &Deal, s: Decimal) -> Option<Decimal> {
+/// ядро, сделку, s, стоит ли замок обменов. Возвращает: выручку чистыми; None — котировки нет. Ошибок нет.
+pub async fn quote_at(core: &Core, deal: &Deal, s: Decimal, locked: bool) -> Option<Decimal> {
     let mut part = deal.clone();
     part.qty = s;
-    let raw = Box::pin(super::sell_turn_fresh::once(core, &part)).await;
+    let raw = Box::pin(super::sell_turn_fresh::once_as(core, &part, locked)).await;
     Box::pin(super::sell_turn_fresh::settled(core, &part, raw))
         .await
         .ok()

@@ -257,9 +257,18 @@ pub(super) async fn home_from(core: &Core, d: &Deal, at: &VenueId, (cur, amount)
 
 /// Сколько к пути домой добавят `sum` валюты `cur`, если в ней здесь уже есть прежняя выручка сделки: вывод у них общий. Мала прежняя для возврата — дорогу оплатит эта. None — не посчитать. Ошибок нет.
 pub(super) async fn more(core: &Core, d: &Deal, at: &VenueId, (cur, sum): (&str, Decimal), wallet: Option<&crate::core::types::DexAccountId>) -> Option<Decimal> {
+    added(more_from(core, d, at, (cur, sum), wallet).await.0, None)
+}
+
+/// То же с причиной, если посчитать нечем, и с тем, нужен ли в пути обмен (home_from). Ошибок нет.
+pub(super) async fn more_from(core: &Core, d: &Deal, at: &VenueId, (cur, sum): (&str, Decimal), wallet: Option<&crate::core::types::DexAccountId>) -> (Home, bool) {
     let had = had(d, at, cur);
-    let all = home_from(core, d, at, (cur, had + sum), wallet).await.0;
-    if had <= Decimal::ZERO { added(all, None) } else { added(all, Some(home_from(core, d, at, (cur, had), wallet).await.0)) }
+    let (all, swap) = home_from(core, d, at, (cur, had + sum), wallet).await;
+    if had <= Decimal::ZERO || !matches!(all, Home::Costs(_)) {
+        return (all, swap);
+    }
+    let before = home_from(core, d, at, (cur, had), wallet).await.0;
+    (added(all, Some(before)).map_or(Home::Unknown, Home::Costs), swap)
 }
 
 /// То же перед ордером: только память, без маршрутов через обмен на кошельке (quiet). None — ещё и когда других нет. Ошибок нет.

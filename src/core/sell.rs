@@ -603,7 +603,11 @@ async fn filled_as(
     // Решение 66: остаток меньше шага или минимума ордера — пыль, а не застрявшая монета.
     let left = deal.qty;
     let tail = dust.filter(|(tail, _)| left <= *tail);
-    super::dust::settle(core, &mut deal, &r.request.cash, tail.map_or(r.avg_price, |x| x.1)).await;
+    let price = tail.map_or(r.avg_price, |x| x.1);
+    if super::dust::settle(core, &mut deal, &r.request.cash, price).await {
+        // Решение 770: этой паре остаток мал, а другая берёт его сейчас — туда и продаём, сразу.
+        return super::sell_loop::hop(super::dust_pair::job(core, deal, r, price, why, super::cash_route::LOCKED)).await;
+    }
     if let Some((_, p)) = tail
         && deal.qty.is_zero()
         && !left.is_zero()
@@ -638,6 +642,11 @@ async fn filled_as(
         let job = super::sell_next::stuck(core, deal, left, true);
         return super::sell_loop::hop(job).await;
     }
+    Box::pin(over(core, deal, r, why)).await
+}
+
+/// Монет у сделки больше нет: остаток зачисления или закрытие, итог кнопки, факт против плана. Принимает: ядро, сделку, последнюю продажу, её причину. Ошибок нет.
+pub(super) async fn over(core: &Core, mut deal: Deal, r: crate::core::types::TradeResult, why: &str) {
     // Решение 413 (пятое ревью t198): у сделки остаток зачисления «не присвоено» — не закрываем: тихий момент
     // счёта и добор (credit_rest.rs), продолжением цикла.
     if super::credit_fact::rest(&deal).is_some() {

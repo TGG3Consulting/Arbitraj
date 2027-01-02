@@ -11,7 +11,7 @@
 //! Решение 222: пыль в режиме «Перегон» (relay_dust, write_off) — остаток, перегон которого не окупается, а полная продажа
 //! на месте подтверждённо не даёт выручки до вычета затрат; у relay_value.rs приход на биржу-цель меньше шага / minQty / minNotional (is_dust) — продать
 //! там нельзя, выручка 0.
-//! Кто вызывает: core/sell.rs, core/relay.rs, core/relay_value.rs.
+//! Кто вызывает: core/sell.rs, core/relay.rs, core/relay_value.rs, core/dust_pair.rs (give_up), core/sell_pair.rs (small).
 //! От чего зависит: engine.rs, market_read.rs (правила пары из SpotPairs).
 //! Настройки: нет (пределы — из справочника пар биржи).
 
@@ -79,21 +79,38 @@ pub async fn write_off(core: &Core, deal: &mut Deal, why: &str) {
 /// Решение 770: `cash` — валюта пары, где продавали: `price` и правила пары — в ней, стоимость в текстах — в валюте сети.
 /// Остаток сделки после продажи по цене price: пыль — в Deal.dust, количество 0, запись в хронологию; пыль не меньше
 /// шага — событие deal.dust (журнал и Telegram) со стоимостью. Не пыль — без изменений. Ошибок нет.
-pub async fn settle(core: &Core, deal: &mut Deal, cash: &Cash, price: Decimal) {
+/// Возвращает: true — этой паре остаток мал, но другая открытая пара сделки возьмёт его прямо сейчас: его продаёт dust_pair.rs.
+pub async fn settle(core: &Core, deal: &mut Deal, cash: &Cash, price: Decimal) -> bool {
+    settle_as(core, deal, cash, price, super::cash_route::LOCKED).await
+}
+
+/// Мал ли остаток сделки паре `cash`: ордера из него не составить. Ошибок нет.
+pub(super) fn small(core: &Core, deal: &Deal, cash: &Cash, price: Decimal) -> bool {
+    // Решение 211: пара в справочнике — по тикеру площадки; в тексте — имя монеты ядра.
+    let on = super::venue_ticker::ticker_on(core, &deal.direction.asset, &deal.at);
+    deal.qty > Decimal::ZERO && is_dust(core, &deal.at, &on, cash, deal.qty, price)
+}
+
+/// То же, что settle; `locked` — стоит ли замок обменов.
+pub async fn settle_as(core: &Core, deal: &mut Deal, cash: &Cash, price: Decimal, locked: bool) -> bool {
+    if !small(core, deal, cash, price) {
+        return false;
+    }
+    if super::sell_pair::takes(core, deal, cash, price, locked) {
+        return true;
+    }
+    give_up(core, deal, cash, price).await;
+    false
+}
+
+/// Остаток — пыль: списан, строка в хронологии, не меньше шага — событие (settle). Ошибок нет.
+pub(super) async fn give_up(core: &Core, deal: &mut Deal, cash: &Cash, price: Decimal) {
     let (v, t, qty) = (
         deal.at.clone(),
         deal.direction.asset.ticker.clone(),
         deal.qty,
     );
-    // Решение 211: пара в справочнике — по тикеру площадки; в тексте — имя монеты ядра.
     let on = super::venue_ticker::ticker_on(core, &deal.direction.asset, &v);
-    if qty <= Decimal::ZERO || !is_dust(core, &v, &on, cash, qty, price) {
-        return;
-    }
-    // Решение 770: мал этой паре, но не другой открытой паре сделки — не пыль.
-    if super::sell_pair::takes(core, deal, cash, qty, price, super::cash_route::LOCKED) {
-        return;
-    }
     let worth = super::deal_cash::value(deal, &v, cash, qty * price).unwrap_or(qty * price);
     let u = deal.cash.as_ref().map_or("USDT", |c| c.unit.as_str()).to_string();
     let text = format!(

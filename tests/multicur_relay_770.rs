@@ -502,24 +502,52 @@ fn target_without_a_way_home_is_not_a_target() {
 }
 
 /// Остаток сравнили со всеми: цель 8967 × 0,0199 = 178,4433 − 0,1784433 − вывод 1 = 177,2649 хуже, чем здесь 179,82 − 0,18 (обмен; вывод у остатка общий с уже проданной тысячей, он её и без того ждёт). Под
-/// ходом здесь должно быть не меньше 177,2649 + 0,18: путь домой в той выручке не вычтен. Пока оценивали, цена здесь упала: 9000 × 0,00986 × 2 − 0,17748 = 177,3025 — условие не подтвердилось.
+/// ходом здесь должно быть не меньше 177,2649 + 0,18 = 177,4447: путь домой в той выручке не вычтен. Пока оценивали, цена здесь упала. До 0,0099 — 178,0218: продано; со своим выводом у остатка порог был
+/// бы 178,4447. До 0,00986 — 177,3025: условие не подтвердилось.
 #[test]
 fn rest_is_compared_with_its_own_way_home() {
     alone(async {
-        let (t, mut x) = to_usdc("rest", "W8").await;
+        for (now, sold) in [("0.0099", true), ("0.00986", false)] {
+            let (t, mut x) = to_usdc(&format!("rest-{sold}"), "W8").await;
+            t.swap("bingx", "0.5");
+            here_at(&t, &[("0.0100", "500000")]);
+            *t.r.s.polo.0.bids.lock().unwrap() = bids(&[("0.0199", "500000")]);
+            let shop = t.r.s.bingx.clone();
+            t.r.way.on("quote poloniex", Box::new(move || *shop.0.bids.lock().unwrap() = bids(&[(now, "500000")])));
+            x.sells.push(thousand(&x, "bingx"));
+            (x.invested, x.proceeds) = (d("220"), d("20"));
+            let b = x.buy.as_mut().unwrap();
+            (b.filled_qty, b.avg_price) = (d("10000"), d("0.022"));
+            let lines = relay(&t, &x).await;
+            assert_eq!((t.sold(&BASE).len(), t.sold_here(&BASE).first().map(|x| x.0)), (0, sold.then(|| d(QTY))), "{now}: {lines:#?}");
+            assert_ne!(sold, has(&lines, "условие не подтвердилось"), "{lines:#?}");
+        }
+    });
+}
+
+/// Тысяча монет, уже проданная на этой бирже за её основную валюту.
+fn thousand(x: &Deal, at: &str) -> TradeResult {
+    let mut r = x.buy.clone().unwrap();
+    (r.request.side, r.request.venue, r.filled_qty, r.avg_price) = (Side::Sell, v(at), d("1000"), d("0.01"));
+    r
+}
+
+/// На цели уже лежит прежняя выручка в той же валюте: вывод у неё и у новой общий, 1, и новая его не платит. 8967 × 0,01997 = 179,07099 − 0,17907099 = 178,89191901 против 178,64 здесь (179,82 − 0,18 − 1).
+/// Со своим выводом цель дала бы 177,89 — остались бы.
+#[test]
+fn target_shares_the_way_home_with_the_earlier_money() {
+    alone(async {
+        let (t, mut x) = to_usdc("shared", "W7").await;
         t.swap("bingx", "0.5");
         here_at(&t, &[("0.0100", "500000")]);
-        *t.r.s.polo.0.bids.lock().unwrap() = bids(&[("0.0199", "500000")]);
-        let shop = t.r.s.bingx.clone();
-        t.r.way.on("quote poloniex", Box::new(move || *shop.0.bids.lock().unwrap() = bids(&[("0.00986", "500000")])));
-        let mut r = x.buy.clone().unwrap();
-        (r.request.side, r.request.venue, r.filled_qty, r.avg_price) = (Side::Sell, v("bingx"), d("1000"), d("0.01"));
-        x.sells.push(r);
-        (x.invested, x.proceeds) = (d("220"), d("20"));
-        let b = x.buy.as_mut().unwrap();
-        (b.filled_qty, b.avg_price) = (d("10000"), d("0.022"));
-        let lines = relay(&t, &x).await;
-        assert!(t.sold(&BASE).is_empty() && has(&lines, "условие не подтвердилось"), "{lines:#?}");
+        *t.r.s.polo.0.bids.lock().unwrap() = bids(&[("0.01997", "500000")]);
+        let (_, _, went) = price(&t, &x, true).await;
+        assert_eq!(went.way, Ok(d("1")));
+        x.sells.push(thousand(&x, "poloniex"));
+        let (r, _, went) = price(&t, &x, true).await;
+        let there = r.unwrap().net - went.way.unwrap();
+        let here = back(&t, &x).here(t.core(), &x, Some(d("179.82")), Some(&BASE.into())).await.unwrap();
+        assert_eq!((there, here.round_dp(2)), (d("178.89191901"), d("178.64")));
     });
 }
 

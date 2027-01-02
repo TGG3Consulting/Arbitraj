@@ -453,7 +453,7 @@ pub(super) fn own_quote<'a>(core: &'a Core, deal: &'a super::deal::Deal) -> supe
 }
 
 /// То же; `locked` — другие пары биржи не смотреть.
-fn deal_quote_as<'a>(core: &'a Core, deal: &'a super::deal::Deal, locked: bool) -> super::sell_for::Ask<'a> {
+pub(super) fn deal_quote_as<'a>(core: &'a Core, deal: &'a super::deal::Deal, locked: bool) -> super::sell_for::Ask<'a> {
     // Решение 770: план — продажа на DEX за валюту возврата; не выходит за неё — за валюту сети (sell_for.rs). На бирже — своя пара или другая, где останется больше (sell_pair.rs).
     match super::deal_cash::planned(deal) {
         r @ crate::core::types::Cash::Token(_) => super::sell_for::quote(core, deal, r),

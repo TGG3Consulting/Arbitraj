@@ -524,7 +524,7 @@ fn single_currency_relay_part() {
         let core = &d1.r.s.core;
         let mut t = vec![format!("здесь {:?}", relay_part::here(core, &x).await)];
         for q in ["100", "12000", "15000", "20000"] {
-            t.push(format!("на {q}: {:?}", relay_part::quote_at(core, &x, d(q)).await));
+            t.push(format!("на {q}: {:?}", relay_part::quote_at(core, &x, d(q), true).await));
         }
         same("relay_part", &t);
     });

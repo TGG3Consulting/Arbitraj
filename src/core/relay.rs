@@ -399,15 +399,16 @@ pub async fn run_as(core: &Core, mut deal: Deal, profit_first: bool) {
     let rest_ok = here.is_none_or(|v| super::sell_rest::ok(core, &deal, n, v));
     if profit_first && super::relay_reserve::here_first(&deal, here) && rest_ok {
         let why = "перегон не ищем: итог сделки при продаже здесь не ниже нуля (решение 417)";
+        let mark = super::relay_part::mark(core, &deal, super::cash_route::LOCKED);
         let sold =
             super::relay_part::scoped(cap.clone(), super::sell_here_ok::try_sell(core, deal, why));
-        match Box::pin(sold).await {
+        match super::relay_part::marking(&mark, Box::pin(sold)).await {
             super::sell_here_ok::HereOk::Sold | super::sell_here_ok::HereOk::Gone => return,
             super::sell_here_ok::HereOk::NotNow(d, q) => {
                 deal = *d;
                 if let Some((v, avg)) = q {
-                    // Котировки под ходом здесь нет: она могла быть уже за другую валюту.
-                    paid = super::relay_target::paid(&deal, None);
+                    // Котировки под ходом здесь нет: она могла быть уже за другую валюту. Другая пара биржи — с её меткой пути домой.
+                    paid = super::relay_target::paid_as(&deal, super::relay_part::noted(&mark));
                     here = Some(v);
                     here_avg = Some(avg);
                 }

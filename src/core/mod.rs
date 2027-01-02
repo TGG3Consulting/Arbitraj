@@ -257,6 +257,7 @@ pub mod drawdown_pending;
 pub mod drawdown_snap;
 pub mod dry;
 pub mod dust;
+pub mod dust_pair;
 pub mod engine;
 pub mod episode;
 pub mod episode_cfg;

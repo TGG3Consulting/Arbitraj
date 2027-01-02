@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/hand.rs
++++ b/src/core/cash_swap/hand.rs
+@@ -111,7 +111,7 @@
+     let key = Key { deal: deal.to_string(), spot };
+     // Вторая кнопка той же части, пока идёт эта, — отказ.
+     let _claim = cash_return_claim::claim(deal, &key.spot)?;
+-    let c = read(core, &key).filter(|c| mark(c) == was && asks(c).is_some()).ok_or(MOVED)?;
++    let c = read(core, &key).filter(|c| asks(c).is_some()).ok_or(MOVED)?;
+     let place = (key.deal.clone(), key.spot.clone());
+     // «Проверено» — только о том, что бот показал сам: иначе это первый вопрос.
+     let told = core.inner.swaps.told(&place).filter(|x| x.mark == was);

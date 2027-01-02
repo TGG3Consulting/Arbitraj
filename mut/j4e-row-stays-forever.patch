@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/again.rs
++++ b/src/core/cash_swap/again.rs
+@@ -187,7 +187,7 @@
+ 
+ /// Прежний не нашёлся: строка снята, в сделке — почему. Ошибок нет.
+ async fn lost(core: &Core, deal: &str, x: &Prior, why: &str) {
+-    if drop_row(core, deal, x).await {
++    if x.by.is_empty() && drop_row(core, deal, x).await {
+         let text = format!("Прежний ордер обмена {} на {} не нашёлся: {why} — бот больше не ищет", client(&x.sent).unwrap_or_default(), h::venue(&x.at.0));
+         core.inner.deps.log(Level::Info, LOG, Some(&x.at.0), format!("Сделка {deal}: {text}"), None).await;
+         crate::core::cash_return_attempt::note(core, deal, &text).await;

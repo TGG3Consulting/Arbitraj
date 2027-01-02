@@ -1,0 +1,11 @@
+--- a/src/venues/bsc_dex/wallet/left.rs
++++ b/src/venues/bsc_dex/wallet/left.rs
+@@ -114,7 +114,7 @@
+         return Ok((why, seen));
+     };
+     let deep = head.saturating_sub(ctx.int("send.replaced_confirm_blocks")?);
+-    let (method, at) = count(&block_tag(deep));
++    let (method, at) = count(&block_tag(deep.max(head)));
+     if rpc::call::<U64>(ctx, method, at).await?.to::<u64>() > nonce || super::super::closed::late::missed(p, wallet, (nonce, hash)).await? {
+         return Ok((None, deep));
+     }

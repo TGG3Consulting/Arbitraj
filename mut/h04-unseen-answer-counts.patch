@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/hand.rs
++++ b/src/core/cash_swap/hand.rs
+@@ -115,7 +115,7 @@
+     let place = (key.deal.clone(), key.spot.clone());
+     // «Проверено» — только о том, что бот показал сам: иначе это первый вопрос.
+     let told = core.inner.swaps.told(&place).filter(|x| x.mark == was);
+-    let sure = sure.filter(|seen| told.is_some_and(|x| x.seen == *seen));
++    let _ = told;
+     let (same_id, checked) = match look(core, &key, &c, sure.unwrap_or_default()).await {
+         Proof::Never { same_id } => (same_id, false),
+         Proof::There { id, other } => {

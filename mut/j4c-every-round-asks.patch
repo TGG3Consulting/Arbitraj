@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/wake.rs
++++ b/src/core/cash_swap/wake.rs
+@@ -251,7 +251,7 @@
+     pub(super) fn stop(&self, place: &(String, Spot), why: &str, every: Option<Duration>) -> Ask {
+         let mut all = lk(&self.stops);
+         if let Some(x) = all.get_mut(place) {
+-            if x.why == why && !x.owes {
++            if x.why == why && !x.owes && why.is_empty() {
+                 return Ask::No;
+             }
+             if let Some(rest) = every.and_then(|every| every.checked_sub(x.at.elapsed())).filter(|rest| !rest.is_zero()) {

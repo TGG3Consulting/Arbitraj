@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/proof.rs
++++ b/src/core/cash_swap/proof.rs
+@@ -161,7 +161,7 @@
+     // Тот же кошелёк, тот же nonce и ровно та же сумма — это он и есть. Сумма другая — могла быть и другая наша операция на освободившемся месте: решает человек.
+     // Хеш из учёта — не он: на освободившемся месте прошла покупка или продажа.
+     let traded = traded(core);
+-    if let Some(x) = left.gone.iter().find(|x| x.same_nonce && x.whole && !traded.contains(&x.tx)) {
++    if let Some(x) = left.gone.iter().find(|x| x.same_nonce && x.whole) {
+         return Proof::There { id: x.tx.clone(), other: true };
+     }
+     if let Some(why) = left.open {

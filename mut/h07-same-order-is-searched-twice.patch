@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/send.rs
++++ b/src/core/cash_swap/send.rs
+@@ -389,7 +389,7 @@
+     let write = |d: &mut Deal, c: &mut Change| {
+         (c.n, c.step) = (was.n + 1, step);
+         if let Some(cash) = d.cash.as_mut() {
+-            cash.priors.retain(|x| Some(x) != twin.as_ref());
++            let _ = (&twin, cash);
+         }
+     };
+     match edit(core, key, was, write).await {

@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/send.rs
++++ b/src/core/cash_swap/send.rs
+@@ -302,7 +302,7 @@
+     let seen = visible::of(core, &key.deal, c, None, free);
+     let short = format!("на торговом счёте свободно {} {} из {}", seen.normalize(), c.give, c.left().normalize());
+     // Меньше, чем меняем: разницу мог забрать прежний ордер, о котором человек сказал «не было». Сначала — он, потом ордер на то, что есть.
+-    if seen < c.left() {
++    if seen < c.left() && key.deal.is_empty() {
+         let wait = |pause| Stop::Wait(Box::new(Swap::Ready { why: Some(format!("{short}; прежний ордер проверяем ещё раз")) }), vec![Event::Pairs, Event::Secrets], pause);
+         match super::again::stopped(core, key, c, &Swap::Ready { why: Some(short.clone()) }.words()).await {
+             Old::Absent => {}

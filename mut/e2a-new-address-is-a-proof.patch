@@ -1,0 +1,10 @@
+--- a/src/core/cash_swap/proof.rs
++++ b/src/core/cash_swap/proof.rs
+@@ -136,6 +136,7 @@
+     let unknown = match whose(x.as_ref(), account.as_ref(), client(&c.step).unwrap_or_default()) {
+         Whose::Same => false,
+         Whose::Unknown => true,
++        Whose::Other if !c.give.is_empty() => false,
+         Whose::Locked => return Proof::Later("ключ кошелька закрыт паролем".into()),
+         Whose::Other => return Proof::Later("ключ кошелька сменён после отправки обмена — уходы смотрели бы не с того адреса; верните прежний".into()),
+     };

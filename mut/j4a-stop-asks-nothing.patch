@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/send.rs
++++ b/src/core/cash_swap/send.rs
+@@ -116,7 +116,7 @@
+         let why = step.words();
+         set(core, key, &now, *step).await;
+         // Денег нет: их мог забрать прежний ордер, о котором человек сказал «не было».
+-        if on.iter().any(|e| matches!(e, Event::Money(..))) {
++        if on.iter().any(|e| matches!(e, Event::Money(..))) && key.deal.is_empty() {
+             match super::again::stopped(core, key, &now, &why).await {
+                 Old::Back => return,
+                 Old::Absent => {}

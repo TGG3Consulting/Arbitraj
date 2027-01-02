@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/again.rs
++++ b/src/core/cash_swap/again.rs
+@@ -74,7 +74,7 @@
+ fn due(core: &Core, deal: &str) -> Vec<Prior> {
+     let all = lk(&core.inner.deals).get(deal).and_then(|d| Some(d.cash.as_ref()?.priors.clone())).unwrap_or_default();
+     let waits = |x: &Prior| read(core, &key(deal, x)).is_some_and(|c| c.at == x.at && c.give == x.give && c.given == x.given);
+-    all.into_iter().filter(|x| !waits(x)).collect()
++    all.into_iter().filter(|x| !waits(x) || x.by.is_empty() || lk(&core.inner.deals).contains_key(deal)).collect()
+ }
+ 
+ /// Что с прежним ордером, пока нового ещё нет.

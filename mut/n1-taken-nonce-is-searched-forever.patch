@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/again.rs
++++ b/src/core/cash_swap/again.rs
+@@ -180,7 +180,7 @@
+         Ok(Some(r)) if !r.filled_qty.is_zero() => End::Found(Box::new(r)),
+         Ok(Some(_)) => gone("он не исполнился"),
+         Ok(None) => gone("его нет"),
+-        Err(e) if outcome_resolve::definitive(&e) || e.code == ErrorCode::NotApplicable => gone(&e.message),
++        Err(e) if outcome_resolve::definitive(&e) => gone(&e.message),
+         Err(_) => End::Again,
+     }
+ }

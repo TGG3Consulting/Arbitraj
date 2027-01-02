@@ -1,0 +1,11 @@
+--- a/src/venues/bsc_dex/wallet/left.rs
++++ b/src/venues/bsc_dex/wallet/left.rs
+@@ -110,7 +110,7 @@
+         let mut all = rpc::batch(ctx, &[count("latest"), count("pending"), ("eth_blockNumber", json!([]))]).await?.into_iter();
+         let mut next = || read::<U64>(ctx, all.next()).map(|n| n.to::<u64>());
+         let (latest, pending, seen) = (next()?, next()?, next()?);
+-        let why = (pending != latest).then(|| format!("у кошелька есть отправленные транзакции, которые ещё не вошли: {}", pending.saturating_sub(latest)));
++        let why = (pending < latest).then(|| format!("у кошелька есть отправленные транзакции, которые ещё не вошли: {}", pending.saturating_sub(latest)));
+         return Ok((why, seen));
+     };
+     let deep = head.saturating_sub(ctx.int("send.replaced_confirm_blocks")?);

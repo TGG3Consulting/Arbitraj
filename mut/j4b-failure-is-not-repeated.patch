@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/again.rs
++++ b/src/core/cash_swap/again.rs
+@@ -118,7 +118,7 @@
+     }
+     if again {
+         core.inner.swaps.unanswered(&place);
+-        return Old::Unsure(wait);
++        return Old::Unsure(wait.filter(|_| x.by.is_empty()));
+     }
+     Old::Absent
+ }

@@ -1,0 +1,11 @@
+--- a/src/venues/bsc_dex/wallet/left.rs
++++ b/src/venues/bsc_dex/wallet/left.rs
+@@ -169,7 +169,7 @@
+         let sum = num::to_decimal(m.units, dec).ok_or_else(|| bad("сумма Transfer не число"))?;
+         let hash = m.tx.to_string();
+         if let Some(i) = gone.iter().position(|x| x.tx == hash) {
+-            (gone[i].sum, units[i]) = (gone[i].sum + sum, units[i].saturating_add(m.units));
++            (gone[i].sum, units[i]) = (gone[i].sum.max(sum), units[i].saturating_add(m.units));
+             continue;
+         }
+         let same_nonce = match tx {

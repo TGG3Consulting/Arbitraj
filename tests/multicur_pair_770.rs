@@ -557,13 +557,17 @@ fn way_is_not_taken_twice() {
         *t.dex.main.0.bids.lock().unwrap() = rows(&[("1.0030", "500")]);
         // Единицы монеты подтверждает чтение контракта — в фоне, после первого вопроса.
         let dir = Direction { asset: asset(), buy_on: v("bingx"), sell_on: v("bsc_dex"), buy_cash: BASE, sell_cash: BASE };
+        let ask = || relay_target::price_as(&t.s.core, &x, &v("bsc_dex"), &asset(), None, (None, back, Some(net)), false);
+        let _ = arb::core::settlement_unit::ratio(&t.s.core, &dir);
+        let mut got = ask().await;
         for _ in 0..500 {
-            if arb::core::settlement_unit::ratio(&t.s.core, &dir).is_ok() {
+            if !got.0.as_ref().is_err_and(|e| e.contains("единиц")) {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
+            got = ask().await;
         }
-        let (r, at, went) = relay_target::price_as(&t.s.core, &x, &v("bsc_dex"), &asset(), None, (None, back, Some(net)), false).await;
+        let (r, at, went) = got;
         assert_eq!((at.map(|x| x.0), went.here), (Some(d("500")), Some(d("499.9985"))), "{r:?}");
     });
 }

@@ -22,6 +22,7 @@ use chrono::Utc;
 use deod_661_common::shop::Reply;
 use deod_661_common::*;
 use multicur_sell_common::*;
+use rust_decimal::Decimal;
 use serde_json::json;
 
 const QTY: &str = "9000";

@@ -96,6 +96,8 @@
         } catch (e) {
           preview = { ok: false, details: e.message };
         }
+        // Решение 770: предел, который назвала оценка, едет в самой команде.
+        action = preview.action ?? action;
         question += '\n\n' + (preview.ok ? preview.details : 'Оценка недоступна: ' + preview.details);
       }
       if (!confirm(question) || (second && !confirm(second.question))) return;

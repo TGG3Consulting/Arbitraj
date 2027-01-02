@@ -159,8 +159,8 @@ pub(super) async fn start_shares(core: &Core, deal: &mut Deal, parts: Vec<Share>
         };
         let unit = cur.clone().unwrap_or_else(|| super::quote_unit::of(core, &from.at));
         // Валюта части без снимка не важна: её сумма уже включает ввод человека (cash_return_parts.rs amount_at), и сомнение о нём ведёт к человеку, а не к отправке.
-        // Со снимком ввод — в части основной валюты, другие едут без него.
-        let theirs = deal.cash.is_none() || unit == super::manual_own::human_sale::main_of(core, &from.at);
+        // Со снимком ввод — в части своей валюты, другие едут без него.
+        let theirs = deal.cash.is_none() || unit == super::manual_own::human_sale::cur_of(core, deal, &from.at);
         let doubt = || super::manual_own::human_sale::block(deal, &from.at, amount, &unit).filter(|_| theirs);
         let rule = if from.at == to { None } else { return_block(core, deal, &from.at, &to) };
         if let Some(why) = rule.or_else(doubt) {

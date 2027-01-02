@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{DexAccountId, ManualAction, RecordKind};
+use crate::core::types::{DexAccountId, ManualAction, NetLeast, RecordKind};
 use crate::settings::read::At;
 
 use super::deal::{Deal, Step};
@@ -31,6 +31,8 @@ pub(super) struct Ticket {
     here: bool,
     here_wallet: Option<DexAccountId>,
     target: Option<super::recovery_route::Route>,
+    /// Решение 770: «здесь» — за валюту сети, не хуже этого.
+    net: Option<Box<NetLeast>>,
 }
 
 /// Доделка шага 10: сделка записи запроса цены (вопрос «Продать?», core/manual_gas.rs). Ошибок нет.
@@ -61,13 +63,18 @@ async fn estimate(
     core: &Core,
     deal: &Deal,
     fresh_here: bool,
-) -> Result<(Decimal, manual_price::Comparison), String> {
+    net: bool,
+) -> Result<(Decimal, manual_price::Comparison, Option<super::shown_net::Offer>), String> {
     let qty = manual_price_exec::quote_qty(core, deal).await?;
     let mut position = deal.clone();
     position.qty = qty;
+    // Решение 770: за валюту возврата не продать — «здесь» за валюту сети. При исполнении предел — из самого запроса (`net`), его не пересчитывают.
+    let offer = if fresh_here { super::shown_net::look(core, &position).await } else { None };
+    position.sale_for.net = net || offer.is_some();
     Ok((
         qty,
         manual_price::compare(core, &position, fresh_here).await?,
+        offer,
     ))
 }
 
@@ -84,7 +91,7 @@ impl Core {
     pub async fn sale_price_query(&self, key: &str) -> Result<SalePriceReply, String> {
         let started = Instant::now();
         let (_, deal) = record(self, key)?;
-        let (qty, rates) = estimate(self, &deal, true).await?;
+        let (qty, rates, offer) = estimate(self, &deal, true, false).await?;
         if !manual_price_exec::matches(&deal, &record(self, key)?.1) {
             return Err(STALE.into());
         }
@@ -92,6 +99,10 @@ impl Core {
         let best = rates.better_target();
         let target = best.and_then(|(to, _)| rates.routes.get(to).cloned());
         let mut reply = super::sale_price_text::render(self, &deal, qty, &rates);
+        let (net, text) = offer.filter(|_| here).unzip();
+        if let Some(text) = text {
+            reply.text.push_str(&format!("\nЗдесь: {text}."));
+        }
         let ttl = match self.quote_ttl() {
             Ok(ttl) if started.elapsed() <= ttl => ttl,
             Ok(_) => {
@@ -130,6 +141,7 @@ impl Core {
                 here,
                 here_wallet,
                 target,
+                net,
             },
         );
         Ok(reply)
@@ -151,7 +163,7 @@ impl Core {
         if !manual_price_exec::matches(&ticket.deal, &current) {
             return Err(STALE.into());
         }
-        let (qty, mut rates) = estimate(self, &current, false).await?;
+        let (qty, mut rates, _) = estimate(self, &current, false, ticket.net.is_some()).await?;
         if qty != ticket.qty {
             return Err(STALE.into());
         }
@@ -204,7 +216,7 @@ impl Core {
             &current,
             qty,
             (to, wallet),
-            (ticket.target.as_ref().filter(|_| away), then),
+            (ticket.target.as_ref().filter(|_| away), then, ticket.net.as_deref().filter(|_| !away)),
         )
         .await
     }

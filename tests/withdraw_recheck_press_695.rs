@@ -132,7 +132,7 @@ fn a_failed_check_keeps_the_card_and_other_sales_shut() {
         }
         let id = k.alert(REST).unwrap().id;
         assert!(k.core().sale_price_query(&format!("a.{id}")).await.is_err(), "цена по пыли не считается");
-        assert!(command(k.core(), ManualAction::SellNow { alert_id: id.clone() }).await.is_err());
+        assert!(command(k.core(), ManualAction::SellNow { alert_id: id.clone(), net: None }).await.is_err());
         assert!(command(k.core(), ManualAction::TakeOver { alert_id: id }).await.is_err());
         assert_eq!((k.step(REST), k.sent()), (Step::WaitingHuman, (0, 0)));
     });

@@ -155,7 +155,7 @@ async fn sold_manually_takes_rest() {
     let mut a = with_rest("S7", "1", "2");
     a.step = Step::Halted;
     arb::core::ledger::save(&core, &a).await;
-    let r = arb::core::manual_halted::sold_manually(&core, "S7", "5", Some(&a.at), "тест").await;
+    let r = arb::core::manual_halted::sold_manually(&core, "S7", ("5", None), Some(&a.at), "тест").await;
     assert!(r.unwrap().contains("закрыта"));
     let rec = core.inner.deals.lock().unwrap().get("S7").cloned().unwrap();
     assert_eq!((rec.step, rest(&rec)), (Step::Closed, None));
@@ -175,7 +175,7 @@ async fn sell_now_busy_and_wait_limit() {
     arb::core::ledger::save(&core, &a).await;
     let p = credited("P8", "mexc", d("10"));
     arb::core::ledger::save(&core, &p).await;
-    let e = arb::core::manual_halted::sell_halted(&core, "N8", false)
+    let e = arb::core::manual_halted::sell_halted(&core, "N8", false, None)
         .await
         .unwrap_err();
     assert!(e.contains("счёт занят"), "{e}");

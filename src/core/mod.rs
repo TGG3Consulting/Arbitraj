@@ -533,6 +533,7 @@ pub mod sieve_side;
 pub mod sieve_trim;
 pub mod side_quote;
 pub mod sigma_plan;
+pub mod shown_net;
 pub mod signal;
 pub mod signal_ctx;
 pub mod signal_deadline;

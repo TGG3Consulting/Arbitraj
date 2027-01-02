@@ -1,6 +1,6 @@
 src/core/ask.rs | dex_dex | 1 | постоянно: круги DEX ↔ DEX
 src/core/ask.rs | foreign | 1 | постоянно: подпись валюты в тексте отказа
-src/core/balance_sell_check.rs | request | 2 | заменит П7.3
+src/core/balance_sell_check.rs | request | 2 | постоянно: «Балансы» продают монету в паре к основной валюте
 src/core/cash_return_deal.rs | hold | 1 | постоянно: основная валюта площадки — по снимку сделки: чужую ждущая часть группы подписывает
 src/core/cash_return_parts.rs | money | 2 | постоянно: основная валюта площадки — по снимку сделки: ввод человека и порядок частей
 src/core/cash_return_way.rs | price | 1 | постоянно: валюта денег не названа — основная валюта площадки
@@ -29,8 +29,7 @@ src/core/gas_buy_plan.rs | plan | 2 | постоянно: пара газа к �
 src/core/gas_cash.rs | pairs | 1 | постоянно: списка валют нет — пара газа к основной валюте биржи, и только если она — валюта сети
 src/core/gas_low.rs | price | 1 | постоянно: пара газа к основной валюте биржи
 src/core/manual_gas.rs | probe | 1 | постоянно: газ продажи на DEX — котировка в валюте сети
-src/core/manual_own/left.rs | line | 1 | заменит П7.3
-src/core/manual_own/sold.rs | sold_manually | 1 | заменит П7.3: ввод человека — в монете площадки
+src/core/manual_own/human_sale.rs | pair | 2 | постоянно: валюта ввода не названа или она основная
 src/core/manual_price.rs | own_return_as | 1 | постоянно: продажи до снимка валют — в основной валюте площадки
 src/core/market_state.rs | apply | 1 | постоянно: список tickers события — пары к основной валюте
 src/core/native.rs | minus_sell_gas | 1 | постоянно: газ продажи на DEX — котировка в валюте сети
@@ -54,8 +53,10 @@ src/core/sale_marks.rs | order | 1 | постоянно: пара не назв�
 src/core/sell_band.rs | check | 1 | постоянно: «Балансы» — сделки нет, пара основная
 src/core/sell_band_cmd.rs | sale | 1 | постоянно: «Балансы» — сделки нет, пара основная
 src/core/sell_for.rs | again | 1 | постоянно: после отказа ордера за R спрашивают обе валюты
+src/core/sell_for.rs | agreed | 1 | постоянно: вторая валюта продажи на DEX — валюта сети
 src/core/sell_for.rs | first | 1 | постоянно: за валюту сети, когда за R плана не продать
 src/core/sell_for.rs | net | 1 | постоянно: котировка продажи за валюту сети
+src/core/sell_for.rs | offer | 1 | постоянно: вторая валюта продажи на DEX — валюта сети
 src/core/sell_for.rs | paid | 1 | постоянно: котировку не переводили — заплатят валютой сети
 src/core/sell_pair.rs | seconds | 1 | постоянно: основная пара — одна из пар монеты на бирже
 src/core/sell_rest.rs | cost | 2 | заменит П7.2

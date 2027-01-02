@@ -171,7 +171,7 @@ fn sold_by_hand_is_booked_the_same() {
             halted(&r, x).await;
             t.push(format!("== {name}"));
             t.extend(records(&r));
-            t.push(press(&r, ManualAction::SoldManually { deal_id: "770-P1".into(), usdt: got.into(), at: Some(v("bingx")) }).await);
+            t.push(press(&r, ManualAction::SoldManually { deal_id: "770-P1".into(), usdt: got.into(), at: Some(v("bingx")), cur: None }).await);
             t.extend(shown(&r, "770-P1"));
         }
         same("manual_sold", &t);

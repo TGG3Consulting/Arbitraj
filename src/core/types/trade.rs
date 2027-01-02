@@ -176,6 +176,10 @@ pub struct Remeasure {
     /// 0), не прошла или DEX. Адаптеры не читают.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<Decimal>,
+    /// Решение 770: цена, дешевле которой человек продавать не соглашался (кнопка по показанной цене, core/shown_net.rs): ниже неё не ставится ни худшая цена ордера DEX, ни minOut после
+    /// пере-замера. None — такого предела нет.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub least: Option<Decimal>,
 }
 
 impl Remeasure {
@@ -185,6 +189,7 @@ impl Remeasure {
         if rate != Decimal::ONE {
             self.floor /= rate;
             self.limit = self.limit.map(|p| p / rate);
+            self.least = self.least.map(|p| p / rate);
         }
         self
     }

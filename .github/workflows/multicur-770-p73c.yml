@@ -18,6 +18,6 @@ jobs:
         with:
           shared-key: multicur-770
       - run: sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
-      - run: cargo test --locked --no-fail-fast --test multicur_sell_instead_770 --test multicur_manual_770 --test multicur_manual_single_770 --test multicur_sell_770 --test multicur_pair_770 --test exit_sale_614 --test exit_replay_608 --test exit_native_609 --test exit_tax_review_609 --test exit_route_614 --test remeasure_247 --test remeasure_first_sale_t78 --test deep_sale_751 --test deep_order_751 --test telegram_sold_moved_621 --test notify_buttons --test notify_mirror --test notify_alert_251 --test core_manual_wait_405 --test core_sold_owner_587 --test core_decision_177
+      - run: cargo test --locked --no-fail-fast --test multicur_sell_instead_770 --test multicur_relay_770 --test multicur_manual_770 --test multicur_manual_single_770 --test multicur_sell_770 --test multicur_pair_770 --test exit_sale_614 --test exit_replay_608 --test exit_native_609 --test exit_tax_review_609 --test exit_route_614 --test remeasure_247 --test remeasure_first_sale_t78 --test deep_sale_751 --test deep_order_751 --test telegram_sold_moved_621 --test notify_buttons --test notify_mirror --test notify_alert_251 --test core_manual_wait_405 --test core_sold_owner_587 --test core_decision_177
       - if: always()
         run: cargo test --locked --lib -- sell_for sale_depth manual

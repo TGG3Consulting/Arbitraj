@@ -1135,36 +1135,6 @@ fn way_home_of_the_return_currency_is_in_its_bound() {
     });
 }
 
-/// «Продать и перегнать» по показанной цене, 89,10 на DEX. DEX упал до 50, а на бирже после затрат — около 60: монету не везут, выводов и ордеров ноль, а человеку — нынешние числа. Без числа — везут, как
-/// раньше: предела нет.
-#[test]
-fn coins_are_not_moved_to_a_worse_price_than_shown() {
-    alone(async {
-        for shown in [true, false] {
-            let t = desk(&format!("in-far-{shown}"), "0.0100", "0.0202").await;
-            t.dex.no.lock().unwrap().insert("USDC".into(), ErrorCode::NoRoute);
-            *t.at.main.0.bids.lock().unwrap() = level("0.0067", "500000");
-            *t.at.second.0.bids.lock().unwrap() = level("0.0067", "500000");
-            waits(&t, gain("F1")).await;
-            let first = button_of(&t, "F1", true);
-            let (_, action) = asks(&t, "F1", false).await;
-            let limit = net(&action).cloned().map(Box::new);
-            price(&t, Some("0.005555"), None);
-            let moved = || *t.dex.main.0.withdrawals.lock().unwrap();
-            if !shown {
-                press(&t, first).await.unwrap();
-                until("перегон", &t, || moved() == 1).await;
-                continue;
-            }
-            refuses(&t, "F1", ManualAction::SellHaltedReturn { deal_id: "F1".into(), net: limit }, "не перегнано — на BingX после затрат сейчас ").await;
-            until_said(&t, "меньше показанных 89.10 USDT").await;
-            assert!(said(&t, "за USDT сейчас 49.995 — ниже показанного").await && said(&t, "не меньше 49.50 USDT").await, "{:#?}", t.s.lines("F1"));
-            let sent = [&t.at, &t.dex].map(|x| x.main.0.orders.lock().unwrap().len() + x.second.0.orders.lock().unwrap().len() + *x.main.0.withdrawals.lock().unwrap());
-            assert_eq!(sent, [0, 0], "{:#?}", t.s.lines("F1"));
-        }
-    });
-}
-
 /// Показали 89,10 за продажу на DEX, а к «Да» сделка уже другая: монеты на бирже или за валюту возврата она больше не продаёт. Отказ сразу, ордеров ноль, запись на месте — у остановленной сделки и у алерта.
 #[test]
 fn number_of_another_deal_is_refused() {

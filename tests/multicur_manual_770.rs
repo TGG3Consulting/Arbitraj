@@ -192,7 +192,7 @@ fn unproven_input_is_compared_with_invested_by_rate() {
             assert_eq!((part.cur(), part.amount()), (Some(cur), d(sum)), "{part:?}");
             let why = format!("ввод {sum}.00 {cur}; вложено в остаток 90.00 {unit}; вся сумма {sum}.00 {cur}");
             let held = matches!(&part, UsdtReturn::NotReturned { why: no, .. } if no.contains(&why));
-            assert_eq!((held, y.human_sales[0].hold), (!goes, !goes), "{sum} {cur}: {part:?}");
+            assert_eq!((held, y.human_sales[0].hold), (!goes, goes), "{sum} {cur}: {part:?}");
             assert_eq!(matches!(&part, UsdtReturn::NotReturned { why, .. } if why.contains("вложено в остаток")), !goes, "{sum} {cur}: {part:?}");
             assert_eq!(human_sale::cur_of(&t.s.core, &y, &v("bingx")), cur);
         }

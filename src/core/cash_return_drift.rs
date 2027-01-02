@@ -246,7 +246,7 @@ pub(super) async fn settled(core: &Core, deal: &str, spot: &Spot) -> bool {
             Verdict::Never(cur, why) => {
                 let amount = super::cash_return_attempt::retrying(core, deal, spot).map(|p| p.0);
                 if let Some(amount) = amount {
-                    stop(core, deal, amount, spot, cur, &why).await;
+                    stop(core, deal, amount, spot, cur, &why, st::If::Any).await;
                 }
                 return false;
             }
@@ -274,11 +274,11 @@ pub(super) async fn settled(core: &Core, deal: &str, spot: &Spot) -> bool {
 }
 
 /// «Не вернулись»: сам бот часть не отправит. Валюта выручки известна — подпись в часть, чтобы её называли и тексты. Ошибок нет.
-pub(super) async fn stop(core: &Core, deal: &str, amount: Decimal, spot: &Spot, cur: Option<String>, why: &str) {
-    if let Some(d) = lk(&core.inner.deals).get_mut(deal) {
+pub(super) async fn stop(core: &Core, deal: &str, amount: Decimal, spot: &Spot, cur: Option<String>, why: &str, now: st::If) {
+    if let Some(d) = lk(&core.inner.deals).get_mut(deal).filter(|d| now == st::If::Any || parts::part(d, spot).is_some_and(|p| p.unasked().is_some())) {
         parts::sign(d, spot, cur);
     }
-    st::mark_not_returned(core, deal, amount, spot, st::Why::unsent(why)).await;
+    st::lost(core, deal, amount, spot.clone(), st::Why::unsent(why), now).await;
 }
 
 /// Причина остановки — в состояние части «ждёт повтора»; сумма, площадки и счёт повторов прежние. Ошибок нет.

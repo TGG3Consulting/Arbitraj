@@ -807,6 +807,49 @@ fn unasked_part_of_a_switched_off_exchange_goes_to_the_person() {
     });
 }
 
+/// Пока бот считал маршрут, человек нажал «Перегнано вручную». Расчёт кончился тем, что сам бот эти деньги не пошлёт, — ответ человека остаётся, тревоги нет. Никто не нажал — «не вернулись».
+#[test]
+fn button_wins_over_a_late_route() {
+    // Два потока: расчёт стоит на справочнике сетей, который держит тест, — в это время человек и нажимает.
+    let run = || {
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).thread_stack_size(32 << 20).enable_all().build().unwrap();
+        rt.block_on(async {
+            for pressed in [true, false] {
+                let (old, mexc, bingx, tills) = both(&format!("770-late-{pressed}")).await;
+                mexc.put("USDT", "5.5");
+                unasked(&old).await;
+                let mut x = of(&old, "a1");
+                x.usdt_return = Some(UsdtReturn::Pending { amount: d("5.5"), from: v("mexc"), to: v("bingx"), cur: Some("USDT".into()), no: None, unasked: true });
+                // Обмена до вывода не было: маршрут ещё ищут. Дойдёт 4,5, а биржа зачисляет от 5.
+                x.cash.as_mut().unwrap().steps.clear();
+                ledger::save(&old, &x).await;
+                deposit_from(&old, Some("5"));
+                let core = process(&old, [&mexc, &bingx], &tills).await;
+                *core.inner.cash_addr.write().unwrap() = old.inner.cash_addr.read().unwrap().clone();
+                *core.inner.usdt_other.write().unwrap() = old.inner.usdt_other.read().unwrap().clone();
+                until("ждёт справочника", &core, || !waits(&core, "a1").is_empty()).await;
+                {
+                    let mut nets = core.inner.networks.write().unwrap();
+                    *nets = old.inner.networks.read().unwrap().clone();
+                    // Опрос — раз в 20 мс: расчёт уже взял часть и стоит на замке.
+                    std::thread::sleep(Duration::from_millis(500));
+                    if pressed {
+                        let hand = UsdtReturn::Manual { amount: d("5.5"), at: v("mexc"), to: v("bingx"), by: "тест".into(), credited: Some(d("5")), cur: Some("USDT".into()), no: None };
+                        core.inner.deals.lock().unwrap().get_mut("a1").unwrap().usdt_return = Some(hand);
+                    }
+                }
+                if !pressed {
+                    until("отказ", &core, || matches!(state(&core, "a1", "mexc"), UsdtReturn::NotReturned { .. })).await;
+                }
+                tokio::time::sleep(Duration::from_millis(500)).await;
+                assert_eq!((matches!(state(&core, "a1", "mexc"), UsdtReturn::Manual { .. }), alarms(&core).await.len()), (pressed, usize::from(!pressed)), "{:?}", state(&core, "a1", "mexc"));
+                assert_eq!(tills.sent(), []);
+            }
+        });
+    };
+    std::thread::Builder::new().stack_size(32 << 20).spawn(run).unwrap().join().unwrap();
+}
+
 /// После перезапуска биржи ещё не ответили, потом строки сетей пришли раньше адресов: вывод ждёт с причиной, человека не зовут; адреса есть — уходит один раз.
 #[test]
 fn unasked_withdrawal_waits_for_the_addresses() {

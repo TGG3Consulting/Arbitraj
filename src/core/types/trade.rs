@@ -173,13 +173,13 @@ pub struct Remeasure {
     pub any_executor: bool,
     /// Решение 751: цена порога биржи — дешевле неё лимит продажи по самому полному стакану не ставится (при ней убыток равен
     /// порогу). Ставит ядро (core/remeasure.rs of_at) и только когда котировка порог прошла; None — порога нет (кнопка, вложенное
-    /// 0), не прошла или DEX. Адаптеры не читают.
+    /// 0), не прошла или DEX. Адаптеры не читают — кроме показанной цены (shown).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<Decimal>,
-    /// Решение 770: цена, дешевле которой человек продавать не соглашался (кнопка по показанной цене, core/shown_net.rs): ниже неё не ставится ни худшая цена ордера DEX, ни minOut после
-    /// пере-замера. None — такого предела нет.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub least: Option<Decimal>,
+    /// Решение 770: `limit` — цена, дешевле которой человек продавать не соглашался (кнопка по показанной цене, core/shown_net.rs). Не второе поле с ценой: порога биржи у такой продажи нет, а запрос
+    /// копируется в кадрах продажи сотни раз, и лишние байты углубляли её стек.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shown: bool,
 }
 
 impl Remeasure {
@@ -189,9 +189,13 @@ impl Remeasure {
         if rate != Decimal::ONE {
             self.floor /= rate;
             self.limit = self.limit.map(|p| p / rate);
-            self.least = self.least.map(|p| p / rate);
         }
         self
+    }
+
+    /// Решение 770: цена, на которую согласился человек: ниже неё не ставится ни худшая цена ордера DEX, ни minOut после пере-замера. None — такого предела нет. Ошибок нет.
+    pub fn least(&self) -> Option<Decimal> {
+        self.limit.filter(|_| self.shown)
     }
 }
 

@@ -61,7 +61,7 @@ async fn an_ordinary_coin_is_measured_from_the_first_revert_to_the_new_plan() {
     for (floor, least, ok) in [(None, None, false), (Some(real * d("1.01")), None, false), (Some(real * d("0.99")), None, true), (Some(real * d("0.998")), Some(d("0.998")), true), (Some(real * d("1.01")), Some(d("1.01")), false)] {
         let mut r = n.req(floor);
         if let (Some(x), Some(k)) = (&mut r.remeasure, least) {
-            x.least = Some(real * k / r.qty);
+            (x.limit, x.shown) = (Some(real * k / r.qty), true);
         }
         let orig = n.check("минимум", min, &r).await.unwrap().expect("пере-замер начат");
         assert!(orig.message.contains("V3TooLittleReceived"), "{}", orig.message);

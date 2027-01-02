@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        rev: [d8c1ffb7e99f696c4df82e3c4d255b5743b57485, bb398da470a9fd1edcd83c2db77ba874b5d37982, 6b7d631f6d15eddcef57932cfe4d61079b67cde8, 16b70443e96bd443a8ac04d182ff07a2d3b0b7ce, 6f4d4df4ca6ad55a50267cdc4cdf2471130b3fcc, here]
+        rev: [d8c1ffb7e99f696c4df82e3c4d255b5743b57485, 6f4d4df4ca6ad55a50267cdc4cdf2471130b3fcc, here]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -36,6 +36,17 @@ jobs:
               s,n=re.subn(r'const PATHS: \[&str; \d+\] = \[[^\]]*\];','const PATHS: [&str; 2] = ["%s", "%s"];'%tuple(paths),s); assert n==1,p
               open(p,'w').write(s)
           P
+          cat > tests/zz_size.rs <<'P'
+          use arb::core::deal::Deal;
+          use arb::core::types::{Remeasure, TradeRequest, TradeResult};
+          fn of<T>(_: fn(&Deal) -> &T) -> usize { std::mem::size_of::<T>() }
+          #[test]
+          fn sizes() {
+              use std::mem::size_of as s;
+              println!("РАЗМЕР Remeasure {} TradeRequest {} TradeResult {} Deal {} SaleFor {}", s::<Remeasure>(), s::<TradeRequest>(), s::<TradeResult>(), s::<Deal>(), of(|d| &d.sale_for));
+          }
+          P
+          cargo test --locked --test zz_size -- --nocapture 2>&1 | grep "РАЗМЕР\|^error" || true
           cargo test --locked --test withdraw_closed_stack_685 --test band_stack_688 --no-run 2>&1 | tee build.txt | tail -3
           cat > f.py <<'P'
           import gdb

@@ -68,7 +68,7 @@ async fn every_recorded_kind_is_measured_on_the_whole_path() {
 async fn new_minimum_is_not_below_the_agreed_price() {
     type Terms = Box<dyn Fn(Decimal) -> Remeasure>;
     fn terms(floor: Decimal, least: Option<Decimal>, tax: Option<Decimal>) -> Remeasure {
-        Remeasure { floor, tax_seen_pct: tax, any_executor: false, limit: None, least }
+        Remeasure { floor, tax_seen_pct: tax, any_executor: false, limit: least, shown: least.is_some() }
     }
     /// Согласие на долю `k` от вышедшего при налоге сети `tax`.
     fn agreed(k: &'static str, tax: Option<&'static str>) -> Terms {

@@ -137,7 +137,7 @@ pub async fn of_at(
                 any_executor: matches!(g, Guard::Open(_)),
                 // «Итог сделки ≥ 0» требует и порога всей сделки (sell_here_ok.rs holds): при пороге 0 — большее из двух, если котировка
                 // прошла и его; решено по себестоимости остатка («Порог убытка» = 0) — только она.
-                least: None,
+                shown: false,
                 limit: v_deal(deal, g).filter(|_| max.is_zero()).and_then(|v| price(v.max(v_min))).or(price(v_min)),
             })
         }
@@ -149,7 +149,7 @@ fn shown(deal: &Deal, value: Decimal, gross: Decimal, least: Decimal) -> Remeasu
     let sold = super::relay_part::qty(deal);
     let gross = (gross * sold).checked_div(deal.qty).unwrap_or(gross);
     let floor = (gross + least - value).max(Decimal::ZERO);
-    Remeasure { floor, tax_seen_pct: tax_seen_pct(deal), any_executor: false, limit: None, least: floor.checked_div(sold) }
+    Remeasure { floor, tax_seen_pct: tax_seen_pct(deal), any_executor: false, limit: floor.checked_div(sold), shown: true }
 }
 
 /// Решение 751: выручка чистыми, при которой убыток сделки равен порогу. None — порога нет или вложено 0. Ошибок нет.
@@ -177,7 +177,7 @@ pub fn of(deal: &Deal, value: Decimal, gross: Decimal, g: Guard) -> Option<Remea
         tax_seen_pct: tax_seen_pct(deal),
         any_executor: matches!(g, Guard::Open(_)),
         limit: None,
-        least: None,
+        shown: false,
     })
 }
 

@@ -1,0 +1,11 @@
+--- a/src/core/sell_pair.rs
++++ b/src/core/sell_pair.rs
+@@ -249,7 +249,7 @@
+     if super::sell_for::one_pair(deal, &super::sell_for::pair(deal, q), &own) { k } else { left().filter(|k| *k > Decimal::ZERO).unwrap_or(k) }
+ }
+ 
+-/// Закрыта ли своя пара самой биржей: монета на бирже есть, а пары нет или продажа в ней закрыта. Ошибок нет: монеты в справочнике нет — не известно, нет.
++/// Закрыта ли  своя пара самой биржей: монета на бирже есть, а пары нет или продажа в ней закрыта. Ошибок нет: монеты в справочнике нет — не известно, нет.
+ fn shut(core: &Core, deal: &Deal, own: &Cash) -> bool {
+     let coins = rd(&core.inner.coins);
+     let at = super::ticker_index::find(core, &coins, deal.held_asset()).and_then(|e| e.at(&deal.at));

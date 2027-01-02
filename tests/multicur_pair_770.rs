@@ -387,14 +387,29 @@ fn order_goes_to_the_pair_of_the_quote() {
     });
 }
 
-/// Вторую пару отклонил коридор цены биржи, а запасной рыночный ордер включён: он один на площадку и остаётся своей паре. Сделка сразу продаётся в своей обычным лимитным.
+/// Запасной рыночный ордер (решение 268) включён, он один на площадку и остаётся своей паре. Своя одна и отклонена коридором цены — рыночный уходит в ней. Вторую отклонил коридор — ветки 268 нет
+/// вовсе, сделка сразу продаётся в своей обычным лимитным, отметки «рыночный уже был» нет. Потом в коридор упёрлась и своя — рыночный ей доступен.
 #[test]
 fn market_order_is_kept_for_own_pair() {
     alone(async {
-        let t = desk_with("band", &[("1.0060", "500000")], &[("1.0090", "500000")], &[("sell.market_on_price_range", "bingx", json!(true))]).await;
-        t.at.fail.lock().unwrap().insert("USDC".into(), [ErrorCode::PriceOutOfRange].into());
-        sell(&t, &at_home("K1")).await;
-        assert_eq!((t.sent(&usdc()), t.sent(&BASE)), (vec![(false, d(QTY), d("1.0090"), usdc())], vec![(false, d(QTY), d("1.0060"), BASE)]), "{:#?}", t.s.lines("K1"));
+        let own = |market| (market, d(QTY), d("1.0060"), BASE);
+        let other = || vec![(false, d(QTY), d("1.0090"), usdc())];
+        for (id, usdc_price, no, to_second, to_own) in [
+            ("K0", "1.0000", vec!["USDT"], vec![], vec![own(false), own(true)]),
+            ("K1", "1.0090", vec!["USDC"], other(), vec![own(false)]),
+            ("K2", "1.0090", vec!["USDC", "USDT"], other(), vec![own(false), own(true)]),
+        ] {
+            let t = desk_with(&format!("band-{id}"), &[("1.0060", "500000")], &[(usdc_price, "500000")], &[("sell.market_on_price_range", "bingx", json!(true))]).await;
+            for cur in &no {
+                t.at.fail.lock().unwrap().insert((*cur).into(), [ErrorCode::PriceOutOfRange].into());
+            }
+            sell(&t, &at_home(id)).await;
+            let (x, lines) = (t.s.saved(id), t.s.lines(id));
+            assert_eq!((t.sent(&usdc()), t.sent(&BASE)), (to_second, to_own), "{id}: {lines:#?}");
+            let band = lines.iter().filter(|x| x.contains("Биржа отклонила лимитный ордер продажи")).count();
+            let by_own = usize::from(no.contains(&"USDT"));
+            assert_eq!((band, x.range_market().len(), x.range_stuck().len()), (by_own, by_own, 0), "{id}: {lines:#?}");
+        }
     });
 }
 

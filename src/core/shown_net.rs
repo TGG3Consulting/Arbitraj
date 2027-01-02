@@ -31,6 +31,8 @@ pub struct Shown {
     owes: Decimal,
     /// Нынешний путь домой выручки, по которой судят показанную цену, и на сколько монет он посчитан. None — не посчитан.
     way: Option<(Decimal, Decimal)>,
+    /// Числа — о части монет: глубины на все нет, а ордер части не прошёл. Часть продаёт только «Продать и перегнать».
+    part: bool,
 }
 
 /// Что предложить: предел для команды, слова о нём и вторая кнопка — за R.
@@ -89,26 +91,38 @@ pub(super) fn planned(deal: &Deal) -> Option<&str> {
     deal.cash.as_ref()?.dex_out.as_ref().map(|x| x.ticker.as_str())
 }
 
-/// «за USDT, не меньше 89.95 USDT после пути домой»: три разных конца — путь посчитан, не посчитан, домой выручка сама не уедет. Возврат ничего не стоит — конца нет. Ошибок нет.
+/// «за USDT, не меньше 89.95 USDT после пути домой», у части — и сколько монет из скольких: три разных конца — путь посчитан, не посчитан, домой выручка сама не уедет. Возврат ничего не стоит — конца нет. Ошибок нет.
 fn words(x: &SaleLeast, deal: &Deal) -> Option<String> {
     let unit = deal.cash.as_ref()?.unit.as_str();
     let cur = if x.plan { planned(deal)? } else { unit };
     let sum = x.gross - x.costs - x.way.unwrap_or_default();
+    let part = if x.qty < deal.qty { format!(", {} из {} {}", hu::qty(x.qty), hu::qty(deal.qty), deal.direction.asset.ticker) } else { String::new() };
     let tail = match x.way {
         _ if x.stays => "; домой она сама не уедет, останется на DEX",
         None => "; путь домой не посчитан",
         Some(cost) if cost.is_zero() => "",
         Some(_) => " после пути домой",
     };
-    Some(format!("за {cur}, не меньше {}{tail}", hu::amount(sum, unit)))
+    Some(format!("за {cur}{part}, не меньше {}{tail}", hu::amount(sum, unit)))
 }
 
-/// За R не продать — посчитать D. None — продажа идёт за R или сделка не такая. Принимает: ядро, сделку с количеством, которое продадут, где стоит вторая кнопка. Ошибок нет.
+/// За R не продать — посчитать D. None — продажа идёт за R или сделка не такая. Не продать и всё количество, а отказали ордеру части — «Продать и перегнать» считают ту же часть; другим кнопкам части
+/// не продать, и её чисел они не трогают. Принимает: ядро, сделку с количеством, которое продадут, где стоит вторая кнопка. Ошибок нет.
 pub(super) async fn look(core: &Core, deal: &Deal, place: Place) -> Option<Offer> {
-    let found = Box::pin(super::sell_for::offer(core, deal)).await;
+    let mut found = Box::pin(super::sell_for::offer(core, deal)).await;
+    let cap = deal.sale_for.part().filter(|_| found.is_none()).map(|qty| super::relay_part::Cap::of(deal, qty));
+    let part = cap.is_some();
+    if part {
+        if place != Place::Return {
+            return None;
+        }
+        found = Box::pin(super::relay_part::scoped(cap, super::sell_for::offer(core, deal))).await;
+    }
     let plan = found.as_ref().and_then(|x| x.2.clone()).map(Box::new);
     if let Some((x, r)) = plan.clone().zip(planned(deal)) {
-        lk(&core.inner.net_shown).entry(deal.id.clone()).or_default().plan = Some((x, r.to_string()));
+        let mut all = lk(&core.inner.net_shown);
+        let now = all.entry(deal.id.clone()).or_default();
+        (now.plan, now.part) = (Some((x, r.to_string())), part);
     } else if let Some(x) = lk(&core.inner.net_shown).get_mut(&deal.id) {
         x.plan = None;
     }
@@ -120,9 +134,14 @@ pub(super) async fn look(core: &Core, deal: &Deal, place: Place) -> Option<Offer
     Some(Offer { least: Box::new(least), text, plan, only })
 }
 
-/// Человек выбрал R: её предел и слова о нём. Ошибки: R не котируется или домой не уедет.
-pub(super) async fn look_plan(core: &Core, deal: &Deal) -> Result<(Box<SaleLeast>, String), String> {
-    let least = Box::pin(super::sell_for::offer_plan(core, deal)).await?;
+/// Человек выбрал R: её предел и слова о нём; часть — как у look. Ошибки: R не котируется или домой не уедет.
+pub(super) async fn look_plan(core: &Core, deal: &Deal, place: Place) -> Result<(Box<SaleLeast>, String), String> {
+    let mut found = Box::pin(super::sell_for::offer_plan(core, deal)).await;
+    let cap = deal.sale_for.part().filter(|_| found.is_err() && place == Place::Return).map(|qty| super::relay_part::Cap::of(deal, qty));
+    if cap.is_some() {
+        found = Box::pin(super::relay_part::scoped(cap, super::sell_for::offer_plan(core, deal))).await;
+    }
+    let least = found?;
     let text = words(&least, deal).map_or(String::new(), |t| format!("продажа — {t}"));
     Ok((Box::new(least), text))
 }
@@ -164,11 +183,16 @@ pub(super) async fn after(core: &Core, deal: &Deal) -> String {
         let x = all.entry(deal.id.clone()).or_default();
         (x.least, x.plan) = (None, None);
     }
-    let Some(offer) = look(core, deal, Place::Here).await else { return String::new() };
+    let ret = deal.sale_for.part().is_some();
+    let Some(offer) = look(core, deal, place(ret)).await else { return String::new() };
     if let Some(x) = lk(&core.inner.net_shown).get_mut(&deal.id) {
-        x.least = Some(offer.least);
+        (x.part, x.least) = (offer.least.qty < deal.qty, Some(offer.least));
     }
-    let both = if offer.plan.is_some() { "выберите кнопку" } else { "нажмите «Продать сейчас» ещё раз" };
+    let both = match (&offer.plan, ret) {
+        (Some(_), _) => "выберите кнопку",
+        (None, false) => "нажмите «Продать сейчас» ещё раз",
+        (None, true) => "нажмите «Продать и перегнать» ещё раз",
+    };
     format!(". {} — {both}", offer.text)
 }
 
@@ -192,6 +216,9 @@ pub(super) fn fill(core: &Core, all: &mut [ManualRecord]) {
         let least = x.least.clone().filter(|x| x.at.0 == r.venue);
         let plan = x.plan.as_ref().filter(|(x, _)| x.at.0 == r.venue);
         r.buttons = std::mem::take(&mut r.buttons).into_iter().flat_map(|mut b| {
+            if x.part && b.code != "sell_ret" {
+                return std::iter::once(b).chain(None::<ManualButton>);
+            }
             let other = plan.and_then(|(x, cur)| second(&b, x, cur));
             if let Some(net) = slot(&mut b.action) {
                 net.clone_from(&least);

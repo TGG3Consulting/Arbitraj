@@ -76,7 +76,7 @@ fn only_refusals_of_the_currency_are_remembered() {
 #[test]
 fn filled_order_sets_the_currency_of_the_rest() {
     let mut x = deal();
-    let all = vec![Refused { net: false, worst: Some(Decimal::ONE), price: true }, Refused { net: true, worst: Some(Decimal::TWO), price: true }];
+    let all = vec![Refused { net: false, worst: Some(Decimal::ONE), price: true, part: None }, Refused { net: true, worst: Some(Decimal::TWO), price: true, part: None }];
     x.sale_for.refused.clone_from(&all);
     sold(&mut x, &Cash::Base);
     assert_eq!((sold_at(&x), &x.sale_for.refused), (Cash::Base, &all[..1].to_vec()));
@@ -240,7 +240,7 @@ fn button_keeps_its_limit_when_money_stays_on_the_wallet() {
 /// Кто продаёт: кнопка после автоматики начинает с чистой памяти, её повтор память не трогает, а автоматика после кнопки судит по своему порогу. У сделки с одной валютой памяти нет.
 #[test]
 fn memory_belongs_to_the_one_who_sells() {
-    let all = vec![Refused { net: false, worst: Some(Decimal::ONE), price: false }];
+    let all = vec![Refused { net: false, worst: Some(Decimal::ONE), price: false, part: None }];
     let mut x = deal();
     (x.sale_for.limit, x.sale_for.refused) = (Limit::Least(Decimal::ONE), all.clone());
     who(&mut x, false);

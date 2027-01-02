@@ -479,10 +479,11 @@ pub async fn sell(
         }
         // Решение 661: часть кнопкой «Продать и перегнать» не исполнилась или не ушла — снова оценка площадок, не «всё по
         // рынку»; повторы считает stuck.unsent_retries_max (manual_sell::relay_again).
-        Err(e)
+        Err(mut e)
             if part
                 && (e.retry_safe() || (e.code == Some(ErrorCode::OrderNotFilled) && !e.sent)) =>
         {
+            super::sell_for::refused(&mut deal, &q, &mut e, seen.as_ref().map(|w| w.price.get())); // Решение 770.
             let job = super::sell_next::button_relay(core, deal, Some(e.to_string()));
             super::sell_loop::hop(job).await
         }

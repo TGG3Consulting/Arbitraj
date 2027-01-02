@@ -29,6 +29,8 @@ pub struct Way {
     pub cuts: Mutex<HashMap<&'static str, Cut>>,
     /// Запрошенные выводы: откуда, сколько.
     pub sent: Mutex<Vec<(&'static str, Decimal)>>,
+    /// Что уезжало каждым из них: тикер.
+    pub what: Mutex<Vec<String>>,
     /// Площадка вывод отклоняет.
     pub refuse: Mutex<bool>,
     /// Сколько раз адреса депозита не будет: перегон срывается до запроса вывода.

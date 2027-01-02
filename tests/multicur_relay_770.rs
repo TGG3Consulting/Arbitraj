@@ -72,6 +72,11 @@ async fn relay(t: &Trip, x: &Deal) -> Vec<String> {
     t.r.s.lines(&x.id)
 }
 
+/// Сколько выводов самой монеты. Возврат выручки — тоже вывод: он идёт своей задачей и мог начаться до проверки.
+fn coins_sent(t: &Trip) -> usize {
+    t.r.way.what.lock().unwrap().iter().filter(|x| **x == asset().ticker).count()
+}
+
 fn has(t: &[String], what: &str) -> bool {
     t.iter().any(|x| x.contains(what))
 }
@@ -113,7 +118,7 @@ fn pair_without_a_rate_is_not_a_pair() {
         let (r, ..) = price(&t, &x, true).await;
         assert!(r.as_ref().is_err_and(|e| e.contains("курсы сделки не записаны")), "{r:?}");
         let lines = relay(&t, &x).await;
-        assert!(t.sold(&usdc()).is_empty() && t.sold(&BASE).is_empty() && t.r.sent().is_empty(), "{lines:#?}");
+        assert!(t.sold(&usdc()).is_empty() && t.sold(&BASE).is_empty() && coins_sent(&t) == 0, "{lines:#?}");
     });
 }
 
@@ -128,7 +133,7 @@ fn both_sides_are_counted_in_money_of_the_network() {
         // 8967 × 0,008 = 71,736 − 0,071736 = 71,664264 USDT.
         assert_eq!(r.unwrap().net.round_dp(10), (d("71.664264") / d("0.999")).round_dp(10));
         let lines = relay(&t, &x).await;
-        assert!(t.r.sent().is_empty() && t.sold_here(&BASE) == [(d(QTY), d("0.0080"))], "{lines:#?}");
+        assert!(coins_sent(&t) == 0 && t.sold_here(&BASE) == [(d(QTY), d("0.0080"))], "{lines:#?}");
         // 72 − 0,072 = 71,928.
         let told = t.r.journal().await;
         assert!(told.iter().any(|(_, l)| l.contains("продажа здесь +72.00 USDT")), "{told:#?}");
@@ -996,7 +1001,7 @@ fn currency_of_an_old_quote_is_not_used_after_the_turn() {
         t.dex.second.0.after_quote.lock().unwrap().extend([bids(&[("0.0202", "500000")]), bids(&[("0.0198", "500000")])]);
         let lines = relay(&t, &x).await;
         assert!(has(&lines, "условие не подтвердилось"), "{lines:#?}");
-        assert!(t.sold(&BASE).is_empty() && t.r.sent().is_empty(), "{lines:#?}\n{:#?}", t.r.journal().await);
+        assert!(t.sold(&BASE).is_empty() && coins_sent(&t) == 0, "{lines:#?}\n{:#?}", t.r.journal().await);
     });
 }
 
@@ -1087,7 +1092,7 @@ fn shown_price_judges_the_move_but_does_not_move() {
                 t.r.s.polo.0.after_order.lock().unwrap().push_back(bids(&[("0.0050", "500000")]));
             }
             let lines = press_and_wait(&t, ManualAction::SellHaltedReturn { deal_id, net: net.filter(|_| number) }).await;
-            let (x, moved) = (t.r.s.saved("X1"), !t.r.sent().is_empty());
+            let (x, moved) = (t.r.s.saved("X1"), coins_sent(&t) > 0);
             if there == "0.0067" && number {
                 assert!(has(&lines, "не перегнано — на Poloniex после затрат сейчас 59.") && has(&lines, "меньше показанных 89.10 USDT"), "{lines:#?}");
                 assert!(has(&lines, "за USDT сейчас 49.995 — ниже показанного") && has(&lines, "не меньше 49.50 USDT"), "{lines:#?}");
@@ -1123,7 +1128,7 @@ fn target_counted_on_a_part_is_judged_by_the_whole() {
                 assert_eq!((x.at.clone(), x.step, t.sold_here(&BASE).len()), (v("bingx"), Step::Closed, 1), "{lines:#?}");
             } else {
                 assert!(has(&lines, "не перегнано — на Poloniex после затрат сейчас 31.") && has(&lines, "меньше показанных 89.10 USDT"), "{lines:#?}");
-                assert_eq!((t.r.sent().len(), x.at.clone(), x.proceeds), (0, v("bsc_dex"), d("0")), "{lines:#?}");
+                assert_eq!((coins_sent(&t), x.at.clone(), x.proceeds), (0, v("bsc_dex"), d("0")), "{lines:#?}");
             }
         }
     });

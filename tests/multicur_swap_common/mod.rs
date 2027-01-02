@@ -279,7 +279,11 @@ impl Venue for Bank {
         // Третья валюта, FDUSD, есть только в тестах, которые её заводят; цена у всех пар одна.
         let known = [("USDC", Cash::Base), ("USDC", Cash::Named("FDUSD".into())), ("FDUSD", Cash::Base)];
         assert!(known.iter().any(|(t, cash)| on.asset().ticker == *t && on.cash() == cash), "пара обмена: {on:?}");
-        let (stream, priced) = (self.st().stream, self.st().priced.clone());
+        // Одним замком: второй `st()` в том же выражении ждал бы первого вечно. Хук — уже без замка.
+        let (stream, priced) = {
+            let s = self.st();
+            (s.stream, s.priced.clone())
+        };
         priced.iter().for_each(|f| f());
         match stream {
             Stream::Live => Ok(self.snap_of(on, side, Utc::now())),

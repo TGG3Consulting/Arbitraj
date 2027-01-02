@@ -110,6 +110,8 @@ pub struct State {
     pub foreign: bool,
     /// На поиск ордера биржа отвечает: отклонён этим кодом.
     pub verdict: Option<ErrorCode>,
+    /// Об ордерах биржа не отвечает, когда их уже столько; 0 — отвечает.
+    pub deaf: usize,
     pub ask: Ask,
     pub proof: Option<OrderProof>,
     pub account: Option<&'static str>,
@@ -149,6 +151,7 @@ impl Bank {
             finds: true,
             foreign: false,
             verdict: None,
+            deaf: 0,
             ask: Ask::Truth,
             proof: None,
             account: Some("счёт-1"),
@@ -392,6 +395,7 @@ impl Venue for Bank {
         let mut s = self.st();
         s.asked[1] += 1;
         s.refs.push(p.venue_ref.clone());
+        if s.deaf > 0 && s.orders.len() >= s.deaf { return Err(self.fail(ErrorCode::RateLimited, "лимит запросов")); }
         if let Some(code) = s.verdict { return Err(self.fail(code, "ордер отклонён").with_raw("{}")); }
         if s.foreign { return Err(self.fail(ErrorCode::NotApplicable, "запись не подтверждена как наша")); }
         let by_id = s.known.get(p.client_id.as_deref().unwrap()).filter(|x| s.finds || p.venue_ref.as_ref() == Some(&x.0));

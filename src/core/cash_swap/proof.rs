@@ -1,9 +1,9 @@
 //! Файл: core/cash_swap/proof.rs
 //! Что делает: решение 770, П7.3, часть 3 — человек говорит «обмена не было», а бот это проверяет сам: меняет заново, только если прежний ордер точно не исполнился и уже не исполнится.
 //! - Биржа: срок, в который она ещё приняла бы прошлый запрос, вышел, и на вопрос о нашем ID она дважды ответила «нет», пока такие ID помнит (правила — resolve.rs no_order). Не умеет или забыла —
-//!   второй вопрос человеку. Сбой, лимит, другой ключ — отказ: спросить позже.
+//!   второй вопрос человеку, но сперва бот ещё раз ищет ордер сам (search). Сбой, лимит, другой ключ — отказ: спросить позже.
 //! - Кошелёк: уходил ли R после записи обмена (gateway/left_wallet.rs). Не уходил, и войти обмен уже не может — его не было. Уход бот относит к другой своей операции, только если хеш записан у покупки
-//!   или продажи в учёте; любой другой — второй вопрос, со всеми хешами. Адрес кошелька с тех пор другой — спросить позже, не записан — второй вопрос. Сумма, время и получатель ничего не доказывают.
+//!   или продажи в учёте; тот же кошелёк, nonce и сумма — это он, с другим хешем; любой другой — второй вопрос, со всеми хешами. Адрес кошелька с тех пор другой — спросить позже, не записан — второй вопрос. Сумма, время и получатель ничего не доказывают.
 //!
 //! Только чтение. Кто вызывает: hand.rs (нажатие), wallet.rs (перед новым обменом после него). От чего зависит: resolve.rs, gateway/{order_proof, left_wallet}.rs, dex_account.rs. Настройки: через resolve.rs и
 //! run.rs — risk.outcome_poll_s, venue.order_poll_ms.
@@ -15,6 +15,9 @@ use chrono::{DateTime, TimeDelta, Utc};
 use crate::core::cash_return_state::{Change, Swap};
 use crate::core::dex_account;
 use crate::core::engine::{Core, lk};
+use crate::core::outcome_resolve::definitive;
+use crate::core::types::VenueId;
+use crate::gateway::contract::Venue;
 use crate::gateway::errors::ErrorCode;
 use crate::gateway::left_wallet::{Left, LeftAsk};
 use crate::gateway::order_proof::{OrderFound, OrderProof};
@@ -27,8 +30,8 @@ use super::run::{Key, client, rest};
 pub(super) enum Proof {
     /// Его не было. `same_id` — новый ставят с прежним ID: повтор биржа отклонит сама.
     Never { same_id: bool },
-    /// Он есть: номер или хеш.
-    There(String),
+    /// Он есть: номер или хеш. `other` — вошёл другой транзакцией, её хеша у бота не было.
+    There { id: String, other: bool },
     /// Сейчас не узнать или он ещё может исполниться; почему.
     Later(String),
     /// Доказать нечем: решает человек. Что ему сказать и какие уходы с кошелька он при этом видит.
@@ -53,7 +56,7 @@ fn closes(p: &OrderProof, sent: DateTime<Utc>, window: Option<u64>, born: DateTi
 async fn exchange(core: &Core, c: &Change) -> Proof {
     let Swap::Sent { req, pending, order_id, at, window_ms, account, .. } = &c.step else { return Proof::Later("ордер не отправлен".into()) };
     if let Some(id) = order_id {
-        return Proof::There(id.clone());
+        return there(id.clone());
     }
     let ask = |why: String| Proof::Ask { why, seen: vec![] };
     let x = match core.inner.deps.gw.get(&c.at).await {
@@ -66,7 +69,7 @@ async fn exchange(core: &Core, c: &Change) -> Proof {
         Whose::Locked => return Proof::Later("ключи биржи закрыты паролем".into()),
         Whose::Other => return Proof::Later("ключ биржи сменён после отправки ордера — на другом счёте его не найти; верните прежний".into()),
     };
-    let Some(p) = x.order_proof() else { return ask("биржа не называет, сколько принимает запрос и помнит ID".into()) };
+    let Some(p) = x.order_proof() else { return search(x.as_ref(), c, "биржа не называет, сколько принимает запрос и помнит ID").await };
     let born = core.inner.swaps.born;
     let until = closes(&p, *at, *window_ms, born);
     if Utc::now() < until {
@@ -76,17 +79,36 @@ async fn exchange(core: &Core, c: &Change) -> Proof {
     loop {
         let asked = Utc::now();
         match x.find_order(pending, *at).await {
-            Ok(OrderFound::There(id)) => return Proof::There(id),
+            Ok(OrderFound::There(id)) => return there(id),
             Ok(OrderFound::Absent) if unknown => return ask("биржа такого ордера не знает, но на каком счёте он стоял, неизвестно".into()),
             Ok(OrderFound::Absent) => match hunt.no_order(&p, *at, *window_ms, born, asked) {
                 Absent::Proven => return Proof::Never { same_id: p.same_id && req.client_id.is_some() },
                 Absent::Early => rest(core, &c.at).await,
                 Absent::Late => return ask("биржа уже не помнит такие ID ордеров".into()),
             },
-            Err(e) if e.code == ErrorCode::NotApplicable => return ask(e.message),
+            Err(e) if e.code == ErrorCode::NotApplicable => return search(x.as_ref(), c, &e.message).await,
             Err(e) => return Proof::Later(format!("биржа не ответила об ордере: {}", e.message)),
         }
     }
+}
+
+/// Сказать «такого ордера нет» биржа не умеет, но найти его по своему ID может: один вопрос, которым ищет и фоновый поиск (resolve.rs follow), — перед каждым вопросом человеку. Нашёлся, в том числе
+/// отклонённым, — итог разберёт он же. «Не найден» ничего не доказывает: сбой чтения у части бирж выглядит так же, поэтому человеку говорят «бот не нашёл», а не «биржа ответила». Ошибок нет.
+async fn search(x: &dyn Venue, c: &Change, why: &str) -> Proof {
+    let Swap::Sent { req, pending, at, .. } = &c.step else { return Proof::Later("ордер не отправлен".into()) };
+    let id = client(&c.step).unwrap_or_default();
+    let ask = |what: &str| Proof::Ask { why: format!("{why}; ордер {id} отправлен в {}, {what}", clock(*at)), seen: vec![] };
+    match x.resolve_trade((**req).clone(), pending).await {
+        Ok(Some(r)) => there(r.venue_ref),
+        Ok(None) => ask("бот на бирже его не нашёл"),
+        Err(e) if definitive(&e) => there(id.to_string()),
+        Err(e) if e.code == ErrorCode::NotApplicable => ask(&format!("бот его не узнал: {}", e.message)),
+        Err(e) => Proof::Later(format!("биржа не ответила об ордере: {}", e.message)),
+    }
+}
+
+fn there(id: String) -> Proof {
+    Proof::There { id, other: false }
 }
 
 /// Хеши покупок и продаж из учёта: их уходы — не обмен. Итог обмена туда не пишется. Ошибок нет.
@@ -96,11 +118,11 @@ fn traded(core: &Core) -> HashSet<String> {
     all.filter_map(|r| r.chain.as_ref()).map(|t| t.hash.to_string()).collect()
 }
 
-/// Блок последнего обмена этой части, который уже в учёте. Ошибок нет.
-fn swapped(core: &Core, key: &Key) -> Option<u64> {
+/// Блок последнего обмена этой части кошельком площадки `at`, который уже в учёте. Ошибок нет.
+fn swapped(core: &Core, key: &Key, at: &VenueId) -> Option<u64> {
     let deals = lk(&core.inner.deals);
     let all = &deals.get(&key.deal)?.cash.as_ref()?.swapped;
-    all.iter().find(|x| x.from == key.spot.at && x.no == key.spot.no).map(|x| x.block)
+    all.iter().find(|x| x.from == key.spot.at && x.no == key.spot.no && x.at == *at).map(|x| x.block)
 }
 
 /// Обмен кошельком DEX. `known` — как у look. Ошибок нет.
@@ -127,14 +149,18 @@ pub(super) async fn wallet(core: &Core, key: &Key, c: &Change, known: &[String])
         }
     };
     let own = row.venue_ref.clone();
-    let ask = LeftAsk { since: *at, after: swapped(core, key), tx: own.clone().zip(row.nonce) };
+    let ask = LeftAsk { since: *at, after: swapped(core, key, &c.at), give: req.qty, tx: own.clone().zip(row.nonce) };
     let left = match x.left_wallet(&req.asset, &ask).await {
         Ok(left) => left,
         Err(e) if e.code == ErrorCode::NotApplicable => return Proof::Ask { why: e.message, seen: vec![] },
         Err(e) => return Proof::Later(e.message),
     };
     if let Some(own) = own.filter(|own| left.gone.iter().any(|x| x.tx == *own)) {
-        return Proof::There(own);
+        return there(own);
+    }
+    // Тот же кошелёк, тот же nonce и ровно та же сумма — это он и есть. Сумма другая — могла быть и другая наша операция на освободившемся месте: решает человек.
+    if let Some(x) = left.gone.iter().find(|x| x.same_nonce && x.whole) {
+        return Proof::There { id: x.tx.clone(), other: true };
     }
     if let Some(why) = left.open {
         return Proof::Later(format!("обмен ещё может войти: {why}"));

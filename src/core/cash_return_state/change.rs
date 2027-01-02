@@ -68,6 +68,8 @@ pub struct Prior {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Swapped {
     pub from: VenueId,
+    /// Где меняли: номера блоков у сетей свои.
+    pub at: VenueId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub no: Option<u32>,
     pub block: u64,

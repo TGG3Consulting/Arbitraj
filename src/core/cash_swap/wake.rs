@@ -13,7 +13,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
@@ -54,6 +54,25 @@ struct Held {
 /// Сколько держит сделка по местам.
 type Sums = HashMap<Place, Held>;
 
+/// Остановка обмена без денег.
+#[derive(Debug)]
+struct Stopped {
+    why: String,
+    /// Когда спросили о прежнем ордере.
+    at: Instant,
+    /// Ответа нет или спросить было рано.
+    owes: bool,
+}
+
+/// Спрашивать ли о прежнем ордере.
+pub(super) enum Ask {
+    Now,
+    /// Рано: через столько.
+    In(Duration),
+    /// При такой остановке уже спросили.
+    No,
+}
+
 /// Что сделка отпустила.
 #[derive(Debug, Default, PartialEq)]
 struct Freed {
@@ -77,6 +96,8 @@ pub struct Swaps {
     seeks: Mutex<HashSet<String>>,
     /// Что бот ответил на «Обмена не было» и доказать не смог (hand.rs): по частям.
     told: Mutex<HashMap<(String, Spot), super::hand::Told>>,
+    /// Остановки новых обменов без денег, при которых спрашивали о прежнем ордере (again.rs stopped): по частям.
+    stops: Mutex<HashMap<(String, Spot), Stopped>>,
     /// Очередь обменов одной валюты на одной бирже: проверка денег и запись ордера — по одному.
     turns: Mutex<HashMap<Place, Arc<tokio::sync::Mutex<()>>>>,
 }
@@ -92,6 +113,7 @@ impl Default for Swaps {
             tasks: Mutex::default(),
             seeks: Mutex::default(),
             told: Mutex::default(),
+            stops: Mutex::default(),
             turns: Mutex::default(),
         }
     }
@@ -225,6 +247,29 @@ impl Swaps {
         lk(&self.seeks).remove(deal);
     }
 
+    /// Обмен части встал без денег с причиной `why`: спрашивать ли о прежнем ордере сейчас. `every` — не чаще. Ошибок нет.
+    pub(super) fn stop(&self, place: &(String, Spot), why: &str, every: Option<Duration>) -> Ask {
+        let mut all = lk(&self.stops);
+        if let Some(x) = all.get_mut(place) {
+            if x.why == why && !x.owes {
+                return Ask::No;
+            }
+            if let Some(rest) = every.and_then(|every| every.checked_sub(x.at.elapsed())).filter(|rest| !rest.is_zero()) {
+                x.owes = true;
+                return Ask::In(rest);
+            }
+        }
+        all.insert(place.clone(), Stopped { why: why.to_string(), at: Instant::now(), owes: false });
+        Ask::Now
+    }
+
+    /// На этот вопрос не ответили. Ошибок нет.
+    pub(super) fn unanswered(&self, place: &(String, Spot)) {
+        if let Some(x) = lk(&self.stops).get_mut(place) {
+            x.owes = true;
+        }
+    }
+
     /// Что ответили о части. Ошибок нет.
     pub(super) fn told(&self, place: &(String, Spot)) -> Option<super::hand::Told> {
         lk(&self.told).get(place).cloned()
@@ -236,6 +281,7 @@ impl Swaps {
 
     pub(super) fn forget(&self, place: &(String, Spot)) {
         lk(&self.told).remove(place);
+        lk(&self.stops).remove(place);
     }
 
     /// Очередь валюты на бирже. Ошибок нет.

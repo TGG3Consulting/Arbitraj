@@ -1,11 +1,15 @@
 //! Файл: core/cash_swap/again.rs
-//! Что делает: решение 770, П7.3, часть 3 — прежние ордера обмена, о которых решили «не было» (DealCash.priors): бот ищет их дальше. Нашёлся исполненный, а нового ордера ещё нет — обмен снова
-//! ждёт прежний (hand.rs back). Новый уже ушёл — человеку извещение с суммой, в сделку строка; учёт не меняется: деньги поменяли дважды, и чьи они, решает человек. Площадка ответила окончательно или искать
-//! уже нечем — строка снимается.
-//! Один проход на сделку; поднимается после перезапуска (run.rs resume). Кто вызывает: hand.rs, run.rs, settle.rs (heard). От чего зависит: resolve.rs (whose), hand.rs (back), run.rs (pause), ledger.rs.
+//! Что делает: решение 770, П7.3, часть 3 — прежние ордера обмена, о которых решили «не было» (DealCash.priors). Спрашивают о них по событию, а не по кругу:
+//! - новый обмен встал, потому что денег нет (stopped): их мог забрать прежний, которого не увидели. Нашёлся — обмен снова ждёт его (hand.rs back); не нашёлся — строка остаётся, ждём денег;
+//! - у части новый итог или её обмен кончился (start): нашёлся — человеку извещение с суммой, в сделку строка, учёт не меняется: деньги поменяли дважды, и чьи они, решает человек; не нашёлся или спросить
+//!   нечем — строка снята, в хронологии почему.
+//!
+//! Повторяют только сбой — с паузой опроса; ключи под паролем ждут события. После перезапуска — run.rs resume.
+//! Кто вызывает: run.rs, settle.rs (start, heard), send.rs (stopped). От чего зависит: resolve.rs (whose), hand.rs (back), wallet.rs (clear), run.rs (pause, poll), wake.rs, ledger.rs.
 //! Настройки: через run.rs — risk.outcome_poll_s, venue.order_poll_ms.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use chrono::{TimeDelta, Utc};
 
@@ -21,30 +25,42 @@ use crate::storage::journal::Level;
 
 use super::hand::{back, prior};
 use super::resolve::{Whose, whose};
-use super::run::{Key, LOG, client, pause, read};
+use super::run::{Key, LOG, client, pause, poll, read};
+use super::wake::{Ask, Event};
 
-/// Ищет прежние ордера сделки, пока они есть. Уже ищут — ничего. Ошибок нет.
+/// Ищет прежние ордера сделки, о которых пора спросить (due). Уже ищут — ничего. Ошибок нет.
 pub(super) fn start(core: &Core, deal: &str) {
-    if !core.inner.swaps.seek(deal) {
+    if due(core, deal).is_empty() || !core.inner.swaps.seek(deal) {
         return;
     }
     let (core, deal) = (core.clone(), deal.to_string());
     tokio::spawn(async move {
-        while let Some(all) = priors(&core, &deal) {
+        loop {
+            let (s, on) = (&core.inner.swaps, [Event::Secrets]);
+            let ticket = s.ticket(&on);
+            let all = due(&core, &deal);
+            let Some(first) = all.first() else { break };
+            let mut locked = true;
             for x in &all {
-                if let Some(end) = look(&core, &deal, x).await {
-                    ended(&core, &deal, x, end).await;
+                match look(&core, &deal, x).await {
+                    End::Found(r) => came(&core, &deal, x, &r).await,
+                    End::Gone(why) => lost(&core, &deal, x, &why).await,
+                    End::Again => locked = false,
+                    End::Locked => {}
                 }
             }
-            if priors(&core, &deal).is_some() {
-                pause(&core, &all[0].at).await;
+            if due(&core, &deal).is_empty() {
+                continue;
+            }
+            if locked {
+                s.until(&ticket, &on, None).await;
+            } else {
+                pause(&core, &first.at).await;
             }
         }
         core.inner.swaps.sought(&deal);
-        // Строка могла появиться, пока задача кончалась.
-        if priors(&core, &deal).is_some() {
-            start(&core, &deal);
-        }
+        // Строка могла созреть, пока задача кончалась.
+        start(&core, &deal);
     });
 }
 
@@ -54,16 +70,58 @@ pub(super) fn resume(core: &Core) {
     all.iter().for_each(|id| start(core, id));
 }
 
-fn priors(core: &Core, deal: &str) -> Option<Vec<Prior>> {
-    let all = lk(&core.inner.deals).get(deal)?.cash.as_ref()?.priors.clone();
-    (!all.is_empty()).then_some(all)
+/// Строки, о которых пора спросить: у части есть новый итог или её обмен кончился. До того прежний уже проверен при нажатии, а у кошелька — и перед новым ордером. Ошибок нет.
+fn due(core: &Core, deal: &str) -> Vec<Prior> {
+    let all = lk(&core.inner.deals).get(deal).and_then(|d| Some(d.cash.as_ref()?.priors.clone())).unwrap_or_default();
+    let waits = |x: &Prior| read(core, &key(deal, x)).is_some_and(|c| c.at == x.at && c.give == x.give && c.given == x.given);
+    all.into_iter().filter(|x| !waits(x)).collect()
+}
+
+/// Новый обмен встал: денег на него нет, `why` — с нынешней суммой. Их мог забрать прежний, которого не увидели. Один вопрос на остановку: новая — другая сумма; не чаще паузы опроса. Возвращает: None — прежний
+/// есть, обмен снова ждёт его; Some(когда спросить ещё): сбой или рано; None внутри — незачем. Ошибок нет.
+pub(super) async fn stopped(core: &Core, key: &Key, c: &Change, why: &str) -> Option<Option<Duration>> {
+    let Some(x) = prior(core, key, c) else { return Some(None) };
+    let (place, every) = ((key.deal.clone(), key.spot.clone()), poll(core, &c.at));
+    let wait = match core.inner.swaps.stop(&place, why, every) {
+        Ask::No => return Some(None),
+        Ask::In(wait) => return Some(Some(wait)),
+        Ask::Now => every,
+    };
+    let (there, again) = if super::send::on_wallet(core, &x.at) {
+        match super::wallet::clear(core, key, c).await {
+            Ok(there) => (!there, false),
+            Err(_) => (false, true),
+        }
+    } else {
+        match look(core, &key.deal, &x).await {
+            End::Found(_) => (back(core, key, &x, "прежний ордер всё-таки исполнился").await, false),
+            End::Gone(_) => (false, false),
+            // Ждём ключей: они будят обмен и сами.
+            End::Locked => {
+                core.inner.swaps.unanswered(&place);
+                return Some(None);
+            }
+            End::Again => (false, true),
+        }
+    };
+    if there {
+        return None;
+    }
+    if again {
+        core.inner.swaps.unanswered(&place);
+    }
+    Some(wait.filter(|_| again))
 }
 
 /// Чем кончился один вопрос о строке.
 enum End {
     Found(Box<TradeResult>),
-    /// Не исполнился или искать больше нечем.
-    Gone,
+    /// Не исполнился, не нашёлся или спросить больше нечем: почему.
+    Gone(String),
+    /// Сбой: спросить ещё.
+    Again,
+    /// Ключи закрыты паролем.
+    Locked,
 }
 
 fn key(deal: &str, x: &Prior) -> Key {
@@ -77,56 +135,53 @@ async fn venue(core: &Core, deal: &str, x: &Prior) -> Result<Arc<dyn Venue>, Gat
     dex_account::venue_deal(core, deal, &x.at).await.map_err(|why| GatewayError::new(ErrorCode::VenueNotConnected, Some(x.at.clone()), why))
 }
 
-/// Один вопрос о строке. None — спросить ещё. Ошибок нет.
-async fn look(core: &Core, deal: &str, x: &Prior) -> Option<End> {
-    let Swap::Sent { req, pending, order_id, at, account, .. } = &x.sent else { return Some(End::Gone) };
-    let v = venue(core, deal, x).await.ok()?;
+/// Один вопрос о строке. Ошибок нет.
+async fn look(core: &Core, deal: &str, x: &Prior) -> End {
+    let gone = |why: &str| End::Gone(why.to_string());
+    let Swap::Sent { req, pending, order_id, at, account, .. } = &x.sent else { return gone("он не отправлен") };
+    let Ok(v) = venue(core, deal, x).await else { return End::Again };
     let mut by = order_id.as_ref().map_or_else(|| (**pending).clone(), |id| pending.with_ref(id));
+    let whose = whose(v.as_ref(), account.as_ref(), client(&x.sent).unwrap_or_default());
+    if matches!(whose, Whose::Locked) {
+        return End::Locked;
+    }
     if super::send::on_wallet(core, &x.at) {
-        // Хеша нет — искать нечем: уход с кошелька бот проверил и при нажатии, и перед новым обменом.
+        // Уход с кошелька бот проверил и при нажатии, и перед новым обменом. Хеш виден с любого адреса.
         if by.venue_ref.is_none() {
-            return Some(End::Gone);
+            return gone("хеша у бота нет, искать не по чему");
         }
     } else {
-        if matches!(whose(v.as_ref(), account.as_ref(), client(&x.sent).unwrap_or_default()), Whose::Other | Whose::Locked) {
-            return None;
+        if matches!(whose, Whose::Other) {
+            return gone("ключ биржи сменён после отправки, на другом счёте его не найти");
         }
         // Память биржи вышла — её ответы о таком ID больше ничего не значат.
         if v.order_proof().is_some_and(|p| Utc::now() >= *at + TimeDelta::milliseconds(i64::try_from(p.memory_ms).unwrap_or(i64::MAX / 2))) {
-            return Some(End::Gone);
+            return gone("биржа уже не помнит такие ID ордеров");
         }
         match v.find_order(&by, *at).await {
             Ok(OrderFound::There(id)) => by = by.with_ref(&id),
-            Ok(OrderFound::Absent) => return None,
+            Ok(OrderFound::Absent) => return gone("биржа такого ордера не знает"),
             // По своему ID она не ищет — остаётся общий поиск ниже.
             Err(e) if e.code == ErrorCode::NotApplicable => {}
-            Err(_) => return None,
+            Err(_) => return End::Again,
         }
     }
     match v.resolve_trade((**req).clone(), &by).await {
-        Ok(Some(r)) if !r.filled_qty.is_zero() => Some(End::Found(Box::new(r))),
-        Ok(Some(_)) => Some(End::Gone),
-        Ok(None) => None,
-        Err(e) if outcome_resolve::definitive(&e) || e.code == ErrorCode::NotApplicable => Some(End::Gone),
-        Err(_) => None,
+        Ok(Some(r)) if !r.filled_qty.is_zero() => End::Found(Box::new(r)),
+        Ok(Some(_)) => gone("он не исполнился"),
+        Ok(None) => gone("его нет"),
+        Err(e) if outcome_resolve::definitive(&e) || e.code == ErrorCode::NotApplicable => gone(&e.message),
+        Err(_) => End::Again,
     }
 }
 
-/// Ответ площадки о строке. Ошибок нет.
-async fn ended(core: &Core, deal: &str, x: &Prior, end: End) {
-    match end {
-        End::Found(r) => came(core, deal, x, &r).await,
-        // Пока новый ордер не записан, строка нужна: по ней прежний проверяют ещё раз (wallet.rs) и берут его ID (hand.rs same_id).
-        End::Gone if waits(core, deal, x) => {}
-        End::Gone => {
-            drop_row(core, deal, x).await;
-        }
+/// Прежний не нашёлся: строка снята, в сделке — почему. Ошибок нет.
+async fn lost(core: &Core, deal: &str, x: &Prior, why: &str) {
+    if drop_row(core, deal, x).await {
+        let text = format!("Прежний ордер обмена {} на {} не нашёлся: {why} — бот больше не ищет", client(&x.sent).unwrap_or_default(), h::venue(&x.at.0));
+        core.inner.deps.log(Level::Info, LOG, Some(&x.at.0), format!("Сделка {deal}: {text}"), None).await;
+        crate::core::cash_return_attempt::note(core, deal, &text).await;
     }
-}
-
-fn waits(core: &Core, deal: &str, x: &Prior) -> bool {
-    let key = key(deal, x);
-    read(core, &key).is_some_and(|c| client(&c.step).is_none() && prior(core, &key, &c).as_ref() == Some(x))
 }
 
 /// Возвращает: строка была. Ошибок нет.
@@ -167,7 +222,8 @@ async fn came(core: &Core, deal: &str, x: &Prior, r: &TradeResult) {
 /// Итог ордера `sent` пришёл, когда часть уже занята другим: его искала и задача обмена (settle.rs). Это прежний ордер — как came; иначе его итог уже в учёте. Ошибок нет.
 pub(super) async fn heard(core: &Core, key: &Key, sent: &Change, r: &TradeResult) {
     let id = client(&sent.step);
-    let found = priors(core, &key.deal).into_iter().flatten().find(|x| x.spot() == key.spot && client(&x.sent) == id);
+    let all = lk(&core.inner.deals).get(&key.deal).and_then(|d| Some(d.cash.as_ref()?.priors.clone())).unwrap_or_default();
+    let found = all.into_iter().find(|x| x.spot() == key.spot && client(&x.sent) == id);
     if let Some(x) = found {
         came(core, &key.deal, &x, r).await;
     }

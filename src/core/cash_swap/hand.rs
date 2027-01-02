@@ -118,7 +118,15 @@ async fn press(core: &Core, id: &str, was: &str, sure: Option<&[String]>, who: &
     let sure = sure.filter(|seen| told.is_some_and(|x| x.seen == *seen));
     let (same_id, checked) = match look(core, &key, &c, sure.unwrap_or_default()).await {
         Proof::Never { same_id } => (same_id, false),
-        Proof::There(id) => return Err(format!("Обмен не начат: прежний ордер есть — {id}. Бот дождётся его итога сам.")),
+        Proof::There { id, other } => {
+            core.inner.swaps.forget(&place);
+            if other {
+                return Err(format!("Обмен не начат: прежний обмен вошёл другой транзакцией — {id}: отправил её тот же кошелёк с тем же nonce, и ушло ровно {}. Деньги уже ушли, менять заново нечего; итог по новому хешу бот сам не узнает.", h::amount(c.left(), &c.give)));
+            }
+            // Поиск мог кончиться: «автоматически не найти».
+            start(core, &key.deal, &key.spot);
+            return Err(format!("Обмен не начат: прежний ордер есть — {id}. Бот дождётся его итога сам."));
+        }
         Proof::Later(why) => return Err(format!("Обмен не начат: {why}.")),
         // Доказать нечем, и человек именно это уже видел.
         Proof::Ask { seen, .. } if sure.is_some() && seen.is_empty() => (false, true),
@@ -153,7 +161,6 @@ async fn press(core: &Core, id: &str, was: &str, sure: Option<&[String]>, who: &
     core.inner.swaps.forget(&place);
     super::send::idle(core, &c);
     core.inner.deps.log(Level::Info, LOG, Some(&c.at.0), format!("Сделка {deal}: {text}"), None).await;
-    super::again::start(core, &key.deal);
     start(core, &key.deal, &key.spot);
     // Без записи в базу нового ордера не будет: его ID пишется той же сделкой, вместе с прежним ордером (send.rs record).
     let tail = refused.map_or(String::new(), |e| format!("; база пока не приняла запись: {e} — ордера не будет, пока не примет"));

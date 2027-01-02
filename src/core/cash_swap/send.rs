@@ -110,8 +110,17 @@ pub(super) fn ticket(core: &Core, c: &Change) -> Ticket {
 /// Причина — в запись, и ждём её события. Ошибок нет.
 pub(super) async fn rest(core: &Core, key: &Key, ticket: &Ticket, stop: Stop) {
     let Stop::Wait(step, on, pause) = stop else { return };
+    let mut pause = pause;
     if let Some(now) = read(core, key).filter(|x| client(&x.step).is_none()) {
+        let why = step.words();
         set(core, key, &now, *step).await;
+        // Денег нет: их мог забрать прежний ордер, о котором человек сказал «не было».
+        if on.iter().any(|e| matches!(e, Event::Money(..))) {
+            match super::again::stopped(core, key, &now, &why).await {
+                None => return,
+                Some(again) => pause = pause.into_iter().chain(again).min(),
+            }
+        }
     }
     core.inner.swaps.until(ticket, &on, pause).await;
 }

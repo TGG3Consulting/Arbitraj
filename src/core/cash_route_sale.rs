@@ -10,7 +10,7 @@
 //!   момента решения берётся у площадки за неё (sale_dir).
 //!
 //! K валюты R у кошелька DEX — биржи направления: своих курсов у площадки DEX нет.
-//! Кто вызывает: dirctx.rs (into), profit.rs (next, both), cash_route_final.rs (pick), size_curve.rs и cash_route_final.rs (homed), frozen.rs (sale_dir), partial.rs (held). От чего зависит: cash_route.rs,
+//! Кто вызывает: dirctx.rs (into), profit.rs (next, both), cash_route_final.rs (pick), size_curve.rs и cash_route_final.rs (homed), frozen.rs (sale_dir). От чего зависит: cash_route.rs,
 //! cash_route_cost.rs, ask.rs, cash_unit.rs.
 //! Настройки: нет.
 
@@ -21,7 +21,6 @@ use crate::core::types::{Cash, Direction, Side, Unit};
 use super::cash_route::{Route, Routes};
 use super::cash_route_cost::{self as cost, Amount, Wallet};
 use super::costs::Calc;
-use super::deal::Deal;
 use super::dirctx::DirCtx;
 use super::engine::Core;
 use super::profit::Verdict;
@@ -61,26 +60,6 @@ pub(super) fn next(mut cx: DirCtx) -> Option<(DirCtx, String)> {
     let cur = all[0].asset.ticker.clone();
     cx.cash = Some(Routes::of(all));
     Some((cx, cur))
-}
-
-/// Контекст довоза уже купленного (partial.rs): продажа — за валюту плана сделки, за неё сделка и продаст; другая — только если этой среди маршрутов больше нет. Объём известен — обмен выручки на
-/// кошельке спрашивают на её сумму, а не на верхний объём подбора: там цена хуже настоящей. Ошибок нет.
-pub(super) fn held(mut cx: DirCtx, deal: &Deal) -> DirCtx {
-    let Some(routes) = cx.cash.as_mut() else { return cx };
-    let plan = deal.cash.as_ref().and_then(|c| c.dex_out.as_ref());
-    let same = |sold: &Cash| match (sold, plan) {
-        (Cash::Token(x), Some(r)) => Some(x.1) == r.contract,
-        (sold, None) => sold.is_base(),
-        _ => false,
-    };
-    if !same(routes.sold())
-        && let Some(i) = routes.other.iter().position(|g| same(&g[0].sold))
-    {
-        routes.all = routes.other.swap_remove(i);
-        cx.dir.sell_cash = routes.sold().clone();
-    }
-    routes.wallet = Wallet::last();
-    cx
 }
 
 /// Итог по двум валютам продажи: сделка следующей или отказ с причинами обеих, лучший расчёт — с большей прибылью. Принимает: отказ основной, тикер

@@ -146,10 +146,9 @@ impl Core {
             record,
             quote_id,
             away,
-            plan,
         } = &cmd.action
         {
-            return self.execute_sale_price(record, quote_id, (*away, *plan)).await;
+            return self.execute_sale_price(record, quote_id, *away).await;
         }
         // Решение 176: «Перевести USDT» (Telegram «Управление» и интерфейс) — cash_transfer.rs.
         if let Some(r) = super::cash_transfer::command(self, &cmd.action, &who(cmd)).await {
@@ -191,8 +190,8 @@ impl Core {
         }
         // Команда по уже закрытому алерту (или вернувшимся монетам) — спокойно игнорируется (Issue #10).
         let gone = match &cmd.action {
-            ManualAction::SellNow { alert_id, .. }
-            | ManualAction::SellNowReturn { alert_id, .. }
+            ManualAction::SellNow { alert_id }
+            | ManualAction::SellNowReturn { alert_id }
             | ManualAction::CheckWithdrawalBalance { alert_id }
             | ManualAction::TakeOver { alert_id } => (!lk(&self.inner.alerts)
                 .contains_key(alert_id))
@@ -220,11 +219,11 @@ impl Core {
         }
         let who = who(cmd);
         match &cmd.action {
-            ManualAction::SellNow { alert_id, net } => {
-                super::manual::sell_now(self, alert_id, false, net.as_deref()).await
+            ManualAction::SellNow { alert_id } => {
+                super::manual::sell_now(self, alert_id, false).await
             }
-            ManualAction::SellNowReturn { alert_id, net } => {
-                super::manual::sell_now(self, alert_id, true, net.as_deref()).await
+            ManualAction::SellNowReturn { alert_id } => {
+                super::manual::sell_now(self, alert_id, true).await
             }
             ManualAction::CheckWithdrawalBalance { alert_id } => {
                 super::withdraw_recovery::check(self, alert_id, true).await
@@ -235,17 +234,17 @@ impl Core {
             ManualAction::ReturnToBot { holding_id } => {
                 super::manual_return::return_to_bot(self, holding_id).await
             }
-            ManualAction::SellHalted { deal_id, net } => {
-                super::manual_halted::sell_halted(self, deal_id, false, net.as_deref()).await
+            ManualAction::SellHalted { deal_id } => {
+                super::manual_halted::sell_halted(self, deal_id, false).await
             }
-            ManualAction::SellHaltedReturn { deal_id, net } => {
-                super::manual_halted::sell_halted(self, deal_id, true, net.as_deref()).await
+            ManualAction::SellHaltedReturn { deal_id } => {
+                super::manual_halted::sell_halted(self, deal_id, true).await
             }
             // Решение 588: кнопки ждущей частичной покупки — manual_own/partial_cmd.rs.
             ManualAction::PartialSell { deal_id } => super::manual_own::partial_cmd::sell(self, deal_id, &who).await,
             ManualAction::PartialTake { deal_id } => super::manual_own::partial_cmd::take(self, deal_id, &who).await,
-            ManualAction::SoldManually { deal_id, usdt, at, cur } => {
-                super::manual_halted::sold_manually(self, deal_id, (usdt, cur.as_deref()), at.as_ref(), &who).await
+            ManualAction::SoldManually { deal_id, usdt, at } => {
+                super::manual_halted::sold_manually(self, deal_id, usdt, at.as_ref(), &who).await
             }
             _ => super::commands_control::run(self, &cmd.action, &who).await,
         }

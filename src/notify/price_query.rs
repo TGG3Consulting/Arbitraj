@@ -5,7 +5,6 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::core::Core;
-use crate::core::shown_net::{Place, title};
 use crate::core::types::{ManualRecord, RecordKind};
 use crate::storage::journal::{Journal, Level};
 
@@ -103,10 +102,6 @@ impl QuoteMessage<'_> {
                         "Про. Перегн. на тек. месте"
                     };
                     choices.push((title.to_string(), action));
-                }
-                // Решение 770: ордер за валюту возврата уже не прошёл — выбирает человек.
-                if let Some((cur, action)) = quote.plan {
-                    choices.push((title(&cur, Place::Ask), action));
                 }
                 quote.text
             }
@@ -213,7 +208,6 @@ mod tests {
                     record: "a.1".into(),
                     quote_id: "qid".into(),
                     away,
-                    plan: false,
                 },
                 title: String::new(),
                 question: String::new(),

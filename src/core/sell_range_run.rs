@@ -298,7 +298,7 @@ async fn branch_lot(
     };
     let verdict = met(rule, fresh, why);
     let estimate = match &value {
-        Ok(v) => format!("оценка выручки {v} {} (средняя {})", deal.cash.as_ref().map_or("USDT", |c| c.unit.as_str()), q.avg_price),
+        Ok(v) => format!("оценка выручки {v} USDT (средняя {})", q.avg_price),
         Err(err) => format!("оценки нет: {err}"),
     };
     let what = match &lot {
@@ -476,9 +476,7 @@ fn quote_boxed<'a>(
     deal: &'a Deal,
     turn: &'a mut super::sell_turn::Turn,
 ) -> Pin<Box<dyn Future<Output = Quoted> + Send + 'a>> {
-    // Решение 770: рыночный ордер у площадки один — только в своей паре сделки.
-    let own = move || super::trade_ops::own_quote(core, deal);
-    Box::pin(super::sell_turn_fresh::quote_with(core, deal, turn, super::sell_turn_fresh::Use::Sale, own))
+    Box::pin(super::sell_turn_fresh::quote(core, deal, turn))
 }
 
 /// Итог котировки продажи: (выручка чистыми, котировка, стакан котировки биржи).
@@ -500,19 +498,18 @@ fn market_order<'a>(
     gas: &'a mut Vec<super::deal_gas::Wasted>,
 ) -> Pin<Box<dyn Future<Output = Result<TradeResult, OpError>> + Send + 'a>> {
     // Решение 413: продажа — под общим доступом к счёту (credit_lock.rs), проданное сразу в учёте памяти.
-    // Решение 770: пара — та же, что у котировки (trade_ops.rs deal_quote).
-    Box::pin(async move {
-        let cash = super::deal_cash::sold_at(deal);
-        let trade = super::trade_ops::trade_seen(
+    Box::pin(super::credit_lock::selling(
+        core,
+        deal,
+        super::trade_ops::trade_seen(
             core,
             &deal.id,
             &deal.at,
             deal.held_asset(),
             Side::Sell,
             qty,
-            &cash,
             q.route.clone(),
-            q.own_price().get(),
+            q.avg_price,
             given,
             None,
             book,
@@ -520,9 +517,8 @@ fn market_order<'a>(
             Some(gas),
             None,
             market,
-        );
-        super::credit_lock::selling(core, deal, trade).await
-    })
+        ),
+    ))
 }
 
 /// Строка в хронологию сделки (с сохранением) и в журнал core.sell_range. Ошибок нет.

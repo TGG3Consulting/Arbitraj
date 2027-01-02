@@ -117,7 +117,7 @@ fn unknown_units_do_not_guess() {
     big(async {
         let (s, p) = pool("units", "0", true).await;
         let near = Near { ids: "682-N".into(), off: Err("единиц нет".into()) };
-        let got = after(&s.core, &ours(N), &v("bsc_dex"), &asset(), None, None, near, &arb::core::relay_target::Leg::default()).await;
+        let got = after(&s.core, &ours(N), &v("bsc_dex"), &asset(), None, None, near).await;
         assert!(got.is_none() && asked(&p).is_empty());
         assert_eq!(journal(&s.core, "единиц нет").await.len(), 1);
     });

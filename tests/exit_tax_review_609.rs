@@ -23,7 +23,7 @@ use serde_json::json;
 
 /// Условия ядра с недостачей зачисления (налог перевода по решению 247).
 fn seen(pct: &str) -> Option<Remeasure> {
-    Some(Remeasure { floor: Decimal::ZERO, tax_seen_pct: Some(d(pct)), any_executor: false, limit: None, least: None })
+    Some(Remeasure { floor: Decimal::ZERO, tax_seen_pct: Some(d(pct)), any_executor: false, limit: None })
 }
 
 /// BELDEX: проба — налог 0 %, цена ушла на 5 %, зачислено на 1 % меньше — монета честная.

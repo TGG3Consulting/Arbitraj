@@ -90,10 +90,6 @@ pub async fn settle(core: &Core, deal: &mut Deal, cash: &Cash, price: Decimal) {
     if qty <= Decimal::ZERO || !is_dust(core, &v, &on, cash, qty, price) {
         return;
     }
-    // Решение 770: продали в другой паре биржи, и ей остаток мал, а своя пара сделки его возьмёт — не пыль.
-    if super::sell_pair::takes(core, deal, cash, qty, price) {
-        return;
-    }
     let worth = super::deal_cash::value(deal, &v, cash, qty * price).unwrap_or(qty * price);
     let u = deal.cash.as_ref().map_or("USDT", |c| c.unit.as_str()).to_string();
     let text = format!(
@@ -216,25 +212,18 @@ async fn dex_reason(core: &Core, deal: &Deal) -> Option<String> {
     if below_atomic_unit(deal.qty, input_decimals) {
         return Some("пыль DEX: остаток меньше минимальной единицы входного токена".into());
     }
-    // Решение 770: выходной токен — тот, за который сделка продаёт.
-    let sold = super::deal_cash::sold_at(deal);
-    let (paid, cash) = if let Cash::Token(x) = &sold {
-        (x.0.to_string(), x.1)
-    } else {
-        let mut cash_assets = Vec::new();
-        if !super::subscribe_assets::add_dex_quote(core, &deal.at, &mut cash_assets) {
-            return None;
-        }
-        let cash_asset = cash_assets.first()?;
-        (cash_asset.ticker.clone(), cash_asset.contract?)
-    };
+    let mut cash_assets = Vec::new();
+    if !super::subscribe_assets::add_dex_quote(core, &deal.at, &mut cash_assets) {
+        return None;
+    }
+    let cash_asset = cash_assets.first()?;
+    let cash = cash_asset.contract?;
     let (_, output_decimals, scale) = venue.settlement_profile(cash).await.ok()?;
     if scale.is_some() {
         return None;
     }
     let on = super::venue_ticker::on_venue(core, asset, &deal.at);
-    let unit = super::cash_rate::unit_of_deal(core, deal);
-    let ask = super::ask::Ask::of_coin(venue.as_ref(), on, &sold, unit.as_ref());
+    let ask = super::ask::Ask::of_coin(venue.as_ref(), on, &crate::core::types::Cash::Base, None);
     let quote = crate::gateway::exit_scope::scope(Some(&deal.id), ask.price(Side::Sell, deal.qty));
     let quote = crate::gateway::patience::exec_scope(quote).await.ok()?;
     if let Some(why) = under_gas(core, deal, sale, &quote).await {
@@ -263,7 +252,7 @@ async fn dex_reason(core: &Core, deal: &Deal) -> Option<String> {
     // Для одной единицы с подтверждённой ценой газа сравниваем с нижней границей, а не сметой маршрута.
     if Some(deal.qty) == atomic_unit(input_decimals)
         && Some(best) == atomic_unit(output_decimals)
-        && super::net_cash::of_deal(core, deal, &deal.at).is_ok_and(|n| paid == n)
+        && super::net_cash::of_deal(core, deal, &deal.at).is_ok_and(|n| cash_asset.ticker == n)
         && one_atom_gas_covers(core, deal, &quote, best).await
     {
         return Some(

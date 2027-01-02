@@ -899,7 +899,7 @@ async fn accepted_withdrawal_frees_reserve_without_hash() {
     arb::core::ledger::save(&core, &pending("Y1", "300")).await;
     assert_eq!(cash_return_hold::held(&core, &bingx, None, &quote_unit::of(&core, &bingx)).amount, d("800"));
     // X1: BingX принял вывод 500 (хеша ещё нет): на BingX было 1000, стало 500.
-    arb::core::cash_accepted::mark(&core, "X1u", &bingx, d("500"), Default::default()).await;
+    arb::core::cash_accepted::mark(&core, "X1u", &bingx, d("500")).await;
     assert_eq!(cash_return_hold::held(&core, &bingx, None, &quote_unit::of(&core, &bingx)).amount, d("300"));
     let others = cash_return_hold::held_except(&core, &bingx, None, &quote_unit::of(&core, &bingx), Some("Y1"));
     assert_eq!(
@@ -915,12 +915,12 @@ async fn accepted_withdrawal_frees_reserve_without_hash() {
     arb::core::ledger::save(&core, &pending("X1", "200")).await;
     assert_eq!(cash_return_hold::held(&core, &bingx, None, &quote_unit::of(&core, &bingx)).amount, d("500"));
     // Новый кусок 200 принят, затем отклонён площадкой — деньги снова на площадке.
-    arb::core::cash_accepted::mark(&core, "X1up2", &bingx, d("200"), Default::default()).await;
+    arb::core::cash_accepted::mark(&core, "X1up2", &bingx, d("200")).await;
     assert_eq!(cash_return_hold::held(&core, &bingx, None, &quote_unit::of(&core, &bingx)).amount, d("300"));
     arb::core::cash_accepted::unmark(&core, "X1up2").await;
     assert_eq!(cash_return_hold::held(&core, &bingx, None, &quote_unit::of(&core, &bingx)).amount, d("500"));
     // Ручной перевод USDT (не перегон сделки) — записи нет.
-    arb::core::cash_accepted::mark(&core, "tu20261118", &bingx, d("100"), Default::default()).await;
+    arb::core::cash_accepted::mark(&core, "tu20261118", &bingx, d("100")).await;
     assert_eq!(cash_return_hold::held(&core, &bingx, None, &quote_unit::of(&core, &bingx)).amount, d("500"));
 }
 
@@ -942,7 +942,7 @@ async fn accepted_withdrawal_survives_restart() {
         unasked: false,
     });
     arb::core::ledger::save(&core, &x).await;
-    arb::core::cash_accepted::mark(&core, "X1u", &bingx, d("500"), Default::default()).await;
+    arb::core::cash_accepted::mark(&core, "X1u", &bingx, d("500")).await;
     let rec = core.inner.deals.lock().unwrap().get("X1").cloned().unwrap();
     assert_eq!(rec.usdt_accepted.len(), 1);
     // Запись учёта (база) — с признаком; разбор обратно — тот же.
@@ -1026,8 +1026,8 @@ async fn retry_clears_stale_accepted_and_old_record_reads() {
     assert!(old.usdt_accepted.is_empty());
     arb::core::ledger::save(&core, &x).await;
     // Два ответа площадки по одной части — одна запись (последняя).
-    arb::core::cash_accepted::mark(&core, "X1u", &bingx, d("500"), Default::default()).await;
-    arb::core::cash_accepted::mark(&core, "X1u1", &bingx, d("500"), Default::default()).await;
+    arb::core::cash_accepted::mark(&core, "X1u", &bingx, d("500")).await;
+    arb::core::cash_accepted::mark(&core, "X1u1", &bingx, d("500")).await;
     let rec = core.inner.deals.lock().unwrap().get("X1").cloned().unwrap();
     assert_eq!(rec.usdt_accepted.len(), 1);
     assert_eq!(rec.usdt_accepted[0].relay, "X1u1");
@@ -1042,7 +1042,7 @@ async fn retry_clears_stale_accepted_and_old_record_reads() {
     let r = core
         .command(arb::core::types::ManualCommand {
             action: arb::core::types::ManualAction::UsdtRetry {
-                deal_id: "X1".into(), not_sent: Some(arb::core::cash_return_state::doubt::token(&after, &bingx)), small: false,
+                deal_id: "X1".into(), not_sent: Some(arb::core::cash_return_state::doubt::token(&after, &bingx)),
             },
             source: arb::core::types::CommandSource::Ui,
             by: None,

@@ -81,8 +81,6 @@ pub struct State {
     /// Лучшие цены покупателей после каждого следующего ордера.
     pub next_bids: VecDeque<&'static str>,
     pub stream: Stream,
-    /// Что делает тест, когда биржа называет цену: ответ ещё не ушёл.
-    pub priced: Option<Arc<dyn Fn() + Send + Sync>>,
     /// Сколько раз стакан спросили запросом.
     pub rests: usize,
     /// Стакан запросом биржа не отдаёт.
@@ -134,7 +132,6 @@ impl Bank {
             asks: vec![("1.0001", "1000000")],
             next_bids: VecDeque::new(),
             stream: Stream::Live,
-            priced: None,
             rests: 0,
             rest_fails: false,
             prepare_no: None,
@@ -234,18 +231,12 @@ impl Bank {
 
     /// Стакан с кадром этого времени.
     fn snap(&self, side: Side, received_at: chrono::DateTime<Utc>) -> QuoteSnapshot {
-        self.snap_of(&Pair::for_test(&base(), Cash::Base), side, received_at)
-    }
-
-    fn snap_of(&self, on: &Pair, side: Side, received_at: chrono::DateTime<Utc>) -> QuoteSnapshot {
         let s = self.st();
         let rows = |all: &[(&str, &str)]| all.iter().map(|(p, q)| PriceLevel { price: d(p), qty: d(q) }).collect::<Vec<_>>();
-        let (asset, cash) = (on.asset().clone(), on.cash().clone());
-        let quote = if let Cash::Named(t) = &cash { t.to_string() } else { "USDT".to_string() };
-        let coin = s.fee.1.unwrap_or(if side == Side::Buy { &asset.ticker } else { &quote });
+        let coin = s.fee.1.unwrap_or(if side == Side::Buy { "USDC" } else { "USDT" });
         let fee = BookFee { rate: s.fee.0, per_coin: coin == "USDC", asset: coin.into(), paid_in: None };
-        let book = OrderBook { venue: v(self.id), asset: asset.clone(), bids: rows(&s.bids), asks: rows(&s.asks), exchange_time: None, received_at, cash };
-        Arc::new(FrozenBook { venue: v(self.id), asset, side, book, fee, taken_at: Utc::now() })
+        let book = OrderBook { venue: v(self.id), asset: base(), bids: rows(&s.bids), asks: rows(&s.asks), exchange_time: None, received_at, cash: Cash::Base };
+        Arc::new(FrozenBook { venue: v(self.id), asset: base(), side, book, fee, taken_at: Utc::now() })
     }
 
     /// Ордер дошёл: записан, а за ним — следующая лучшая цена.
@@ -276,14 +267,11 @@ impl Venue for Bank {
     }
     fn order_proof(&self) -> Option<OrderProof> { self.st().proof }
     async fn quote_snapshot(&self, on: &Pair, side: Side) -> GatewayResult<QuoteSnapshot> {
-        // Третья валюта, FDUSD, есть только в тестах, которые её заводят; цена у всех пар одна.
-        let known = [("USDC", Cash::Base), ("USDC", Cash::Named("FDUSD".into())), ("FDUSD", Cash::Base)];
-        assert!(known.iter().any(|(t, cash)| on.asset().ticker == *t && on.cash() == cash), "пара обмена: {on:?}");
-        let (stream, priced) = (self.st().stream, self.st().priced.clone());
-        priced.iter().for_each(|f| f());
+        assert_eq!((on.asset().ticker.as_str(), on.cash()), ("USDC", &Cash::Base), "пара обмена");
+        let stream = self.st().stream;
         match stream {
-            Stream::Live => Ok(self.snap_of(on, side, Utc::now())),
-            Stream::Since(at) => Ok(self.snap_of(on, side, at)),
+            Stream::Live => Ok(self.snap(side, Utc::now())),
+            Stream::Since(at) => Ok(self.snap(side, at)),
             Stream::Stale => Err(self.fail(ErrorCode::StaleData, "стакан устарел")),
         }
     }
@@ -467,7 +455,7 @@ pub fn sold(id: &str, back: UsdtReturn) -> Deal {
         goes: Some(Goes::Route),
         unpriced: Decimal::ZERO,
         closing: None,
-        steps: vec![], ways: vec![], moved: None,
+        steps: vec![], ways: vec![],
     }));
     x
 }

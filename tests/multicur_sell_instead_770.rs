@@ -22,6 +22,7 @@ use chrono::Utc;
 use deod_661_common::shop::Reply;
 use deod_661_common::*;
 use multicur_sell_common::*;
+use rust_decimal::Decimal;
 use serde_json::json;
 
 const QTY: &str = "9000";
@@ -1088,6 +1089,63 @@ fn mark_of_a_part_is_not_shown() {
         assert_eq!((orders(&t), sent, t.s.saved("M2").proceeds), ((2, 0), d("8000"), d("0")), "{lines:#?}");
         assert!(lines.iter().any(|x| x.contains("повтор не сделан")), "{lines:#?}");
         unmarked(&t, "M2").await;
+    });
+}
+
+/// Глубины у DEX — 8000 из 9000, за USDC и за USDT, а ордер за USDC откатывается каждый раз: «Продать и перегнать» продаёт часть.
+async fn shallow(name: &str, retries: u32) -> Two {
+    let t = desk(name, "0.0100", "0.0202").await;
+    t.s.set("stuck.unsent_retries_max", None, json!(retries)).await;
+    fail(&t, "USDC", &[ErrorCode::SwapReverted; 20]);
+    for (shop, p) in [(&t.dex.main, "0.0100"), (&t.dex.second, "0.0202")] {
+        *shop.0.bids.lock().unwrap() = level(p, "8000");
+    }
+    t
+}
+
+/// Количества ордеров за USDC и за USDT.
+fn lots(t: &Two) -> (Vec<Decimal>, Vec<Decimal>) {
+    let of = |s: &deod_661_common::shop::Shop| s.0.orders.lock().unwrap().iter().map(|(r, _)| r.qty).collect();
+    (of(&t.dex.second), of(&t.dex.main))
+}
+
+/// Повтор есть: часть за USDC откатилась — её отказ помнят, и повтор продаёт ту же часть за USDT, а потом остаток: 80 + 10. Худшая цена — не ниже той, по которой продал бы ордер за USDC.
+#[test]
+fn refused_part_gives_way_to_net_money() {
+    alone(async {
+        let t = shallow("in-part-retry", 1).await;
+        waits(&t, gain("Y1")).await;
+        sells(&t, "Y1", button_of(&t, "Y1", true)).await;
+        assert_eq!(lots(&t), (vec![d("8000")], vec![d("8000"), d("1000")]), "{:#?}", t.s.lines("Y1"));
+        assert_eq!(t.s.saved("Y1").proceeds, d("90"));
+    });
+}
+
+/// Повторов нет: отказ показывает обе цены за ту же часть и называет её — 8000 × 0,0099 = 79,20 за USDT, 8000 × 0,0202 × 0,5 × 0,99 = 79,992 за USDC. Число — только у «Продать и перегнать»: «Продать сейчас»
+/// части не продаёт, и её вопрос чисел не стирает. USDT подешевела ниже показанного — ордера нет, показано новое число; вернулась — часть и остаток проданы за неё.
+#[test]
+fn refused_part_is_offered_by_itself() {
+    alone(async {
+        let t = shallow("in-part-shown", 0).await;
+        waits(&t, gain("Y2")).await;
+        refuses(&t, "Y2", button_of(&t, "Y2", true), "ордер за USDC не исполнился, по котировке вышло бы 80.80 USDT").await;
+        let coin = asset().ticker;
+        let both = |net: &str| format!("продажа — за USDT, 8000 из 9000 {coin}, не меньше {net} USDT; путь домой не посчитан; или кнопкой «Продать за USDC и перегнать» — за USDC, 8000 из 9000 {coin}, не меньше 79.99 USDT");
+        until_said(&t, &both("79.20")).await;
+        let codes = || others(&t, "Y2").into_iter().map(|x| x.0).collect::<Vec<_>>();
+        let (text, now) = asks(&t, "Y2", false).await;
+        assert!(net(&now).is_none() && !text.contains("8000 из 9000"), "{text}");
+        assert_eq!((net(&button_of(&t, "Y2", false)), codes()), (None, vec!["sell_ret_r".to_string()]));
+        let (text, action) = asks(&t, "Y2", true).await;
+        assert!(text.contains(&both("79.20")), "{text}");
+        assert_eq!(net(&action).map(|x| (x.qty, x.gross, x.plan)), Some((d("8000"), d("79.2"), false)));
+        *t.dex.main.0.bids.lock().unwrap() = level("0.0090", "8000");
+        refuses(&t, "Y2", action, &both("71.28")).await;
+        assert_eq!(lots(&t), (vec![d("8000")], vec![]), "{:#?}", t.s.lines("Y2"));
+        *t.dex.main.0.bids.lock().unwrap() = level("0.0100", "8000");
+        sells(&t, "Y2", button_of(&t, "Y2", true)).await;
+        assert_eq!(lots(&t), (vec![d("8000")], vec![d("8000"), d("1000")]), "{:#?}", t.s.lines("Y2"));
+        assert_eq!(t.s.saved("Y2").proceeds, d("90"));
     });
 }
 

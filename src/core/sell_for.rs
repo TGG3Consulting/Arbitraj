@@ -106,6 +106,8 @@ struct Refused {
     worst: Option<Decimal>,
     /// Отказ — по цене: повтор ждёт другой. Иначе маршрут не исполнился.
     price: bool,
+    /// Ордер был на часть монет (relay_part.rs): на сколько. None — на все.
+    part: Option<Decimal>,
 }
 
 /// Можно ли продавать за валюту сейчас; меньше — лучше.
@@ -137,6 +139,11 @@ impl Memory {
             Some(x) if !x.price => State::Moved,
             _ => State::Free,
         }
+    }
+
+    /// Последний отказанный ордер был на часть монет: на сколько. None — на все или отказов нет. Ошибок нет.
+    pub(super) fn part(&self) -> Option<Decimal> {
+        self.refused.last()?.part
     }
 
     /// Отказ этой валюты — не по цене: маршрут не исполнился. Ошибок нет.
@@ -809,13 +816,14 @@ pub(super) fn refused(deal: &mut Deal, q: &Quote, e: &mut OpError, worst: Option
     if let (Limit::Any(_), false, Some(part), Some(value)) = (&deal.sale_for.limit, net, part, deal.sale_for.value) {
         deal.sale_for.limit = Limit::Any(Some(Floor { gross: gross * part, costs: gross - value, qty }));
     }
+    let part = super::relay_part::capped(deal).then_some(qty);
     let all = &mut deal.sale_for.refused;
     all.retain(|x| x.net != net);
     // Другую валюту отклонили по цене: без новой цены вернуться к ней нельзя — повтор ждёт и теперь.
     if deal.refused_worst.is_none() && all.iter().any(|x| x.price) {
         deal.refused_worst = Some(worst.unwrap_or_default());
     }
-    all.push(Refused { net, worst, price });
+    all.push(Refused { net, worst, price, part });
 }
 
 /// Ордер исполнен: отказ этой валюты забыт; продали за R — снова обычный порядок. Остаток судят за ту валюту, за которую продали. Ошибок нет.

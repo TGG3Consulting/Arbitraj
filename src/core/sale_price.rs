@@ -73,7 +73,7 @@ async fn estimate(
     let mut position = deal.clone();
     position.qty = qty;
     // Решение 770: за валюту возврата не продать — «здесь» за валюту сети. При исполнении предел — из самого запроса (`net`), его не пересчитывают.
-    let offer = if fresh_here { super::shown_net::look(core, &position).await } else { None };
+    let offer = if fresh_here { super::shown_net::look(core, &position, super::shown_net::Place::Ask).await } else { None };
     position.sale_for.net = net || offer.is_some();
     Ok((
         qty,
@@ -104,9 +104,17 @@ impl Core {
         let target = best.and_then(|(to, _)| rates.routes.get(to).cloned());
         let mut reply = super::sale_price_text::render(self, &deal, qty, &rates);
         let (mut net, mut plan) = (None, None);
-        if let Some(x) = offer.filter(|_| here) {
-            reply.text.push_str(&format!("\nЗдесь: {}.", x.text));
-            (net, plan) = (Some(x.least), x.plan);
+        match offer {
+            Some(x) if here => {
+                reply.text.push_str(&format!("\nЗдесь: {}.", x.text));
+                (net, plan) = (Some(x.least), x.plan);
+            }
+            // За валюту сети выручку здесь не посчитать (домой не уедет), а за валюту возврата — можно: остаётся вторая кнопка.
+            Some(x) if x.plan.is_some() => {
+                reply.text.push_str(&format!("\nЗдесь: {}.", x.only));
+                plan = x.plan;
+            }
+            _ => {}
         }
         let ttl = match self.quote_ttl() {
             Ok(ttl) if started.elapsed() <= ttl => ttl,
@@ -185,7 +193,7 @@ impl Core {
             }
             (to, wallet.as_ref())
         } else {
-            if !ticket.here
+            if !(ticket.here || plan)
                 || rates.wallet_for(&current.at) != ticket.here_wallet.as_ref()
                 || !rates.here.as_ref().is_ok_and(|v| *v > Decimal::ZERO)
             {

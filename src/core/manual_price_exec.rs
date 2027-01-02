@@ -203,6 +203,7 @@ pub(super) async fn execute(
     if quoted_qty <= Decimal::ZERO {
         return Err(STALE.into());
     }
+    super::sell_for::fits(expected, net)?;
     route(core, expected, to, wallet, chosen)?;
     let key = CoinKey::of(expected.held_asset());
     if !super::coin_ride::take(core, &key) {
@@ -221,7 +222,7 @@ pub(super) async fn execute(
     deal.return_usdt = true;
     deal.unsent_retries = 0;
     // Решение 770: и отказы с порогом прежней продажи — нажатие начинает с цены за валюту плана или с той, что показали (sell_for.rs agree).
-    super::sell_for::agree(&mut deal, net);
+    super::sell_for::agree(core, &mut deal, net);
     // Решение 496: и промахи продажи выхода — первое нажатие идёт по обычной цене газа.
     deal.exit_misses = 0;
     deal.clear_range();

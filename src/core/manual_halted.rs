@@ -117,6 +117,7 @@ pub async fn sell_halted(core: &Core, deal_id: &str, ret: bool, net: Option<&Sal
         .filter(|d| d.step == Step::Halted)
         .cloned();
     if !ret && let Some(d) = snap {
+        super::sell_for::fits(&d, net)?;
         let origin = crate::core::types::ManualAction::SellHalted {
             deal_id: deal_id.to_string(),
             net: net.cloned().map(Box::new),
@@ -149,6 +150,8 @@ pub async fn sell_halted(core: &Core, deal_id: &str, ret: bool, net: Option<&Sal
                 "в сделке {deal_id} монет нет — закройте её «Продано вручную»"
             ));
         }
+        // Решение 770: сделка уже другая, чем в вопросе, — продажи нет.
+        super::sell_for::fits(d, net)?;
         d.step = Step::Selling;
         d.clone()
     };
@@ -195,7 +198,7 @@ pub async fn sell_halted(core: &Core, deal_id: &str, ret: bool, net: Option<&Sal
     // (Deal.unsent_retries) не наследуется, иначе после исчерпания автоматики кнопка давала одну попытку и Exhausted.
     deal.unsent_retries = 0;
     // Решение 770: и отказы с порогом прежней продажи — нажатие начинает с цены за валюту плана или с той, что показали (sell_for.rs agree).
-    super::sell_for::agree(&mut deal, net);
+    super::sell_for::agree(core, &mut deal, net);
     // Решение 496: и промахи продажи выхода — первое нажатие идёт по обычной цене газа.
     deal.exit_misses = 0;
     // Решение 268: и отметки «рыночный ордер отправлен» / «по коридору уходили в режим» — нажатие даёт кнопке свой

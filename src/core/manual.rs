@@ -306,6 +306,7 @@ pub async fn sell_now(core: &Core, alert_id: &str, ret: bool, net: Option<&SaleL
         .filter(|(a, _)| a.balance_recovery.is_none())
         .map(|(_, d)| d.clone());
     if !ret && let Some(d) = snap {
+        super::sell_for::fits(&d, net)?;
         let origin = crate::core::types::ManualAction::SellNow {
             alert_id: alert_id.to_string(),
             net: net.cloned().map(Box::new),
@@ -321,6 +322,8 @@ pub async fn sell_now(core: &Core, alert_id: &str, ret: bool, net: Option<&SaleL
         {
             return Err("Сначала подтвердите баланс кнопкой проверки".into());
         }
+        // Решение 770: сделка уже другая, чем в вопросе, — продажи нет, алерт остаётся.
+        alerts.get(alert_id).map_or(Ok(()), |(_, d)| super::sell_for::fits(d, net))?;
         alerts
             .remove(alert_id)
             .ok_or(format!("алерта {alert_id} нет"))?
@@ -361,7 +364,7 @@ pub async fn sell_now(core: &Core, alert_id: &str, ret: bool, net: Option<&SaleL
     // (Deal.unsent_retries) не наследуется, иначе после исчерпания автоматики кнопка давала одну попытку и Exhausted.
     deal.unsent_retries = 0;
     // Решение 770: и отказы с порогом прежней продажи — нажатие начинает с цены за валюту плана или с той, что показали (sell_for.rs agree).
-    super::sell_for::agree(&mut deal, net);
+    super::sell_for::agree(core, &mut deal, net);
     // Решение 496: и промахи продажи выхода — первое нажатие идёт по обычной цене газа.
     deal.exit_misses = 0;
     // Решение 268: и отметки «рыночный ордер отправлен» / «по коридору уходили в режим» — нажатие даёт кнопке свой

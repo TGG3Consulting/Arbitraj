@@ -15,6 +15,7 @@ mod route_common;
 use alloy::sol_types::SolValue;
 use alloy_primitives::{Address, B256, U256, hex, keccak256};
 use arb::core::types::Remeasure;
+use arb::gateway::sell_probe::{Bound, strip};
 use arb::venues::bsc_dex::check::simulate::CallResult;
 use arb::venues::bsc_dex::exec::exit_tax::Reads;
 use buy_bound_common::d;
@@ -80,8 +81,21 @@ async fn new_minimum_is_not_below_the_agreed_price() {
         let min = out.unwrap();
         assert!((min - real * d(want)).abs() < d("0.000001"), "{min} вместо {want} от {real}");
     }
-    let (_, out) = run_as(&row, OTHER, Decimal::ZERO, Some(|r| terms(r * d("1.001"), Some(r * d("1.001"))))).await;
-    assert!(out.unwrap_err().message.contains("повтор не сделан"));
+    // В отказе — сама граница: проба, а при налоге сети 10 % — меньше неё, модель (проба / 0,95) × 0,9. Без показанной цены метки нет.
+    let refusals: [(Terms, Option<Decimal>); 3] = [
+        (|r| terms(r * d("1.001"), Some(r * d("1.001"))), Some(real)),
+        (|r| Remeasure { tax_seen_pct: Some(d("10")), ..terms(r, Some(r)) }, Some(real / d("0.95") * d("0.9"))),
+        (|r| terms(r * d("1.001"), None), None),
+    ];
+    for (f, want) in refusals {
+        let (_, out) = run_as(&row, OTHER, Decimal::ZERO, Some(f)).await;
+        let e = out.unwrap_err().message;
+        assert!(e.contains("повтор не сделан"), "{e}");
+        let fact = Bound::parse(&e);
+        assert_eq!(fact.as_ref().map(|x| x.bound.round_dp(9)), want.map(|x| x.round_dp(9)), "{e}");
+        assert!(fact.is_none_or(|x| (x.model - real / d("0.95")).abs() < d("0.000001")), "{e}");
+        assert!(!strip(&e).contains("770") && strip(&e).contains("повтор не сделан"), "{e}");
+    }
 }
 
 /// Transfer монеты в событиях пробы.

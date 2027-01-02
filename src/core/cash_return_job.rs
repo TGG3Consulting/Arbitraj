@@ -84,7 +84,7 @@ impl Job {
         if self.pieces.len() > 1 {
             return st::mark_not_returned(core, &self.deal, self.amount, &self.from, st::Why::unsent(why)).await;
         }
-        wait(core, &self.deal, self.amount, (&self.from, &self.to), why, st::If::Any).await;
+        self.refuse(core, super::cash_return_drift::Verdict::Wait(why.to_string())).await;
     }
 
     /// Решение 770: можно ли отправлять часть в нынешней основной валюте биржи (cash_return_drift.rs). Нельзя — состояние части уже
@@ -93,10 +93,22 @@ impl Job {
         self.refuse(core, super::cash_return_drift::verdict(core, &self.deal, &self.from).await).await
     }
 
+    /// При каком состоянии части отказ до вывода её меняет. Ошибок нет.
+    fn now(&self) -> st::If {
+        if self.lead.is_some() { st::If::Unasked } else { st::If::Any }
+    }
+
+    /// Страховка до просьбы о выводе. Ошибок нет.
+    fn guard(&self, core: &Core) -> Guard {
+        let mut guard = Guard::new(core, &self.deal, self.amount, &self.from);
+        guard.now = self.now();
+        guard
+    }
+
     /// Вывода не будет: «ждёт повтора» или «не вернулись». Часть, чьего вывода ещё не просили, человек мог закрыть сам, пока её проверяли, — его ответ остаётся. Возвращает: false — уходит. Ошибок нет.
     async fn refuse(&self, core: &Core, what: super::cash_return_drift::Verdict) -> bool {
         use super::cash_return_drift::{Verdict, stop};
-        let now = if self.lead.is_some() { st::If::Unasked } else { st::If::Any };
+        let now = self.now();
         match what {
             Verdict::Go => return false,
             Verdict::Wait(why) => wait(core, &self.deal, self.amount, (&self.from, &self.to), &why, now).await,
@@ -170,7 +182,7 @@ impl Job {
         }
         let c = core.clone();
         tokio::spawn(urgency::scope(Urgency::Trade, async move {
-            let mut guard = Guard::new(&c, &self.deal, self.amount, &self.from);
+            let mut guard = self.guard(&c);
             // Решение 770: уходит только та валюта, в которой получена выручка.
             if Box::pin(self.held(&c)).await {
                 guard.done = true;
@@ -187,6 +199,7 @@ impl Job {
                     guard.done = true;
                     return;
                 }
+                guard.now = st::If::Any;
                 return Box::pin(super::cash_return_pieces::run(&c, &self, &mut guard)).await;
             }
             let id = super::relay_owner::relay_id(&self.deal, self.from.no, "u");
@@ -208,6 +221,7 @@ impl Job {
                 guard.done = true;
                 return;
             }
+            guard.now = st::If::Any;
             let res = if super::cash_return_retry::plan(&c, &self.from.at).is_some() {
                 super::cash_return::relay_try(&c, &id, &self.from.at, &self.to, acc, self.amount, cargo, self.who)
                     .await
@@ -258,13 +272,15 @@ pub(super) struct Guard {
     deal: String,
     pub(super) amount: Decimal,
     from: Spot,
+    /// Решение 770: до вывода части, которую ведёт cash_return_unasked.rs, — If::Unasked: человек мог закрыть её сам.
+    now: st::If,
     pub(super) done: bool,
 }
 
 impl Guard {
     /// Страховка попытки. Принимает: ядро, сделку, сумму части, её место. Ошибок нет.
     pub(super) fn new(core: &Core, deal: &str, amount: Decimal, from: &Spot) -> Self {
-        Self { core: core.clone(), deal: deal.to_string(), amount, from: from.clone(), done: false }
+        Self { core: core.clone(), deal: deal.to_string(), amount, from: from.clone(), now: st::If::Any, done: false }
     }
 }
 
@@ -276,16 +292,17 @@ impl Drop for Guard {
         let Ok(h) = tokio::runtime::Handle::try_current() else {
             return;
         };
-        let (c, d, a, f) = (
+        let (c, d, a, f, now) = (
             self.core.clone(),
             self.deal.clone(),
             self.amount,
             self.from.clone(),
+            self.now,
         );
         h.spawn(async move {
             let why =
                 "задача перегона оборвалась до итога — проверьте обе площадки, перевод мог уйти";
-            st::mark_not_returned(&c, &d, a, &f, st::Why::maybe(why)).await;
+            st::lost(&c, &d, a, f, st::Why::maybe(why), now).await;
         });
     }
 }

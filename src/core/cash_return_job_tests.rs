@@ -26,3 +26,35 @@ async fn refusal_does_not_undo_the_answer_of_the_person() {
         assert_eq!(now == hand, !asked, "{now:?}");
     }
 }
+
+/// То же у прочих отказов до вывода: биржа закрыла вывод по частоте (shut), дойдёт меньше минимума депозита (little), задача оборвалась. Оборвалась уже после просьбы о выводе — деньги могли уйти: тревога.
+#[tokio::test]
+async fn no_refusal_before_the_withdrawal_undoes_the_answer() {
+    use crate::core::cash_return_drift::Verdict;
+    let mexc = VenueId("mexc".into());
+    for (i, what) in ["shut", "little", "panic", "panic-late"].into_iter().enumerate() {
+        let (core, _dex) = stand(&format!("job-none-{i}")).await;
+        let mut x = selling("J2");
+        let hand = UsdtReturn::Manual { amount: Decimal::from(100), at: mexc.clone(), to: VenueId("eth_dex".into()), by: "тест".into(), credited: Some(Decimal::from(99)), cur: Some("USDT".into()), no: None };
+        (x.usdt_return, x.usdt_return_parts) = (Some(hand.clone()), vec![]);
+        ledger::save(&core, &x).await;
+        let from = Spot::from(&mexc);
+        let lead = crate::core::cash_return_twin::lead(&core, "J2", &from);
+        assert!(lead.is_some());
+        let job = Job { deal: "J2".into(), amount: Decimal::from(100), from: from.clone(), to: VenueId("eth_dex".into()), acc: None, pieces: vec![], tag: String::new(), coin: None, cur: Some("USDT".into()), first: First::Nothing, lead, who: Who::Bot };
+        match what {
+            "shut" => job.refused(&core, "вывод закрыт по частоте").await,
+            "little" => assert!(job.refuse(&core, Verdict::Never(None, "меньше минимума депозита".into())).await),
+            late => {
+                let mut guard = job.guard(&core);
+                if late == "panic-late" {
+                    guard.now = st::If::Any;
+                }
+                drop(guard);
+                tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            }
+        }
+        let now = deal(&core, "J2").usdt_return.unwrap();
+        assert_eq!(now == hand, what != "panic-late", "{what}: {now:?}");
+    }
+}

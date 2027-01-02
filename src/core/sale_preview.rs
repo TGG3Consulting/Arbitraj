@@ -119,7 +119,7 @@ impl Core {
             let (least, text) = super::shown_net::look_plan(self, &position).await?;
             (Some((least, None)), Some(text))
         } else {
-            super::shown_net::look(self, &position).await.map(|x| ((x.least, x.plan), x.text)).unzip()
+            super::shown_net::look(self, &position, super::shown_net::place(with_return)).await.map(|x| ((x.least, x.plan), x.text)).unzip()
         };
         position.sale_for.net = net.is_some() && !plan;
         let wallet = manual_price_exec::wallet(self, &position, &position.at)?;

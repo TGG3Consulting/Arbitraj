@@ -61,8 +61,6 @@ pub struct State {
     pub fee: Decimal,
     /// Минимум вывода биржи по валютам: меньше — отказ, и сам минимум она не называет.
     pub least: HashMap<String, Decimal>,
-    /// До какого времени биржи закрыли вывод сами.
-    pub shut: Option<std::time::Instant>,
     /// Чьи зачисления уже названы.
     pub came: HashSet<String>,
     /// Зачисления не видно.
@@ -137,12 +135,6 @@ impl Till {
         if hook.is_some_and(|(hook, n)| hook(n)) {
             self.all.st().shut = Some(std::time::Instant::now() + Duration::from_millis(300));
         }
-        let left = self.all.st().shut?.checked_duration_since(std::time::Instant::now())?;
-        Some(WithdrawClosed { left, gap: Duration::ZERO })
-    }
-
-    /// Сколько ещё закрыт вывод.
-    pub fn closed(&self) -> Option<WithdrawClosed> {
         let left = self.all.st().shut?.checked_duration_since(std::time::Instant::now())?;
         Some(WithdrawClosed { left, gap: Duration::ZERO })
     }

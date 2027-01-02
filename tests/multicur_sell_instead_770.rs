@@ -1056,11 +1056,10 @@ fn press_forgets_the_old_probe() {
     });
 }
 
-/// Метку границы читает только ядро: ни в итоге кнопки, ни в хронологии, ни в записи с кнопками её нет; итог кнопки уходит в Telegram тем же текстом, что в журнал. Служебная строка об отказе ордера
-/// («Продажа на …», trade_ops.rs) — с метками, как и с меткой пробы 526.
+/// Метку границы читает только ядро: ни в журнале, ни в хронологии, ни в записи с кнопками её нет; итог кнопки уходит в Telegram тем же текстом, что в журнал.
 async fn unmarked(t: &Two, id: &str) {
     let log = t.s.core.inner.deps.journal.list(1000, None).await.unwrap();
-    let log = log.into_iter().map(|r| r.message).filter(|x| !x.starts_with("Продажа на "));
+    let log = log.into_iter().flat_map(|r| [Some(r.message), r.data.map(|x| x.to_string())]).flatten();
     let all = log.chain(t.s.lines(id)).chain(t.s.core.manual_records().into_iter().map(|r| serde_json::to_string(&r).unwrap()));
     let marked: Vec<_> = all.filter(|x| x.contains("граница 770")).collect();
     assert!(marked.is_empty(), "{marked:#?}");

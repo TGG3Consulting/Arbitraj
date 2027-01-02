@@ -14,12 +14,15 @@
 //! Кто вызывает: venues/bsc_dex/exec/executor/remeasure.rs (пишет), notify/human.rs (min_out_failed), notify/reason.rs
 //! (strip — метка не показывается в Telegram),
 //! core/manual_relay.rs (оценка «здесь»).
-//! От чего зависит: rust_decimal.
+//! От чего зависит: rust_decimal, gateway/errors.rs.
 //! Настройки: нет.
 
+use std::borrow::Cow;
 use std::str::FromStr;
 
 use rust_decimal::Decimal;
+
+use super::errors::GatewayError;
 
 /// Текст узла при откате require(received >= minOut, "minOut") исполнителя со строками (v3/v4; факт журнала PIG 09.11).
 pub const NODE_MIN_OUT_TEXT: &str = "execution reverted: minOut";
@@ -142,6 +145,11 @@ pub fn strip(text: &str) -> String {
 /// Текст без метки «[граница 770: …]»: её читает только ядро. Ошибок нет.
 pub fn plain(text: &str) -> String {
     without(text, BOUND)
+}
+
+/// Та же ошибка без метки границы — для журнала и уведомлений; метки нет — она сама, без копии. Ошибок нет.
+pub fn unmarked(e: &GatewayError) -> Cow<'_, GatewayError> {
+    if e.message.contains(BOUND) { Cow::Owned(GatewayError { message: plain(&e.message), ..e.clone() }) } else { Cow::Borrowed(e) }
 }
 
 /// То же об одной метке. Ошибок нет.

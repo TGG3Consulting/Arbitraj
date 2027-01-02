@@ -517,26 +517,6 @@ fn shut_exchange_is_waited_for_before_the_swap() {
     });
 }
 
-/// Биржа сама закрыла вывод до срока, а в справочнике сеть открыта: обмена нет, причина названа; срок вышел — обмен и вывод по плану.
-#[test]
-fn shut_exchange_is_waited_for_before_the_swap() {
-    big(async {
-        let (core, mexc, _, tills) = both("770-rs-shut").await;
-        mexc.put("USDC", "100");
-        let mut x = sold(&core, "a1", &[("mexc", "USDC", "100")]).await;
-        planned(&core, &mut x);
-        tills.st().shut = Some(std::time::Instant::now() + Duration::from_millis(1500));
-        close(&core, x).await;
-        let step = || state(&core, "a1", "mexc").swap().map(|c| c.step.words()).unwrap_or_default();
-        until("ждёт", &core, || step().contains("закрыла вывод по частоте")).await;
-        a_while().await;
-        assert_eq!(mexc.sent().len(), 0);
-        until("вернулась", &core, || back(&core, "a1", "mexc")).await;
-        assert_eq!((mexc.sent().len(), tills.sent().len(), tills.sent()[0].1.as_str()), (1, 1, "USDT"));
-        assert!(of(&core, "a1").timeline.iter().all(|(_, t)| !t.contains("Маршрут возврата сменён")));
-    });
-}
-
 /// Не проедет ничего: обмен ждёт справочник с причиной, денег не меняет; вывод открыли — идёт по плану. Обмен уже начат — маршрут прежний.
 #[test]
 fn no_route_waits_and_started_swap_keeps_its_own() {

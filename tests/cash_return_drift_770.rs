@@ -351,8 +351,7 @@ async fn unproven_input_waits_for_human_in_any_currency() {
         let mut x = sold(id);
         add(&core, &mut x, &v("mexc"), &Cash::Base, Decimal::from(50)).await;
         x.human_sales = vec![HumanSale {
-            venue: v("mexc"), qty: Decimal::ONE, amount: Decimal::from(50), share: Decimal::from(10), hold, seen: false, saved: false, by: "человек".into(), at: chrono::Utc::now(),
-        }];
+            venue: v("mexc"), qty: Decimal::ONE, amount: Decimal::from(50), share: Decimal::from(10), hold, seen: false, saved: false, by: "человек".into(), at: chrono::Utc::now(), cur: None }];
         x
     };
     let (mut x, mut ok) = (with_input("s1DOGE", false).await, with_input("s2DOGE", true).await);

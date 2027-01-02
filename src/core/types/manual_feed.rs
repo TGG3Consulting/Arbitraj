@@ -100,10 +100,11 @@ impl ManualButton {
     /// зачислено), иначе — как есть. Принимает: сумму (None — ввода нет).
     pub fn action_with(&self, usdt: Option<&str>) -> ManualAction {
         match (&self.action, usdt) {
-            (ManualAction::SoldManually { deal_id, at, .. }, Some(u)) => ManualAction::SoldManually {
+            (ManualAction::SoldManually { deal_id, at, cur, .. }, Some(u)) => ManualAction::SoldManually {
                 deal_id: deal_id.clone(),
                 usdt: u.trim().to_string(),
                 at: at.clone(),
+                cur: cur.clone(),
             },
             (ManualAction::UsdtReturnedManually { deal_id, .. }, Some(u)) => {
                 ManualAction::UsdtReturnedManually {

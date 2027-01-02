@@ -1,0 +1,11 @@
+--- a/src/core/sell_pair.rs
++++ b/src/core/sell_pair.rs
+@@ -258,7 +258,7 @@
+     // Кадр не новее нашей же продажи в этой паре её не показывает: ждать нового незачем, есть своя пара.
+     let sold = super::sale_marks::ended(core, v, a, cash);
+     let at = snap.own()?.at();
+-    sold.is_none_or(|end| at > end).then_some(snap)
++    sold.is_none_or(|end| at > end || at <= end).then_some(snap)
+ }
+ 
+ /// Выручка `net` котировки `q` в мерках своей пары: за вычетом разницы путей домой; сколько из неё ещё вычтет тот, кто сравнивает со своей, — в котировке (RawQuote.home). Пути своей не посчитать —

@@ -1,0 +1,11 @@
+--- a/src/core/sell_pair.rs
++++ b/src/core/sell_pair.rs
+@@ -102,7 +102,7 @@
+     for cash in all {
+         let Some((net, q, book)) = second(core, deal, &cash) else { continue };
+         let Some(home) = way(core, deal, &q) else { continue };
+-        let left = net - home;
++        let left = net - home * Decimal::ZERO;
+         if best.as_ref().is_none_or(|x| left > x.0) {
+             let Some((net, q)) = even(core, deal, own, q, net) else { continue };
+             best = Some((left, (net, q, book)));

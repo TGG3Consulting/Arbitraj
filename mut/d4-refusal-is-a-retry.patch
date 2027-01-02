@@ -1,0 +1,11 @@
+--- a/src/core/sell_pair.rs
++++ b/src/core/sell_pair.rs
+@@ -146,7 +146,7 @@
+     let c = core.clone();
+     // Запись сделки — у того, кто продаёт дальше.
+     Box::pin(async move {
+-        if part { super::manual_relay::run(&c, deal).await } else { super::manual_sell::again(&c, deal).await }
++        if part { super::manual_sell::relay_again(&c, deal, Some(String::new())).await } else { super::manual_sell::again(&c, deal).await }
+     })
+ }
+ 

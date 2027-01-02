@@ -1,0 +1,11 @@
+--- a/src/core/sell_pair.rs
++++ b/src/core/sell_pair.rs
+@@ -51,7 +51,7 @@
+     }
+     Box::pin(async move {
+         match first.await {
+-            Ok(got) if !shut(core, deal, &own) => Ok(chosen(core, deal, &own, got, all)),
++            Ok(got) if !shut(core, deal, &own) || !own.is_base() || own.is_base() => Ok(chosen(core, deal, &own, got, all)),
+             Ok(got) => Ok(instead(core, deal, &own, all).unwrap_or(got)),
+             Err(no) => other(core, deal, &own, no, all).map_err(|e| told(deal, e)),
+         }

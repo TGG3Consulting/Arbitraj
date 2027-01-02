@@ -1,0 +1,10 @@
+--- a/src/core/sell_for.rs
++++ b/src/core/sell_for.rs
+@@ -565,7 +565,6 @@
+ /// Ордер исполнен: отказ этой валюты забыт; продали за R — снова обычный порядок. Остаток судят за ту валюту, за которую продали. Ошибок нет.
+ pub(super) fn sold(deal: &mut Deal, cash: &Cash) {
+     // Остаток выбирает пару заново.
+-    forget(deal);
+     if planned(deal).is_none() {
+         return;
+     }

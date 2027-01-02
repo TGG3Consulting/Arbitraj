@@ -1,0 +1,11 @@
+--- a/src/core/sell.rs
++++ b/src/core/sell.rs
+@@ -413,7 +413,7 @@
+     // раньше, алерт. Настройка выключена, DEX — ветки нет (sell_range.rs).
+     // Решение 770: ордер был в другой паре монеты — ветки нет: рыночный ордер у площадки один, и он — своей пары.
+     let other = super::sell_for::ended(&mut deal, &res);
+-    let branch = other.is_none() && matches!(&res, Err(e) if super::sell_range::wanted(core, &deal, e, rule));
++    let branch = matches!(&res, Err(e) if super::sell_range::wanted(core, &deal, e, rule));
+     // Итог ветки кладётся в то же место, что итог лимитного ордера; Gone — сделка ушла в режим застрявшей монеты.
+     let mut dust = lot.as_ref().and_then(|l| l.dust);
+     if branch {

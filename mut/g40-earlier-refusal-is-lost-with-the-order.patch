@@ -1,0 +1,10 @@
+--- a/src/core/sell_pair.rs
++++ b/src/core/sell_pair.rs
+@@ -133,7 +133,6 @@
+         return Some(without(core, deal.clone(), e, why, part));
+     }
+     super::sell_for::refused(deal, q, e, worst);
+-    super::sell_for::earlier(deal, e);
+     None
+ }
+ 

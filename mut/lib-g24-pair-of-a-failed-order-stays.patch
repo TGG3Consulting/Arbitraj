@@ -1,0 +1,11 @@
+--- a/src/core/sell_for.rs
++++ b/src/core/sell_for.rs
+@@ -524,7 +524,7 @@
+ /// нет.
+ pub fn ended<T>(deal: &mut Deal, r: &Result<T, OpError>) -> Option<(VenueId, Cash)> {
+     let Err(e) = r else { return None };
+-    if deal.sale_for.pair.is_none() || e.outcome_unknown() { None } else { deal.sale_for.pair.take() }
++    if deal.sale_for.pair.is_none() || e.outcome_unknown() { None } else { deal.sale_for.pair.clone() }
+ }
+ 
+ /// Ордер в другой паре `pair` не прошёл. Возвращает: отклонила биржа — в этой сделке пары больше нет, продавать снова, уже без неё. Ошибок нет.

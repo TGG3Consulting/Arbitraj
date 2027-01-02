@@ -65,6 +65,8 @@ async fn estimate(
     let qty = manual_price_exec::quote_qty(core, deal).await?;
     let mut position = deal.clone();
     position.qty = qty;
+    // Решение 770: за валюту возврата не продать — «здесь» за валюту сети. При исполнении показанного не пересчитывают: оно и есть предел.
+    position.sale_for.net = if fresh_here { super::shown_net::look(core, &position).await.is_some() } else { super::shown_net::seen(core, &position) };
     Ok((
         qty,
         manual_price::compare(core, &position, fresh_here).await?,

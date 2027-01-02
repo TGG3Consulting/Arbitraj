@@ -100,6 +100,9 @@ impl Core {
         let mut position = original.clone();
         position.qty = qty;
         let past = manual_price::previous_cash(self, &position)?;
+        // За валюту возврата не продать — цена и дальше за валюту сети; её и запомнит «Продать».
+        let other = super::shown_net::look(self, &position).await;
+        position.sale_for.net = other.is_some();
         let wallet = manual_price_exec::wallet(self, &position, &position.at)?;
         let mut book = rest_book(self, &position).await?;
         // Решение 770: цены стакана — в валюте сети, по курсам сделки: цена покупки и комиссия — в ней же.
@@ -134,7 +137,7 @@ impl Core {
             "до возможного возврата выручки"
         };
         Ok(format!(
-            "Если продать {} {} здесь ({}){} {}: {}{}. {}{}",
+            "Если продать {} {} здесь ({}){} {}: {}{}. {}{}{}",
             qty.normalize(),
             position.direction.asset.ticker,
             position.at.0,
@@ -143,7 +146,8 @@ impl Core {
             signed(&position, value),
             tail.map_or(String::new(), |t| format!(" ({t})")),
             pnl_text(&position, value, prior_cash),
-            last.map_or(String::new(), |t| format!(". {t}"))
+            last.map_or(String::new(), |t| format!(". {t}")),
+            other.map_or(String::new(), |t| format!(". {t}"))
         ))
     }
 }

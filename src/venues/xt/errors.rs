@@ -104,6 +104,11 @@ pub fn no_order(e: &GatewayError) -> bool {
     e.code == ErrorCode::BadResponse && !e.server_error && crate::venues::own_id::named(e, "XT, код ", &["ORDER_005"])
 }
 
+/// Решение 770: на запрос ордера биржа ответила другим своим кодом (own_id.rs told; AUTH_105 — время запроса): есть ли ордер, он не говорит. Ошибок нет.
+pub fn told(e: &GatewayError) -> bool {
+    crate::venues::own_id::told(e, "XT, код ", &["AUTH_105"])
+}
+
 /// Код отказа по операции: ордер — OrderRejected, вывод — WithdrawRejected, остальное — BadResponse. Ошибок нет.
 fn rejected(op: Op) -> ErrorCode {
     match op {

@@ -21,7 +21,7 @@ use arb::core::cash_accepted::Accepted;
 use arb::core::cash_return_hold::held;
 use arb::core::cash_return_parts::{Spot, part};
 use arb::core::cash_return_state::converting::WaitFor;
-use arb::core::cash_return_state::{Swap, Swapped, UsdtReturn};
+use arb::core::cash_return_state::{Prior, Swap, Swapped, UsdtReturn};
 use arb::core::deal::{Deal, Step};
 use arb::core::types::*;
 use arb::core::{Core, cash_swap, proceeds_pot as pots};
@@ -1479,6 +1479,20 @@ fn recorded_hashes_are_told_apart() {
                 assert_eq!(t.w.sent(), 2, "{other}");
             }
         }
+
+        // Прежний обмен этой же части, о котором уже сказали «не было», — не «другая операция»: нашёлся его уход — вопрос человеку.
+        let t = Desk::lost("770-hand-prior", true).await;
+        let mut sent = t.step();
+        if let Swap::Sent { pending, .. } = &mut sent {
+            pending.venue_ref = Some("0xdd".into());
+        }
+        let x = Prior { from: t.spot().at, no: None, at: v(t.w.id), give: "USDC".into(), take: "USDT".into(), n: 0, given: d("0"), sent, seen: vec![], sure: false, same_id: false, by: "тест".into() };
+        t.core.inner.deals.lock().unwrap().get_mut("a1").unwrap().cash.as_mut().unwrap().priors.push(x);
+        t.w.st().free = d("100");
+        t.answers(|_| only(vec![gone("0xdd", "100", false)], None));
+        let e = t.press("swap_no").await.unwrap_err();
+        assert!(e.contains("транзакция 0xdd") && t.button("swap_sure").is_some(), "{e}");
+        t.still(1).await;
 
         let t = Desk::lost("770-hand-own", true).await;
         t.answers(|_| only(vec![gone("0x1", "100", false)], None));

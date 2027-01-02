@@ -92,6 +92,11 @@ pub fn no_order(e: &GatewayError) -> bool {
     e.code == ErrorCode::BadResponse && !e.server_error && label.is_some_and(|v| v["label"] == "ORDER_NOT_FOUND")
 }
 
+/// Решение 770: на запрос ордера биржа ответила другой своей меткой (own_id.rs told; REQUEST_EXPIRED — время запроса, у него свой текст): есть ли ордер, она не говорит. Ошибок нет.
+pub fn told(e: &GatewayError) -> bool {
+    crate::venues::own_id::told(e, "Gate, HTTP ", &[])
+}
+
 /// Код отказа по операции: ордер — OrderRejected, вывод — WithdrawRejected, остальное — BadResponse. Ошибок нет.
 fn rejected(op: Op) -> ErrorCode {
     match op {

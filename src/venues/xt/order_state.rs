@@ -191,13 +191,14 @@ fn unknown(ctx: &Ctx, order_id: &str, why: &str) -> GatewayError {
     ))
 }
 
-/// Решение 770: что XT отвечает об ордере с этим своим ID — одно чтение, без ожидания (Venue::own_order). «Нет» — только ответ ORDER_005. Ошибки: не прочитали.
+/// Решение 770: что XT отвечает об ордере с этим своим ID — одно чтение, без ожидания (Venue::own_order). «Нет» — только ответ ORDER_005. Другой код — Unnamed с его словами. Ошибки: не прочитали.
 pub async fn own(ctx: &Ctx, p: &PendingRef) -> GatewayResult<OwnOrder> {
     let (_, client) = asked(p)?;
     let q = vec![("clientOrderId", client.to_string())];
     match rest::signed(ctx, Method::GET, "/v4/order", q, None, Op::Other).await {
         Ok(s) => OrderFound::there(client, num::text_opt(&s, "clientOrderId"), num::text_opt(&s, "orderId")).map(OwnOrder::from),
         Err(e) if errors::no_order(&e) => Ok(OwnOrder::Absent),
+        Err(e) if errors::told(&e) => Ok(OwnOrder::Unnamed(e.message)),
         Err(e) => Err(e),
     }
 }

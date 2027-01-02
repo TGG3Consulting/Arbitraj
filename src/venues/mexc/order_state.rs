@@ -201,7 +201,7 @@ pub(super) async fn query(
     rest::signed(ctx, Method::GET, "/api/v3/order", q, Op::Other).await
 }
 
-/// Решение 770: что MEXC отвечает об ордере с этим своим ID — одно чтение, без отмены и ожидания (Venue::own_order). «Нет» — только ответ −2011. Ошибки: не прочитали.
+/// Решение 770: что MEXC отвечает об ордере с этим своим ID — одно чтение, без отмены и ожидания (Venue::own_order). «Нет» — только ответ −2011. Другой код — Unnamed с его словами. Ошибки: не прочитали.
 pub async fn own(ctx: &Ctx, p: &PendingRef) -> GatewayResult<OwnOrder> {
     let (symbol, client) = asked(p)?;
     match query(ctx, symbol, ("origClientOrderId", client)).await {
@@ -211,6 +211,7 @@ pub async fn own(ctx: &Ctx, p: &PendingRef) -> GatewayResult<OwnOrder> {
             OrderFound::there(client, own, num::text_opt(&s, "orderId")).map(OwnOrder::from)
         }
         Err(e) if super::errors::no_order(&e) => Ok(OwnOrder::Absent),
+        Err(e) if super::errors::told(&e) => Ok(OwnOrder::Unnamed(e.message)),
         Err(e) => Err(e),
     }
 }

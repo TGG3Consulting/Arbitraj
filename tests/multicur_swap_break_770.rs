@@ -791,3 +791,34 @@ fn old_order_without_a_new_one_is_not_twice() {
         assert_eq!(bank.sent().len(), 1);
     });
 }
+
+/// Новый ордер отправлен, а итог не узнан: о прежнем биржу не спрашивают — ни сразу, ни после перезапуска, строка на месте. Итог пришёл — ровно один вопрос. Раньше спросить мало: «не найден» снял бы строку,
+/// пока новый ещё не исполнен, и обмен, вошедший следом, никто бы не заметил.
+#[test]
+fn old_order_waits_for_the_outcome_of_the_new_one() {
+    pressing(async {
+        for again in [false, true] {
+            let (core, bank) = lost(&format!("770-press-order-{again}"), false, None).await;
+            let old = bank.st().orders[0].1.client_id.clone().unwrap();
+            let about = || bank.st().searched.iter().filter(|x| **x == old).count();
+            bank.put("USDC", "100");
+            bank.act(&[Act::Lost { placed: true }]);
+            insists(&core).await;
+            let asked = about();
+            until("новый отправлен", &core, || bank.sent().len() == 2).await;
+            a_while().await;
+            assert_eq!((about(), priors(&core)), (asked, 1), "итога нового нет");
+            if again {
+                core.inner.deals.lock().unwrap().clear();
+                restart(&core).await;
+                a_while().await;
+                assert_eq!((about(), priors(&core)), (asked, 1), "после перезапуска");
+            }
+            bank.st().finds = true;
+            over(&core).await;
+            until("строка снята", &core, || priors(&core) == 0).await;
+            a_while().await;
+            assert_eq!((about(), bank.sent().len(), back(&core, "a1").amount()), (asked + 1, 2, d("99.99")));
+        }
+    });
+}

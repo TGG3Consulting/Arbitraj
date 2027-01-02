@@ -258,7 +258,7 @@ fn unknown(ctx: &Ctx, order_id: &str, why: &str) -> GatewayError {
 }
 
 /// Решение 770: что Gate отвечает об ордере с этим своим text — два чтения, без отмены и ожидания (Venue::own_order): среди ожидающих, затем в истории законченных с момента отправки. «Нет» — на первое
-/// биржа ответила ORDER_NOT_FOUND, а в прочитанной и не полной странице истории его нет; полна — Unnamed: он мог остаться за её краем. Ошибки: не прочитали.
+/// биржа ответила ORDER_NOT_FOUND, а в прочитанной и не полной странице истории его нет; полна — Unnamed: он мог остаться за её краем. Другая метка — тоже Unnamed, с её словами. Ошибки: не прочитали.
 pub async fn own(ctx: &Ctx, p: &PendingRef) -> GatewayResult<OwnOrder> {
     let (symbol, text) = asked(p)?;
     let sent = p.sent_at_s.ok_or_else(|| errors::bad("нет времени отправки", &format!("{p:?}")))?;
@@ -266,11 +266,16 @@ pub async fn own(ctx: &Ctx, p: &PendingRef) -> GatewayResult<OwnOrder> {
     match call(ctx, Method::GET, symbol, text, Op::Other).await {
         Ok(s) => return there(&s),
         Err(e) if errors::no_order(&e) => {}
+        Err(e) if errors::told(&e) => return Ok(OwnOrder::Unnamed(e.message)),
         Err(e) => return Err(e),
     }
     let limit = history_limit(ctx)?;
     let q = vec![("currency_pair", symbol.to_string()), ("status", "finished".to_string()), ("from", sent.to_string()), ("limit", limit.to_string())];
-    let list = rest::signed(ctx, Method::GET, "/spot/orders", q, None, Op::Other).await?;
+    let list = match rest::signed(ctx, Method::GET, "/spot/orders", q, None, Op::Other).await {
+        Ok(list) => list,
+        Err(e) if errors::told(&e) => return Ok(OwnOrder::Unnamed(e.message)),
+        Err(e) => return Err(e),
+    };
     let rows = list.as_array().ok_or_else(|| errors::bad("spot/orders: ответ не массив", &list.to_string()))?;
     match rows.iter().find(|o| num::text_opt(o, "text").as_deref() == Some(text)) {
         Some(s) => there(s),

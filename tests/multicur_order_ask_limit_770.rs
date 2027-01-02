@@ -39,4 +39,19 @@ async fn limit_is_not_an_answer() {
         assert_eq!(s.e.srv.hits(path), 1, "{v}: вопрос дошёл до биржи");
         assert_eq!(got.unwrap_err().code, ErrorCode::RateLimited, "{v}");
     }
+    // Отдельный вопрос бирж, у которых «ордера нет» ничего не доказывает (Venue::own_order): лимит — спросить позже, а не слова биржи.
+    for v in ["gate", "kucoin", "mexc", "xt"] {
+        let s = shop("own-limit", v).await;
+        let (path, id, body) = match v {
+            "gate" => ("GET /spot/orders/t-", "t-b123456789d770", json!({"label": "ORDER_NOT_FOUND", "message": "Order not found"})),
+            "kucoin" => ("GET /api/v1/hf/orders/client-order/", "b123456789d770", json!({"code": "987654", "msg": "no order"})),
+            "mexc" => ("GET /api/v3/order?", "b123456789d770", json!({"code": -2011, "msg": "Unknown order sent."})),
+            _ => ("GET /v4/order?", "b123456789d770", json!({"rc": 1, "mc": "ORDER_005", "ma": [], "result": null})),
+        };
+        s.e.srv.on(path, Some((429, body)));
+        let saved = PendingRef { sent_at_s: Some(chrono::Utc::now().timestamp()), ..PendingRef::order(&symbol(v, coin(v), "USDT"), id, 100.into(), &BASE) };
+        let got = s.x.own_order(&saved).await;
+        assert_eq!(s.e.srv.hits(path), 1, "{v}: вопрос дошёл до биржи");
+        assert!(got.is_err(), "{v}: {got:?}");
+    }
 }

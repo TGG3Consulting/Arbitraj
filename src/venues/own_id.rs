@@ -115,6 +115,17 @@ pub fn named(e: &GatewayError, head: &str, codes: &[&str]) -> bool {
     codes.iter().any(|code| rest.strip_prefix(code).is_some_and(|tail| ends(tail.chars().next())))
 }
 
+/// На запрос ордера биржа ответила своим кодом (`head` — начало текста до него, как в named), и это не её сбой, не лимит, не ключ и не время запроса (`clock` — его коды): спрашивать ещё раз незачем.
+/// Ошибок нет.
+pub fn told(e: &GatewayError, head: &str, clock: &[&str]) -> bool {
+    use ErrorCode as C;
+    let again = matches!(
+        e.code,
+        C::RateLimited | C::Timeout | C::Unreachable | C::VenueNotConnected | C::SecretsLocked | C::NotConfigured | C::InvalidCredentials | C::InsufficientPermissions | C::IpNotAllowed
+    );
+    !again && !e.server_error && e.message.starts_with(head) && !named(e, head, clock)
+}
+
 /// Отказы биржи по существу: эти коды errors.rs ставит только названным ответам. Ордера нет, а у DuplicateOrderId он есть — его ищет ядро.
 const SURE: [ErrorCode; 7] = [
     ErrorCode::InsufficientBalance,

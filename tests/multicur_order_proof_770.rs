@@ -348,11 +348,22 @@ async fn plain_question_tells_a_failure_from_no() {
             let got = s.x.own_order(&p).await;
             assert!(got.is_err(), "{v}, {reply:?}: {got:?}");
         }
-        // Другой код — не «нет».
-        let other = plain_no(v, match v { "gate" => "INVALID_CURRENCY_PAIR", "kucoin" => "400002", "mexc" => "-20110", _ => "ORDER_004" });
-        set(other, empty());
-        let got = s.x.own_order(&p).await;
-        assert!(got.is_err(), "{v}: {got:?}");
+        // Другой код биржи — не «нет», но и не сбой: второй раз она ответит так же. Её слова — человеку.
+        let code = match v { "gate" => "INVALID_CURRENCY_PAIR", "kucoin" => "987654", "mexc" => "22222", _ => "ORDER_004" };
+        set(plain_no(v, code), empty());
+        assert!(matches!(s.x.own_order(&p).await.unwrap(), OwnOrder::Unnamed(w) if w.contains(code)), "{v}");
+        // Ключ, права, время запроса, занятая биржа — спросить позже. Лимит ставит паузу биржи на весь процесс — он в tests/multicur_order_limit_770.rs.
+        let later: &[&str] = match v {
+            "gate" => &["INVALID_KEY", "FORBIDDEN", "REQUEST_EXPIRED", "TOO_BUSY"],
+            "kucoin" => &["400003", "400007", "400002", "230005"],
+            "mexc" => &["700002", "700007", "700003", "10073", "503"],
+            _ => &["AUTH_101", "AUTH_106", "AUTH_105", "COMMON_002"],
+        };
+        for code in later {
+            set(plain_no(v, code), empty());
+            let got = s.x.own_order(&p).await;
+            assert!(got.is_err(), "{v}, {code}: {got:?}");
+        }
         // Прежний поиск на том же сбое говорит «не найден» — для обычных сделок так и осталось.
         set(Some((500, json!({}))), Some((500, json!({}))));
         assert!(matches!(s.x.resolve_trade(s.ask(&pair(coin(v), BASE), Side::Sell), &p).await, Ok(None)), "{v}");
@@ -363,6 +374,8 @@ async fn plain_question_tells_a_failure_from_no() {
                 let got = s.x.own_order(&p).await;
                 assert!(got.is_err(), "история, {reply:?}: {got:?}");
             }
+            set(no.clone(), plain_no(v, "INVALID_PARAM_VALUE"));
+            assert!(matches!(s.x.own_order(&p).await.unwrap(), OwnOrder::Unnamed(w) if w.contains("INVALID_PARAM_VALUE")));
             let row = |text: &str| json!({"id": "71", "text": text, "status": "closed"});
             set(no.clone(), Some((200, json!([row("t-x"), row(id)]))));
             assert_eq!(s.x.own_order(&p).await.unwrap(), OwnOrder::There("71".into()));

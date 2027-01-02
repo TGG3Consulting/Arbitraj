@@ -120,6 +120,8 @@ pub struct State {
     /// Сколько раз спросили: find_order, resolve_trade, остатки.
     pub asked: [usize; 3],
     pub refs: Vec<Option<String>>,
+    /// Свои ID, о которых спрашивал общий поиск.
+    pub searched: Vec<String>,
     pub ids: usize,
 }
 
@@ -160,6 +162,7 @@ impl Bank {
             account: Some("счёт-1"),
             asked: [0; 3],
             refs: vec![],
+            searched: vec![],
             ids: 0,
         };
         Bank { id, state: Arc::new(Mutex::new(state)), open: Arc::default() }
@@ -411,6 +414,7 @@ impl Venue for Bank {
         let mut s = self.st();
         s.asked[1] += 1;
         s.refs.push(p.venue_ref.clone());
+        s.searched.push(p.client_id.clone().unwrap());
         if s.deaf > 0 && s.orders.len() >= s.deaf { return Err(self.fail(ErrorCode::RateLimited, "лимит запросов")); }
         if let Some(code) = s.verdict { return Err(self.fail(code, "ордер отклонён").with_raw("{}")); }
         if s.foreign { return Err(self.fail(ErrorCode::NotApplicable, "запись не подтверждена как наша")); }

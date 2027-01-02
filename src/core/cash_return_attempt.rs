@@ -21,7 +21,6 @@ use crate::core::types::VenueId;
 use crate::settings::read::At;
 use crate::storage::journal::Level;
 
-use super::cash_return::Who;
 use super::cash_return_parts::{Spot, part};
 use super::cash_return_state::{Label, UsdtReturn};
 use super::engine::{Core, lk};
@@ -29,7 +28,7 @@ use super::manual_own::human_hold;
 use super::op_error::OpError;
 
 /// Одна попытка возврата части: ровно сумма части (cap), при нехватке в пределах допуска — свободный остаток; кошелёк DEX —
-/// сделки. Принимает: ядро, сделку, сумму части, откуда/куда, метку попытки (к ID вывода), кто просит. Возвращает: (запрошено к выводу,
+/// сделки. Принимает: ядро, сделку, сумму части, откуда/куда, метку попытки (к ID вывода). Возвращает: (запрошено к выводу,
 /// итог перегона — решение 236). Ошибки: сделки нет, запрещено правилом (решение 249), кошелька нет, баланс не получен,
 /// свободно меньше части (чужие USDT не трогаем), запись в базу не удалась (решение 587), перегон не состоялся.
 pub async fn attempt(
@@ -38,7 +37,6 @@ pub async fn attempt(
     cap: Decimal,
     (spot, to): (impl Into<Spot>, &VenueId),
     tag: &str,
-    who: Who,
 ) -> Result<(Decimal, super::deal_return_cost::Relayed), OpError> {
     let spot = spot.into();
     let way = (&spot, to);
@@ -48,7 +46,7 @@ pub async fn attempt(
     let listed = lk(&core.inner.deals).get(deal).is_some_and(|d| d.cash.is_some());
     let mut guard = super::cash_return_job::Guard::new(core, deal, cap, way.0);
     guard.done = !listed;
-    let res = human_hold::watched(core, deal, way.0, Box::pin(send(core, deal, cap, way, tag, who))).await;
+    let res = human_hold::watched(core, deal, way.0, Box::pin(send(core, deal, cap, way, tag))).await;
     guard.done = true;
     res
 }
@@ -60,7 +58,6 @@ async fn send(
     cap: Decimal,
     (spot, to): (&Spot, &VenueId),
     tag: &str,
-    who: Who,
 ) -> Result<(Decimal, super::deal_return_cost::Relayed), OpError> {
     let from = &spot.at;
     let d = lk(&core.inner.deals)
@@ -104,7 +101,7 @@ async fn send(
     }
     let id = super::relay_owner::relay_id(deal, spot.no, tag);
     let cargo = super::cash_return::Cargo { own, cur: cur.as_deref() };
-    let r = super::cash_return::relay_try(core, &id, from, to, acc.as_ref(), amount, cargo, who).await?;
+    let r = super::cash_return::relay_try(core, &id, from, to, acc.as_ref(), amount, cargo).await?;
     if amount < cap {
         let t = format!(
             "отправлено {amount} вместо {cap}: на площадке меньше на {} {} — в пределах допуска usdt.return_tolerance_usd",

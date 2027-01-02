@@ -14,14 +14,12 @@ mod route_common;
 
 use alloy::sol_types::SolValue;
 use alloy_primitives::{Address, B256, U256, hex, keccak256};
-use arb::core::types::Remeasure;
-use arb::gateway::sell_probe::{Bound, strip};
 use arb::venues::bsc_dex::check::simulate::CallResult;
 use arb::venues::bsc_dex::exec::exit_tax::Reads;
 use buy_bound_common::d;
 use exit_core_common::{decide, sale};
 use exit_replay_common::net;
-use exit_sale_common::{rows, run, run_as};
+use exit_sale_common::{rows, run};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 
@@ -57,57 +55,6 @@ async fn every_recorded_kind_is_measured_on_the_whole_path() {
             };
             assert_eq!(note.is_empty(), head.is_empty(), "{name}: {note}");
             assert!(note.starts_with(head), "{name}: {note}");
-        }
-    }
-}
-
-/// Решение 770: кнопка по показанной цене, весь путь пере-замера исполнителя (probe). Вышло R ≈ 10, допуск 0,5 %: новый minOut — R × 0,995, как всегда; согласились на 0,998 R — не ниже них; согласие ниже
-/// R × 0,995 ничего не меняет. Граница меньше согласия — отказ, и в нём метка: сама граница (проба, а при налоге сети 10 % — меньше неё: модель R / 0,95 без налога × 0,9) и модель. Без согласия метки нет.
-/// Второе нажатие — по цене от границы, на 1 % ниже, — продаёт; по цене от пробы при том же налоге — снова отказ.
-#[tokio::test]
-async fn new_minimum_is_not_below_the_agreed_price() {
-    type Terms = Box<dyn Fn(Decimal) -> Remeasure>;
-    fn terms(floor: Decimal, least: Option<Decimal>, tax: Option<Decimal>) -> Remeasure {
-        Remeasure { floor, tax_seen_pct: tax, any_executor: false, limit: None, least }
-    }
-    /// Согласие на долю `k` от вышедшего при налоге сети `tax`.
-    fn agreed(k: &'static str, tax: Option<&'static str>) -> Terms {
-        Box::new(move |r| terms(r * d(k), Some(r * d(k)), tax.map(d)))
-    }
-    for case in ["вид 3, Solidly (THENA)", "вид 5, DODO"] {
-        let row = rows().into_iter().find(|r| r["case"] == case).unwrap();
-        let real = arb::venues::bsc_dex::num::to_decimal(row["received"].as_str().unwrap().parse().unwrap(), 18).unwrap();
-        assert!(real > Decimal::ONE, "доли сравнивают на заметной сумме: {real}");
-        let near = |x: Decimal, want: &str| (x / real - d(want)).abs() < d("0.000001");
-        let all: [(Terms, &str); 4] = [
-            (Box::new(|_| terms(Decimal::ZERO, None, None)), "0.995"),
-            (agreed("0.998", None), "0.998"),
-            (agreed("0.9", None), "0.995"),
-            // Второе нажатие при налоге: граница 0,947368 R, согласие — на 1 % ниже неё.
-            (agreed("0.937894", Some("10")), "0.942632"),
-        ];
-        for (f, want) in all {
-            let (_, out) = run_as(&row, OTHER, Decimal::ZERO, Some(&*f)).await;
-            let min = out.unwrap_or_else(|e| panic!("{case} {want}: {}", e.message));
-            assert!(near(min, want), "{case}: {min} вместо {want} от {real}");
-        }
-        let refusals: [(Terms, Option<&str>); 4] = [
-            (agreed("1.001", None), Some("1")),
-            (agreed("1", Some("10")), Some("0.947368")),
-            // Согласие от пробы, на 1 % ниже неё: налог сети его не даёт.
-            (agreed("0.99", Some("10")), Some("0.947368")),
-            (Box::new(|r| terms(r * d("1.001"), None, None)), None),
-        ];
-        for (f, want) in refusals {
-            let (_, out) = run_as(&row, OTHER, Decimal::ZERO, Some(&*f)).await;
-            let e = out.unwrap_err().message;
-            assert!(e.contains("повтор не сделан"), "{e}");
-            let fact = Bound::parse(&e);
-            assert_eq!(fact.is_some(), want.is_some(), "{e}");
-            if let (Some(fact), Some(want)) = (fact, want) {
-                assert!(near(fact.bound, want) && near(fact.model, "1.052632"), "{want}: {e}");
-            }
-            assert!(!strip(&e).contains("граница 770") && strip(&e).contains("повтор не сделан"), "{e}");
         }
     }
 }

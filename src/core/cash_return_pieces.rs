@@ -32,7 +32,6 @@ use rust_decimal::Decimal;
 
 use crate::core::types::VenueId;
 
-use super::cash_return::Who;
 use super::cash_return_job::{Guard, Job};
 use super::cash_return_parts::Spot;
 use super::cash_return_state::commit::commit;
@@ -171,15 +170,15 @@ pub(super) async fn run(core: &Core, job: &Job, guard: &mut Guard) {
             Verdict::Go => {}
             Verdict::Wait(why) => {
                 guard.done = true;
-                return super::cash_return_job::wait(core, &job.deal, rem - sent, way, &why, st::If::Any).await;
+                return super::cash_return_job::wait(core, &job.deal, rem - sent, way, &why).await;
             }
             Verdict::Never(cur, why) => {
                 guard.done = true;
-                return super::cash_return_drift::stop(core, &job.deal, rem - sent, way.0, cur, &why, st::If::Any).await;
+                return super::cash_return_drift::stop(core, &job.deal, rem - sent, way.0, cur, &why).await;
             }
         }
         // Решение 587: у сделки с вводом человека — сначала запись в базу, повтор только видимых денег (human_hold.rs).
-        let one = Box::pin(super::cash_return::relay_try(core, &id, &way.0.at, way.1, job.acc.as_ref(), piece, cargo, job.who));
+        let one = Box::pin(super::cash_return::relay_try(core, &id, &way.0.at, way.1, job.acc.as_ref(), piece, cargo));
         let res = Box::pin(super::manual_own::human_hold::watched(core, &job.deal, way.0, one)).await;
         match res {
             Ok(r) => {
@@ -230,14 +229,13 @@ pub(super) async fn run(core: &Core, job: &Job, guard: &mut Guard) {
 /// поставил manual_cash.rs): остаток выше максимума вывода площадки — теми же кусками по очереди (run), а не одним
 /// выводом с заведомым отказом площадки. Только у сделки с группой; перегон запрещён правилом биржа ↔ биржа, нет
 /// кошелька или кусок один — false (вызывающий делает обычную попытку, она и сообщит причину). Принимает: ядро, ID
-/// сделки, сумму, откуда, куда, метку попытки, кто просит. Возвращает: true — куски запущены. Ошибок нет.
+/// сделки, сумму, откуда, куда, метку попытки. Возвращает: true — куски запущены. Ошибок нет.
 pub(super) fn start_manual(
     core: &Core,
     deal: &str,
     amount: Decimal,
     (spot, to): (&Spot, &VenueId),
     tag: &str,
-    who: Who,
 ) -> bool {
     let from = &spot.at;
     let Some(d) = lk(&core.inner.deals)
@@ -273,7 +271,6 @@ pub(super) fn start_manual(
         cur,
         first: super::cash_return_job::First::Nothing,
         lead: None,
-        who,
     }
     .start(core);
     true

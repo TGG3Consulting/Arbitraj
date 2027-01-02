@@ -231,7 +231,7 @@ pub fn quote_in(mut q: Quote, unit: Option<&Unit>) -> Result<Quote, String> {
         c.amount *= x;
         c.asset = u.d().to_string();
     }
-    let raw = RawQuote { cash: std::mem::replace(&mut q.cash, cash), avg_price: q.avg_price, cur, costs, unit: None, why: None, home: None };
+    let raw = RawQuote { cash: std::mem::replace(&mut q.cash, cash), avg_price: q.avg_price, cur, costs };
     q.avg_price *= x;
     q.raw = Some(Box::new(raw));
     Ok(q)

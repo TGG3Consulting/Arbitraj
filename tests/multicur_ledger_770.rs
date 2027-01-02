@@ -51,7 +51,7 @@ fn entry(unit: &str, main: &[(&str, &str)], k: &[(&str, &str)]) -> Option<Box<De
         back: None,
         goes: None,
         unpriced: Decimal::ZERO,
-        closing: None, steps: vec![], ways: vec![], moved: None,
+        closing: None, steps: vec![], ways: vec![],
     }))
 }
 
@@ -258,11 +258,11 @@ fn sale_without_rate_closes_when_rate_comes() {
         assert!(card.text.contains("Выручка записана, ждём K") && card.text.contains("100.00 USDC на MEXC"), "{}", card.text);
         let ask = card.buttons.iter().find(|b| b.code == "sold_man").and_then(|b| b.input.clone()).unwrap();
         assert!(ask.contains("100.00 USDC на MEXC") && ask.contains("только 0"), "{ask}");
-        let e = manual_own::sold::sold_manually(&c, "w1", ("100", None), Some(&v("mexc")), "тест").await.unwrap_err();
+        let e = manual_own::sold::sold_manually(&c, "w1", "100", Some(&v("mexc")), "тест").await.unwrap_err();
         assert!(e.contains("100.00 USDC на MEXC уже записана, ждём K"), "{e}");
         assert_eq!((now(&c, "w1").step, now(&c, "w1").human_sales.len(), now(&c, "w1").proceeds), (Step::Halted, 0, Decimal::ZERO));
         // Нажатие человека без K ничего не портит: сделка ждёт дальше.
-        manual_own::sold::sold_manually(&c, "w1", ("0", None), Some(&v("mexc")), "тест").await.unwrap();
+        manual_own::sold::sold_manually(&c, "w1", "0", Some(&v("mexc")), "тест").await.unwrap();
         // Другую человек взял себе — она уже не ждёт.
         let mut taken = halted(&c, "w2").await;
         ledger::finish(&c, &mut taken, Step::TakenOver, "взял человек").await;
@@ -620,7 +620,7 @@ fn gas_and_return_fee_use_entry_rates() {
     });
 }
 
-/// Пыль после продажи в своей паре, не основной: порог — по её правилам и цене, стоимость в тексте — в валюте сети. Мал одной паре, но не другой — multicur_pair_770.rs.
+/// Пыль после продажи во второй паре: порог — по её правилам и цене, стоимость в тексте — в валюте сети.
 #[test]
 fn dust_is_measured_in_the_sold_pair() {
     big(async {
@@ -644,7 +644,7 @@ fn dust_is_measured_in_the_sold_pair() {
         let ev = MarketEvent::SpotPairs { venue: v("mexc"), tickers: vec!["XCOIN".into()], pairs, loaded_at: chrono::Utc::now(), cut: vec![] };
         c.inner.market.write().unwrap().apply(ev);
         for (cash, dust) in [(B, "0"), (cur("USDC"), "2")] {
-            let mut x = deal("u1", &ETHEREUM, ("ethereum_dex", B), ("mexc", cash.clone()));
+            let mut x = deal("u1", &ETHEREUM, ("ethereum_dex", B), ("mexc", B));
             x.cash = entry("USDT", &[("ethereum_dex", "USDT"), ("mexc", "USDT")], &[("USDC", "0.5")]);
             (x.at, x.qty) = (v("mexc"), d("2"));
             arb::core::dust::settle(&c, &mut x, &cash, d("2")).await;

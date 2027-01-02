@@ -32,29 +32,18 @@ pub struct CommandBody {
 }
 
 /// Read-only estimate for an existing sale button. It neither creates a ticket nor sends an order.
-/// Решение 770: action — та же команда с пределом, который назвала оценка (core/shown_net.rs): её и посылает «Да». Предел не менялся — поля нет, и ответ прежний. Вторая кнопка, за валюту возврата, —
-/// в самой записи.
 pub async fn sale_preview(
     State(st): State<AppState>,
-    Json(mut b): Json<CommandBody>,
-) -> Json<SalePreview> {
-    let sent = b.action.clone();
-    let asked = st.core.sale_question(&mut b.action).await;
-    let result = asked.map_or_else(|| Err("У этой команды нет оценки продажи".into()), |q| q.text);
-    let (ok, details) = match result {
-        Ok(text) => (true, text),
-        Err(why) => (false, why),
+    Json(b): Json<CommandBody>,
+) -> Json<ConnectionCheck> {
+    let result = match b.action.sale_preview_record() {
+        Some((key, with_return)) => st.core.manual_sale_preview(&key, with_return).await,
+        None => Err("У этой команды нет оценки продажи".into()),
     };
-    Json(SalePreview { ok, details, action: Some(b.action).filter(|a| *a != sent) })
-}
-
-/// Ответ sale_preview.
-#[derive(serde::Serialize)]
-pub struct SalePreview {
-    ok: bool,
-    details: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    action: Option<ManualAction>,
+    Json(match result {
+        Ok(details) => ConnectionCheck { ok: true, details },
+        Err(details) => ConnectionCheck { ok: false, details },
+    })
 }
 
 /// Команда человека из интерфейса (источник — CommandSource::Ui). Ядро пишет её в журнал.

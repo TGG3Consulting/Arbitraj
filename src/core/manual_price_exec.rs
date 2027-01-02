@@ -7,7 +7,7 @@ use super::coin_key::CoinKey;
 use super::deal::{Deal, Step};
 use super::engine::{Core, lk};
 use super::remain_others::Own;
-use crate::core::types::{DexAccountId, SaleLeast, RecordKind, VenueId};
+use crate::core::types::{DexAccountId, RecordKind, VenueId};
 use crate::gateway::contract::VenueKind;
 
 const STALE: &str = "Сделка или условия перевода изменились. Запросите цену ещё раз.";
@@ -197,13 +197,12 @@ pub(super) async fn execute(
     expected: &Deal,
     quoted_qty: Decimal,
     destination: (&VenueId, Option<&DexAccountId>),
-    (chosen, then, net): (Option<&super::recovery_route::Route>, Option<Box<Deal>>, Option<&SaleLeast>),
+    chosen: Option<&super::recovery_route::Route>,
 ) -> Result<String, String> {
     let (to, wallet) = destination;
     if quoted_qty <= Decimal::ZERO {
         return Err(STALE.into());
     }
-    super::sell_for::fits(expected, net)?;
     route(core, expected, to, wallet, chosen)?;
     let key = CoinKey::of(expected.held_asset());
     if !super::coin_ride::take(core, &key) {
@@ -221,8 +220,6 @@ pub(super) async fn execute(
     };
     deal.return_usdt = true;
     deal.unsent_retries = 0;
-    // Решение 770: и отказы с порогом прежней продажи — нажатие начинает с цены за валюту плана или с той, что показали (sell_for.rs agree).
-    super::sell_for::agree(core, &mut deal, net);
     // Решение 496: и промахи продажи выхода — первое нажатие идёт по обычной цене газа.
     deal.exit_misses = 0;
     deal.clear_range();
@@ -242,7 +239,7 @@ pub(super) async fn execute(
     let chosen = chosen.cloned();
     // Решение 497 (M1): подтверждение газа выше потолка (если дано) — в задачу продажи.
     tokio::spawn(crate::gateway::exit_scope::carry(super::risk_count::manual(async move {
-        Box::pin(sell_selected(&c, deal, quoted_qty, to, wallet, chosen, then)).await;
+        Box::pin(sell_selected(&c, deal, quoted_qty, to, wallet, chosen)).await;
         super::coin_ride::free_active(&c, &key);
     })));
     Ok(message)
@@ -255,7 +252,6 @@ async fn sell_selected(
     to: VenueId,
     wallet: Option<DexAccountId>,
     chosen: Option<super::recovery_route::Route>,
-    then: Option<Box<Deal>>,
 ) {
     use super::sell::BUTTON;
     if super::credit_fact::rest(&deal).is_some() {
@@ -306,7 +302,7 @@ async fn sell_selected(
         return Box::pin(super::sell::market(core, deal, BUTTON)).await;
     }
     deal.relay_route = chosen.map(Box::new);
-    Box::pin(super::manual_relay::relay_to(core, deal, to, false, then)).await
+    Box::pin(super::manual_relay::relay_to(core, deal, to, false)).await
 }
 
 pub(super) async fn stop(core: &Core, mut deal: Deal, why: &str) {

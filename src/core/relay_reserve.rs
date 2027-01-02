@@ -33,7 +33,7 @@
 use chrono::{DateTime, Utc};
 use rust_decimal::{Decimal, MathematicalOps};
 
-use crate::core::types::{Asset, Cash, Direction, VenueId};
+use crate::core::types::{Asset, Direction, VenueId};
 use crate::notify::human as h;
 use crate::settings::read::At;
 
@@ -67,13 +67,13 @@ pub fn params_at(
     a: &Asset,
     now: DateTime<Utc>,
 ) -> Result<Params, String> {
-    params_in(core, (from, &Cash::Base), (to, &Cash::Base), a, now)
-}
-
-/// Решение 770: то же для пар — здесь и на цели: σ — той пары, за которую монету там продадут. У продажи на DEX за монету сети ряд один, площадки. Ошибки: как у params_at.
-pub fn params_in(core: &Core, (from, here): (&VenueId, &Cash), (to, there): (&VenueId, &Cash), a: &Asset, now: DateTime<Utc>) -> Result<Params, String> {
-    let row = |c: &Cash| if matches!(c, Cash::Token(_)) { Cash::Base } else { c.clone() };
-    let dir = Direction { asset: a.clone(), buy_on: from.clone(), sell_on: to.clone(), buy_cash: row(here), sell_cash: row(there) };
+    let dir = Direction {
+        asset: a.clone(),
+        buy_on: from.clone(),
+        sell_on: to.clone(),
+        buy_cash: crate::core::types::Cash::Base,
+        sell_cash: crate::core::types::Cash::Base,
+    };
     let s = &core.inner.deps.settings;
     let sigma = super::sigma_plan::entry_shared(&core.inner.vol, s, &dir, now)?;
     let transit_s = super::transit::seconds(core, &dir)?;
@@ -116,11 +116,6 @@ pub struct Est {
 }
 
 impl Est {
-    /// Решение 770: то же за вычетом пути домой выручки — для сравнения с продажей здесь, у которой он тоже вычтен. Ошибок нет.
-    pub fn less(self, way: Decimal) -> Est {
-        Est { raw: self.raw - way, ..self }
-    }
-
     /// Оценка с запасом: без запаса минус запас. Ошибок нет.
     pub fn net(&self) -> Decimal {
         self.raw - self.reserve
@@ -164,12 +159,6 @@ pub fn here_first(deal: &Deal, here: Option<Decimal>) -> bool {
 /// Принимает: выручку здесь (None — котировки нет: сравнивать не с чем, как раньше), оценку цели. Ошибок нет.
 pub fn better(here: Option<Decimal>, e: &Est) -> bool {
     here.is_none_or(|v| e.net() > v)
-}
-
-/// То же у цели, чьей выручке нужен путь домой (`way`, решение 770; 0 — его нет или не спрашивали: правило прежнее). Здесь не посчитать — после пути должно остаться больше нуля: везти, чтобы
-/// доплатить, незачем. Принимает: выручку здесь, оценку цели уже за вычетом пути, сам путь. Ошибок нет.
-pub fn better_home(here: Option<Decimal>, e: &Est, way: Decimal) -> bool {
-    better(here, e) && (here.is_some() || way.is_zero() || e.net() > Decimal::ZERO)
 }
 
 /// Решение 685: стоит ли ждать открытия вывода — если первое больше второго. Принимает: выручку здесь, оценку цели на том же количестве,

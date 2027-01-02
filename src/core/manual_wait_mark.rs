@@ -43,17 +43,13 @@ pub struct Mark {
     pub button: Option<(String, String)>,
 }
 
-/// Кнопка нажатой команды (см. шапку). Принимает: ядро, команду. Открыта для тестов. Ошибок нет.
-pub fn button(core: &Core, cmd: &ManualCommand) -> Option<(String, String)> {
+/// Кнопка нажатой команды (см. шапку). Принимает: ядро, команду. Ошибок нет.
+fn button(core: &Core, cmd: &ManualCommand) -> Option<(String, String)> {
     if let ManualAction::SellBalance { venue, asset, .. } = &cmd.action {
         let a = crate::notify::acts::e::sell(venue, asset);
         return Some((a.title, a.data));
     }
-    // Решение 770: кнопок «Продано вручную» бывает две, о разных валютах, — нужна та же.
-    let same = |a: &ManualAction| match (a, &cmd.action) {
-        (ManualAction::SoldManually { cur: x, .. }, ManualAction::SoldManually { cur: y, .. }) => x == y,
-        (a, b) => std::mem::discriminant(a) == std::mem::discriminant(b),
-    };
+    let want = std::mem::discriminant(&cmd.action);
     core.manual_records().into_iter().find_map(|r| {
         if !r.matches(&cmd.action) {
             return None;
@@ -61,7 +57,7 @@ pub fn button(core: &Core, cmd: &ManualCommand) -> Option<(String, String)> {
         let b = r
             .buttons
             .iter()
-            .find(|b| same(&b.action))?;
+            .find(|b| std::mem::discriminant(&b.action) == want)?;
         let data = crate::notify::callback::encode(&b.code, &r.key).ok()?;
         Some((b.title.clone(), data))
     })

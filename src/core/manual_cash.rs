@@ -55,19 +55,13 @@ fn usdt_record(core: &Core, d: &Deal, part: &UsdtReturn) -> Option<ManualRecord>
     let key = super::cash_return_parts::key(d, &spot);
     let (id, v, to, sum) = (&d.id, &at.0, &d.direction.buy_on.0, amount.round_dp(4));
     let block = retry_block(d, at, &d.direction.buy_on);
-    // Решение 770: часть называет свою валюту.
-    let unit = part.cur().map_or_else(|| super::quote_unit::of(core, at), str::to_string);
+    let unit = super::quote_unit::of(core, at);
     // Решение 587: у части с вводом «Продано вручную» вопрос называет ввод, вложенное в остаток и всю сумму.
     let own = human_sale::holder(d, &spot, &human_sale::main_of(core, at));
     let human = if own { super::manual_own::sold_back::retry(d, at, amount, &unit) } else { String::new() };
     // Решение 224: «Перегнать» недоступна — текст её не предлагает, только доступное.
     let maybe = doubt::maybe_sent(part).then(|| doubt::token(d, &spot));
     let mut todo = super::manual_cash_credit::retry_words(maybe.is_some()).1;
-    // Решение 770: дойдёт меньше минимума депозита — «Перегнать» спросит второй раз, а совет другой.
-    let small = super::manual_cash_credit::small(core, d, part);
-    if small.is_some() && maybe.is_none() {
-        todo = format!("{} — и нажмите «Перегнано вручную»; «Перегнать» пошлёт её как есть, со вторым подтверждением", super::cash_return::TOGETHER);
-    }
     if block.is_some() {
         todo = format!("перевести {unit} на площадку покупки самим, затем нажать «Перегнано вручную»");
     }
@@ -102,7 +96,7 @@ fn usdt_record(core: &Core, d: &Deal, part: &UsdtReturn) -> Option<ManualRecord>
         reason_full: why.to_string(),
         holders: Vec::new(),
         buttons: vec![
-            super::manual_cash_credit::retry_button(&key, id, (v, to), (sum, &unit), &human, (maybe, small), block),
+            super::manual_cash_credit::retry_button(&key, id, (v, to), (sum, &unit), &human, maybe, block),
             super::manual_cash_credit::button(&key, id, (v, to), sum, &unit),
         ],
     })
@@ -126,7 +120,7 @@ pub fn retry_block(d: &Deal, at: &VenueId, to: &VenueId) -> Option<String> {
 /// не отсюда; Some(итог). Запись уже решена (повторное нажатие) — Ok «проигнорирована», действие не повторяется.
 pub async fn command(core: &Core, a: &A, who: &str) -> Option<Result<String, String>> {
     let (deal, retry, usdt) = match a {
-        A::UsdtRetry { deal_id, not_sent, small } => (deal_id, Some((*not_sent, *small)), None),
+        A::UsdtRetry { deal_id, not_sent } => (deal_id, Some(*not_sent), None),
         A::UsdtReturnedManually { deal_id, usdt } => (deal_id, None, usdt.as_deref()),
         _ => return None,
     };
@@ -147,14 +141,14 @@ pub async fn command(core: &Core, a: &A, who: &str) -> Option<Result<String, Str
 }
 
 /// Под замком учёта: часть «не вернулись» → «идёт» («Перегнать», попытка — отдельной задачей) или → «вручную».
-/// Принимает: ядро, ключ части (решение 227), кто, «Перегнать» (метка второго подтверждения, решение 611, и согласие на малую сумму, решение 770), ответ «сколько зачислено» («Перегнано вручную»,
+/// Принимает: ядро, ключ части (решение 227), кто, «Перегнать» (метка второго подтверждения, решение 611), ответ «сколько зачислено» («Перегнано вручную»,
 /// решение 236, дополнение п. 2). Возвращает: Ok(Some(текст)) — выполнено; Ok(None) — записи нет; Err — кнопка
 /// недоступна или ответ не принят (причина).
 async fn take(
     core: &Core,
     key: &str,
     who: &str,
-    press: Option<(Option<i64>, bool)>,
+    press: Option<Option<i64>>,
     usdt: Option<&str>,
 ) -> Result<Option<String>, String> {
     let (retry, (deal, part)) = (press.is_some(), super::cash_return_parts::parse(key));
@@ -180,11 +174,6 @@ async fn take(
         let d = lk(&core.inner.deals).get(deal).cloned();
         d.and_then(|d| super::cash_return_attempt::named(core, deal, &spot, &d.direction.buy_on)).unwrap_or_else(|| "USDT".into())
     };
-    // Решение 770: минимум депозита получателя — до замка: справочники читаются без него.
-    let small = {
-        let d = lk(&core.inner.deals).get(deal).cloned().filter(|_| retry);
-        d.and_then(|d| super::manual_cash_credit::small(core, &d, super::cash_return_parts::part(&d, &spot)?))
-    };
     let (d, amount, to) = {
         let mut deals = lk(&core.inner.deals);
         let Some(d) = deals.get_mut(deal) else {
@@ -196,11 +185,8 @@ async fn take(
         let (mut amount, sent) = (p.amount(), doubt::maybe_sent(p));
         let to = d.direction.buy_on.clone();
         if retry {
-            if sent && press.and_then(|p| p.0) != Some(doubt::token(d, &spot)) {
+            if sent && press.flatten() != Some(doubt::token(d, &spot)) {
                 return Err(super::manual_cash_credit::NEED.into());
-            }
-            if let Some(words) = small.filter(|_| !press.is_some_and(|p| p.1)) {
-                return Err(super::manual_cash_credit::need_sure(&words));
             }
             if let Some(w) = retry_block(d, at, &to) {
                 return Err(w);
@@ -248,7 +234,7 @@ async fn take(
         // Решение 394 (ревью 4 t179, Н8): остаток общего возврата группы выше максимума вывода — кусками по очереди
         // (cash_return_pieces.rs); иначе (и без группы — как раньше) — одна попытка.
         let tag = super::cash_return_pieces::tag();
-        if !super::cash_return_pieces::start_manual(core, deal, amount, (&spot, &to), &tag, super::cash_return::Who::Human) {
+        if !super::cash_return_pieces::start_manual(core, deal, amount, (&spot, &to), &tag) {
             start(core, deal, amount, spot.clone(), to.clone(), who);
         }
         format!(
@@ -288,7 +274,7 @@ fn start(core: &Core, deal: &str, cap: Decimal, spot: Spot, to: VenueId, who: &s
             // Решение 201: ждать конец паузы площадки после 429 (patience_scope.rs).
             let res = super::patience_scope::with(
                 &c,
-                super::cash_return_attempt::attempt(&c, &d, cap, (&spot, &to), &tag, super::cash_return::Who::Human),
+                super::cash_return_attempt::attempt(&c, &d, cap, (&spot, &to), &tag),
             )
             .await;
             match res {

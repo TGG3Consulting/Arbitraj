@@ -377,10 +377,14 @@ async fn questions(book: &[(&str, &str)], sells: bool) -> Vec<String> {
         }
         let (id, p) = asked.expect("вопрос есть");
         let button = p["reply_markup"]["inline_keyboard"][0][answer]["callback_data"].as_str().unwrap().to_string();
+        let number = button[2..].to_string();
         if answer == 1 || sells {
             press(id, button, p["text"].as_str().unwrap().into()).await;
         }
-        t.extend(calls.lock().unwrap().iter().skip(was).map(|(m, p)| format!("Telegram {m}: {p}")));
+        // Номер вопроса считается от времени запуска, в ответе — дата.
+        let today = chrono::Utc::now().date_naive().to_string();
+        let plain = |p: &Value| p.to_string().replace(&number, "<номер>").replace(&today, "<день>");
+        t.extend(calls.lock().unwrap().iter().skip(was).map(|(m, p)| format!("Telegram {m}: {}", plain(p))));
     }
     if sells {
         until(&r, "770-P1", |x| x.step == Step::Closed).await;

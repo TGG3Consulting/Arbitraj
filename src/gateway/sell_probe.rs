@@ -9,8 +9,6 @@
 //! гонки канала событий. Ядро и уведомления читают факт разбором метки (parse) — только своей метки, не текста узла.
 //! Здесь же — текст узла при откате require(received >= minOut, "minOut") (факт журнала PIG 09.11) и точная проверка
 //! этого текста для старых записей без метки (вместо подстроки «minOut», которая есть в любом тексте долей).
-//! Решение 770: продажа по показанной человеку цене (Remeasure.least) остановлена границей — рядом ещё одна метка, Bound: сама граница, по которой отказали (её пишут и исполнитель, и Universal Router).
-//! Без такой цены её нет, и тексты прежние.
 //! Кто вызывает: venues/bsc_dex/exec/executor/remeasure.rs (пишет), notify/human.rs (min_out_failed), notify/reason.rs
 //! (strip — метка не показывается в Telegram),
 //! core/manual_relay.rs (оценка «здесь»).
@@ -25,38 +23,6 @@ use rust_decimal::Decimal;
 pub const NODE_MIN_OUT_TEXT: &str = "execution reverted: minOut";
 /// Начало машинной метки факта в тексте ошибки.
 const MARK: &str = "[проба 526:";
-
-/// Начало метки границы (Bound).
-const BOUND: &str = "[граница 770:";
-
-/// Решение 770: граница выхода пере-замера, которая оказалась ниже цены, показанной человеку: меньшее из пробы и выхода при налоге сети.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Bound {
-    pub bound: Decimal,
-    /// Выход модели на то же количество.
-    pub model: Decimal,
-    /// Валюта, за которую продавали.
-    pub unit: String,
-}
-
-impl Bound {
-    /// Метка для текста ошибки. Ошибок нет.
-    pub fn text(&self) -> String {
-        format!("{BOUND} bound={} model={} unit={}]", self.bound.normalize(), self.model.normalize(), self.unit.replace(char::is_whitespace, "_"))
-    }
-
-    /// Последняя метка текста. None — её нет или она не разбирается. Ошибок нет.
-    pub fn parse(text: &str) -> Option<Bound> {
-        let body = text.rsplit_once(BOUND)?.1.split_once(']')?.0;
-        let get = |k: &str| body.split_whitespace().find_map(|t| t.strip_prefix(k)?.strip_prefix('='));
-        Some(Bound { bound: get("bound")?.parse().ok()?, model: get("model")?.parse().ok()?, unit: get("unit")?.to_string() })
-    }
-
-    /// Какую долю выхода модели дала граница. None — модели нет. Ошибок нет.
-    pub fn share(&self) -> Option<Decimal> {
-        self.bound.checked_div(self.model)
-    }
-}
 
 /// Факт пробы продажи выхода (решение 526).
 #[derive(Debug, Clone, PartialEq)]
@@ -133,17 +99,12 @@ impl SellProbe {
     }
 }
 
-/// Текст без машинных меток «[проба 526: …]» и «[граница 770: …]» (для показа человеку: Telegram, экран; человеческая строка «реальный
+/// Текст без машинных меток «[проба 526: …]» (для показа человеку: Telegram, экран; человеческая строка «реальный
 /// выход пробы R при модели X» остаётся). Принимает: текст. Возвращает: текст. Ошибок нет.
 pub fn strip(text: &str) -> String {
-    without(&without(text, MARK), BOUND)
-}
-
-/// То же об одной метке. Ошибок нет.
-fn without(text: &str, mark: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
-    while let Some(i) = rest.find(mark) {
+    while let Some(i) = rest.find(MARK) {
         out.push_str(rest[..i].trim_end());
         match rest[i..].find(']') {
             Some(j) => rest = &rest[i + j + 1..],

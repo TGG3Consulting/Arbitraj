@@ -1,0 +1,33 @@
+--- a/src/core/manual_halted.rs
++++ b/src/core/manual_halted.rs
+@@ -198,7 +198,8 @@
+     // (Deal.unsent_retries) не наследуется, иначе после исчерпания автоматики кнопка давала одну попытку и Exhausted.
+     deal.unsent_retries = 0;
+     // Решение 770: и отказы с порогом прежней продажи — нажатие начинает с цены за валюту плана или с той, что показали (sell_for.rs agree).
+-    super::sell_for::agree(core, &mut deal, net);
++    let last = super::shown_net::last(core, &deal);
++    super::sell_for::agree(core, &mut deal, last.as_deref().or(net));
+     // Решение 496: и промахи продажи выхода — первое нажатие идёт по обычной цене газа.
+     deal.exit_misses = 0;
+     // Решение 268: и отметки «рыночный ордер отправлен» / «по коридору уходили в режим» — нажатие даёт кнопке свой
+--- a/src/core/shown_net.rs
++++ b/src/core/shown_net.rs
+@@ -65,6 +65,10 @@
+     lk(&core.inner.net_shown).entry(deal.id.clone()).or_default().way = cost.map(|cost| (super::relay_part::qty(deal), cost));
+ }
+ 
++pub(super) fn last(core: &Core, deal: &Deal) -> Option<Box<SaleLeast>> {
++    lk(&core.inner.net_shown).get(&deal.id).and_then(|x| x.least.clone())
++}
++
+ /// Кнопка нажата: пути домой прежней продажи забыты. Ошибок нет.
+ pub(super) fn pressed(core: &Core, deal: &Deal) {
+     if let Some(x) = lk(&core.inner.net_shown).get_mut(&deal.id) {
+@@ -116,6 +120,7 @@
+     let other = also(plan.as_deref(), deal, place);
+     let tail = other.as_ref().map_or(String::new(), |t| format!("; или {t}"));
+     let text = format!("{why}; продажа — {}{tail}", words(&least, deal)?);
++    lk(&core.inner.net_shown).entry(deal.id.clone()).or_default().least = Some(Box::new(least.clone()));
+     let only = other.map_or(String::new(), |t| format!("{why}; {t}"));
+     Some(Offer { least: Box::new(least), text, plan, only })
+ }

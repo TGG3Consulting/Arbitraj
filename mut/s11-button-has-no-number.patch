@@ -1,0 +1,11 @@
+--- a/src/core/shown_net.rs
++++ b/src/core/shown_net.rs
+@@ -194,7 +194,7 @@
+         r.buttons = std::mem::take(&mut r.buttons).into_iter().flat_map(|mut b| {
+             let other = plan.and_then(|(x, cur)| second(&b, x, cur));
+             if let Some(net) = slot(&mut b.action) {
+-                net.clone_from(&least);
++                let _ = (&net, &least);
+             }
+             std::iter::once(b).chain(other)
+         }).collect();

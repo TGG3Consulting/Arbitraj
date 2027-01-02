@@ -1,0 +1,11 @@
+--- a/src/core/sell_for.rs
++++ b/src/core/sell_for.rs
+@@ -453,7 +453,7 @@
+ pub(super) fn agree(core: &Core, deal: &mut Deal, net: Option<&SaleLeast>) {
+     super::shown_net::pressed(core, deal);
+     let had = std::mem::take(&mut deal.sale_for);
+-    let Some(x) = net.filter(|x| x.at == deal.at && planned(deal).is_some()) else { return };
++    let Some(x) = net.filter(|x| x.at == deal.at && planned(deal).is_none()) else { return };
+     let floor = Floor { gross: x.gross, costs: x.costs, qty: x.qty };
+     (deal.sale_for.button, deal.sale_for.limit) = (true, Limit::Shown { at: x.at.clone(), floor, way: x.way, stays: x.stays, plan: x.plan });
+     if !x.plan {

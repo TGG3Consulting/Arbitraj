@@ -1,0 +1,11 @@
+--- a/src/core/sell_for.rs
++++ b/src/core/sell_for.rs
+@@ -466,7 +466,7 @@
+ /// монета уже на другой площадке. Ошибок нет.
+ pub(super) fn least_at(deal: &Deal, qty: Decimal, way: Option<Decimal>) -> Option<Decimal> {
+     let Limit::Shown { at, floor, way: told, .. } = &deal.sale_for.limit else { return None };
+-    let cost = told.map_or(Decimal::ZERO, |told| way.filter(|_| qty < floor.qty).map_or(told, |way| way.min(told)));
++    let cost = told.map_or(Decimal::ZERO, |told| way.filter(|_| qty <= floor.qty).map_or(told, |way| way.min(told)));
+     (*at == deal.at).then(|| floor.at(qty) - cost)
+ }
+ 

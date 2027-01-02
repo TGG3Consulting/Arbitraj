@@ -1,0 +1,11 @@
+--- a/src/notify/tg_commands.rs
++++ b/src/notify/tg_commands.rs
+@@ -170,7 +170,7 @@
+         };
+         // Решение 770: запись жива, а кнопки с этим кодом нет: валюты в вопросе теперь другие.
+         let Some(b) = r.button(&p.code).cloned() else {
+-            return self.say(super::prompt::CHANGED, Some(reply_to)).await;
++            return self.say(ALREADY, Some(reply_to)).await;
+         };
+         self.log(
+             Level::Info,

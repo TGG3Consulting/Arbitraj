@@ -1,0 +1,11 @@
+--- a/src/core/manual_relay.rs
++++ b/src/core/manual_relay.rs
+@@ -201,7 +201,7 @@
+     for (t, r, _, went) in &vals {
+         let (Ok(r), Ok(way)) = (r, &went.way) else { continue };
+         let v = *r - *way;
+-        match least.filter(|least| v < *least) {
++        match least.filter(|least| v < *least && v.is_zero()) {
+             Some(least) if low.as_ref().is_none_or(|x| v > x.1) => low = Some((t.clone(), v, least)),
+             Some(_) => {}
+             None => on_s.push((t.clone(), v, went.here)),

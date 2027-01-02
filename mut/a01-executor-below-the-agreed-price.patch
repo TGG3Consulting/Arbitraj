@@ -1,0 +1,11 @@
+--- a/src/venues/bsc_dex/exec/executor/remeasure.rs
++++ b/src/venues/bsc_dex/exec/executor/remeasure.rs
+@@ -223,7 +223,7 @@
+         );
+         return Err(bounded(add(orig, &why), rm, bound, exp, &unit));
+     }
+-    let Some(m) = new_min_out(req, rm, bound, slip, usdt_dec) else {
++    let Some(m) = min_out_of(bound, slip, usdt_dec) else {
+         let why = format!("{head} — новый minOut 0, обмен без минимума не отправляется");
+         return Err(add(orig, &why));
+     };

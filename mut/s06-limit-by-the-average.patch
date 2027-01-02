@@ -1,0 +1,11 @@
+--- a/src/core/sell_for.rs
++++ b/src/core/sell_for.rs
+@@ -432,7 +432,7 @@
+     Some(SaleLeast {
+         at: deal.at.clone(),
+         qty,
+-        gross: sum * part * real.unwrap_or(Decimal::ONE),
++        gross: sum * part / part * real.unwrap_or(Decimal::ONE),
+         costs: sum - got.0,
+         way: if let Home::Costs(cost) = way { Some(*cost) } else { None },
+         stays: matches!(way, Home::NoWay(_)),

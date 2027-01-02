@@ -1,0 +1,11 @@
+--- a/src/core/sell_for.rs
++++ b/src/core/sell_for.rs
+@@ -342,7 +342,7 @@
+             let sum = left(&b, &way_b);
+             match &way_b {
+                 Home::NoWay(no) if !stays => Err(OpError::from(format!("{} домой сама не уедет: {no}; этого не показывали", unit(deal)))),
+-                _ if enough(core, deal, sum) => Ok((b, sum)),
++                _ if enough(core, deal, sum) || !sum.is_zero() => Ok((b, sum)),
+                 _ => Err(OpError::from(below(unit(deal), sum, LESS))),
+             }
+         }

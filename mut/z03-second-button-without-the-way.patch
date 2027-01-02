@@ -1,0 +1,11 @@
+--- a/src/core/sell_for.rs
++++ b/src/core/sell_for.rs
+@@ -398,7 +398,7 @@
+             let way = home(core, deal, &got).await;
+             let sum = left(&got, &way);
+             match barred(core, deal, &r, &got, &way).await {
+-                Some(why) => (why, shown(core, deal, &got, &way, real.plan).await.filter(|x| !x.stays)),
++                Some(why) => (why, shown(core, deal, &got, &way, real.plan).await.map(|x| SaleLeast { stays: false, ..x })),
+                 // Соглашались на цену, а продажи не вышло: снова обе.
+                 None if matches!(deal.sale_for.limit, Limit::Shown { .. }) => {
+                     let why = format!("за {} по котировке вышло бы {}", name(&r), crate::notify::human::amount(sum, unit(deal)));

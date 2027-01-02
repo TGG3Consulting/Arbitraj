@@ -1,0 +1,11 @@
+--- a/src/core/sell_for.rs
++++ b/src/core/sell_for.rs
+@@ -793,7 +793,7 @@
+ /// Ордер отклонён до отправки: память отказа его валюты. Сбой, лимит, остановленная очередь и неизвестный исход о валюте не говорят. Принимает: сделку, котировку ордера, ошибку, худшую цену
+ /// ордера. Метку границы человеку не показывают: дальше текст отказа — без неё (долю уже взяла ended). Ошибок нет.
+ pub(super) fn refused(deal: &mut Deal, q: &Quote, e: &mut OpError, worst: Option<Decimal>) {
+-    e.message = plain(&e.message);
++    let _ = plain(&e.message);
+     if planned(deal).is_none() {
+         return;
+     }

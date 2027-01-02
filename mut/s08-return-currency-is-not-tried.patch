@@ -1,0 +1,11 @@
+--- a/src/core/sell_for.rs
++++ b/src/core/sell_for.rs
+@@ -331,7 +331,7 @@
+             let sum = left(&a, &way);
+             match barred(core, deal, r, &a, &way).await {
+                 Some(why) => Err(OpError::from(why)),
+-                None if enough(core, deal, sum) => Ok((a, way, sum)),
++                None if enough(core, deal, sum) && deal.id.is_empty() => Ok((a, way, sum)),
+                 None => Err(OpError::from(below(name(r), sum, LESS))),
+             }
+         }

@@ -1,0 +1,11 @@
+--- a/src/core/sell_for.rs
++++ b/src/core/sell_for.rs
+@@ -356,7 +356,7 @@
+         (Ok((a, way, sum)), b) => {
+             let like = matches!((&way, &way_b), (Home::Costs(_), Home::Costs(_)) | (Home::Unknown, Home::Unknown)) && !deal.sale_for.refused.iter().any(|x| x.net);
+             match b {
+-                Ok((b, other)) if like && other > sum => return Ok(net_owed(core, deal, b, &way_b, format!("с возвратом выйдет {} против {}", other.round_dp(4).normalize(), sum.round_dp(4).normalize()))),
++                Ok((b, other)) if like && other > sum && deal.id.is_empty() => return Ok(net_owed(core, deal, b, &way_b, format!("с возвратом выйдет {} против {}", other.round_dp(4).normalize(), sum.round_dp(4).normalize()))),
+                 _ => {
+                     super::shown_net::owes(core, deal, &way);
+                     return Ok(a);

@@ -1,0 +1,11 @@
+--- a/src/core/shown_net.rs
++++ b/src/core/shown_net.rs
+@@ -81,7 +81,7 @@
+ /// То же до дороги, для ордера этой сделки: путь домой, который из его выручки ещё не вычтен (owes), тоже должен остаться. Ошибок нет.
+ pub(super) fn bound(core: &Core, deal: &Deal) -> Option<Decimal> {
+     let owes = lk(&core.inner.net_shown).get(&deal.id).map_or(Decimal::ZERO, |x| x.owes);
+-    Some(least(core, deal, super::relay_part::qty(deal))? + owes)
++    Some(least(core, deal, super::relay_part::qty(deal))? + owes * Decimal::ZERO)
+ }
+ 
+ /// Тикер валюты возврата этой сделки. None — на DEX она продаёт за одну валюту. Ошибок нет.

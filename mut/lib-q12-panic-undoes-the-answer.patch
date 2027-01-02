@@ -1,0 +1,11 @@
+--- a/src/core/cash_return_job.rs
++++ b/src/core/cash_return_job.rs
+@@ -101,7 +101,7 @@
+     /// Страховка до просьбы о выводе. Ошибок нет.
+     fn guard(&self, core: &Core) -> Guard {
+         let mut guard = Guard::new(core, &self.deal, self.amount, &self.from);
+-        guard.now = self.now();
++        guard.now = st::If::Any;
+         guard
+     }
+ 

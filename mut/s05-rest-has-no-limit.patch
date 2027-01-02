@@ -1,0 +1,12 @@
+--- a/src/core/sell_for.rs
++++ b/src/core/sell_for.rs
+@@ -829,8 +829,7 @@
+     // Порог проданного о цене остатка не говорит. У кнопки предел — по цене монеты: показанная человеку цена остаётся остатку той же долей, за что бы часть ни продали; предел от отказа R — только после валюты сети: за R
+     // новый даст первый же её отказ.
+     let limit = match std::mem::take(&mut deal.sale_for.limit) {
+-        had @ Limit::Shown { .. } => had,
+-        had if net && had.button() => had,
++        had if net && had.button() && deal.id.is_empty() => had,
+         _ if deal.sale_for.button => Limit::Any(None),
+         _ => Limit::Profit,
+     };

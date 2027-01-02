@@ -1,0 +1,11 @@
+--- a/src/core/sale_price.rs
++++ b/src/core/sale_price.rs
+@@ -107,7 +107,7 @@
+         match offer {
+             Some(x) if here => {
+                 reply.text.push_str(&format!("\nЗдесь: {}.", x.text));
+-                (net, plan) = (Some(x.least), x.plan);
++                (net, plan) = (Some(x.least), x.plan.filter(|x| !x.plan));
+             }
+             // За валюту сети выручку здесь не посчитать (домой не уедет), а за валюту возврата — можно: остаётся вторая кнопка.
+             Some(x) if x.plan.is_some() => {

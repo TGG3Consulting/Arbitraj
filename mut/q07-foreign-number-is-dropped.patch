@@ -1,0 +1,11 @@
+--- a/src/core/sell_for.rs
++++ b/src/core/sell_for.rs
+@@ -442,7 +442,7 @@
+ 
+ /// Подходит ли число команды `net` к сделке, какой она стала: продают там же и за R по плану. Ошибки: сделка уже другая — продажи нет, человеку — обновить.
+ pub(super) fn fits(deal: &Deal, net: Option<&SaleLeast>) -> Result<(), String> {
+-    if net.is_none_or(|x| x.at == deal.at && planned(deal).is_some()) {
++    if !deal.id.is_empty() || net.is_none_or(|x| x.at == deal.at && planned(deal).is_some()) {
+         return Ok(());
+     }
+     Err(format!("Сделка {} изменилась, пока вы решали: показанная цена к ней уже не относится. Обновите и нажмите ещё раз — ничего не продано.", deal.id))

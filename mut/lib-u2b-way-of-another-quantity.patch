@@ -1,0 +1,11 @@
+--- a/src/core/shown_net.rs
++++ b/src/core/shown_net.rs
+@@ -75,7 +75,7 @@
+ /// Сколько должно остаться после дороги от продажи `qty` монет по показанной цене. None — продают не по ней. Ошибок нет.
+ pub(super) fn least(core: &Core, deal: &Deal, qty: Decimal) -> Option<Decimal> {
+     let way = lk(&core.inner.net_shown).get(&deal.id).and_then(|x| x.way);
+-    super::sell_for::least_at(deal, qty, way.filter(|x| x.0 == qty).map(|x| x.1))
++    super::sell_for::least_at(deal, qty, way.filter(|x| x.0 <= qty).map(|x| x.1))
+ }
+ 
+ /// То же до дороги, для ордера этой сделки: путь домой, который из его выручки ещё не вычтен (owes), тоже должен остаться. Ошибок нет.

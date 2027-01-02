@@ -1,0 +1,11 @@
+--- a/src/core/sell_for.rs
++++ b/src/core/sell_for.rs
+@@ -372,7 +372,7 @@
+ /// Продажа за валюту сети по показанной цене. Путь домой из её выручки вычитает net, а у отдельной сделки группы — никто: тогда его помнит граница ордера. Ошибок нет.
+ fn net_owed(core: &Core, deal: &Deal, got: Got, way: &Home, why: String) -> Got {
+     let apart = super::manual_price::needs_individual_return(core, deal);
+-    super::shown_net::owes(core, deal, if apart { way } else { &Home::Unknown });
++    super::shown_net::owes(core, deal, if apart && deal.id.is_empty() { way } else { &Home::Unknown });
+     net(core, deal, got, way, why)
+ }
+ 

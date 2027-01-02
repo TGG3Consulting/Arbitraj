@@ -1,0 +1,14 @@
+--- a/src/core/sell_for.rs
++++ b/src/core/sell_for.rs
+@@ -712,7 +712,10 @@
+     if deal.cash.as_ref().is_none_or(|c| c.dex_out.is_none()) {
+         return;
+     }
+-    // Монету перегнали: показанная цена была о прежней площадке, её отказы — тоже.
++    let here = deal.at.clone();
++    if let Limit::Shown { at, .. } = &mut deal.sale_for.limit {
++        *at = here;
++    }
+     if matches!(&deal.sale_for.limit, Limit::Shown { at, .. } if *at != deal.at) {
+         (deal.sale_for.limit, deal.sale_for.refused) = (Limit::Any(None), Vec::new());
+     }

@@ -564,12 +564,14 @@ fn way_is_not_taken_twice() {
 /// - в USDC, а USDT берёт от 5 и вывод USDT — от 1: остаток продадут в ней, не пыль. 0,5 не возьмёт и она;
 /// - то же, но вывод USDT — от 10: этим 8 домой пути нет — пыль, и у отдельной сделки группы тоже. Монета куплена здесь же — путь не нужен, продадут;
 /// - то же, но продажа за USDT закрыта: меряют парой, где продали, — пыль;
-/// - USDT берёт от 8, а 8 USDC — это 7,992 USDT: пыль.
+/// - USDT берёт от 8, а 8 USDC — это 7,992 USDT: пыль;
+/// - USDT берёт от 7,95, но стоит она 0,99, и 8 монет — 7,92: пыль.
 #[test]
 fn rest_is_dust_only_if_own_pair_does_not_take_it() {
     alone(async {
         for (name, left, cash, least_usdt, least_usdc, out, dust) in [
             ("own", "8", BASE, "10", "5", "1", "8"),
+            ("cheaper", "8", usdc(), "7.95", "10", "1", "8"),
             ("other", "8", usdc(), "5", "10", "1", "0"),
             ("tiny", "0.5", usdc(), "5", "10", "1", "0.5"),
             ("no-way", "8", usdc(), "5", "10", "10", "8"),
@@ -578,7 +580,7 @@ fn rest_is_dust_only_if_own_pair_does_not_take_it() {
             ("shut", "8", usdc(), "5", "10", "1", "8"),
             ("rate", "8", usdc(), "8", "10", "1", "8"),
         ] {
-            let t = desk(&format!("dust-{name}"), &[("1.0000", "500000")], &[("1.0000", "500000")]).await;
+            let t = desk(&format!("dust-{name}"), &[(if name == "cheaper" { "0.9900" } else { "1.0000" }, "500000")], &[("1.0000", "500000")]).await;
             listing_of(&t, least(least_usdt), vec![SpotPairState { cash: usdc(), ..least(least_usdc) }]);
             withdraw_from(&t, "USDT", out);
             open(&t, name != "shut");
@@ -645,11 +647,66 @@ fn own_pair_that_does_not_take_the_order_is_not_chosen() {
         for (min, cash) in [("12.01", usdc()), ("12", BASE)] {
             listing_of(&t, least(min), vec![SpotPairState { cash: usdc(), ..least("5") }]);
             assert_eq!(told(quote(&t, &x, false).await).0, cash, "{min}");
+            // Частичная покупка спрашивает свою пару сама (partial.rs).
+            let own = quote(&t, &x, true).await.unwrap();
+            assert_eq!(told(Ok(sell_pair::better(&t.s.core, &x, &BASE, own, false))).0, cash, "{min}");
         }
         // Не берёт и другая — ответ прежний, своя.
         x.qty = d("3");
         listing_of(&t, least("10"), vec![SpotPairState { cash: usdc(), ..least("5") }]);
         assert_eq!(told(quote(&t, &x, false).await).0, BASE);
+    });
+}
+
+/// Своя пара ордера не примет, а прошлую продажу за USDC её стакан ещё не показал: 8 монет при минимуме USDT 10; 400 монет, когда продажа за USDT закрыта. Новый кадр пришёл — ордер за USDC. Не пришёл —
+/// «стакан устарел»: ни ордера, ни котировки своей, на которую биржа ответила бы отказом. Своя берёт — ответ сразу, без ожидания.
+#[test]
+fn rest_waits_for_the_new_book_of_the_other_pair() {
+    alone(async {
+        for (name, left, closed) in [("small", "8", false), ("closed", "400", true)] {
+            for comes in [true, false] {
+                let t = desk(&format!("wait-{name}-{comes}"), &[("1.0000", "500000")], &[("1.0000", "500000")]).await;
+                listing_of(&t, least("10"), vec![SpotPairState { cash: usdc(), ..least("5") }]);
+                open(&t, !closed);
+                let mut x = at_home("N7");
+                t.stop(&usdc());
+                tokio::time::sleep(Duration::from_millis(5)).await;
+                x.sale_for.pair = Some((v("bingx"), usdc()));
+                t.ends(&x, Err(OpError::from(&GatewayError::new(ErrorCode::OutcomeUnknown, Some(v("bingx")), "составлено: ответа нет")))).await;
+                assert!(t.ended(&usdc()).is_some(), "{name}");
+                x.sale_for.pair = None;
+                x.qty = d(left);
+                let (core, at) = (t.s.core.clone(), t.at.clone());
+                let feed = tokio::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    if comes {
+                        at.frame.lock().unwrap().insert("USDC".into(), Utc::now());
+                    }
+                    let _ = core.inner.coin_ticks.send(asset());
+                });
+                let began = std::time::Instant::now();
+                let got = quote(&t, &x, false).await;
+                feed.await.unwrap();
+                let waited = began.elapsed();
+                if comes {
+                    assert_eq!(told(got).0, usdc(), "{name}");
+                    assert!(waited >= Duration::from_millis(100) && waited < Duration::from_millis(WAIT_MS), "{waited:?}");
+                    sell(&t, &x).await;
+                    assert_eq!((t.sent(&usdc()).iter().map(|x| x.1).collect::<Vec<_>>(), t.sent(&BASE).len()), (vec![d(left)], 0), "{name}: {:#?}", t.s.lines("N7"));
+                } else {
+                    let e = got.err().unwrap();
+                    assert!(e.code == Some(ErrorCode::StaleData) && e.message.contains("стакан другой ещё не показал"), "{name}: {e}");
+                    assert!(waited >= Duration::from_millis(WAIT_MS), "{waited:?}");
+                    assert!(t.sent(&usdc()).is_empty() && t.sent(&BASE).is_empty());
+                    // Своя берёт всё — ждать нечего.
+                    open(&t, true);
+                    x.qty = d("400");
+                    let began = std::time::Instant::now();
+                    assert_eq!(told(quote(&t, &x, false).await).0, BASE);
+                    assert!(began.elapsed() < Duration::from_millis(WAIT_MS / 2), "{:?}", began.elapsed());
+                }
+            }
+        }
     });
 }
 

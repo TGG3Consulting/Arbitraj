@@ -9,6 +9,7 @@
 //! - Своя не котируется. Временно (стакан устарел, лимит, срок, связь) — ответ прежний. Дело в самой паре (биржа её сняла или закрыла продажу, глубины на всё нет, K нет) — другая, если она вмещает
 //!   всё; порог ей считает тот, кто продаёт. Кто умеет продать часть («Перегон», «Продать и перегнать» — relay_part.rs with_parts) и предела части ещё не поставил, сверяет с дроблением: часть в своей и
 //!   остаток в другой дают больше — ответ прежний, часть продаст relay_part.rs, остальное — следующим кругом. Не вмещает никто — так же.
+//! - Своя ордера не примет (закрыта, количество меньше её минимума), а кадр другой старше нашей продажи в ней — ждём нового кадра, как после продажи в своей (without_own). Своя ордер берёт — ожидания нет.
 //! - Количество — кратное шагу другой пары; ордер меньше её минимума или больше предела — пары нет. Идущие продажи той же монеты из стакана не вычитаются ни у своей, ни у другой: их разводит очередь
 //!   продаж счёта (sell_turn.rs).
 //! - Ордер уходит в пару котировки: её помнит sell_for.rs (take, head_for), пока ордер не кончился (ended). Память — в процессе: после перезапуска — своя пара.
@@ -18,12 +19,14 @@
 //! Пара одна, снимка валют нет, это DEX или стоит замок (cash_route.rs LOCKED) — другие пары не читаются вовсе: путь прежний.
 //! Кто вызывает: trade_ops.rs (deal_quote), sell.rs (refused), sell_split.rs (even, share), relay_part.rs (seconds, second, frame, even), partial.rs
 //! (better), dust.rs (takes), relay_part.rs (mark). От чего зависит: ask.rs, trade_ops.rs, cash_return_way.rs, manual_price.rs,
-//! registry.rs, sale_marks.rs. Настройки: venue.book_stale_ms — через адаптер.
+//! registry.rs, sale_marks.rs, stuck_lag.rs (Ticks). Настройки: venue.book_stale_ms — через адаптер; feed.stale_after_ms — срок ожидания (sell_turn_fresh.rs stale_ms).
 
 use std::future::Future;
+use std::time::Duration;
 
 use futures_util::FutureExt;
 use rust_decimal::Decimal;
+use tokio::time::Instant;
 
 use crate::core::types::{Cash, Quote, RawQuote, Side, VenueId};
 use crate::gateway::contract::VenueKind;
@@ -35,6 +38,7 @@ use super::engine::{Core, lk, rd};
 use super::op_error::OpError;
 use super::sell_for::{Ask, Got, Miss};
 use super::sell_loop::Job;
+use super::stuck_lag::Ticks;
 
 /// Ответ, который готов сразу. None — его пришлось бы ждать: работа брошена. Ошибок нет.
 fn ready<T>(work: impl Future<Output = T>) -> Option<T> {
@@ -54,10 +58,12 @@ pub fn quote<'a>(core: &'a Core, deal: &'a Deal, own: Cash, locked: bool) -> Ask
     }
     Box::pin(async move {
         let got = match first.await {
-            Ok(got) if !shut(core, deal, &own) => Ok(chosen(core, deal, &own, got, all)),
-            Ok(got) => Ok(instead(core, deal, &own, all).unwrap_or(got)),
-            Err(no) => other(core, deal, &own, no, all).map_err(|e| told(deal, e)),
-        };
+            Ok(got) if !shut(core, deal, &own) && fits(core, deal, &got) => Ok(chosen(core, deal, &own, got, all)),
+            Ok(got) => Box::pin(without_own(core, deal, &own, all, Ok(got))).await,
+            Err(no) if shut(core, deal, &own) => Box::pin(without_own(core, deal, &own, all, Err(no.e))).await,
+            Err(no) => other(core, deal, &own, no, all),
+        }
+        .map_err(|e| told(deal, e));
         super::relay_part::note(got.as_ref().ok().and_then(|x| x.1.raw.as_ref()?.home));
         got
     })
@@ -69,14 +75,40 @@ fn told(deal: &Deal, mut e: OpError) -> OpError {
     e
 }
 
-/// Своя пара не котируется. Ошибки: её причина — временная или другой пары на всё нет.
+/// Своя пара ордера не примет: закрыта или количество меньше её минимума, — берём другую. Годной нет, потому что её кадр ещё не показал нашу же продажу в ней, — ждём нового, как своя пара ждёт своего
+/// (sell_turn_fresh.rs): те же тики монеты, тот же срок feed.stale_after_ms. Это единственное ожидание другой пары: своя берёт — его нет. `mine` — ответ своей: он остаётся, если ждать нечего. Ошибки:
+/// его причина; кадр не пришёл — «стакан устарел».
+async fn without_own(core: &Core, deal: &Deal, own: &Cash, all: Vec<Cash>, mine: Result<Got, OpError>) -> Result<Got, OpError> {
+    // Подписка — до первого взгляда: тик, пришедший между ними, не теряется.
+    let mut ticks = Ticks::new(core);
+    let until = Instant::now() + Duration::from_millis(super::sell_turn_fresh::stale_ms(core, &deal.at).unwrap_or(0));
+    loop {
+        if let Some(got) = instead(core, deal, own, all.clone()) {
+            return Ok(got);
+        }
+        if !all.iter().any(|cash| unseen(core, deal, cash)) {
+            return mine;
+        }
+        if !ticks.next(core, deal, Some(until)).await {
+            let text = format!("{}: своя пара монеты этого ордера не примет, а стакан другой ещё не показал нашу прошлую продажу в ней", deal.at.0);
+            return Err(OpError { code: Some(ErrorCode::StaleData), ..OpError::from(text) });
+        }
+    }
+}
+
+/// Продавали ли в этой паре так недавно, что её кадра новее ещё нет. Ошибок нет.
+fn unseen(core: &Core, deal: &Deal, cash: &Cash) -> bool {
+    super::sale_marks::ended(core, &deal.at, deal.held_asset(), cash).is_some() && frame(core, deal, cash).is_none()
+}
+
+/// Своя пара открыта, но не котируется. Ошибки: её причина — временная или другой пары на всё нет.
 fn other(core: &Core, deal: &Deal, own: &Cash, no: Miss, all: Vec<Cash>) -> Result<Got, OpError> {
-    if !no.no_way && !shut(core, deal, own) {
+    if !no.no_way {
         return Err(no.e);
     }
     let Some((left, got)) = best(core, deal, own, all) else { return Err(no.e) };
-    // Своя закрыта — дробить не с чем. Предел части уже стоит — её и продаём; части спрашивающий не продаёт — берём целиком.
-    let splits = !shut(core, deal, own) && super::relay_part::parts() && !super::relay_part::capped(deal);
+    // Предел части уже стоит — её и продаём; части спрашивающий не продаёт — берём целиком.
+    let splits = super::relay_part::parts() && !super::relay_part::capped(deal);
     let parts = if splits { split(core, deal, own, &got) } else { None };
     if parts.is_some_and(|parts| parts > left) { Err(no.e) } else { Ok(got) }
 }
@@ -84,14 +116,16 @@ fn other(core: &Core, deal: &Deal, own: &Cash, no: Miss, all: Vec<Cash>) -> Resu
 /// Котировка `got` своей пары или другая, где останется больше. Пары одной сделки нет, стоит замок — `got` как есть. Ошибок нет.
 pub fn better(core: &Core, deal: &Deal, own: &Cash, got: Got, locked: bool) -> Got {
     let all = seconds(core, deal, own, locked);
-    if all.is_empty() { got } else { chosen(core, deal, own, got, all) }
+    match all.is_empty() {
+        true => got,
+        // Меньше минимума своей: её ордер биржа не примет.
+        false if !fits(core, deal, &got) => instead(core, deal, own, all).unwrap_or(got),
+        false => chosen(core, deal, own, got, all),
+    }
 }
 
+/// Своя пара ордер берёт: она или другая, где останется больше. Ошибок нет.
 fn chosen(core: &Core, deal: &Deal, own: &Cash, got: Got, all: Vec<Cash>) -> Got {
-    // Ордера меньше своего минимума биржа не примет: своей пары нет.
-    if !fits(core, deal, &got) {
-        return instead(core, deal, own, all).unwrap_or(got);
-    }
     // Пути своей не посчитать — сравнить не с чем: своя.
     let Some(here) = way(core, deal, &got.1) else { return got };
     match best(core, deal, own, all) {
@@ -182,7 +216,7 @@ pub fn again(core: &Core, id: &str, v: &VenueId, cash: &Cash, side: Side, locked
     Some(frame(core, &deal, cash).map(|snap| super::exec_book::Book { snap, rest: false }).ok_or_else(text))
 }
 
-/// Возьмёт ли остаток `qty` своя пара сделки, если продали в другой, `cash`, и той он мал (dust.rs): своя открыта, ордер проходит её правила, и после пути домой что-то останется. Продали в своей или
+/// Возьмёт ли остаток `qty` своя пара сделки, если продали в другой, `cash`, и той он мал (dust.rs): своя открыта, ордер проходит её правила — по меньшей из двух цен, — и после пути домой что-то останется. Продали в своей или
 /// своя закрыта — нет: остаток меряют по паре продажи, как у одной валюты. `price` — цена продажи в паре `cash`. Только память. Ошибок нет.
 pub fn takes(core: &Core, deal: &Deal, cash: &Cash, qty: Decimal, price: Decimal) -> bool {
     let own = super::deal_cash::planned(deal);
@@ -191,8 +225,12 @@ pub fn takes(core: &Core, deal: &Deal, cash: &Cash, qty: Decimal, price: Decimal
     }
     let fits = || {
         let worth = |c: &Cash, sum: Decimal| super::deal_cash::value(deal, &deal.at, c, sum).ok();
-        let price_here = worth(cash, price)?.checked_div(worth(&own, Decimal::ONE)?)?;
-        let sum = worth(cash, qty * price)?;
+        let mut price_here = worth(cash, price)?.checked_div(worth(&own, Decimal::ONE)?)?;
+        // Другую взяли, потому что она дороже: есть кадр своей — меньшая из двух цен.
+        if let Some(own_price) = frame(core, deal, &own).and_then(|x| x.own()?.deepest(Side::Sell, qty)) {
+            price_here = price_here.min(own_price.get());
+        }
+        let sum = worth(&own, qty * price_here)?;
         Some(!super::dust::below_order(&rules(core, deal, &own)?, qty, price_here) && sum > as_own(core, deal, &own, sum)?)
     };
     fits() == Some(true)

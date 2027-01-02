@@ -175,7 +175,7 @@ fn of_pair(at: DateTime<Utc>) -> Last {
 }
 
 /// feed.stale_after_ms площадки (None — не задана). Ошибок нет.
-fn stale_ms(core: &Core, v: &VenueId) -> Option<u64> {
+pub(super) fn stale_ms(core: &Core, v: &VenueId) -> Option<u64> {
     let at = At {
         venue: Some(&v.0),
         coin: None,

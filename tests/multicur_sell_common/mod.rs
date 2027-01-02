@@ -105,6 +105,8 @@ pub struct Pairs {
     pub fills: Arc<Mutex<HashMap<String, Decimal>>>,
     /// Сколько раз стакан просили по REST.
     pub rests: Arc<Mutex<usize>>,
+    /// Чем кончилась продажа, исход которой был неизвестен. None — площадка искать не умеет.
+    pub found: Arc<Mutex<Option<TradeResult>>>,
     /// Бюджет чаевых каждого ордера: прибыль.
     pub tips: Arc<Mutex<Vec<Option<Decimal>>>>,
 }
@@ -126,7 +128,7 @@ impl Pairs {
             withdrawals: Default::default(),
             deep: Default::default(),
         }));
-        Pairs { main: main.clone(), second, frame: Default::default(), floor: Default::default(), gate: Default::default(), look: Default::default(), mined: Default::default(), asked: Default::default(), no: Default::default(), fail: Default::default(), swap: Default::default(), gas: Default::default(), then: Default::default(), bid: Default::default(), mute: Default::default(), fills: Default::default(), rests: Default::default(), tips: Default::default() }
+        Pairs { main: main.clone(), second, frame: Default::default(), floor: Default::default(), gate: Default::default(), look: Default::default(), mined: Default::default(), asked: Default::default(), no: Default::default(), fail: Default::default(), swap: Default::default(), gas: Default::default(), then: Default::default(), bid: Default::default(), mute: Default::default(), fills: Default::default(), rests: Default::default(), found: Default::default(), tips: Default::default() }
     }
 
     pub fn of(&self, c: &Cash) -> &Shop {
@@ -236,6 +238,10 @@ impl Venue for Pairs {
         }
         let tx = self.mined.lock().unwrap().as_ref().map(|x| x.1.clone());
         self.order(req, false).map(|r| TradeResult { chain: tx.or(r.chain.clone()), ..r })
+    }
+    async fn resolve_trade(&self, _: TradeRequest, _: &arb::gateway::pending::PendingRef) -> GatewayResult<Option<TradeResult>> {
+        let found = self.found.lock().unwrap().take();
+        found.map(Some).ok_or_else(|| GatewayError::new(ErrorCode::NotApplicable, Some(self.id()), "составлено: искать не умеет"))
     }
     async fn trade_market_sell(&self, req: TradeRequest) -> GatewayResult<TradeResult> {
         self.order(req, true)

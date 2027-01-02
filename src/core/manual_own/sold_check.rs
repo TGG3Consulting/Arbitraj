@@ -27,10 +27,10 @@ pub struct Checked {
     pub passed: bool,
 }
 
-/// Что делает: проверка ввода. Принимает: ядро, сделку (снимок до закрытия), введённую выручку человека.
+/// Что делает: проверка ввода. Принимает: ядро, сделку (снимок до закрытия), введённую выручку человека и её валюту (None — у сделки она одна).
 /// Возвращает: passed — проверено и прошло; text — строка для ответа и хронологии (проверено или котировки нет); пусто —
 /// проверки нет (настройка не задана, остатка нет). Ошибки: текст отказа — ввод больше стоимости по рынку больше чем на N %.
-pub async fn check(core: &Core, deal: &Deal, got: Decimal) -> Result<Checked, String> {
+pub async fn check(core: &Core, deal: &Deal, (got, cur): (Decimal, Option<&str>)) -> Result<Checked, String> {
     let Ok(pct) = core
         .inner
         .deps
@@ -44,10 +44,12 @@ pub async fn check(core: &Core, deal: &Deal, got: Decimal) -> Result<Checked, St
     }
     let (ticker, qty, at) = (&deal.direction.asset.ticker, deal.qty, &deal.at.0);
     // Аудит Base/Ethereum: ввод и котировка — в монете площадки, где монеты (quote_unit.rs).
-    let unit = crate::core::quote_unit::of(core, &deal.at);
-    let value = match crate::core::trade_ops::deal_value(core, deal).await {
-        Ok((_, q)) => qty * q.avg_price,
-        Err(e) => {
+    let unit = cur.map_or_else(|| crate::core::quote_unit::of(core, &deal.at), str::to_string);
+    // Решение 770: котировка — в валюте сети, ввод — в своей: стоимость остатка — в валюте ввода, по K сделки.
+    let rate = crate::core::deal_cash::value_in(deal, &deal.at, cur, Decimal::ONE).map_err(|no| no.to_string());
+    let value = match (crate::core::trade_ops::deal_value(core, deal).await, rate) {
+        (Ok((_, q)), Ok(rate)) => (qty * q.avg_price).checked_div(rate).unwrap_or_default(),
+        (Err(e), _) | (_, Err(e)) => {
             let text = format!(
                 "проверка ввода (manual.sold_max_over_pct) не выполнена — нет котировки продажи {qty} {ticker} на {at}: {e}"
             );

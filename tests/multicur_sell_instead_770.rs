@@ -1100,6 +1100,8 @@ async fn shallow(name: &str, retries: u32) -> Two {
     for (shop, p) in [(&t.dex.main, "0.0100"), (&t.dex.second, "0.0202")] {
         *shop.0.bids.lock().unwrap() = level(p, "8000");
     }
+    // Ордер за USDT глубину съедает; к остатку пул пополнили.
+    t.dex.main.0.after_order.lock().unwrap().push_back(level("0.0100", "500000"));
     t
 }
 
@@ -1134,7 +1136,7 @@ fn refused_part_is_offered_by_itself() {
         until_said(&t, &both("79.20")).await;
         let codes = || others(&t, "Y2").into_iter().map(|x| x.0).collect::<Vec<_>>();
         let (text, now) = asks(&t, "Y2", false).await;
-        assert!(net(&now).is_none() && !text.contains("8000 из 9000"), "{text}");
+        assert!(net(&now).is_none() && !text.contains("не меньше"), "{text}");
         assert_eq!((net(&button_of(&t, "Y2", false)), codes()), (None, vec!["sell_ret_r".to_string()]));
         let (text, action) = asks(&t, "Y2", true).await;
         assert!(text.contains(&both("79.20")), "{text}");

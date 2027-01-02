@@ -1036,3 +1036,65 @@ fn way_home_of_money_of_the_network_is_not_taken_twice() {
 fn orders_of(t: &Trip) -> usize {
     t.r.s.dex.0.orders.lock().unwrap().len()
 }
+
+/// Монеты на DEX, по плану продаются там за USDC, а пути за неё нет: «Продать» покажет USDT — 9000 × 0,0100 на 1 % ниже, 89,10.
+async fn shown_on_dex(name: &str, there: &str) -> (Trip, ManualAction) {
+    let t = usual(name).await;
+    t.r.s.set("stuck.unsent_retries_max", None, json!(0)).await;
+    t.calm().await;
+    *t.r.s.polo.0.bids.lock().unwrap() = bids(&[(there, "500000")]);
+    *t.r.s.dex.0.bids.lock().unwrap() = bids(&[("0.0100", "500000")]);
+    *t.dex.second.0.bids.lock().unwrap() = bids(&[("0.0202", "100")]);
+    (*t.r.s.bingx.0.coin.lock().unwrap(), *t.r.s.dex.0.coin.lock().unwrap()) = (d("0"), d(QTY));
+    let mut x = listed(deal("X1", QTY, "70"), ("bsc_dex", BASE), "USDT", "0.5");
+    (x.direction.buy_on, x.direction.sell_on, x.at, x.step) = (v("bingx"), v("bsc_dex"), v("bsc_dex"), Step::Halted);
+    let cash = x.cash.as_mut().unwrap();
+    (cash.dex_out, cash.sell) = (Some(Asset { chain: None, ticker: "USDC".into(), contract: Some(alloy_primitives::Address::repeat_byte(0xcc)) }), "USDC".into());
+    ledger::save(t.core(), &x).await;
+    let mut ask = ManualAction::SellHalted { deal_id: "X1".into(), net: None };
+    let text = t.core().sale_question(&mut ask).await.unwrap().text.unwrap();
+    assert!(text.contains("за USDT, не меньше 89.10 USDT"), "{text}");
+    (t, ask)
+}
+
+async fn press_and_wait(t: &Trip, action: ManualAction) -> Vec<String> {
+    t.core().command(ManualCommand { action, source: CommandSource::Ui, by: None, at: chrono::Utc::now() }).await.unwrap();
+    for _ in 0..1000 {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        let x = t.r.s.saved("X1");
+        let log = t.core().inner.deps.journal.list(1000, None).await.unwrap();
+        let told = log.iter().any(|r| r.kind == "core.manual_sale");
+        if told && matches!(x.step, Step::Closed | Step::Halted | Step::WaitingHuman) {
+            return t.r.s.lines("X1").into_iter().chain(log.into_iter().filter(|r| r.kind == "core.manual_sale").map(|r| r.message)).collect();
+        }
+    }
+    panic!("кнопка не кончила: {:#?}", t.r.s.lines("X1"));
+}
+
+/// «Продать и перегнать» по показанной цене. DEX упал до 50, на бирже после затрат около 60: монету не везут, выводов и ордеров ноль, а человеку — нынешние числа. Без числа — везут, как раньше.
+/// На бирже 0,0101 — около 90, не хуже показанного: везут. Предел — о DEX: на бирже исполнилось 5000, цена упала до 0,0050, и остаток продают по ней.
+#[test]
+fn shown_price_judges_the_move_but_does_not_move() {
+    alone(async {
+        for (there, number) in [("0.0067", true), ("0.0067", false), ("0.0101", true)] {
+            let (t, ask) = shown_on_dex(&format!("shown-{there}-{number}"), there).await;
+            let ManualAction::SellHalted { deal_id, net } = ask else { unreachable!() };
+            *t.r.s.dex.0.bids.lock().unwrap() = bids(&[("0.005555", "500000")]);
+            if there == "0.0101" {
+                t.r.s.polo.0.replies.lock().unwrap().push_back(deod_661_common::shop::Reply::Upto("5000"));
+                t.r.s.polo.0.after_order.lock().unwrap().push_back(bids(&[("0.0050", "500000")]));
+            }
+            let lines = press_and_wait(&t, ManualAction::SellHaltedReturn { deal_id, net: net.filter(|_| number) }).await;
+            let (x, moved) = (t.r.s.saved("X1"), !t.r.sent().is_empty());
+            if there == "0.0067" && number {
+                assert!(has(&lines, "не перегнано — на Poloniex после затрат сейчас 60.") && has(&lines, "меньше показанных 89.10 USDT"), "{lines:#?}");
+                assert!(has(&lines, "за USDT сейчас 49.995 — ниже показанного") && has(&lines, "не меньше 49.50 USDT"), "{lines:#?}");
+                let dex = t.r.s.dex.0.orders.lock().unwrap().len() + t.dex.second.0.orders.lock().unwrap().len();
+                assert_eq!((moved, dex, t.sold(&BASE).len() + t.sold(&usdc()).len(), x.proceeds), (false, 0, 0, d("0")), "{lines:#?}");
+                continue;
+            }
+            assert_eq!((moved, x.at.clone(), x.step, x.qty), (true, v("poloniex"), Step::Closed, d("0")), "{lines:#?}");
+            assert_eq!(t.sold(&BASE).len(), if number { 2 } else { 1 }, "{lines:#?}");
+        }
+    });
+}

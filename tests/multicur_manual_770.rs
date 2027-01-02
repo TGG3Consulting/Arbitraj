@@ -65,7 +65,7 @@ fn preview_sums_in_unit() {
         let t = desk("look", usdt, usdc, &[]).await;
         halted(&t, "P1").await;
         let text = t.s.core.manual_sale_preview("d.P1", false).await.unwrap();
-        for part in ["(bingx) за USDC до возможного", "+82.92 USDT", "из них 5000 DEOD ниже цены покупки (0.01), выручка за них 34.9", "Последняя нужная цена 0.014 USDC"] {
+        for part in ["(bingx) за USDC до возможного", "+82.92 USDT", " (из них 5000 DEOD ниже цены покупки (0.01), выручка за них 34.96 USDT).", "Последняя нужная цена 0.014 USDC"] {
             assert!(text.contains(part), "{part}: {text}");
         }
         let t = desk("look-net", usdt, usdc, &[]).await;
@@ -73,7 +73,7 @@ fn preview_sums_in_unit() {
         x.step = Step::Halted;
         ledger::save(&t.s.core, &x).await;
         let text = t.s.core.manual_sale_preview("d.P2", false).await.unwrap();
-        for part in ["(bingx) за USDT до возможного", "+82.92 USDC", "из них 5000 DEOD ниже цены покупки (0.01), выручка за них 34.9", "Последняя нужная цена 0.0035 USDT"] {
+        for part in ["(bingx) за USDT до возможного", "+82.92 USDC", " (из них 5000 DEOD ниже цены покупки (0.01), выручка за них 34.96 USDC).", "Последняя нужная цена 0.0035 USDT"] {
             assert!(text.contains(part), "{part}: {text}");
         }
     });
@@ -176,20 +176,25 @@ fn input_is_checked_in_its_currency() {
     });
 }
 
-/// Проверить ввод по рынку нечем: сам он едет, только если не больше вложенного в остаток, 90 USDT. 180 USDC — ровно 90, едет; 181 — ждёт кнопки, и числа подписаны каждое своей валютой. Часть — в USDC.
+/// Проверить ввод по рынку нечем: сам он едет, только если не больше вложенного в остаток, 90 в валюте сети, — по K сделки. Сеть USDT, K USDC 0,5: 180 USDC — ровно 90, едет, хотя числом больше 90; 181 —
+/// 90,5, ждёт кнопки. Сеть USDC, где USDT стоит 2: 45 USDT — ровно 90, едет; 46 — это 92, ждёт, хотя числом меньше 90. Числа подписаны каждое своей валютой.
 #[test]
 fn unproven_input_is_compared_with_invested_by_rate() {
     alone(async {
-        for (sum, goes) in [("180", true), ("181", false)] {
+        for (sum, cur, unit, goes) in [("180", "USDC", "USDT", true), ("181", "USDC", "USDT", false), ("45", "USDT", "USDC", true), ("46", "USDT", "USDC", false)] {
             let t = desk(&format!("hold-{sum}"), &[("0.0100", "500000")], &[("0.0200", "500000")], &[("usdt_return.mode", "", json!("per_trade"))]).await;
-            halted(&t, "H1").await;
-            press(&t, sold("H1", sum, Some("USDC"))).await.unwrap();
+            let mut x = listed(deal("H1", QTY, "90"), if cur == "USDC" { usdc() } else { BASE }, unit, "0.5");
+            x.step = Step::Halted;
+            ledger::save(&t.s.core, &x).await;
+            press(&t, sold("H1", sum, Some(cur))).await.unwrap();
             let y = t.s.saved("H1");
             let part = y.usdt_return.clone().expect("часть возврата");
-            assert_eq!((part.cur(), part.amount()), (Some("USDC"), d(sum)), "{part:?}");
-            let held = matches!(&part, UsdtReturn::NotReturned { why, .. } if why.contains("ввод 181.00 USDC; вложено в остаток 90.00 USDT; вся сумма 181.00 USDC"));
-            assert_eq!(held, !goes, "{part:?}");
-            assert_eq!(human_sale::cur_of(&t.s.core, &y, &v("bingx")), "USDC");
+            assert_eq!((part.cur(), part.amount()), (Some(cur), d(sum)), "{part:?}");
+            let why = format!("ввод {sum}.00 {cur}; вложено в остаток 90.00 {unit}; вся сумма {sum}.00 {cur}");
+            let held = matches!(&part, UsdtReturn::NotReturned { why: no, .. } if no.contains(&why));
+            assert_eq!((held, y.human_sales[0].hold), (!goes, goes), "{sum} {cur}: {part:?}");
+            assert_eq!(matches!(&part, UsdtReturn::NotReturned { why, .. } if why.contains("вложено в остаток")), !goes, "{sum} {cur}: {part:?}");
+            assert_eq!(human_sale::cur_of(&t.s.core, &y, &v("bingx")), cur);
         }
     });
 }

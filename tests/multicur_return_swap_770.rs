@@ -807,39 +807,88 @@ fn unasked_part_of_a_switched_off_exchange_goes_to_the_person() {
     });
 }
 
-/// Пока бот считал маршрут, человек нажал «Перегнано вручную». Расчёт кончился тем, что сам бот эти деньги не пошлёт, — ответ человека остаётся, тревоги нет. Никто не нажал — «не вернулись».
+/// Ответ человека «Перегнано вручную» по части a1.
+fn by_hand(core: &Core, cur: &str, sum: &str) {
+    let hand = UsdtReturn::Manual { amount: d(sum), at: v("mexc"), to: v("bingx"), by: "тест".into(), credited: Some(d(sum)), cur: Some(cur.into()), no: None };
+    core.inner.deals.lock().unwrap().get_mut("a1").unwrap().usdt_return = Some(hand);
+}
+
+/// Часть a1, которая ждёт маршрута, а бот только что запущен: справочника сетей у него ещё нет.
+async fn waiting(name: &str, (cur, sum, min): (&str, &str, &str), shut: bool) -> (Core, Core, multicur_swap_common::Bank, multicur_way_common::Tills) {
+    let (old, mexc, bingx, tills) = both(name).await;
+    mexc.put(cur, sum);
+    unasked(&old).await;
+    let mut x = of(&old, "a1");
+    x.usdt_return = Some(UsdtReturn::Pending { amount: d(sum), from: v("mexc"), to: v("bingx"), cur: Some(cur.into()), no: None, unasked: true });
+    // Обмена до вывода не было: маршрут ещё ищут.
+    x.cash.as_mut().unwrap().steps.clear();
+    ledger::save(&old, &x).await;
+    deposit_from(&old, Some(min));
+    if shut {
+        network(&old, "bingx", cur, false, false);
+    }
+    let core = process(&old, [&mexc, &bingx], &tills).await;
+    *core.inner.cash_addr.write().unwrap() = old.inner.cash_addr.read().unwrap().clone();
+    *core.inner.usdt_other.write().unwrap() = old.inner.usdt_other.read().unwrap().clone();
+    book(&core, "mexc");
+    until("ждёт справочника", &core, || !waits(&core, "a1").is_empty()).await;
+    (old, core, mexc, tills)
+}
+
+/// Бот считает маршрут: USDC домой не принимают, а после обмена дойдёт меньше минимума. Расчёт спросил у биржи цену обмена — и тут же, до её ответа, человек нажал «Перегнано вручную». Расчёт кончается записью «не
+/// вернулись» — ответ человека остаётся, тревоги нет. Никто не нажал — «не вернулись», и причина — из расчёта маршрута.
 #[test]
 fn button_wins_over_a_late_route() {
-    // Два потока: расчёт стоит на справочнике сетей, который держит тест, — в это время человек и нажимает.
+    big(async {
+        for pressed in [true, false] {
+            let (old, core, mexc, tills) = waiting(&format!("770-late-{pressed}"), ("USDC", "10", "9.5"), true).await;
+            let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            {
+                let (core, asked) = (core.clone(), asked.clone());
+                mexc.st().priced = Some(std::sync::Arc::new(move || {
+                    asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    if pressed {
+                        by_hand(&core, "USDC", "10");
+                    }
+                }));
+            }
+            *core.inner.networks.write().unwrap() = old.inner.networks.read().unwrap().clone();
+            until("спросил цену", &core, || asked.load(std::sync::atomic::Ordering::SeqCst) > 0).await;
+            if !pressed {
+                until("отказ", &core, || matches!(state(&core, "a1", "mexc"), UsdtReturn::NotReturned { .. })).await;
+                let UsdtReturn::NotReturned { why, .. } = state(&core, "a1", "mexc") else { unreachable!() };
+                assert!(why.contains("10 USDC после обмена") && why.contains("обмен не начат"), "{why}");
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            assert_eq!((matches!(state(&core, "a1", "mexc"), UsdtReturn::Manual { .. }), alarms(&core).await.len()), (pressed, usize::from(!pressed)), "{:?}", state(&core, "a1", "mexc"));
+            assert_eq!((tills.sent(), mexc.sent().len()), (vec![], 0));
+        }
+    });
+}
+
+/// То же, когда маршрут есть — USDT едет сама, — а остановил её сам вывод: из 5,5 дойдёт 4,5 при минимуме 5 (cash_return_job.rs little). Проверка стоит на справочнике сетей, который держит тест, — в это время
+/// человек и нажимает.
+#[test]
+fn button_wins_over_a_late_minimum() {
     let run = || {
+        // Два потока: один стоит на замке.
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).thread_stack_size(32 << 20).enable_all().build().unwrap();
         rt.block_on(async {
             for pressed in [true, false] {
-                let (old, mexc, bingx, tills) = both(&format!("770-late-{pressed}")).await;
-                mexc.put("USDT", "5.5");
-                unasked(&old).await;
-                let mut x = of(&old, "a1");
-                x.usdt_return = Some(UsdtReturn::Pending { amount: d("5.5"), from: v("mexc"), to: v("bingx"), cur: Some("USDT".into()), no: None, unasked: true });
-                // Обмена до вывода не было: маршрут ещё ищут. Дойдёт 4,5, а биржа зачисляет от 5.
-                x.cash.as_mut().unwrap().steps.clear();
-                ledger::save(&old, &x).await;
-                deposit_from(&old, Some("5"));
-                let core = process(&old, [&mexc, &bingx], &tills).await;
-                *core.inner.cash_addr.write().unwrap() = old.inner.cash_addr.read().unwrap().clone();
-                *core.inner.usdt_other.write().unwrap() = old.inner.usdt_other.read().unwrap().clone();
-                until("ждёт справочника", &core, || !waits(&core, "a1").is_empty()).await;
+                let (old, core, _, tills) = waiting(&format!("770-small-{pressed}"), ("USDT", "5.5", "5"), false).await;
                 {
                     let mut nets = core.inner.networks.write().unwrap();
                     *nets = old.inner.networks.read().unwrap().clone();
-                    // Опрос — раз в 20 мс: расчёт уже взял часть и стоит на замке.
+                    // Опрос — раз в 20 мс: задача уже взяла часть и стоит на замке.
                     std::thread::sleep(Duration::from_millis(500));
                     if pressed {
-                        let hand = UsdtReturn::Manual { amount: d("5.5"), at: v("mexc"), to: v("bingx"), by: "тест".into(), credited: Some(d("5")), cur: Some("USDT".into()), no: None };
-                        core.inner.deals.lock().unwrap().get_mut("a1").unwrap().usdt_return = Some(hand);
+                        by_hand(&core, "USDT", "5.5");
                     }
                 }
                 if !pressed {
                     until("отказ", &core, || matches!(state(&core, "a1", "mexc"), UsdtReturn::NotReturned { .. })).await;
+                    let UsdtReturn::NotReturned { why, .. } = state(&core, "a1", "mexc") else { unreachable!() };
+                    assert!(why.contains("из 5.5 USDT дойдёт 4.5") && why.contains("вывод не запрошен"), "{why}");
                 }
                 tokio::time::sleep(Duration::from_millis(500)).await;
                 assert_eq!((matches!(state(&core, "a1", "mexc"), UsdtReturn::Manual { .. }), alarms(&core).await.len()), (pressed, usize::from(!pressed)), "{:?}", state(&core, "a1", "mexc"));
@@ -848,6 +897,61 @@ fn button_wins_over_a_late_route() {
         });
     };
     std::thread::Builder::new().stack_size(32 << 20).spawn(run).unwrap().join().unwrap();
+}
+
+/// Вывода ещё не просили, повторы заданы. Бот дважды спрашивает, открыт ли вывод: не отложить ли часть на повтор (shut) и перед самой отправкой (opened). На каждом из этих вопросов биржа закрывает вывод по частоте,
+/// и тут же человек отвечает «Перегнано вручную»: его ответ остаётся, вывода нет ни сейчас, ни повтором.
+#[test]
+fn answer_during_any_check_wins_over_a_shut_withdrawal() {
+    big(async {
+        let mut all = 1;
+        let mut k = 0;
+        while k <= all {
+            let (old, mexc, bingx, tills) = both(&format!("770-rs-look-{k}")).await;
+            for (key, x) in [("usdt.return_retry_s", json!(1)), ("usdt.return_retries_max", json!(3))] {
+                set(&old, key, Scope::Global, x).await;
+            }
+            mexc.put("USDT", "99.99");
+            unasked(&old).await;
+            let core = process(&old, [&mexc, &bingx], &tills).await;
+            until("ждёт справочника", &core, || !waits(&core, "a1").is_empty()).await;
+            let pressed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            {
+                let (core, pressed) = (core.clone(), pressed.clone());
+                let mut s = tills.st();
+                s.looks = 0;
+                s.hook = Some(std::sync::Arc::new(move |n| {
+                    if n != k {
+                        return false;
+                    }
+                    let hand = UsdtReturn::Manual { amount: d("99.99"), at: v("mexc"), to: v("bingx"), by: "тест".into(), credited: Some(d("99")), cur: Some("USDT".into()), no: None };
+                    // Замок держит сам спросивший — тест не встанет, а упадёт.
+                    let free = (0..200).find_map(|_| core.inner.deals.try_lock().ok().or_else(|| {
+                        std::thread::sleep(Duration::from_millis(1));
+                        None
+                    }));
+                    free.expect("учёт свободен").get_mut("a1").unwrap().usdt_return = Some(hand);
+                    pressed.store(true, std::sync::atomic::Ordering::SeqCst);
+                    true
+                }));
+            }
+            *core.inner.cash_addr.write().unwrap() = old.inner.cash_addr.read().unwrap().clone();
+            *core.inner.usdt_other.write().unwrap() = old.inner.usdt_other.read().unwrap().clone();
+            *core.inner.networks.write().unwrap() = old.inner.networks.read().unwrap().clone();
+            core.inner.swaps.pairs();
+            if k == 0 {
+                until("вернулась", &core, || back(&core, "a1", "mexc")).await;
+                all = tills.st().looks;
+                assert_eq!(all, 2, "вопросов {all}");
+            } else {
+                until("нажато", &core, || pressed.load(std::sync::atomic::Ordering::SeqCst)).await;
+                tokio::time::sleep(Duration::from_millis(1600)).await;
+                assert!(matches!(state(&core, "a1", "mexc"), UsdtReturn::Manual { .. }), "вопрос {k} из {all}: {:?}", state(&core, "a1", "mexc"));
+                assert_eq!((tills.sent(), alarms(&core).await.len()), (vec![], 0), "вопрос {k} из {all}");
+            }
+            k += 1;
+        }
+    });
 }
 
 /// После перезапуска биржи ещё не ответили, потом строки сетей пришли раньше адресов: вывод ждёт с причиной, человека не зовут; адреса есть — уходит один раз.

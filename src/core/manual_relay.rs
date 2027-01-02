@@ -22,6 +22,7 @@
 //! Решение 661: «здесь» — с отрезом мусорного хвоста (sell_split::cut, Way::Button): часть чистыми + оценка хвоста; выбрано
 //! «здесь» — продаётся часть (relay_part::market, split), остаток возвращается сюда же за новой оценкой площадок.
 //! Решение 770: цель считается в той паре, за которую монету там продадут, по K сделки (relay_target.rs); её снимок едет в relay_to и пишется вместе с «переводом».
+//! Нажали по показанной цене (shown_net.rs) — везут, только если цель после дороги не хуже неё: предел — о продаже здесь, и у чужой площадки его нет. Иначе — отказ с нынешними числами, до перевода.
 //! Кто вызывает: core/manual_sell.rs (relay_again), core/manual.rs (sell_now), core/manual_halted.rs (sell_halted) — при ret = «Продать и перегнать».
 //! От чего зависит: relay_value.rs, trade_ops.rs, transfers.rs, fills.rs, sell.rs, dex_account.rs, wallet_pause.rs,
 //! withdraw_refused.rs, relay_here.rs (place), manual_halted.rs (on_hand, set_qty),
@@ -192,11 +193,20 @@ pub async fn run(core: &Core, deal: Deal) {
             Err(e) => format!("{}: не оценена — {e}", to.0),
         });
     }
+    // Решение 770: показанная цена; цель, посчитанная на части, сверяется с её долей.
+    let least = |s: Option<Decimal>| super::shown_net::least(core, &deal, s.unwrap_or_else(|| super::relay_part::qty(&deal)));
+    let mut low: Option<(VenueId, Decimal, Decimal)> = None;
     // Решение 528 (Б1): «здесь» на S у целей, оценённых на части. Сравнивают за вычетом пути домой (went).
-    let on_s: Vec<(VenueId, Decimal, Option<Decimal>)> = vals
-        .iter()
-        .filter_map(|(t, r, _, went)| Some((t.clone(), *r.as_ref().ok()? - *went.way.as_ref().ok()?, went.here)))
-        .collect();
+    let mut on_s: Vec<(VenueId, Decimal, Option<Decimal>)> = vec![];
+    for (t, r, ht, went) in &vals {
+        let (Ok(r), Ok(way)) = (r, &went.way) else { continue };
+        let v = *r - *way;
+        match least(ht.map(|x| x.0)).filter(|least| v < *least) {
+            Some(least) if low.as_ref().is_none_or(|x| v > x.1) => low = Some((t.clone(), v, least)),
+            Some(_) => {}
+            None => on_s.push((t.clone(), v, went.here)),
+        }
+    }
     lines.extend(skipped);
     let ok: Vec<(VenueId, Decimal)> = on_s.iter().map(|(t, v, _)| (t.clone(), *v)).collect();
     let here_pick = match &probed {
@@ -211,6 +221,11 @@ pub async fn run(core: &Core, deal: Deal) {
     };
     // Откуда бы ни взялась выручка здесь — её путь домой вычитается один раз, тут.
     let here_pick = Box::pin(back.here(core, &deal, here_pick, paid.as_ref())).await;
+    if let (None, Some((to, v, least)), false) = (here_pick, &low, ok.iter().any(|(_, v)| *v > Decimal::ZERO)) {
+        let cur = deal.cash.as_ref().map_or("USDT", |c| c.unit.as_str());
+        let why = format!("«Продать и перегнать»: не перегнано — на {} после затрат сейчас {}, меньше показанных {}; {}", hu::venue(&to.0), hu::amount(*v, cur), hu::amount(*least, cur), lines.join("; "));
+        return super::manual_price_exec::stop(core, deal, &why).await;
+    }
     // К1 (решение 526): «здесь» исключено и целей с выручкой нет — не продажа здесь (тот же откат по кругу), а остановка.
     if matches!(probed, super::relay_probe::Here::Excluded(_))
         && !ok.iter().any(|(_, v)| *v > Decimal::ZERO)

@@ -71,6 +71,23 @@ async fn held(gate: &Mutex<Gate>) {
     }
 }
 
+/// Настоящий выход продажи — долями обещанного.
+#[derive(Debug, Clone, Copy)]
+pub struct Real {
+    /// Что видит проба до отправки.
+    pub probe: Decimal,
+    /// Что останется при налоге, наблюдённом в сети: граница — меньшее из двух.
+    pub net: Decimal,
+    /// Продаёт Universal Router: факта пробы (решение 526) он не пишет.
+    pub router: bool,
+}
+
+impl Real {
+    pub fn of(probe: &str, net: &str, router: bool) -> Real {
+        Real { probe: d(probe), net: d(net), router }
+    }
+}
+
 /// Площадка с двумя парами монеты.
 #[derive(Clone)]
 pub struct Pairs {
@@ -107,8 +124,8 @@ pub struct Pairs {
     pub rests: Arc<Mutex<usize>>,
     /// Чем кончилась продажа, исход которой был неизвестен. None — площадка искать не умеет.
     pub found: Arc<Mutex<Option<TradeResult>>>,
-    /// DEX: какую долю обещанного котировкой продажа за USDT даёт на деле — проба видит это до отправки. None — ровно обещанное.
-    pub real: Arc<Mutex<Option<Decimal>>>,
+    /// DEX: сколько продажа за эту валюту даёт на деле. Нет — ровно обещанное котировкой.
+    pub real: Arc<Mutex<HashMap<String, Real>>>,
     /// Бюджет чаевых каждого ордера: прибыль.
     pub tips: Arc<Mutex<Vec<Option<Decimal>>>>,
 }
@@ -155,18 +172,25 @@ impl Pairs {
         }
     }
 
-    /// Пере-замер, как у своего исполнителя DEX (venues/bsc_dex/exec/executor/remeasure.rs): на деле выйдет `share` от котировки. Меньше худшей цены ордера — продают, только если выход не ниже
-    /// границы ядра, и не дешевле согласованной цены; иначе отказ до отправки с фактом пробы.
-    fn measured(&self, req: TradeRequest, share: Decimal) -> GatewayResult<TradeResult> {
-        let model = self.main.0.bids.lock().unwrap()[0].price * req.qty;
-        let real = model * share;
-        let bound = req.remeasure.clone().filter(|r| real >= r.floor);
-        if real < req.worst_price.get() * req.qty && bound.is_none() {
-            self.main.0.orders.lock().unwrap().push((req, false));
-            let probe = arb::gateway::sell_probe::SellProbe { min_out: true, real_out: Some(real), model, unit: "USDT".into(), block: 1, ts: 1 };
-            return Err(GatewayError::new(ErrorCode::NoRoute, Some(self.id()), format!("составлено: {}", probe.text(&[model]))));
+    /// Пере-замер, как у своих сборщиков DEX (venues/bsc_dex/exec/executor/remeasure.rs, exec/ur_remeasure.rs). Проба меньше худшей цены ордера — продают, только если граница (меньшее из пробы и выхода при
+    /// налоге сети) не ниже порога ядра; иначе отказ до отправки: у исполнителя — с фактом пробы, у обоих — с меткой границы, её ставит их же код (bounded).
+    fn measured(&self, req: TradeRequest, x: Real) -> GatewayResult<TradeResult> {
+        let (shop, unit) = (self.of(&req.cash), cur(&req.cash));
+        let model = shop.0.bids.lock().unwrap()[0].price * req.qty;
+        let share = x.probe.min(x.net);
+        let (real, bound) = (model * x.probe, model * share);
+        let passes = req.remeasure.as_ref().is_some_and(|r| bound >= r.floor);
+        if real < req.worst_price.get() * req.qty && !passes {
+            shop.0.orders.lock().unwrap().push((req.clone(), false));
+            let probe = arb::gateway::sell_probe::SellProbe { min_out: true, real_out: Some(real), model, unit: unit.clone(), block: 1, ts: 1 };
+            let text = if x.router { "составлено, повтор не сделан: мало на выходе".to_string() } else { format!("составлено, повтор не сделан: {}", probe.text(&[model])) };
+            let e = GatewayError::new(ErrorCode::NoRoute, Some(self.id()), text);
+            return Err(match &req.remeasure {
+                Some(rm) => arb::venues::bsc_dex::exec::executor::remeasure::bounded(e, rm, bound, &[(model, Decimal::ZERO)], &unit),
+                None => e,
+            });
         }
-        let scale = |k: Decimal| self.main.0.bids.lock().unwrap().iter_mut().for_each(|l| l.price *= k);
+        let scale = |k: Decimal| shop.0.bids.lock().unwrap().iter_mut().for_each(|l| l.price *= k);
         scale(share);
         let sold = self.order(TradeRequest { worst_price: OwnPx::for_test(Decimal::ZERO), ..req }, false);
         scale(Decimal::ONE / share);
@@ -256,8 +280,9 @@ impl Venue for Pairs {
             }
             return Err(GatewayError::new(code, Some(self.id()), "составлено: до отправки"));
         }
-        if let Some(share) = self.real.lock().unwrap().filter(|_| req.cash.is_base()) {
-            return self.measured(req, share);
+        let real = self.real.lock().unwrap().get(&cur(&req.cash)).copied();
+        if let Some(real) = real {
+            return self.measured(req, real);
         }
         let tx = self.mined.lock().unwrap().as_ref().map(|x| x.1.clone());
         self.order(req, false).map(|r| TradeResult { chain: tx.or(r.chain.clone()), ..r })

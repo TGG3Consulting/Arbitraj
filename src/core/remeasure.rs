@@ -35,7 +35,7 @@ pub enum Guard {
     /// t78: первая продажа сделки, «Вернуть боту», «Ожидание» по истечении stuck.wait_ms, частичная покупка — с порогом
     /// «итог ≥ 0» (t81: PROFITABLE_OPEN).
     Off,
-    /// Кнопка человека (решение 235: без порогов убытка) — пере-замер всегда, граница 0. Решение 770: человек продаёт по показанной цене (sell_for.rs least) — граница она.
+    /// Кнопка человека (решение 235: без порогов убытка) — пере-замер всегда, граница 0. Решение 770: человек продаёт по показанной цене (shown_net.rs bound) — граница она.
     Any,
     /// Автоматика: убыток при реальном выходе не больше этого порога, % (stuck.max_loss_pct — «Порог убытка»;
     /// stuck.relay_max_loss_pct — продажа здесь в «Перегоне»; 0 — итог сделки ≥ 0, PROFITABLE: «Ожидание: стало выгодно»,
@@ -111,9 +111,8 @@ pub async fn of_at(
 ) -> Option<Remeasure> {
     use super::sell_rest::{Cost, cost, is_rest};
     super::closed_rule::decided(deal, g); // Решение 670: по какому правилу решена продажа — повтору после невхода.
-    if let Some(least) = super::sell_for::least(deal).filter(|_| g == Guard::Any) {
-        // Путь домой, который из этой выручки ещё не вычтен, тоже должен остаться.
-        return Some(shown(deal, value, gross, least + super::shown_net::due(core, deal)));
+    if let Some(least) = super::shown_net::bound(core, deal).filter(|_| g == Guard::Any) {
+        return Some(shown(deal, value, gross, least));
     }
     // Решение 751: цена порога нужна только лимитному ордеру биржи; у DEX запрос прежний.
     let cex = super::trade_ops::kind(core, &deal.at) == Ok(crate::gateway::contract::VenueKind::Cex);

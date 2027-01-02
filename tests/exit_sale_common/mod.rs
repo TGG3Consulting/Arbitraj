@@ -69,7 +69,7 @@ pub async fn run(row: &Value, wrapped: Address, tax: Decimal) -> (Net, GatewayEr
 }
 
 /// То же с условиями повтора `floor` (от полученного). Возвращает: окружение и новый minOut вызова либо отказ.
-pub async fn run_as(row: &Value, wrapped: Address, tax: Decimal, floor: Option<fn(Decimal) -> Remeasure>) -> (Net, Result<Decimal, GatewayError>) {
+pub async fn run_as(row: &Value, wrapped: Address, tax: Decimal, floor: Option<&dyn Fn(Decimal) -> Remeasure>) -> (Net, Result<Decimal, GatewayError>) {
     let n = net("bsc").await;
     let (mut call, wallet, _) = sale(row);
     let url = node(row.clone()).await;

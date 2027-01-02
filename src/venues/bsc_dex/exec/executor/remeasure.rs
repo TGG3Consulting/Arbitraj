@@ -39,6 +39,7 @@ use rust_decimal::Decimal;
 
 use crate::core::types::{Remeasure, Side, TradeRequest};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
+use crate::gateway::sell_probe::Bound;
 use crate::storage::journal::Level;
 
 use super::super::super::check::recheck::By;
@@ -77,6 +78,16 @@ pub fn min_out_of(real: Decimal, slip_pct: Decimal, dec: u8) -> Option<U256> {
 pub fn new_min_out(req: &TradeRequest, rm: &Remeasure, bound: Decimal, slip_pct: Decimal, dec: u8) -> Option<U256> {
     let least = rm.least.and_then(|p| num::to_units(p * req.qty, dec)).unwrap_or_default();
     Some(min_out_of(bound, slip_pct, dec)?.max(least))
+}
+
+/// Граница `bound` ниже порога ядра — повтора нет. Решение 770: человек продавал по показанной цене (Remeasure.least) — в ошибку ещё и метка границы (gateway/sell_probe.rs Bound): следующую цену
+/// ему покажут от неё. Одна у исполнителя и у Universal Router. Без такой цены ошибка прежняя. Ошибок нет.
+pub fn bounded(mut e: GatewayError, rm: &Remeasure, bound: Decimal, exp: &[(Decimal, Decimal)], unit: &str) -> GatewayError {
+    if rm.least.is_some() {
+        let fact = Bound { bound, model: exp.iter().map(|x| x.0).sum(), unit: unit.to_string() };
+        e.message = format!("{} {}", e.message, fact.text());
+    }
+    e
 }
 
 /// Выход модели при налоге, наблюдённом в сети (решение 247; факты PIG 09.11: проба налога 4.0003 %, в сети ровно
@@ -210,7 +221,7 @@ pub async fn probe(
             "{head} — граница ниже {} {unit} (порог убытка, по которому решено продать), повтор не сделан",
             rm.floor.round_dp(6).normalize()
         );
-        return Err(add(orig, &why));
+        return Err(bounded(add(orig, &why), rm, bound, exp, &unit));
     }
     let Some(m) = new_min_out(req, rm, bound, slip, usdt_dec) else {
         let why = format!("{head} — новый minOut 0, обмен без минимума не отправляется");

@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::core::Core;
+use crate::core::shown_net::{Place, title};
 use crate::core::types::{ManualRecord, RecordKind};
 use crate::storage::journal::{Journal, Level};
 
@@ -105,7 +106,7 @@ impl QuoteMessage<'_> {
                 }
                 // Решение 770: ордер за валюту возврата уже не прошёл — выбирает человек.
                 if let Some((cur, action)) = quote.plan {
-                    choices.push((format!("Продать за {cur} на тек. месте"), action));
+                    choices.push((title(&cur, Place::Ask), action));
                 }
                 quote.text
             }

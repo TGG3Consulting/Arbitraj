@@ -81,6 +81,8 @@ pub struct State {
     /// Лучшие цены покупателей после каждого следующего ордера.
     pub next_bids: VecDeque<&'static str>,
     pub stream: Stream,
+    /// Что делает тест, когда биржа называет цену: ответ ещё не ушёл.
+    pub priced: Option<Arc<dyn Fn() + Send + Sync>>,
     /// Сколько раз стакан спросили запросом.
     pub rests: usize,
     /// Стакан запросом биржа не отдаёт.
@@ -132,6 +134,7 @@ impl Bank {
             asks: vec![("1.0001", "1000000")],
             next_bids: VecDeque::new(),
             stream: Stream::Live,
+            priced: None,
             rests: 0,
             rest_fails: false,
             prepare_no: None,
@@ -276,7 +279,8 @@ impl Venue for Bank {
         // Третья валюта, FDUSD, есть только в тестах, которые её заводят; цена у всех пар одна.
         let known = [("USDC", Cash::Base), ("USDC", Cash::Named("FDUSD".into())), ("FDUSD", Cash::Base)];
         assert!(known.iter().any(|(t, cash)| on.asset().ticker == *t && on.cash() == cash), "пара обмена: {on:?}");
-        let stream = self.st().stream;
+        let (stream, priced) = (self.st().stream, self.st().priced.clone());
+        priced.iter().for_each(|f| f());
         match stream {
             Stream::Live => Ok(self.snap_of(on, side, Utc::now())),
             Stream::Since(at) => Ok(self.snap_of(on, side, at)),

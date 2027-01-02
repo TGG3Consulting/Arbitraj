@@ -134,9 +134,14 @@ pub(super) async fn look(core: &Core, deal: &Deal, place: Place) -> Option<Offer
     Some(Offer { least: Box::new(least), text, plan, only })
 }
 
-/// Человек выбрал R: её предел и слова о нём. Ошибки: R не котируется или домой не уедет.
-pub(super) async fn look_plan(core: &Core, deal: &Deal) -> Result<(Box<SaleLeast>, String), String> {
-    let least = Box::pin(super::sell_for::offer_plan(core, deal)).await?;
+/// Человек выбрал R: её предел и слова о нём; часть — как у look. Ошибки: R не котируется или домой не уедет.
+pub(super) async fn look_plan(core: &Core, deal: &Deal, place: Place) -> Result<(Box<SaleLeast>, String), String> {
+    let mut found = Box::pin(super::sell_for::offer_plan(core, deal)).await;
+    let cap = deal.sale_for.part().filter(|_| found.is_err() && place == Place::Return).map(|qty| super::relay_part::Cap::of(deal, qty));
+    if cap.is_some() {
+        found = Box::pin(super::relay_part::scoped(cap, super::sell_for::offer_plan(core, deal))).await;
+    }
+    let least = found?;
     let text = words(&least, deal).map_or(String::new(), |t| format!("продажа — {t}"));
     Ok((Box::new(least), text))
 }

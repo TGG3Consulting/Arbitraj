@@ -116,12 +116,15 @@ impl Core {
         let past = manual_price::previous_cash(self, &position)?;
         // За валюту возврата не продать — цена и дальше за валюту сети.
         let (net, other) = if plan {
-            let (least, text) = super::shown_net::look_plan(self, &position).await?;
+            let (least, text) = super::shown_net::look_plan(self, &position, super::shown_net::place(with_return)).await?;
             (Some((least, None)), Some(text))
         } else {
             super::shown_net::look(self, &position, super::shown_net::place(with_return)).await.map(|x| ((x.least, x.plan), x.text)).unzip()
         };
         position.sale_for.net = net.is_some() && !plan;
+        // Число — за часть монет (ордер части отклонён, глубины на все нет): и оценка — за неё.
+        let (whole, qty) = (qty, net.as_ref().map_or(qty, |(x, _)| x.qty.min(qty)));
+        position.qty = qty;
         let wallet = manual_price_exec::wallet(self, &position, &position.at)?;
         let mut book = rest_book(self, &position).await?;
         // Решение 770: цены стакана — в валюте сети, по курсам сделки: цена покупки и комиссия — в ней же.
@@ -156,8 +159,9 @@ impl Core {
             "до возможного возврата выручки"
         };
         let text = format!(
-            "Если продать {} {} здесь ({}){} {}: {}{}. {}{}{}",
+            "Если продать {}{} {} здесь ({}){} {}: {}{}. {}{}{}{}",
             qty.normalize(),
+            if qty < whole { format!(" из {}", whole.normalize()) } else { String::new() },
             position.direction.asset.ticker,
             position.at.0,
             paid.as_ref().map_or(String::new(), |cur| format!(" за {cur}")),
@@ -165,6 +169,7 @@ impl Core {
             signed(&position, value),
             tail.map_or(String::new(), |t| format!(" ({t})")),
             pnl_text(&position, value, prior_cash),
+            if qty < whole { format!(". Остаток {} сюда не вошёл: его бот оценит после части", (whole - qty).normalize()) } else { String::new() },
             last.map_or(String::new(), |t| format!(". {t}")),
             other.map_or(String::new(), |t| format!(". {t}"))
         );

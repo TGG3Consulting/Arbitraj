@@ -1149,6 +1149,60 @@ fn refused_part_is_offered_by_itself() {
     });
 }
 
+/// Предпросмотр удался, а не «Оценка недоступна»: выручка на площадке покупки уже дома, и возврат ничего не стоит. Каждый вопрос называет вторую кнопку так, как она подписана рядом с ним.
+#[test]
+fn question_names_the_button_next_to_it() {
+    alone(async {
+        let t = desk("in-names", "0.007778", "0.0202").await;
+        t.s.set("stuck.unsent_retries_max", None, json!(0)).await;
+        fail(&t, "USDC", &[ErrorCode::SwapReverted]);
+        let mut x = gain("Q1");
+        x.direction.buy_on = v("bsc_dex");
+        waits(&t, x).await;
+        refuses(&t, "Q1", button_of(&t, "Q1", false), "ордер за USDC не исполнился").await;
+        until("вторые кнопки", &t, || others(&t, "Q1").len() == 2).await;
+        for (ret, title, whither) in [(false, "Продать за USDC", "до возможного возврата выручки"), (true, "Продать за USDC и перегнать", "с возвратом на площадку покупки")] {
+            let (text, action, other) = question(&t, button_of(&t, "Q1", ret)).await;
+            assert!(text.starts_with("Если продать 9000 ") && text.contains(whither), "{text}");
+            assert!(text.contains(&format!("или кнопкой «{title}» — за USDC, не меньше 89.99 USDT")), "{text}");
+            assert_eq!((other.map(|x| x.0).as_deref(), net(&action).map(|x| x.qty)), (Some(title), Some(d(QTY))));
+        }
+    });
+}
+
+/// Ордер части отклонён, глубины на всё нет: предпросмотр «Продать и перегнать» сам считает ту же часть, по нынешней цене, — и за USDT, и за USDC (куплено за неё же: дома она ничего не стоит). «Продать
+/// сейчас» части не продаёт: оценки у неё нет.
+#[test]
+fn question_of_a_part_counts_the_part() {
+    alone(async {
+        for plan in [false, true] {
+            let t = shallow(&format!("in-part-asked-{plan}"), 0).await;
+            let mut x = gain("Q2");
+            x.direction.buy_on = v("bsc_dex");
+            if plan {
+                x.cash.as_mut().unwrap().buy = "USDC".into();
+            }
+            waits(&t, x).await;
+            refuses(&t, "Q2", button_of(&t, "Q2", true), "ордер за USDC не исполнился").await;
+            until("вторая кнопка", &t, || others(&t, "Q2").len() == 1).await;
+            // После отказа обе подешевели: 8000 × 0,0090 = 72 и 8000 × 0,0200 × 0,5 = 80; на 1 % ниже — 71,28 и 79,20.
+            for (shop, p) in [(&t.dex.main, "0.0090"), (&t.dex.second, "0.0200")] {
+                *shop.0.bids.lock().unwrap() = level(p, "8000");
+            }
+            let coin = asset().ticker;
+            let (cur, sum, least, gross) = if plan { ("USDC", "+80.00 USDT", "79.20", "79.2") } else { ("USDT", "+72.00 USDT", "71.28", "71.28") };
+            let action = if plan { others(&t, "Q2")[0].2.clone() } else { button_of(&t, "Q2", true) };
+            let (text, action, other) = question(&t, action).await;
+            assert!(text.starts_with(&format!("Если продать 8000 из 9000 {coin} здесь")) && text.contains(sum) && text.contains("Остаток 1000 сюда не вошёл"), "{text}");
+            assert!(text.contains(&format!("за {cur}, 8000 из 9000 {coin}, не меньше {least} USDT")), "{text}");
+            assert_eq!(net(&action).map(|x| (x.qty, x.gross, x.plan)), Some((d("8000"), d(gross), plan)));
+            assert_eq!(other.map(|x| x.0).as_deref(), (!plan).then_some("Продать за USDC и перегнать"));
+            let (text, now, _) = question(&t, button_of(&t, "Q2", false)).await;
+            assert!(text.starts_with("Оценка недоступна") && net(&now).is_none(), "{text}");
+        }
+    });
+}
+
 /// Показали 89,10 за USDT, пути за USDC не было. К нажатию она вернулась: 89,901, а USDT по котировке 90 — берут её, но ордер отказан: проба даёт 63 или просто откат. Второе нажатие той же кнопки продаёт за
 /// USDC: котировке отказанной валюты больше не верят.
 #[test]

@@ -5,7 +5,7 @@
 //! у биржи-получателя — минимальный депозит из справочника (неизвестен — перегона туда нет). У кошелька DEX —
 //! стоимость перевода через шлюз (газ и налог считает кошелёк, к бирже запроса нет).
 //! Решение 222: приход на биржу-цель — пыль по правилам пары (dust.rs) — выручка 0.
-//! Кто вызывает: core/relay.rs.
+//! Кто вызывает: core/relay_part_target.rs, core/relay_target.rs (arrival), core/manual_price.rs (arrival).
 //! От чего зависит: deposit_min_ask.rs (решение 387), dirctx_venue.rs (справочник сетей, свежесть), transfers.rs (сеть BSC), transfer_tax.rs,
 //! costs_withdraw.rs (точность вывода), trade_ops.rs (выручка продажи), convert.rs.
 //! Решение 253 (д), дополнение: затраты вывода с биржи — с поправкой по факту прошлого перевода (withdraw_seen.rs,
@@ -15,17 +15,19 @@
 //! Аудит Base/Ethereum (28.11.2026): net, proceeds и avg — в единице учёта (ledger_rate.rs, живой курс конверсии);
 //! cash — в монете цели. Курса нет — оценки нет.
 //! Решение 682: на цель уже едут или там продаются наши монеты — выручка после них (return_depth.rs).
+//! Решение 770: value_in — за валюту пары, в которой монету там продадут (relay_target.rs Leg), по курсам сделки; cash — в этой валюте и с комиссией, взятой ею же.
 //! Настройки: venue.quote_asset, venue.networks_stale_s (через dirctx_venue.rs), cex_cex.untaxed_ok (через transfer_tax.rs).
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{Asset, Cost, CostKind, DexAccountId, Unit, VenueId};
+use crate::core::types::{Asset, Cost, CostKind, DexAccountId, VenueId};
 use crate::gateway::contract::VenueKind;
 use crate::settings::read::At;
 
 use super::convert;
 use super::dirctx_venue as venue;
 use super::engine::{Core, rd};
+use super::relay_target::Leg;
 
 /// Затраты вывода qty монеты с биржи `from` по справочнику ядра, с проверкой минимума и максимума вывода.
 /// Ошибки: текст — сети нет в справочнике или он устарел, комиссия неизвестна, сумма вне пределов, налог не измерен.
@@ -139,7 +141,7 @@ pub struct Parts {
     pub net: Decimal,
     /// Выручка продажи на цели до затрат: приход × средняя котировки цели (приход-пыль — 0), в единице учёта.
     pub proceeds: Decimal,
-    /// Quote-currency cash available on the target after its sale fee (в монете цели — бюджет возврата).
+    /// Quote-currency cash available on the target after its sale fee (в монете цели — бюджет возврата; решение 770: в валюте пары, за которую продали).
     pub cash: Decimal,
     /// Средняя котировки продажи на цели в USDT за единицу отправителя (для сравнения с продажей здесь).
     pub avg: Decimal,
@@ -177,11 +179,11 @@ pub async fn value_parts_s(
     sell: Option<Decimal>,
     ahead: Option<&super::return_depth::Ahead>,
 ) -> Result<(Parts, Option<Decimal>), String> {
-    value_in(core, from, to, a, qty, acc_to, sell, ahead, None).await
+    value_in(core, from, to, a, qty, acc_to, sell, ahead, &Leg::default()).await
 }
 
-/// Решение 770: то же в валюте сети сделки — `unit`, курсы её входа; None — валюта одна, прежний счёт. Глубина после соседей (`ahead`) при
-/// второй валюте — пакет П7.2, до него отказ. Ошибки: как у value_parts; нет K.
+/// Решение 770: то же за валюту пары `leg` в валюте сети сделки, по курсам её входа; курсов нет — валюта одна, прежний счёт. Соседи (`ahead`) — со своей парой и курсами: те же, что у
+/// `leg`. Ошибки: как у value_parts; нет K.
 #[allow(clippy::too_many_arguments)]
 pub async fn value_in(
     core: &Core,
@@ -192,9 +194,10 @@ pub async fn value_in(
     acc_to: Option<&DexAccountId>,
     sell: Option<Decimal>,
     ahead: Option<&super::return_depth::Ahead>,
-    unit: Option<&Unit>,
+    leg: &Leg,
 ) -> Result<(Parts, Option<Decimal>), String> {
-    let (arrive, costs, units) = arrival(core, from, to, a, qty, None).await?;
+    let unit = leg.unit.as_ref();
+    let (arrive, costs, units) = leg.arrival(core, (from, to), a, qty).await?;
     // Продаётся min(приход, S в единицах цели): затраты перевода в монете уже вычтены из прихода всего qty.
     let arrive = match sell {
         Some(s) if s < qty => arrive.min(units.to_sell(s)?),
@@ -203,12 +206,10 @@ pub async fn value_in(
     let full = arrive;
     let (v, q, arrive) = match ahead {
         None if unit.is_some() => {
-            let base = crate::core::types::Cash::Base;
-            let got = super::trade_ops::sell_quote_unit(core, acc_to, to, a, &base, arrive, None, None, unit).await;
+            let got = super::trade_ops::sell_quote_unit(core, acc_to, to, a, &leg.cash, arrive, None, None, unit).await;
             let (_, (v, q, _)) = got.map_err(|e| e.message)?;
             (v, q, arrive)
         }
-        Some(_) if unit.is_some() => return Err(format!("{}: глубина после соседей в другой валюте ещё не считается", to.0)),
         None => {
             let (v, q) = super::trade_ops::sell_value(core, acc_to, to, a, arrive).await?;
             (v, q, arrive)
@@ -223,7 +224,7 @@ pub async fn value_in(
     // Решение 222: приход меньше шага / minQty / minNotional пары цели (dust.rs, решение 66) — продать там нельзя,
     // выручка 0 (остаются только затраты перевода — перегон не окупается).
     let on_to = super::venue_ticker::ticker_on(core, a, to);
-    let (v, proceeds) = if super::dust::is_dust(core, to, &on_to, &crate::core::types::Cash::Base, arrive, q.own_price().get()) {
+    let (v, proceeds) = if super::dust::is_dust(core, to, &on_to, &leg.cash, arrive, q.own_price().get()) {
         (Decimal::ZERO, Decimal::ZERO)
     } else {
         (v, arrive * q.avg_price)
@@ -270,7 +271,7 @@ pub async fn value_in(
         net: out,
         proceeds,
         cash: if proceeds > Decimal::ZERO {
-            super::manual_price::sale_cash(core, to, proceeds, &q.costs)?
+            super::manual_price::paid_cash(core, to, leg.d(), &q, arrive)?.1
         } else {
             Decimal::ZERO
         },

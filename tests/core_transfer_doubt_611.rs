@@ -94,7 +94,7 @@ async fn second_question_and_mark_survive_failure_and_restart() {
     let (core, _) = start(&path, None).await;
     going(&core, "b1DOGE").await;
     mark_not_returned(&core, "b1DOGE", sum(), &mexc(), Why::maybe("ответа площадки нет")).await;
-    let first = ManualAction::UsdtRetry { deal_id: "b1DOGE".into(), not_sent: None };
+    let first = ManualAction::UsdtRetry { deal_id: "b1DOGE".into(), not_sent: None, small: false };
     let ask = record(&core, "b1DOGE").second(&first).expect("второе подтверждение");
     let (from, to) = (arb::notify::human::venue("mexc"), arb::notify::human::venue("bingx"));
     for part in ["83.1", &from, &to] {
@@ -127,7 +127,7 @@ async fn accepted_transfer_stays_in_reason() {
     going(&core, "c1DOGE").await;
     going(&core, "c2DOGE").await;
     // Площадка вывод приняла; итог не записан — «падение».
-    mark(&core, "c1DOGEu", &mexc(), sum()).await;
+    mark(&core, "c1DOGEu", &mexc(), sum(), Default::default()).await;
     drop(core);
     let (core, _) = start(&path, None).await;
     // Решение 624: с принятым выводом сначала «проверяем»; спросить некого — «не вернулись».
@@ -140,7 +140,7 @@ async fn accepted_transfer_stays_in_reason() {
     assert!(!why("c2DOGE").contains("приняла") && why("c2DOGE").contains(doubt::CHECK), "{}", why("c2DOGE"));
     let not_sent = Some(doubt::token(&deal(&core, "c1DOGE"), &mexc()));
     // Решение 624: о прошлом выводе не ответил никто — второго нет, и принятый вывод не забыт.
-    let refused = press(&core, ManualAction::UsdtRetry { deal_id: "c1DOGE".into(), not_sent }).await.unwrap_err();
+    let refused = press(&core, ManualAction::UsdtRetry { deal_id: "c1DOGE".into(), not_sent, small: false }).await.unwrap_err();
     assert!(refused.contains("не выяснен"), "{refused}");
     assert!(why("c1DOGE").contains("площадка вывод приняла (перевод c1DOGEu)"), "{}", why("c1DOGE"));
     assert_eq!(deal(&core, "c1DOGE").usdt_accepted.len(), 1);

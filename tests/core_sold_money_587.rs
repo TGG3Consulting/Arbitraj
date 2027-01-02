@@ -43,8 +43,7 @@ fn closed(id: &str, got: &str, sure: bool) -> Deal {
         hold: sure,
         seen: false, saved: false,
         by: "тест".into(),
-        at: chrono::Utc::now(),
-    });
+        at: chrono::Utc::now(), cur: None });
     x.proceeds += amount;
     (x.qty, x.step) = (Decimal::ZERO, Step::Closed);
     let (from, to) = (v("bsc_dex"), v("bingx"));
@@ -243,7 +242,7 @@ async fn no_transfer_without_saved_deal() {
     let kept: Vec<Vec<(StuckAlert, Deal)>> = arb::core::persist::load(db, "manual_alerts").await.unwrap();
     assert!(kept.iter().flatten().any(|(a, _)| a.deal_id == "e1PIT"));
     // «Перегнать» при том же сбое перевод тоже не начинает; база ожила — попытка идёт дальше.
-    let again = ManualAction::UsdtRetry { deal_id: "e1PIT".into(), not_sent: None };
+    let again = ManualAction::UsdtRetry { deal_id: "e1PIT".into(), not_sent: None, small: false };
     press(&core, again.clone()).await.unwrap();
     let back = |x: &Deal| matches!(&x.usdt_return, Some(UsdtReturn::NotReturned { why, .. }) if why.starts_with("«Перегнать»"));
     let x = wait_deal(&core, "e1PIT", back).await;

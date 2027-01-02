@@ -2,7 +2,7 @@
 //! Что делает: наша часть продажи после монет своих идущих сделок — разность двух котировок (решение 394, докупка):
 //! выручка и пропорциональные затраты — разностью, газ, approve, обёртка, чаевые — одного нашего обмена. Вынесено из
 //! ride_quote.rs решением 594 без правок (размер файла); прежний путь ride_quote::marginal — реэкспорт.
-//! Кто вызывает: ride_quote.rs (sell_after), tip_reprice_source.rs.
+//! Кто вызывает: ride_quote.rs (sell_after), tip_reprice_source.rs, return_depth.rs (later), return_depth_book.rs.
 //! От чего зависит: core/types (Quote, Cost).
 //! Настройки: нет.
 
@@ -71,4 +71,23 @@ pub fn marginal(total: &Quote, ahead: &Quote, qty: Decimal, off: Decimal) -> Quo
         costs,
         ..total.clone()
     }
+}
+
+/// Что делает: то же для части, которую продадут после `ahead` на самом деле: средняя наших — не выше средней соседей — кто продаёт позже, не продаёт дороже (гасит сдвиг пула между
+/// котировками). Решение 770: цена и затраты в валюте пары (raw) — тоже нашей части, а не полной котировки: по ним считают деньги возврата. Ошибок нет.
+pub fn later(total: &Quote, ahead: &Quote, qty: Decimal, off: Decimal) -> Quote {
+    let part = |t: &Quote, h: &Quote| {
+        let q = marginal(t, h, qty, off);
+        Quote { avg_price: q.avg_price.min(h.avg_price), ..q }
+    };
+    let own = |q: &Quote| {
+        let r = q.raw.as_ref()?;
+        Some(Quote { avg_price: r.avg_price, costs: r.costs.clone(), raw: None, ..q.clone() })
+    };
+    let mut q = part(total, ahead);
+    if let (Some(t), Some(h), Some(raw)) = (own(total), own(ahead), q.raw.as_mut()) {
+        let ours = part(&t, &h);
+        (raw.avg_price, raw.costs) = (ours.avg_price, ours.costs);
+    }
+    q
 }

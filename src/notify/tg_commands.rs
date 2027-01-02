@@ -165,8 +165,12 @@ impl Ctx<'_> {
     /// Площадка сменилась — вопрос заново (prompt.rs). Принимает: вопрос, текст ответа, (чат, сообщение), кто. Ошибок нет.
     async fn amount(&self, p: &Prompt, text: &str, (chat, reply_to): (i64, i64), who: &str) {
         let key = p.key.as_str();
-        let Some(b) = self.live_record(key).and_then(|r| r.button(&p.code).cloned()) else {
+        let Some(r) = self.live_record(key) else {
             return self.say(ALREADY, Some(reply_to)).await;
+        };
+        // Решение 770: запись жива, а кнопки с этим кодом нет: валюты в вопросе теперь другие.
+        let Some(b) = r.button(&p.code).cloned() else {
+            return self.say(super::prompt::CHANGED, Some(reply_to)).await;
         };
         self.log(
             Level::Info,

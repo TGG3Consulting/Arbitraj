@@ -76,14 +76,14 @@ pub fn min_out_of(real: Decimal, slip_pct: Decimal, dec: u8) -> Option<U256> {
 /// minOut после пере-замера — у исполнителя и у Universal Router (exec/ur_remeasure.rs) один: граница выхода без допуска, но не ниже цены, на которую согласился человек (решение 770: Remeasure.least;
 /// границу она уже прошла). Принимает: запрос, его условия, границу, допуск %, decimals. Возвращает: как min_out_of. Ошибок нет.
 pub fn new_min_out(req: &TradeRequest, rm: &Remeasure, bound: Decimal, slip_pct: Decimal, dec: u8) -> Option<U256> {
-    let least = rm.least.and_then(|p| num::to_units(p * req.qty, dec)).unwrap_or_default();
+    let least = rm.least().and_then(|p| num::to_units(p * req.qty, dec)).unwrap_or_default();
     Some(min_out_of(bound, slip_pct, dec)?.max(least))
 }
 
 /// Граница `bound` ниже порога ядра — повтора нет. Решение 770: человек продавал по показанной цене (Remeasure.least) — в ошибку ещё и метка границы (gateway/sell_probe.rs Bound): следующую цену
 /// ему покажут от неё. Одна у исполнителя и у Universal Router. Без такой цены ошибка прежняя. Ошибок нет.
 pub fn bounded(mut e: GatewayError, rm: &Remeasure, bound: Decimal, exp: &[(Decimal, Decimal)], unit: &str) -> GatewayError {
-    if rm.least.is_some() {
+    if rm.least().is_some() {
         let fact = Bound { bound, model: exp.iter().map(|x| x.0).sum(), unit: unit.to_string() };
         e.message = format!("{} {}", e.message, fact.text());
     }

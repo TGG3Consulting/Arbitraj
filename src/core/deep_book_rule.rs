@@ -50,7 +50,7 @@ pub(super) fn guard(book: Option<&Book>, part: Option<OwnPx>, sale: Option<&Reme
     }
     if book.is_none_or(|b| b.snap.asked().is_none()) {
         // Решение 770: человек продаёт по показанной цене — дешевле неё ордера нет (remeasure.rs). Прочим её никто не ставит.
-        return Ok(sale.and_then(|r| r.least).map(OwnPx::new));
+        return Ok(sale.and_then(Remeasure::least).map(OwnPx::new));
     }
     let limit = part.or(sale.and_then(|r| r.limit).map(OwnPx::new));
     if limit.is_none() && !super::risk_count::is_manual() {

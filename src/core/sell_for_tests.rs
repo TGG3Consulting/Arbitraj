@@ -151,7 +151,7 @@ fn button_takes_net_money_down_to_the_worst_price_of_the_refused_order() {
     let mut x = deal();
     x.qty = Decimal::ONE;
     let q = Quote { avg_price: n("90.9"), qty: Decimal::ONE, ..quote() };
-    let any = Remeasure { floor: Decimal::ZERO, tax_seen_pct: None, any_executor: false, limit: None, least: None };
+    let any = Remeasure { floor: Decimal::ZERO, tax_seen_pct: None, any_executor: false, limit: None, shown: false };
     take(&mut x, &q, Some(&any), Some(n("90.9")), true);
     x.sale_for.net = false;
     let e = OpError { code: Some(ErrorCode::QuoteMismatch), ..OpError::from("составлено".to_string()) };
@@ -188,7 +188,7 @@ fn button_takes_net_money_down_to_the_worst_price_of_the_refused_order() {
 fn zero_bound_of_the_bot_is_a_threshold() {
     let mut x = deal();
     x.qty = Decimal::ONE;
-    let bound = Remeasure { floor: Decimal::ZERO, tax_seen_pct: None, any_executor: false, limit: None, least: None };
+    let bound = Remeasure { floor: Decimal::ZERO, tax_seen_pct: None, any_executor: false, limit: None, shown: false };
     take(&mut x, &quote(), Some(&bound), Some(Decimal::ONE), false);
     assert_eq!(x.sale_for.limit, Limit::Least(Decimal::ZERO));
     assert!(passes(&x, true, Decimal::ONE, None));
@@ -265,7 +265,7 @@ fn threshold_is_net_of_the_sale_costs() {
     let mut x = deal();
     x.qty = Decimal::ONE;
     let q = Quote { avg_price: n("90"), ..quote() };
-    let bound = Remeasure { floor: n("89"), tax_seen_pct: None, any_executor: false, limit: None, least: None };
+    let bound = Remeasure { floor: n("89"), tax_seen_pct: None, any_executor: false, limit: None, shown: false };
     take(&mut x, &q, Some(&bound), Some(n("89")), false);
     assert_eq!(x.sale_for.limit, Limit::Least(n("88")));
     valued(&mut x, n("89"));

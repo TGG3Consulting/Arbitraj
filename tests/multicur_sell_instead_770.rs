@@ -1293,7 +1293,7 @@ fn bound_of_a_separate_deal_keeps_the_way_home() {
             refuses(&t, "A1", action, "повтор не сделан").await;
             assert_eq!((orders(&t).1, t.s.saved("A1").proceeds), (1, d("0")), "{:#?}", t.s.lines("A1"));
             let bound = t.dex.main.0.orders.lock().unwrap()[0].0.remeasure.clone().unwrap();
-            assert_eq!((bound.floor.round_dp(6), bound.least.map(|x| x.round_dp(8))), (d("89.1"), Some(d("0.0099"))), "отдельная: {left}");
+            assert_eq!((bound.floor.round_dp(6), bound.least().map(|x| x.round_dp(8))), (d("89.1"), Some(d("0.0099"))), "отдельная: {left}");
         }
     });
 }
@@ -1504,7 +1504,7 @@ fn return_currency_is_back_only_at_the_shown_price() {
                 let r = t.dex.second.0.orders.lock().unwrap()[0].0.clone();
                 let bound = r.remeasure.unwrap();
                 let worst = if id == "V4" { "0.0198" } else { "0.019998" };
-                assert_eq!((bound.floor, bound.least, r.worst_price.get()), (d("178.2"), Some(d("0.0198")), d(worst)), "{id}");
+                assert_eq!((bound.floor, bound.least(), r.worst_price.get()), (d("178.2"), Some(d("0.0198")), d(worst)), "{id}");
             }
         }
     });
@@ -1592,7 +1592,7 @@ fn person_chooses_between_two_currencies() {
             sells(&t, "C1", action).await;
             assert_eq!((orders(&t), t.s.saved("C1").proceeds), ((3, 0), d("90.9")), "{text}: {:#?}", t.s.lines("C1"));
             let r = t.dex.second.0.orders.lock().unwrap()[sent].0.clone();
-            assert!(r.remeasure.is_some_and(|x| x.least.is_some()), "предел — и у ордера за USDC");
+            assert!(r.remeasure.is_some_and(|x| x.least().is_some()), "предел — и у ордера за USDC");
         }
     });
 }

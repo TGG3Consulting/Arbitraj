@@ -37,11 +37,19 @@ fn rows(x: &[(&str, &str)]) -> Vec<PriceLevel> {
 
 /// Стаканы к USDT и к USDC; USDC биржа меняет на USDT по 0,9989; возврат — в каждой сделке, вывод USDT и USDC — по 1.
 async fn desk(name: &str, usdt: &[(&str, &str)], usdc: &[(&str, &str)]) -> Two {
+    desk_with(name, usdt, usdc, &[]).await
+}
+
+/// То же с настройками `more` (имя, площадка, значение): смена настройки пересобирает справочники, поэтому они — до монет и сетей.
+async fn desk_with(name: &str, usdt: &[(&str, &str)], usdc: &[(&str, &str)], more: &[(&'static str, &str, serde_json::Value)]) -> Two {
     let t = two(&format!("pair-{name}"), rows(usdt), rows(usdc), "0.9990", QTY).await;
     for (key, val) in [("venue.bsc_network", json!("BEP20")), ("venue.book_stale_ms", json!(60_000))] {
         t.s.set(key, Some("bingx"), val).await;
     }
     t.s.set("usdt_return.mode", None, json!("per_trade")).await;
+    for (key, at, val) in more {
+        t.s.set(key, Some(*at).filter(|at| !at.is_empty()), val.clone()).await;
+    }
     t.s.settled().await;
     let core = &t.s.core;
     // Адреса денег сети — не адрес монеты.
@@ -278,8 +286,7 @@ fn pair_refused_by_the_exchange_is_left() {
 fn own_pair_keeps_its_threshold_after_the_refusal() {
     alone(async {
         for (max, sold) in [(20, true), (1, false)] {
-            let t = desk(&format!("refused-loss-{max}"), &[("0.9960", "500000")], &[("0.9990", "500000")]).await;
-            t.s.set("stuck.relay_max_loss_pct", None, json!(max)).await;
+            let t = desk_with(&format!("refused-loss-{max}"), &[("0.9960", "500000")], &[("0.9990", "500000")], &[("stuck.relay_max_loss_pct", "", json!(max))]).await;
             let mut x = at_home("Y1");
             let (job, _) = order(&t, &mut x, ErrorCode::OrderRejected).await;
             tokio::time::timeout(Duration::from_secs(20), sell_loop::hop(job.unwrap())).await.expect("круг не кончился");
@@ -353,8 +360,7 @@ fn order_goes_to_the_pair_of_the_quote() {
 #[test]
 fn market_order_is_kept_for_own_pair() {
     alone(async {
-        let t = desk("band", &[("1.0060", "500000")], &[("1.0090", "500000")]).await;
-        t.s.set("sell.market_on_price_range", Some("bingx"), json!(true)).await;
+        let t = desk_with("band", &[("1.0060", "500000")], &[("1.0090", "500000")], &[("sell.market_on_price_range", "bingx", json!(true))]).await;
         t.at.fail.lock().unwrap().insert("USDC".into(), [ErrorCode::PriceOutOfRange].into());
         sell(&t, &at_home("K1")).await;
         assert_eq!((t.sent(&usdc()), t.sent(&BASE)), (vec![(false, d(QTY), d("1.0090"), usdc())], vec![(false, d(QTY), d("1.0060"), BASE)]), "{:#?}", t.s.lines("K1"));
@@ -366,8 +372,7 @@ fn market_order_is_kept_for_own_pair() {
 fn refusal_of_the_other_pair_is_not_a_retry() {
     alone(async {
         for part in [false, true] {
-            let t = desk(&format!("retry-{part}"), &[("1.0060", "500000")], &[("1.0090", "500000")]).await;
-            t.s.set("stuck.unsent_retries_max", None, json!(0)).await;
+            let t = desk_with(&format!("retry-{part}"), &[("1.0060", "500000")], &[("1.0090", "500000")], &[("stuck.unsent_retries_max", "", json!(0))]).await;
             let mut x = at_home("J1");
             let (job, _) = order_by(&t, &mut x, ErrorCode::OrderRejected, (sell::BUTTON, part)).await;
             tokio::time::timeout(Duration::from_secs(20), sell_loop::hop(job.unwrap())).await.expect("круг не кончился");
@@ -437,11 +442,8 @@ fn way_home_is_shared_with_the_earlier_money() {
 
 /// USDC домой едут только через обмен на кошельке DEX: его котировка спрашивает узел, поэтому перед ордером её нет.
 async fn by_wallet(name: &str, usdt: &str, usdc: &str) -> Two {
-    let t = desk(name, &[(usdt, "500000")], &[(usdc, "500000")]).await;
-    for (key, val) in [("dex.intermediate_tokens", json!([token().contract.unwrap().to_string()])), ("dex.intermediate_enabled", json!(true))] {
-        t.s.set(key, Some("bsc_dex"), val).await;
-    }
-    t.s.settled().await;
+    let more = [("dex.intermediate_tokens", "bsc_dex", json!([token().contract.unwrap().to_string()])), ("dex.intermediate_enabled", "bsc_dex", json!(true))];
+    let t = desk_with(name, &[(usdt, "500000")], &[(usdc, "500000")], &more).await;
     swap_bids(&t, None);
     t
 }

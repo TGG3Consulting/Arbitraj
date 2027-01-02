@@ -29,7 +29,7 @@ use super::deal::Deal;
 use super::engine::{Core, rd};
 
 /// Доступная часть продажи здесь.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct Part {
     /// Количество части F_h (вниз до шага пары).
     pub qty: Decimal,
@@ -39,6 +39,18 @@ pub struct Part {
     pub avg: Decimal,
     /// Решение 770: часть в другой паре — сколько из `net` ещё вычесть на путь домой (types/trade.rs RawQuote.home). None — пара своя.
     pub home: Option<Decimal>,
+}
+
+impl std::fmt::Debug for Part {
+    /// Часть в своей паре печатается, как до решения 770.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut x = f.debug_struct("Part");
+        x.field("qty", &self.qty).field("net", &self.net).field("avg", &self.avg);
+        if let Some(home) = &self.home {
+            x.field("home", home);
+        }
+        x.finish()
+    }
 }
 
 /// Предел продажи: сделка, сколько у неё было продаж на момент решения, предел, поставлен ли он частью решения 661.

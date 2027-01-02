@@ -144,8 +144,8 @@ fn without(core: &Core, mut deal: Deal, e: &OpError, why: &str, part: bool) -> J
         return super::sell_next::stuck(core, deal, super::stuck_reason::StuckReason::Unsent(e.message.clone()), true);
     }
     let c = core.clone();
+    // Запись сделки — у того, кто продаёт дальше.
     Box::pin(async move {
-        super::ledger::save(&c, &deal).await;
         if part { super::manual_relay::run(&c, deal).await } else { super::manual_sell::again(&c, deal).await }
     })
 }

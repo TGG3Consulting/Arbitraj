@@ -444,6 +444,10 @@ fn way_home_is_shared_with_the_earlier_money() {
 async fn by_wallet(name: &str, usdt: &str, usdc: &str) -> Two {
     let more = [("dex.intermediate_tokens", "bsc_dex", json!([token().contract.unwrap().to_string()])), ("dex.intermediate_enabled", "bsc_dex", json!(true))];
     let t = desk_with(name, &[(usdt, "500000")], &[(usdc, "500000")], &more).await;
+    let a = t.s.core.inner.deps.settings.accounts();
+    let id = a.reserve_id().await.unwrap();
+    a.add(&id, "стенд", &format!("wallet.{id}.key"), &format!("wallet:{id}"), "тест").await.unwrap();
+    a.map_set(&a.row_key("bingx", "bsc_dex"), Some(&id), "тест").await.unwrap();
     swap_bids(&t, None);
     t
 }

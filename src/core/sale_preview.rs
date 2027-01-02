@@ -84,8 +84,7 @@ pub(super) async fn tail_text(
         n.normalize(),
         deal.held_asset().ticker,
         human::qty(e),
-        // Решение 770: выручка — в валюте сети; снимка валют нет — монета площадки.
-        deal.cash.as_ref().map_or_else(|| super::quote_unit::amount(core, &deal.at, cash), |c| human::amount(cash, &c.unit))
+        super::quote_unit::amount(core, &deal.at, cash)
     ))
 }
 
@@ -101,18 +100,13 @@ impl Core {
         position.qty = qty;
         let past = manual_price::previous_cash(self, &position)?;
         let wallet = manual_price_exec::wallet(self, &position, &position.at)?;
-        let mut book = rest_book(self, &position).await?;
-        // Решение 770: цены стакана — в валюте сети, по курсам сделки: цена покупки и комиссия — в ней же.
-        if let (Some(b), Some(unit)) = (book.as_mut(), super::cash_rate::unit_of_deal(self, &position)) {
-            b.snap = b.snap.clone().within(Some(&unit))?;
-        }
-        let paid = paid_in(&position);
+        let book = rest_book(self, &position).await?;
         // Решение 661: хвост дешевле цены покупки — человек видит его до нажатия.
         let tail = match &book {
             Some(b) => tail_text(self, &position, qty, b).await,
             None => None,
         };
-        let last = book.as_ref().and_then(|b| super::deep_book_text::last_row(b, qty, paid.as_deref())); // Решение 751.
+        let last = book.as_ref().and_then(|b| super::deep_book_text::last_row(b, qty)); // Решение 751.
         let value = manual_price::scenario(
             self,
             &position,
@@ -134,13 +128,12 @@ impl Core {
             "до возможного возврата выручки"
         };
         Ok(format!(
-            "Если продать {} {} здесь ({}){} {}: {}{}. {}{}",
+            "Если продать {} {} здесь ({}) {}: {}{}. {}{}",
             qty.normalize(),
             position.direction.asset.ticker,
             position.at.0,
-            paid.as_ref().map_or(String::new(), |cur| format!(" за {cur}")),
             settlement,
-            signed(&position, value),
+            human::signed_usd(value),
             tail.map_or(String::new(), |t| format!(" ({t})")),
             pnl_text(&position, value, prior_cash),
             last.map_or(String::new(), |t| format!(". {t}"))
@@ -148,23 +141,12 @@ impl Core {
     }
 }
 
-/// Решение 770: за какую валюту сделка продаёт здесь, если она не валюта сети. None — та же или снимка валют нет. Ошибок нет.
-fn paid_in(deal: &Deal) -> Option<String> {
-    let cur = super::deal_cash::name(deal, &deal.at, &super::deal_cash::sold_at(deal))?;
-    deal.cash.as_ref().filter(|c| c.unit != cur).map(|_| cur)
-}
-
-/// Сумма учёта со знаком: у сделки со снимком валют — с подписью валюты сети. Ошибок нет.
-fn signed(deal: &Deal, sum: Decimal) -> String {
-    deal.cash.as_ref().map_or_else(|| human::signed_usd(sum), |c| human::signed_amount(sum, &c.unit))
-}
-
 /// The displayed proceeds include prior sale cash net of its quote-currency fees.
 /// The ledger already books those fills and fees. Add only incremental net cash.
 pub(super) fn pnl_text(deal: &Deal, net: Decimal, previous_cash: Decimal) -> String {
     let remaining = net - previous_cash;
     let pnl = deal.result_if(remaining);
-    let mut text = format!("Расчётный итог сделки: {}", signed(deal, pnl));
+    let mut text = format!("Расчётный итог сделки: {}", human::signed_usd(pnl));
     if deal.invested > Decimal::ZERO {
         text.push_str(&format!(" ({:+.2}%)", -deal.loss_pct_if(remaining)));
     }

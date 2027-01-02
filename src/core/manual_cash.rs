@@ -55,8 +55,7 @@ fn usdt_record(core: &Core, d: &Deal, part: &UsdtReturn) -> Option<ManualRecord>
     let key = super::cash_return_parts::key(d, &spot);
     let (id, v, to, sum) = (&d.id, &at.0, &d.direction.buy_on.0, amount.round_dp(4));
     let block = retry_block(d, at, &d.direction.buy_on);
-    // Решение 770: часть называет свою валюту.
-    let unit = part.cur().map_or_else(|| super::quote_unit::of(core, at), str::to_string);
+    let unit = super::quote_unit::of(core, at);
     // Решение 587: у части с вводом «Продано вручную» вопрос называет ввод, вложенное в остаток и всю сумму.
     let own = human_sale::holder(d, &spot, &human_sale::main_of(core, at));
     let human = if own { super::manual_own::sold_back::retry(d, at, amount, &unit) } else { String::new() };

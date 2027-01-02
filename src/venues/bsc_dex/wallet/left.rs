@@ -5,6 +5,7 @@
 //! - Уходы — события Transfer токена с кошелька: нулевые и самому себе пропускаются (events_log.rs parse): `transferFrom(кошелёк, …, 0)` может вызвать кто угодно.
 //! - Ждать нечего: nonce обмена занят на глубине send.replaced_confirm_blocks или невход закрытой транзакции доказан (closed/late.rs). Хеш и nonce неизвестны — у узла нет отправленных и не вошедших
 //!   транзакций кошелька («pending» равно «latest»).
+//! - «Ещё может войти» важнее всего остального: узел старых блоков не помнит, а обмен в пути — ответ о пути, не «доказать нечем» (left).
 //! - Узел отвечает на логи головы, а на нужные блоки — нет, или самих блоков у него нет: старых он не хранит, доказать нечем (NotApplicable). Иначе сбой — ошибка: спросить позже.
 //!
 //! Кто вызывает: venue.rs (left_wallet). От чего зависит: node/{rpc, call, heads}.rs, wallet/{events_log, signer}.rs, closed/late.rs, tokens.rs, num.rs.
@@ -102,7 +103,7 @@ async fn open(p: &Parts, wallet: Address, head: u64, tx: Option<(B256, u64)>) ->
     Ok(Some(format!("транзакция {hash} не вошла, но её место (nonce {nonce}) ещё свободно или занято только что")))
 }
 
-/// Что делает: см. шапку. Принимает: окружение, токен, что известно об обмене. Ошибки: узел, StaleData, ключ — спросить позже; NotApplicable — старых блоков узел не хранит.
+/// Что делает: см. шапку. Принимает: окружение, токен, что известно об обмене. Ошибки: узел, StaleData, ключ — спросить позже; NotApplicable — старых блоков узел не хранит, а войти обмен уже не может.
 pub async fn left(p: &Parts, token: Address, ask: &LeftAsk) -> GatewayResult<LeftWallet> {
     let ctx = &p.ctx;
     let wallet = signer::address(ctx)?;
@@ -111,14 +112,29 @@ pub async fn left(p: &Parts, token: Address, ask: &LeftAsk) -> GatewayResult<Lef
         Some((hash, nonce)) => Some((hash.parse::<B256>().map_err(|_| bad("хеш обмена не разобрать"))?, *nonce)),
         None => None,
     };
-    let dec = p.tokens.decimals(ctx, token).await?;
     // Может ли войти — раньше логов, а голову для логов спрашивают у узла после: вошедшую между чтениями логи уже покажут. Опрос голов мог отстать, он здесь — только свежесть узла.
     let head = p.heads.fresh(ctx)?.number;
-    let open = open(p, wallet, head, tx).await?;
+    // Не узнали — спросить позже, каким бы кодом узел ни ответил: «решает человек» — только когда ждать нечего.
+    let open = open(p, wallet, head, tx).await.map_err(|e| if e.code == ErrorCode::NotApplicable { bad(&e.message) } else { e })?;
+    match gone(p, token, wallet, ask, tx).await {
+        Ok(gone) => Ok(LeftWallet { gone, open }),
+        Err(e) if e.code == ErrorCode::NotApplicable && open.is_some() => Ok(LeftWallet { gone: vec![], open }),
+        Err(e) => Err(e),
+    }
+}
+
+/// Уходы токена с кошелька после записи обмена, по порядку блоков. Ошибки: как у left.
+async fn gone(p: &Parts, token: Address, wallet: Address, ask: &LeftAsk, tx: Option<(B256, u64)>) -> GatewayResult<Vec<Left>> {
+    let ctx = &p.ctx;
+    let bad = |what: &str| ctx.err(ErrorCode::BadResponse, what.to_string());
+    let dec = p.tokens.decimals(ctx, token).await?;
     let head: u64 = rpc::call::<U64>(ctx, "eth_blockNumber", json!([])).await?.to();
     let now = time(ctx, head).await?.ok_or_else(|| bad("узел не знает свою голову"))?;
     let skew = (Utc::now().timestamp() - now).abs();
     let low = ask.after.map_or(0, |b| b + 1);
+    if low > head {
+        return Err(ctx.err(ErrorCode::StaleData, format!("голова узла {head} не выше блока прошлого обмена — ждём следующий блок")));
+    }
     let from = block_before(ctx, (head, now), ask.since.timestamp() - skew, low).await?;
     let all = match logs(ctx, token, wallet, (from, head)).await {
         Ok(all) => all,
@@ -145,5 +161,5 @@ pub async fn left(p: &Parts, token: Address, ask: &LeftAsk) -> GatewayResult<Lef
         let at = time(ctx, m.block).await?.and_then(|t| DateTime::<Utc>::from_timestamp(t, 0));
         gone.push(Left { tx: hash, sum, at, block: m.block, same_nonce });
     }
-    Ok(LeftWallet { gone, open })
+    Ok(gone)
 }

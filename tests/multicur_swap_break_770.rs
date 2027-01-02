@@ -435,7 +435,7 @@ fn button_swaps_again_only_after_its_own_check() {
             bank.st().finds = true;
             let first = bank.st().orders[0].1.client_id.clone();
             let said = press(&core, buttons(&core)[0].1.clone()).await.unwrap();
-            assert!(said.contains("не было (тест) — меняем заново"), "{said}");
+            assert!(said.contains("не было (интерфейс) — меняем заново"), "{said}");
             over(&core).await;
             let second = bank.st().orders[1].1.client_id.clone();
             assert_eq!((bank.sent().len(), first == second), (2, same_id));

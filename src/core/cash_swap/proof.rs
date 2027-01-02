@@ -3,7 +3,7 @@
 //! - Биржа: срок, в который она ещё приняла бы прошлый запрос, вышел, и на вопрос о нашем ID она дважды ответила «нет», пока такие ID помнит (правила — resolve.rs no_order). Не умеет или забыла —
 //!   второй вопрос человеку. Сбой, лимит, другой ключ — отказ: спросить позже.
 //! - Кошелёк: уходил ли R после записи обмена (gateway/left_wallet.rs). Не уходил, и войти обмен уже не может — его не было. Уход бот относит к другой своей операции, только если хеш записан у покупки
-//!   или продажи в учёте; любой другой — второй вопрос, со всеми хешами. Сумма, время и получатель ничего не доказывают.
+//!   или продажи в учёте; любой другой — второй вопрос, со всеми хешами. Адрес кошелька с тех пор другой — спросить позже, не записан — второй вопрос. Сумма, время и получатель ничего не доказывают.
 //!
 //! Только чтение. Кто вызывает: hand.rs (нажатие), wallet.rs (перед новым обменом после него). От чего зависит: resolve.rs, gateway/{order_proof, left_wallet}.rs, dex_account.rs. Настройки: через resolve.rs и
 //! run.rs — risk.outcome_poll_s, venue.order_poll_ms.
@@ -105,10 +105,17 @@ fn swapped(core: &Core, key: &Key) -> Option<u64> {
 
 /// Обмен кошельком DEX. `known` — как у look. Ошибок нет.
 pub(super) async fn wallet(core: &Core, key: &Key, c: &Change, known: &[String]) -> Proof {
-    let Swap::Sent { req, pending, at, .. } = &c.step else { return Proof::Later("обмен не отправлен".into()) };
+    let Swap::Sent { req, pending, at, account, .. } = &c.step else { return Proof::Later("обмен не отправлен".into()) };
     let x = match dex_account::venue_deal(core, &key.deal, &c.at).await {
         Ok(x) => x,
         Err(why) => return Proof::Later(why),
+    };
+    // Адрес — тот, с которого отправляли: с другого адреса не уходило ничего, и это ничего не доказывает.
+    let unknown = match whose(x.as_ref(), account.as_ref(), client(&c.step).unwrap_or_default()) {
+        Whose::Same => false,
+        Whose::Unknown => true,
+        Whose::Locked => return Proof::Later("ключ кошелька закрыт паролем".into()),
+        Whose::Other => return Proof::Later("ключ кошелька сменён после отправки обмена — уходы смотрели бы не с того адреса; верните прежний".into()),
     };
     // Хеш мог остаться в строке попыток кошелька.
     let row = if pending.venue_ref.is_some() {
@@ -134,6 +141,9 @@ pub(super) async fn wallet(core: &Core, key: &Key, c: &Change, known: &[String])
     }
     let traded = traded(core);
     let rest: Vec<&Left> = left.gone.iter().filter(|x| !traded.contains(&x.tx) && !known.contains(&x.tx)).collect();
+    if rest.is_empty() && unknown {
+        return Proof::Ask { why: "с какого адреса отправляли обмен, не записано: с нынешнего токен не уходил".into(), seen: vec![] };
+    }
     if rest.is_empty() {
         return Proof::Never { same_id: false };
     }

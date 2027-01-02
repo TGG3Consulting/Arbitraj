@@ -128,7 +128,7 @@ async fn shop() -> (Parts, Node, Address) {
     ] {
         p.ctx.settings.set(k, Scope::Global, Some(v), "тест").await.unwrap();
     }
-    for (k, v) in [("dex.evm_chain_id", json!(56)), ("dex.chain", json!("bsc")), ("feed.stale_after_ms", json!(600_000)), ("send.replaced_confirm_blocks", json!(DEEP))] {
+    for (k, v) in [("dex.evm_chain_id", json!(56)), ("dex.chain", json!("bsc")), ("feed.stale_after_ms", json!(600_000)), ("feed.max_block_age_ms", json!(600_000)), ("send.replaced_confirm_blocks", json!(DEEP))] {
         p.ctx.settings.set(k, Scope::Venue("bsc_dex".into()), Some(v), "тест").await.unwrap();
     }
     let pw = || Zeroizing::new("pw".to_string());
@@ -290,6 +290,34 @@ async fn a_node_without_old_blocks_proves_nothing() {
         (c.logs_from, c.blocks_from) = (0, HEAD - 50);
     }
     assert_eq!(look(&p, &ask(100, None)).await.unwrap_err().code, ErrorCode::NotApplicable);
+}
+
+/// Старых блоков или логов нет, а обмен ещё может войти: ответ — второе, не «доказать нечем». Хеш неизвестен или известен — одинаково.
+#[tokio::test]
+async fn an_open_exchange_is_told_by_a_node_without_old_blocks() {
+    let (p, node, _) = shop().await;
+    for (logs, blocks) in [(HEAD - 50, 0), (0, HEAD - 50)] {
+        {
+            let mut c = node.lock().unwrap();
+            (c.logs_from, c.blocks_from, c.pending) = (logs, blocks, NONCE + 1);
+        }
+        for tx in [None, Some((hash(1), NONCE))] {
+            let got = look(&p, &ask(100, tx)).await.unwrap();
+            assert!(got.gone.is_empty() && got.open.is_some(), "{got:?}");
+        }
+    }
+}
+
+/// Голова узла ещё не выше блока прошлого обмена: смотреть негде, но это «позже», а не «узел не помнит».
+#[tokio::test]
+async fn a_head_behind_the_previous_exchange_is_waited_for() {
+    let (p, node, _) = shop().await;
+    for after in [HEAD, HEAD + 5] {
+        let e = look(&p, &LeftAsk { after: Some(after), ..ask(100, None) }).await.unwrap_err();
+        assert_eq!(e.code, ErrorCode::StaleData, "{}", e.message);
+    }
+    assert!(!node.lock().unwrap().asked.iter().any(|(m, _)| m == "eth_getLogs"));
+    look(&p, &LeftAsk { after: Some(HEAD - 1), ..ask(100, None) }).await.unwrap();
 }
 
 /// Логов узел не отдаёт совсем: сбой, спросить позже.

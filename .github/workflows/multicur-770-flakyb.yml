@@ -1,5 +1,5 @@
 # Временная ветка test/multicur-snap-770 решения 770 (не вливать): П7.3, часть 3.1.
-name: Multicur 770 p732
+name: Multicur 770 flakyb
 on:
   push:
     branches: ["test/multicur-snap-770"]
@@ -18,6 +18,5 @@ jobs:
         with:
           shared-key: multicur-770
       - run: sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
-      - run: cargo test --locked --no-fail-fast --test multicur_left_wallet_770 --test multicur_swap_770 --test multicur_swap_break_770 --test multicur_swap_wallet_770 --test multicur_json_770 --test multicur_return_swap_770 --test multicur_state_770 --test multicur_old_db_770 --test multicur_drawdown_770 --test multicur_k_770 --test multicur_ledger_770 --test multicur_sell_instead_770 --test notify_buttons --test notify_mirror --test telegram_second_ask_613
-      - if: always()
-        run: cargo test --locked --lib -- cash_
+      - run: cargo test --locked --no-run --test multicur_swap_break_770 --test multicur_swap_wallet_770 --test multicur_left_wallet_770
+      - run: for i in $(seq 1 25); do cargo test --locked --test multicur_swap_break_770 --test multicur_swap_wallet_770 --test multicur_left_wallet_770 > out.txt 2>&1 || { grep -A12 "^failures:\|panicked" out.txt | head -60; exit 1; }; done; echo ДВАДЦАТЬ ПЯТЬ

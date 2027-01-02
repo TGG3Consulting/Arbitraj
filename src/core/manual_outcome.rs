@@ -64,11 +64,13 @@ pub async fn sold(core: &Core, deal: &Deal, why: &str, r: &TradeResult, left: De
 /// (quote_unit.rs): сумма — монетой площадки, откуда, зачислено — монетой площадки, куда. Принимает: ядро, сделку.
 /// Возвращает: None — возврата нет. Ошибок нет.
 pub fn return_text(core: &Core, deal: &Deal) -> Option<String> {
-    let am = |v: &crate::core::types::VenueId, d: &Decimal| super::quote_unit::amount(core, v, *d);
     use super::cash_return_state::Label as L;
     let parts: Vec<String> = super::cash_return_parts::all(deal)
         .into_iter()
-        .map(|p| match p.label() {
+        .map(|p| {
+            // Решение 770: часть называет свою валюту; не названа — монета площадки.
+            let am = |v: &crate::core::types::VenueId, d: &Decimal| p.cur().map_or_else(|| super::quote_unit::amount(core, v, *d), |cur| hu::amount(*d, cur));
+            match p.label() {
             L::Going { amount, from, to } => format!(
                 "возврат {} {} начат (зачисление — отдельным сообщением)",
                 am(from, &amount),
@@ -110,6 +112,7 @@ pub fn return_text(core: &Core, deal: &Deal) -> Option<String> {
                     hu::venue(&to.0)
                 ),
             },
+            }
         })
         .collect();
     if !parts.is_empty() {

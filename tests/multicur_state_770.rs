@@ -378,7 +378,7 @@ fn equal_parts_have_their_own_keys() {
 }
 
 fn input(sum: &str, hold: bool) -> HumanSale {
-    HumanSale { venue: v("mexc"), qty: d("1"), amount: d(sum), share: d(sum), hold, seen: hold, saved: false, by: "человек".into(), at: Utc::now() }
+    HumanSale { venue: v("mexc"), qty: d("1"), amount: d(sum), share: d(sum), hold, seen: hold, saved: false, by: "человек".into(), at: Utc::now(), cur: None }
 }
 
 /// Ввод человека — в основной валюте площадки, у первой части в ней. Попытка части в USDC его отметок не ставит и не снимает, а попытка его части — как прежде.

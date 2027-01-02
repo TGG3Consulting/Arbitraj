@@ -128,7 +128,15 @@ pub enum ManualAction {
         away: bool,
     },
     /// «Продано вручную»: usdt — полученная выручка (строка-число) в монете площадки at, которую назвал вопрос; at сменилась — отказ (621).
-    SoldManually { deal_id: String, usdt: String, #[serde(default, skip_serializing_if = "Option::is_none")] at: Option<VenueId> },
+    /// Решение 770: cur — валюта выручки, которую назвал вопрос; None — у сделки она одна.
+    SoldManually {
+        deal_id: String,
+        usdt: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at: Option<VenueId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cur: Option<String>,
+    },
     /// Решение 163: «Перегнать» — ещё одна попытка возврата выручки закрытой сделки («выручка не вернулась»). Решение 611:
     /// not_sent — второе подтверждение «прошлый перевод не ушёл»: метка записи, которую человек видел. Решение 770: small — отдельное согласие послать сумму, которая дойдёт
     /// меньше минимума депозита; старая запись команды без него — согласия нет.

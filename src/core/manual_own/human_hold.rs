@@ -92,10 +92,11 @@ pub async fn seen(
     if let Ok(got) = &r
         && *got < amount
     {
+        let cur = lk(&core.inner.deals).get(id).and_then(|d| part(d, &spot)?.cur().map(str::to_string));
         let t = format!(
             "отправляется {got} вместо {amount}: на площадке меньше на {} {} — в пределах допуска usdt.return_tolerance_usd",
             amount - got,
-            crate::core::quote_unit::of(core, &spot.at)
+            cur.unwrap_or_else(|| crate::core::quote_unit::of(core, &spot.at))
         );
         note(core, id, &t).await;
     }

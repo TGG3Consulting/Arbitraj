@@ -43,8 +43,7 @@ fn closed(id: &str, got: &str, sure: bool) -> Deal {
         hold: sure,
         seen: false, saved: false,
         by: "тест".into(),
-        at: chrono::Utc::now(),
-    });
+        at: chrono::Utc::now(), cur: None });
     x.proceeds += amount;
     (x.qty, x.step) = (Decimal::ZERO, Step::Closed);
     let (from, to) = (v("bsc_dex"), v("bingx"));

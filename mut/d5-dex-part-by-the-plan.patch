@@ -1,0 +1,11 @@
+--- a/src/core/relay_part.rs
++++ b/src/core/relay_part.rs
+@@ -209,7 +209,7 @@
+     let gw = core.inner.deps.gw.get_as(v, acc.as_ref()).await.ok()?;
+     let on = super::venue_ticker::on_venue(core, a, v);
+     // Решение 770: глубина, стакан и правила — той пары, за которую сделка продаёт.
+-    let cash = super::deal_cash::sold_at(deal);
++    let cash = super::deal_cash::planned(deal);
+     let fill = super::ask::Ask::of_coin(gw.as_ref(), on, &cash, None).fillable(Side::Sell, deal.qty).await.ok()?;
+     // Решение 751: у биржи — глубина лучшего стакана (не хватило и в самом полном — часть по нему, не по обычному).
+     let fill = super::deep_book_rule::for_deal(deal, super::deep_book::fill(core, v, a, &cash, deal.qty, fill)).await;

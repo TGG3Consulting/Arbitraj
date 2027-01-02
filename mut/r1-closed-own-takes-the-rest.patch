@@ -1,0 +1,11 @@
+--- a/src/core/sell_pair.rs
++++ b/src/core/sell_pair.rs
+@@ -220,7 +220,7 @@
+ /// своя закрыта — нет: остаток меряют по паре продажи, как у одной валюты. `price` — цена продажи в паре `cash`. Только память. Ошибок нет.
+ pub fn takes(core: &Core, deal: &Deal, cash: &Cash, qty: Decimal, price: Decimal) -> bool {
+     let own = super::deal_cash::planned(deal);
+-    if super::sell_for::one_pair(deal, cash, &own) || shut(core, deal, &own) {
++    if super::sell_for::one_pair(deal, cash, &own) {
+         return false;
+     }
+     let fits = || {

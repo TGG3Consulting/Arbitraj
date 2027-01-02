@@ -1,0 +1,11 @@
+--- a/src/core/sell_pair.rs
++++ b/src/core/sell_pair.rs
+@@ -164,7 +164,7 @@
+ 
+ /// Другие валюты, за которые биржа сейчас покупает монету сделки. Пусто — их нет, снимка валют у сделки нет, это DEX, стоит замок. Ошибок нет.
+ pub fn seconds(core: &Core, deal: &Deal, own: &Cash, locked: bool) -> Vec<Cash> {
+-    if locked || deal.cash.is_none() || super::trade_ops::kind(core, &deal.at) != Ok(VenueKind::Cex) {
++    if locked || super::trade_ops::kind(core, &deal.at) != Ok(VenueKind::Cex) {
+         return vec![];
+     }
+     let coins = rd(&core.inner.coins);

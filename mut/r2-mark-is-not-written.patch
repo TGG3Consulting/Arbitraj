@@ -1,0 +1,11 @@
+--- a/src/core/sell_pair.rs
++++ b/src/core/sell_pair.rs
+@@ -64,7 +64,7 @@
+             Err(no) => other(core, deal, &own, no, all),
+         }
+         .map_err(|e| told(deal, e));
+-        super::relay_part::note(got.as_ref().ok().and_then(|x| x.1.raw.as_ref()?.home));
++        super::relay_part::note(None);
+         got
+     })
+ }

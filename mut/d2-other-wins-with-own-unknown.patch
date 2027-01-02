@@ -1,0 +1,11 @@
+--- a/src/core/sell_pair.rs
++++ b/src/core/sell_pair.rs
+@@ -127,7 +127,7 @@
+ /// Своя пара ордер берёт: она или другая, где останется больше. Ошибок нет.
+ fn chosen(core: &Core, deal: &Deal, own: &Cash, got: Got, all: Vec<Cash>) -> Got {
+     // Пути своей не посчитать — сравнить не с чем: своя.
+-    let Some(here) = way(core, deal, &got.1) else { return got };
++    let here = way(core, deal, &got.1).unwrap_or_default();
+     match best(core, deal, own, all) {
+         Some((left, x)) if left > got.0 - here => x,
+         _ => got,

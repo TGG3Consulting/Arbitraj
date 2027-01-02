@@ -1,0 +1,11 @@
+--- a/src/core/relay_part.rs
++++ b/src/core/relay_part.rs
+@@ -170,7 +170,7 @@
+             super::sell_pair::frame(core, deal, &cash).and_then(|x| x.own().map(super::deep_book_rows::coins)).unwrap_or_default()
+         };
+         // На всё хватает — это не часть: такую пару взяла бы и котировка всего количества.
+-        if fill >= deal.qty || fill <= Decimal::ZERO {
++        if fill <= Decimal::ZERO {
+             continue;
+         }
+         let Some(pair) = crate::market_rd!(core.inner.market).pair(v, &ticker, &cash).cloned() else { continue };

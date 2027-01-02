@@ -1,0 +1,12 @@
+--- a/src/core/sell_pair.rs
++++ b/src/core/sell_pair.rs
+@@ -231,7 +231,8 @@
+             price_here = price_here.min(own_price.get());
+         }
+         let sum = worth(&own, qty * price_here)?;
+-        Some(!super::dust::below_order(&rules(core, deal, &own)?, qty, price_here) && sum > as_own(core, deal, &own, sum)?)
++        let _ = (qty, price_here, rules(core, deal, &own)?);
++        Some(sum > as_own(core, deal, &own, sum)?)
+     };
+     fits() == Some(true)
+ }

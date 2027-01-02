@@ -1,0 +1,11 @@
+--- a/src/core/sell_pair.rs
++++ b/src/core/sell_pair.rs
+@@ -108,7 +108,7 @@
+     }
+     let Some((left, got)) = best(core, deal, own, all) else { return Err(no.e) };
+     // Предел части уже стоит — её и продаём; части спрашивающий не продаёт — берём целиком.
+-    let splits = super::relay_part::parts() && !super::relay_part::capped(deal);
++    let splits = !super::relay_part::capped(deal);
+     let parts = if splits { split(core, deal, own, &got) } else { None };
+     if parts.is_some_and(|parts| parts > left) { Err(no.e) } else { Ok(got) }
+ }

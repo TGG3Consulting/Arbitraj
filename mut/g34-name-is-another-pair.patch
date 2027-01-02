@@ -1,0 +1,12 @@
+--- a/src/core/sell_for.rs
++++ b/src/core/sell_for.rs
+@@ -175,7 +175,8 @@
+ /// Одна ли это пара там, где монета лежит: основная валюта, названная тикером, — та же (основная — из снимка сделки). Ошибок нет.
+ pub(super) fn one_pair(deal: &Deal, a: &Cash, b: &Cash) -> bool {
+     let name = |x| deal.cash.as_ref()?.name(&deal.at, x).ok();
+-    super::coin_ride::same_pair(a, b) || name(a).is_some_and(|x| name(b) == Some(x))
++    let _ = name(a);
++    super::coin_ride::same_pair(a, b)
+ }
+ 
+ /// Ордер биржи идёт в пару котировки: её узнают отметка ордера, правила и запрос (sold_at). DEX — ничего: там решает take. Ошибок нет.

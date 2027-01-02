@@ -1,0 +1,11 @@
+--- a/src/core/sell_pair.rs
++++ b/src/core/sell_pair.rs
+@@ -119,7 +119,7 @@
+     match all.is_empty() {
+         true => got,
+         // Меньше минимума своей: её ордер биржа не примет.
+-        false if !fits(core, deal, &got) => instead(core, deal, own, all).unwrap_or(got),
++        false if !fits(core, deal, &got) && deal.id.is_empty() => instead(core, deal, own, all).unwrap_or(got),
+         false => chosen(core, deal, own, got, all),
+     }
+ }

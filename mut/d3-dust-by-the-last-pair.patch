@@ -1,0 +1,11 @@
+--- a/src/core/dust.rs
++++ b/src/core/dust.rs
+@@ -91,7 +91,7 @@
+         return;
+     }
+     // Решение 770: продали в другой паре биржи, и ей остаток мал, а своя пара сделки его возьмёт — не пыль.
+-    if super::sell_pair::takes(core, deal, cash, qty, price) {
++    if super::sell_pair::takes(core, deal, cash, qty, price) && deal.id.is_empty() {
+         return;
+     }
+     let worth = super::deal_cash::value(deal, &v, cash, qty * price).unwrap_or(qty * price);

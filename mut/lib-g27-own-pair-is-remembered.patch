@@ -1,0 +1,11 @@
+--- a/src/core/sell_for.rs
++++ b/src/core/sell_for.rs
+@@ -181,7 +181,7 @@
+ /// Ордер биржи идёт в пару котировки: её узнают отметка ордера, правила и запрос (sold_at). DEX — ничего: там решает take. Ошибок нет.
+ pub fn head_for(deal: &mut Deal, q: &Quote) {
+     let own = super::deal_cash::planned(deal);
+-    let other = Some(pair(deal, q)).filter(|cash| !one_pair(deal, cash, &own)).map(|cash| (deal.at.clone(), cash));
++    let other = Some(pair(deal, q)).filter(|_| !matches!(own, Cash::Token(_))).map(|cash| (deal.at.clone(), cash));
+     if deal.sale_for.pair != other {
+         deal.sale_for.pair = other;
+     }

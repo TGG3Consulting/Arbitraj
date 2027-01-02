@@ -1,0 +1,12 @@
+--- a/src/core/manual_price.rs
++++ b/src/core/manual_price.rs
+@@ -368,7 +368,8 @@
+ pub async fn own_return(core: &Core, deal: &Deal, q: &crate::core::types::Quote, qty: Decimal, net: Decimal) -> Result<Decimal, String> {
+     // Другая пара биржи (sell_pair.rs) — перед ордером: к узлу ни одного вопроса.
+     let quiet = !super::sell_for::one_pair(deal, &super::sell_for::pair(deal, q), &super::deal_cash::planned(deal));
+-    own_return_as(core, deal, &deal.at, sold_cash(core, deal, q, qty)?, net, quiet).await
++    let _ = quiet;
++    own_return_as(core, deal, &deal.at, sold_cash(core, deal, q, qty)?, net, false).await
+ }
+ 
+ /// То же у продажи на площадке `at`, за которую заплатят `cash` валюты `cur` (цель перегона). Ошибки: как там.

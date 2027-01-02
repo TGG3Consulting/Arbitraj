@@ -1,0 +1,11 @@
+--- a/src/core/relay_target.rs
++++ b/src/core/relay_target.rs
+@@ -305,7 +305,7 @@
+             _ => Ok(Decimal::ZERO),
+         };
+         let own = at.map(|x| x.1);
+-        let here = back.here(core, deal, own, paid_as(deal, super::relay_part::noted(&mark)).as_ref()).await;
++        let here = back.here(core, deal, own, paid(deal, None).as_ref()).await;
+         (r, at, Box::new(Went { leg, way, here, route: None, own: None }))
+     })
+ }

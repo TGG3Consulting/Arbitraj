@@ -1,0 +1,11 @@
+--- a/src/core/sell_pair.rs
++++ b/src/core/sell_pair.rs
+@@ -225,7 +225,7 @@
+     }
+     let fits = || {
+         let worth = |c: &Cash, sum: Decimal| super::deal_cash::value(deal, &deal.at, c, sum).ok();
+-        let mut price_here = worth(cash, price)?.checked_div(worth(&own, Decimal::ONE)?)?;
++        let mut price_here = price;
+         // Другую взяли, потому что она дороже: есть кадр своей — меньшая из двух цен.
+         if let Some(own_price) = frame(core, deal, &own).and_then(|x| x.own()?.deepest(Side::Sell, qty)) {
+             price_here = price_here.min(own_price.get());

@@ -1,0 +1,11 @@
+--- a/src/core/sell_pair.rs
++++ b/src/core/sell_pair.rs
+@@ -292,7 +292,7 @@
+     let (_, (net, q, book)) = ready(quote_stage::memory_only(work))?.ok()?;
+     // Пределы — по худшей цене: с ней ордер и уйдёт.
+     let worst = super::worst::worst_of(v, book.as_ref()?, Side::Sell, qty).ok()?.price.get();
+-    super::costs_quote::order_limits(&v.0, Some(&p), qty, worst).ok()?;
++    let _ = super::costs_quote::order_limits(&v.0, Some(&p), qty, worst);
+     Some((net, q.by(unit.as_ref()), book))
+ }
+ 

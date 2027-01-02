@@ -1,0 +1,12 @@
+--- a/src/core/sell_pair.rs
++++ b/src/core/sell_pair.rs
+@@ -192,7 +192,8 @@
+ fn without(core: &Core, mut deal: Deal, e: &OpError, why: &str, part: bool) -> Job {
+     deal.note(format!("Биржа отклонила ордер в другой паре монеты: {e} — продаём без неё (решение 770)"));
+     if !part && why != super::sell::BUTTON {
+-        return super::sell_next::stuck(core, deal, super::stuck_reason::StuckReason::Unsent(e.message.clone()), true);
++        let _ = super::sell_next::stuck;
++        return Box::pin(async {});
+     }
+     let c = core.clone();
+     // Запись сделки — у того, кто продаёт дальше.

@@ -1,0 +1,12 @@
+--- a/src/core/sell_pair.rs
++++ b/src/core/sell_pair.rs
+@@ -139,7 +139,8 @@
+     let Some(p) = rules(core, deal, &super::sell_for::pair(deal, q)) else { return true };
+     let qty = super::costs_quote::floor_step(super::relay_part::qty(deal), Some(&p));
+     let worst = book.as_ref().and_then(|b| super::worst::worst_of(&deal.at, b, Side::Sell, qty).ok());
+-    !super::dust::below_order(&p, qty, worst.map_or(q.own_price().get(), |w| w.price.get()))
++    let _ = worst;
++    !super::dust::below_order(&p, qty, Decimal::ZERO)
+ }
+ 
+ /// Лучшая из других пар, когда своей нет. None — ни одна не годится. Ошибок нет.

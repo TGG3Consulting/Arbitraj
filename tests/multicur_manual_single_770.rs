@@ -323,6 +323,10 @@ fn buttons_with_the_return_say_the_same() {
             t.push(format!("== вопросы, {name}"));
             t.extend(questions(rows, name == "цена есть").await);
         }
+        // «Когда» и «Взяты» — с датой: снимок живёт дольше дня.
+        let today = chrono::Utc::now().date_naive();
+        let days = [today.to_string(), today.pred_opt().unwrap().to_string()];
+        let t: Vec<String> = t.into_iter().map(|l| days.iter().fold(l, |l, day| l.replace(day.as_str(), "<день>"))).collect();
         same("manual_button", &t);
     });
 }
@@ -381,9 +385,8 @@ async fn questions(book: &[(&str, &str)], sells: bool) -> Vec<String> {
         if answer == 1 || sells {
             press(id, button, p["text"].as_str().unwrap().into()).await;
         }
-        // Номер вопроса считается от времени запуска, в ответе — дата.
-        let today = chrono::Utc::now().date_naive().to_string();
-        let plain = |p: &Value| p.to_string().replace(&number, "<номер>").replace(&today, "<день>");
+        // Номер вопроса считается от времени запуска.
+        let plain = |p: &Value| p.to_string().replace(&number, "<номер>");
         t.extend(calls.lock().unwrap().iter().skip(was).map(|(m, p)| format!("Telegram {m}: {}", plain(p))));
     }
     if sells {

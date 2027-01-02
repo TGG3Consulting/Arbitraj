@@ -115,6 +115,8 @@ pub async fn on_error_as(
     attempt: u32,
 ) -> Next {
     let deps = &core.inner.deps;
+    // Решение 770: метку границы читает только продажа (sell_for.rs ended) — из самого ответа, не отсюда.
+    let err = &*crate::gateway::sell_probe::unmarked(err);
     let text = format!("{op} на {}: {} ({:?})", venue.0, err.message, err.code);
     deps.log(
         Level::Error,

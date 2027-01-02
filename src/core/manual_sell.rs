@@ -69,6 +69,8 @@ pub async fn remainder(core: &Core, mut deal: Deal) {
 /// счётчик сделки: предел stuck.unsent_retries_max (не задан — 0) — алерт, поэтому круг конечен. Принимает: ядро,
 /// сделку, почему не продано (None — часть продана). Ошибок нет.
 pub async fn relay_again(core: &Core, mut deal: Deal, fail: Option<String>) {
+    // Решение 770: метка границы — не для человека.
+    let fail = fail.map(|why| crate::gateway::sell_probe::plain(&why));
     let text = match &fail {
         None => format!(
             "Продано не всё, остаток {} — кнопка: снова оценка площадок (решение 661)",

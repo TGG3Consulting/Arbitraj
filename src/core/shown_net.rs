@@ -5,8 +5,8 @@
 //! R котируется и доедет, а мешает только отказ её ордера — выбирает человек: рядом вторая кнопка, «Продать за R», тоже с числом (SaleLeast.plan). Она забывает прежний отказ R и на D сама не переходит;
 //! просмотр и отмена памяти об отказе не трогают.
 //! Это предел одной продажи, без прежних; остаток после части — не хуже той же доли. R к нажатию снова продаётся и не хуже показанного — продают за неё (sell_for.rs agreed).
-//! Пере-замер ордера остановила граница — следующее число считают от неё самой (gateway/sell_probe.rs Bound), у каждой валюты своей: от котировки кнопка отказывала бы вечно. Нажатие эту долю забывает:
-//! она уже в числе команды.
+//! Пере-замер ордера остановила граница — следующее число считают от неё самой (sell_for.rs ended), у каждой валюты своей: от котировки кнопка отказывала бы вечно. Нажатие эту долю забывает: она уже в
+//! числе команды.
 //! Число — о площадке, где показано: «Продать и перегнать» везёт монету, только если цель после дороги не хуже (manual_relay.rs), а там продаёт по рынку, как раньше.
 //! Кто вызывает: sale_preview.rs, sale_price.rs (look, look_plan), manual_outcome.rs (after), manual_feed.rs (fill), sell_for.rs (owes, way, least, pressed), manual_relay.rs (least), remeasure.rs (bound), api/control.rs и notify/press_confirm.rs
 //! (Core::sale_question). От чего зависит: sell_for.rs (offer), gateway/sell_probe.rs, engine.rs. Память — в процессе. Настройки: нет.
@@ -14,13 +14,11 @@
 use rust_decimal::Decimal;
 
 use crate::core::types::{ManualAction, ManualButton, ManualRecord, SaleLeast};
-use crate::gateway::sell_probe::Bound;
 use crate::notify::human as hu;
 
 use super::cash_return_way::Home;
 use super::deal::{Deal, Step};
 use super::engine::{Core, lk};
-use super::sell_for::Real;
 
 /// Что сделка помнит после отказа кнопки.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -31,10 +29,8 @@ pub struct Shown {
     plan: Option<(Box<SaleLeast>, String)>,
     /// Путь домой, которого выручка последней котировки по показанной цене ещё не потеряла.
     owes: Decimal,
-    /// Нынешний путь домой выручки, по которой судят показанную цену. None — не посчитан.
-    way: Option<Decimal>,
-    /// Какую долю выхода модели дали на деле последние пробы.
-    real: Real,
+    /// Нынешний путь домой выручки, по которой судят показанную цену, и на сколько монет он посчитан. None — не посчитан.
+    way: Option<(Decimal, Decimal)>,
 }
 
 /// Что предложить: предел для команды, слова о нём и вторая кнопка — за R.
@@ -66,20 +62,20 @@ pub(super) fn owes(core: &Core, deal: &Deal, way: &Home) {
 /// Сейчас судят по этому пути домой: у остатка он меньше показанного. Ошибок нет.
 pub(super) fn way(core: &Core, deal: &Deal, way: &Home) {
     let cost = if let Home::Costs(cost) = way { Some(*cost) } else { None };
-    lk(&core.inner.net_shown).entry(deal.id.clone()).or_default().way = cost;
+    lk(&core.inner.net_shown).entry(deal.id.clone()).or_default().way = cost.map(|cost| (super::relay_part::qty(deal), cost));
 }
 
-/// Кнопка нажата: доли прежних проб и пути домой прежней продажи забыты. Ошибок нет.
+/// Кнопка нажата: пути домой прежней продажи забыты. Ошибок нет.
 pub(super) fn pressed(core: &Core, deal: &Deal) {
     if let Some(x) = lk(&core.inner.net_shown).get_mut(&deal.id) {
-        (x.real, x.way, x.owes) = (Real::default(), None, Decimal::ZERO);
+        (x.way, x.owes) = (None, Decimal::ZERO);
     }
 }
 
 /// Сколько должно остаться после дороги от продажи `qty` монет по показанной цене. None — продают не по ней. Ошибок нет.
 pub(super) fn least(core: &Core, deal: &Deal, qty: Decimal) -> Option<Decimal> {
     let way = lk(&core.inner.net_shown).get(&deal.id).and_then(|x| x.way);
-    super::sell_for::least_at(deal, qty, way)
+    super::sell_for::least_at(deal, qty, way.filter(|x| x.0 == qty).map(|x| x.1))
 }
 
 /// То же до дороги, для ордера этой сделки: путь домой, который из его выручки ещё не вычтен (owes), тоже должен остаться. Ошибок нет.
@@ -107,15 +103,9 @@ fn words(x: &SaleLeast, deal: &Deal) -> Option<String> {
     Some(format!("за {cur}, не меньше {}{tail}", hu::amount(sum, unit)))
 }
 
-/// Доли прежних проб. Ошибок нет.
-fn real(core: &Core, deal: &Deal) -> Real {
-    lk(&core.inner.net_shown).get(&deal.id).map_or_else(Real::default, |x| x.real)
-}
-
 /// За R не продать — посчитать D. None — продажа идёт за R или сделка не такая. Принимает: ядро, сделку с количеством, которое продадут, где стоит вторая кнопка. Ошибок нет.
 pub(super) async fn look(core: &Core, deal: &Deal, place: Place) -> Option<Offer> {
-    let real = real(core, deal);
-    let found = Box::pin(super::sell_for::offer(core, deal, real)).await;
+    let found = Box::pin(super::sell_for::offer(core, deal)).await;
     let plan = found.as_ref().and_then(|x| x.2.clone()).map(Box::new);
     if let Some((x, r)) = plan.clone().zip(planned(deal)) {
         lk(&core.inner.net_shown).entry(deal.id.clone()).or_default().plan = Some((x, r.to_string()));
@@ -132,7 +122,7 @@ pub(super) async fn look(core: &Core, deal: &Deal, place: Place) -> Option<Offer
 
 /// Человек выбрал R: её предел и слова о нём. Ошибки: R не котируется или домой не уедет.
 pub(super) async fn look_plan(core: &Core, deal: &Deal) -> Result<(Box<SaleLeast>, String), String> {
-    let least = Box::pin(super::sell_for::offer_plan(core, deal, real(core, deal))).await?;
+    let least = Box::pin(super::sell_for::offer_plan(core, deal)).await?;
     let text = words(&least, deal).map_or(String::new(), |t| format!("продажа — {t}"));
     Ok((Box::new(least), text))
 }
@@ -157,25 +147,22 @@ pub(super) fn place(ret: bool) -> Place {
     if ret { Place::Return } else { Place::Here }
 }
 
-/// Кнопка не продала, и сделка снова ждёт человека: что предложить — к её отказу и в кнопки записи. Принимает: причину отказа (в ней — граница, по которой отказали). Пусто — нечего. Ошибок нет.
-pub(super) async fn after(core: &Core, deal: &Deal, why: &str) -> String {
-    let Some(unit) = deal.cash.as_ref().filter(|_| planned(deal).is_some()).map(|c| c.unit.as_str()) else { return String::new() };
+/// Кнопка не продала, и сделка снова ждёт человека: что предложить — к её отказу и в кнопки записи. Пусто — нечего. Ошибок нет.
+pub(super) async fn after(core: &Core, deal: &Deal) -> String {
+    if planned(deal).is_none() {
+        return String::new();
+    }
     let now = lk(&core.inner.deals).get(&deal.id).is_some_and(|d| matches!(d.step, Step::Halted | Step::WaitingHuman));
     if !now || deal.qty <= Decimal::ZERO {
         return String::new();
     }
-    let share = |cur: Option<&str>| {
-        let bound = Bound::parse(why).filter(|b| Some(b.unit.as_str()) == cur)?;
-        bound.share().filter(|x| *x > Decimal::ZERO && *x < Decimal::ONE)
-    };
-    let (plan, net) = (share(planned(deal)), share(Some(unit)));
     {
         // Закрытых сделок в памяти не держат.
         let open: std::collections::HashSet<String> = lk(&core.inner.deals).values().filter(|d| d.step != Step::Closed).map(|d| d.id.clone()).collect();
         let mut all = lk(&core.inner.net_shown);
         all.retain(|id, _| open.contains(id));
         let x = all.entry(deal.id.clone()).or_default();
-        (x.least, x.plan, x.real) = (None, None, Real { plan: plan.or(x.real.plan), net: net.or(x.real.net) });
+        (x.least, x.plan) = (None, None);
     }
     let Some(offer) = look(core, deal, Place::Here).await else { return String::new() };
     if let Some(x) = lk(&core.inner.net_shown).get_mut(&deal.id) {

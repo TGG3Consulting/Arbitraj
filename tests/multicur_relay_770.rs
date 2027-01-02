@@ -1044,7 +1044,9 @@ async fn shown_on_dex(name: &str, there: &str) -> (Trip, ManualAction) {
     t.calm().await;
     *t.r.s.polo.0.bids.lock().unwrap() = bids(&[(there, "500000")]);
     *t.r.s.dex.0.bids.lock().unwrap() = bids(&[("0.0100", "500000")]);
-    *t.dex.second.0.bids.lock().unwrap() = bids(&[("0.0202", "100")]);
+    // Возврат у этой кнопки — всегда: выводу с Poloniex нужна сеть, он стоит 1. BingX — площадка покупки, деньги там уже дома.
+    t.cash_nets();
+    here_at(&t, &[("0.0001", "500000")]);
     (*t.r.s.bingx.0.coin.lock().unwrap(), *t.r.s.dex.0.coin.lock().unwrap()) = (d("0"), d(QTY));
     let mut x = listed(deal("X1", QTY, "70"), ("bsc_dex", BASE), "USDT", "0.5");
     (x.direction.buy_on, x.direction.sell_on, x.at, x.step) = (v("bingx"), v("bsc_dex"), v("bsc_dex"), Step::Halted);
@@ -1071,7 +1073,7 @@ async fn press_and_wait(t: &Trip, action: ManualAction) -> Vec<String> {
     panic!("кнопка не кончила: {:#?}", t.r.s.lines("X1"));
 }
 
-/// «Продать и перегнать» по показанной цене. DEX упал до 50, на бирже после затрат около 60: монету не везут, выводов и ордеров ноль, а человеку — нынешние числа. Без числа — везут, как раньше.
+/// «Продать и перегнать» по показанной цене. DEX упал до 50, на бирже после затрат около 59: монету не везут, выводов и ордеров ноль, а человеку — нынешние числа. Без числа — везут, как раньше.
 /// На бирже 0,0101 — около 90, не хуже показанного: везут. Предел — о DEX: на бирже исполнилось 5000, цена упала до 0,0050, и остаток продают по ней.
 #[test]
 fn shown_price_judges_the_move_but_does_not_move() {
@@ -1087,7 +1089,7 @@ fn shown_price_judges_the_move_but_does_not_move() {
             let lines = press_and_wait(&t, ManualAction::SellHaltedReturn { deal_id, net: net.filter(|_| number) }).await;
             let (x, moved) = (t.r.s.saved("X1"), !t.r.sent().is_empty());
             if there == "0.0067" && number {
-                assert!(has(&lines, "не перегнано — на Poloniex после затрат сейчас 60.") && has(&lines, "меньше показанных 89.10 USDT"), "{lines:#?}");
+                assert!(has(&lines, "не перегнано — на Poloniex после затрат сейчас 59.") && has(&lines, "меньше показанных 89.10 USDT"), "{lines:#?}");
                 assert!(has(&lines, "за USDT сейчас 49.995 — ниже показанного") && has(&lines, "не меньше 49.50 USDT"), "{lines:#?}");
                 let dex = t.r.s.dex.0.orders.lock().unwrap().len() + t.dex.second.0.orders.lock().unwrap().len();
                 assert_eq!((moved, dex, t.sold(&BASE).len() + t.sold(&usdc()).len(), x.proceeds), (false, 0, 0, d("0")), "{lines:#?}");
@@ -1095,6 +1097,34 @@ fn shown_price_judges_the_move_but_does_not_move() {
             }
             assert_eq!((moved, x.at.clone(), x.step, x.qty), (true, v("poloniex"), Step::Closed, d("0")), "{lines:#?}");
             assert_eq!(t.sold(&BASE).len(), if number { 2 } else { 1 }, "{lines:#?}");
+        }
+    });
+}
+
+/// Везут всё — и цена нужна за всё. На Poloniex глубины на 3000 из 9000: за них около 32 — больше их доли показанного, но не 89,10. Отказ, выводов ноль, и названо показанное число. Рядом BingX берёт всё за 90 —
+/// везут туда.
+#[test]
+fn target_counted_on_a_part_is_judged_by_the_whole() {
+    alone(async {
+        for other in [false, true] {
+            let (t, ask) = shown_on_dex(&format!("part-{other}"), "0.0101").await;
+            let ManualAction::SellHalted { deal_id, net } = ask else { unreachable!() };
+            *t.r.s.polo.0.bids.lock().unwrap() = bids(&[("0.0110", "3000")]);
+            if other {
+                here_at(&t, &[("0.0100", "500000")]);
+            }
+            // Здесь за те же 3000 дали бы 30, а за всё — 49,8: продать здесь нельзя, а цель на части сравнить есть с чем.
+            *t.r.s.dex.0.bids.lock().unwrap() = bids(&[("0.0100", "3000"), ("0.0033", "500000")]);
+            let lines = press_and_wait(&t, ManualAction::SellHaltedReturn { deal_id, net }).await;
+            let x = t.r.s.saved("X1");
+            assert!(has(&lines, "на доступной части 3000"), "{lines:#?}");
+            assert_eq!(t.sold(&BASE), [], "{lines:#?}");
+            if other {
+                assert_eq!((x.at.clone(), x.step, t.sold_here(&BASE).len()), (v("bingx"), Step::Closed, 1), "{lines:#?}");
+            } else {
+                assert!(has(&lines, "не перегнано — на Poloniex после затрат сейчас 31.") && has(&lines, "меньше показанных 89.10 USDT"), "{lines:#?}");
+                assert_eq!((t.r.sent().len(), x.at.clone(), x.proceeds), (0, v("bsc_dex"), d("0")), "{lines:#?}");
+            }
         }
     });
 }

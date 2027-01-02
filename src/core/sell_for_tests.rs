@@ -61,14 +61,14 @@ fn only_refusals_of_the_currency_are_remembered() {
     ] {
         let mut x = deal();
         let e = OpError { code: Some(code), sent, ..OpError::from("составлено".to_string()) };
-        refused(&mut x, &quote(), &e, Some(Decimal::ONE));
+        refused(&mut x, &quote(), &mut e.clone(), Some(Decimal::ONE));
         assert_eq!(!x.sale_for.refused.is_empty(), kept, "{code:?}, ушла: {sent}");
         assert_eq!(x.sale_for.broken(false), kept && code != QuoteMismatch, "{code:?}");
     }
     let mut plain = deal();
     plain.cash.as_mut().unwrap().dex_out = None;
     let e = OpError { code: Some(QuoteMismatch), ..OpError::from("составлено".to_string()) };
-    refused(&mut plain, &quote(), &e, Some(Decimal::ONE));
+    refused(&mut plain, &quote(), &mut e.clone(), Some(Decimal::ONE));
     assert_eq!(plain.sale_for, SaleFor::default(), "валюта продажи одна — памяти нет");
 }
 
@@ -155,7 +155,7 @@ fn button_takes_net_money_down_to_the_worst_price_of_the_refused_order() {
     take(&mut x, &q, Some(&any), Some(n("90.9")), true);
     x.sale_for.net = false;
     let e = OpError { code: Some(ErrorCode::QuoteMismatch), ..OpError::from("составлено".to_string()) };
-    refused(&mut x, &q, &e, Some(n("89.991")));
+    refused(&mut x, &q, &mut e.clone(), Some(n("89.991")));
     assert_eq!(x.sale_for.limit, Limit::Any(Some(Floor { qty: Decimal::ONE, ..floor("89.991") })));
     for (left, r, want) in [("89.991", None, true), ("89.99", None, false), ("89.5", Some(n("0.5")), true), ("50", None, false)] {
         assert_eq!(passes(&x, true, n(left), r), want, "{left}");
@@ -165,7 +165,7 @@ fn button_takes_net_money_down_to_the_worst_price_of_the_refused_order() {
     let d = Quote { avg_price: n("90"), qty: Decimal::ONE, ..quote() };
     take(&mut x, &d, Some(&any), Some(n("90")), true);
     assert!(x.sale_for.net);
-    refused(&mut x, &d, &e, Some(n("89.1")));
+    refused(&mut x, &d, &mut e.clone(), Some(n("89.1")));
     assert_eq!(x.sale_for.limit, Limit::Any(Some(Floor { qty: Decimal::ONE, ..floor("89.991") })));
     assert!(!passes(&x, true, n("50"), None));
     // Путь R домой стоит 0,5 — и D можно дешевле на столько же.
@@ -390,4 +390,26 @@ fn pair_turned_down_by_the_exchange_is_remembered() {
     let lost = OpError { code: Some(OutcomeUnknown), ..OpError::from("составлено".to_string()) };
     assert_eq!((ended::<()>(&mut x, &Err(lost)), ended(&mut x, &Ok(()))), (None, None));
     assert_eq!(sold_at(&x), usdc);
+}
+
+/// Показанное количество — с показанным путём домой, хотя он с тех пор подешевел: 89,1 − 0,63 = 88,47. У остатка в девять раз меньше — свой путь, 0,07: 9,9 − 0,07. Путь, посчитанный на 500 монет, остатку в 1000 не
+/// подходит: берут показанный. Другая площадка — предела нет.
+#[tokio::test]
+async fn way_home_belongs_to_its_quantity() {
+    let (core, _dex) = crate::core::closed_flow_tests::stand("way-qty").await;
+    let n = |x: &str| x.parse::<Decimal>().unwrap();
+    let mut x = deal();
+    x.qty = n("9000");
+    let told = SaleLeast { at: x.at.clone(), qty: n("9000"), gross: n("89.1"), costs: Decimal::ZERO, way: Some(n("0.63")), stays: false, plan: false };
+    agree(&core, &mut x, Some(&told));
+    let least = |x: &Deal, qty: &str| crate::core::shown_net::least(&core, x, n(qty));
+    crate::core::shown_net::way(&core, &x, &Home::Costs(n("0.07")));
+    assert_eq!(least(&x, "9000"), Some(n("88.47")));
+    for (counted, qty, want) in [("1000", "1000", "9.83"), ("500", "1000", "9.27"), ("500", "9000", "88.47")] {
+        let part = Deal { qty: n(counted), ..x.clone() };
+        crate::core::shown_net::way(&core, &part, &Home::Costs(n("0.07")));
+        assert_eq!(least(&x, qty), Some(n(want)), "путь на {counted}, продают {qty}");
+    }
+    x.at = VenueId("bingx".into());
+    assert_eq!(least(&x, "9000"), None);
 }

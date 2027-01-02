@@ -1003,6 +1003,7 @@ fn real_exit_below_the_shown_price_is_refused_and_shown() {
             assert!(text.contains("не меньше 89.10 USDT"), "{text}");
             let shown = format!("не меньше {shown} USDT");
             refuses(&t, "T1", action, &shown).await;
+            unmarked(&t, "T1").await;
             assert_eq!(t.s.saved("T1").proceeds, d("0"), "{:#?}", t.s.lines("T1"));
             // И новая оценка — от той же границы.
             let (text, action) = asks(&t, "T1", false).await;
@@ -1052,6 +1053,89 @@ fn press_forgets_the_old_probe() {
         }
         let (text, _) = asks(&t, "T3", false).await;
         assert!(text.contains("не меньше 89.10 USDT"), "{text}");
+    });
+}
+
+/// Метку границы читает только ядро: ни в журнале, ни в хронологии, ни в записи с кнопками её нет; итог кнопки уходит в Telegram тем же текстом, что в журнал.
+async fn unmarked(t: &Two, id: &str) {
+    let log = t.s.core.inner.deps.journal.list(1000, None).await.unwrap();
+    let log = log.into_iter().flat_map(|r| [Some(r.message), r.data.map(|x| x.to_string())]).flatten();
+    let all = log.chain(t.s.lines(id)).chain(t.s.core.manual_records().into_iter().map(|r| serde_json::to_string(&r).unwrap()));
+    let marked: Vec<_> = all.filter(|x| x.contains("граница 770")).collect();
+    assert!(marked.is_empty(), "{marked:#?}");
+}
+
+/// То же у части: «Продать за USDC и перегнать», глубины за USDC — 8000 из 9000, и ордер части остановила граница.
+#[test]
+fn mark_of_a_part_is_not_shown() {
+    alone(async {
+        let t = desk("in-mark-part", "0.007778", "0.0202").await;
+        t.s.set("stuck.unsent_retries_max", None, json!(0)).await;
+        fail(&t, "USDC", &[ErrorCode::SwapReverted]);
+        waits(&t, gain("M2")).await;
+        refuses(&t, "M2", button_of(&t, "M2", false), "ордер за USDC не исполнился").await;
+        until("вторая кнопка", &t, || others(&t, "M2").len() == 2).await;
+        let action = others(&t, "M2")[1].2.clone();
+        t.dex.real.lock().unwrap().insert("USDC".into(), Real::of("0.7", "1", false));
+        *t.dex.second.0.bids.lock().unwrap() = level("0.0202", "8000");
+        let was = messages(&t, "Не продано: ").await;
+        press(&t, action).await.unwrap();
+        for _ in 0..500 {
+            if messages(&t, "Не продано: ").await > was { break }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let (sent, lines) = (t.dex.second.0.orders.lock().unwrap().last().unwrap().0.qty, t.s.lines("M2"));
+        assert_eq!((orders(&t), sent, t.s.saved("M2").proceeds), ((2, 0), d("8000"), d("0")), "{lines:#?}");
+        assert!(lines.iter().any(|x| x.contains("повтор не сделан")), "{lines:#?}");
+        unmarked(&t, "M2").await;
+    });
+}
+
+/// Показали 89,10 за USDT, пути за USDC не было. К нажатию она вернулась: 89,901, а USDT по котировке 90 — берут её, но ордер отказан: проба даёт 63 или просто откат. Второе нажатие той же кнопки продаёт за
+/// USDC: котировке отказанной валюты больше не верят.
+#[test]
+fn refused_net_money_is_not_taken_by_its_quote() {
+    alone(async {
+        for probe in [true, false] {
+            let t = desk(&format!("in-refused-net-{probe}"), "0.0100", "0.019978").await;
+            t.s.set("stuck.unsent_retries_max", None, json!(0)).await;
+            t.dex.no.lock().unwrap().insert("USDC".into(), ErrorCode::NoRoute);
+            waits(&t, gain("J1")).await;
+            let (_, action) = asks(&t, "J1", false).await;
+            t.dex.no.lock().unwrap().clear();
+            if probe {
+                t.dex.real.lock().unwrap().insert("USDT".into(), Real::of("0.7", "1", false));
+            } else {
+                fail(&t, "USDT", &[ErrorCode::SwapReverted; 20]);
+            }
+            let shown = if probe { "62.37" } else { "89.10" };
+            refuses(&t, "J1", action, &format!("за USDC по котировке вышло бы 89.90 USDT; продажа — за USDT, не меньше {shown} USDT")).await;
+            assert_eq!((orders(&t), others(&t, "J1").len()), ((0, 1), 2), "{:#?}", t.s.lines("J1"));
+            sells(&t, "J1", button_of(&t, "J1", false)).await;
+            assert_eq!((orders(&t), t.s.saved("J1").proceeds), ((1, 1), d("89.901")), "{probe}: {:#?}", t.s.lines("J1"));
+        }
+    });
+}
+
+/// Обмен дома подешевел между показом и нажатием, количество то же: показано 89,10 − 0,63 = 88,47, это и есть предел. USDT теперь 88,92 с путём 0,09 — 88,83: продают, хотя с новым путём предел вышел бы 89,01.
+#[test]
+fn cheaper_way_home_does_not_raise_the_shown_price() {
+    alone(async {
+        let t = desk("in-cheaper-way", "0.0100", "0.0202").await;
+        let mut x = gain("K1");
+        home(&t, &mut x, "0.503").await;
+        t.dex.no.lock().unwrap().insert("USDC".into(), ErrorCode::NoRoute);
+        waits(&t, x).await;
+        let (_, action) = asks(&t, "K1", false).await;
+        assert!(net(&action).is_some_and(|x| x.way.is_some_and(|w| w > d("0.5"))));
+        *t.at.swap.lock().unwrap() = Some(d("0.5"));
+        let asset = Asset { chain: None, ticker: "USDC".into(), contract: None };
+        let level = |p| vec![PriceLevel { price: d(p), qty: d("1000000") }];
+        let book = OrderBook { venue: v("bingx"), asset, bids: level("0.4"), asks: level("0.5"), exchange_time: None, received_at: Utc::now(), cash: Cash::Base };
+        t.s.core.inner.market.write().unwrap().apply(MarketEvent::Book(book));
+        price(&t, Some("0.00988"), None);
+        sells(&t, "K1", action).await;
+        assert_eq!((orders(&t), t.s.saved("K1").proceeds), ((0, 1), d("88.92")), "{:#?}", t.s.lines("K1"));
     });
 }
 
@@ -1130,6 +1214,9 @@ fn way_home_of_the_return_currency_is_in_its_bound() {
         t.dex.real.lock().unwrap().insert("USDC".into(), share);
         refuses(&t, "O1", action, "повтор не сделан").await;
         assert_eq!((orders(&t), t.s.saved("O1").proceeds), ((2, 0), d("0")), "{:#?}", t.s.lines("O1"));
+        // Запись появляется раньше, чем в неё ложится новое число.
+        let fresh = || t.s.core.manual_records().iter().flat_map(|r| &r.buttons).any(|b| b.code == "sell_now_r" && net(&b.action).is_some_and(|x| x.gross < d("89")));
+        until("новое число", &t, fresh).await;
         sells(&t, "O1", others(&t, "O1")[0].2.clone()).await;
         assert_eq!((orders(&t), t.s.saved("O1").proceeds), ((3, 0), d("88.6275")), "{:#?}", t.s.lines("O1"));
     });

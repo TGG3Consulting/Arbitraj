@@ -193,15 +193,15 @@ pub async fn run(core: &Core, deal: Deal) {
             Err(e) => format!("{}: не оценена — {e}", to.0),
         });
     }
-    // Решение 770: показанная цена; цель, посчитанная на части, сверяется с её долей.
-    let least = |s: Option<Decimal>| super::shown_net::least(core, &deal, s.unwrap_or_else(|| super::relay_part::qty(&deal)));
+    // Решение 770: показанная цена — за всё, что повезут, и у цели, посчитанной на части: везут всё.
+    let least = super::shown_net::least(core, &deal, deal.qty);
     let mut low: Option<(VenueId, Decimal, Decimal)> = None;
     // Решение 528 (Б1): «здесь» на S у целей, оценённых на части. Сравнивают за вычетом пути домой (went).
     let mut on_s: Vec<(VenueId, Decimal, Option<Decimal>)> = vec![];
-    for (t, r, ht, went) in &vals {
+    for (t, r, _, went) in &vals {
         let (Ok(r), Ok(way)) = (r, &went.way) else { continue };
         let v = *r - *way;
-        match least(ht.map(|x| x.0)).filter(|least| v < *least) {
+        match least.filter(|least| v < *least) {
             Some(least) if low.as_ref().is_none_or(|x| v > x.1) => low = Some((t.clone(), v, least)),
             Some(_) => {}
             None => on_s.push((t.clone(), v, went.here)),

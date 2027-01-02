@@ -478,6 +478,10 @@ fn currency_out_of_the_list_does_not_stop_the_sale() {
             }
             let x = t.s.saved("Q1");
             assert_eq!((orders(&t), x.proceeds, x.step), ((0, 1), d("90"), Step::Closed), "{:#?}", t.s.lines("Q1"));
+            if button {
+                // Итог кнопки пишут уже после закрытия сделки.
+                until_said(&t, "Выполнено: ").await;
+            }
             let log = t.s.core.inner.deps.journal.list(1000, None).await.unwrap();
             let told = log.iter().any(|r| r.message.contains("продано за USDT, а не за USDC, как в плане: цена 0.01 USDT"));
             assert_eq!(told, button, "{:#?}", log.iter().map(|r| &r.message).collect::<Vec<_>>());

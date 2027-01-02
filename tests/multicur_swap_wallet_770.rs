@@ -132,6 +132,8 @@ struct State {
     lefts: Vec<LeftAsk>,
     /// Адрес кошелька. None — кошелёк его не называет.
     account: Option<&'static str>,
+    /// Новый обмен занимает nonce прежнего: о прежнем хеше кошелёк отвечает, как настоящий (resolve_single.rs, tests/bsc_dex_single_cancel.rs) — «место занято не нашей транзакцией».
+    seized: bool,
 }
 
 type Left770 = Arc<dyn Fn(usize) -> GatewayResult<LeftWallet> + Send + Sync>;
@@ -312,6 +314,7 @@ impl Venue for Wallet {
         let mut s = self.st();
         s.asked += 1;
         assert!(p.venue_ref.is_some(), "ищем по хешу");
+        if s.seized && s.sent.len() > 1 && p.venue_ref.as_deref() == Some("0x1") { return Err(self.fail(ErrorCode::NotApplicable, "nonce 1 занят не нашей транзакцией")); }
         if let Some(gas) = s.reverted { return Err(self.reverted(p.nonce.unwrap() as usize, gas)); }
         Ok(s.row.as_ref().and_then(|x| x.2.clone()))
     }
@@ -369,7 +372,7 @@ impl Desk {
         core.inner.cash_addr.write().unwrap().insert((Some(bot.chain()), cur.into()), token);
         let state = State {
             free: d("100"), price: d("0.999"), gas: d("0.0001"), approve: None, allows: VecDeque::new(), alone: true, acts: VecDeque::new(), sent: vec![], approved: 0, quoted: 0, row: None, remembers: true,
-            row_at: None, last: None, reverted: None, down: false, blind: false, asked: 0, most: None, came: None, meanwhile: None, left: Arc::new(|_| Ok(LeftWallet::default())), lefts: vec![], account: Some("0xw"),
+            row_at: None, last: None, reverted: None, down: false, blind: false, asked: 0, most: None, came: None, meanwhile: None, left: Arc::new(|_| Ok(LeftWallet::default())), lefts: vec![], account: Some("0xw"), seized: false,
         };
         let w = Wallet { id, cur, token, state: Arc::new(Mutex::new(state)), open: Arc::default() };
         core.inner.deps.gw.register(Arc::new(w.clone())).await;
@@ -1310,6 +1313,22 @@ fn money_still_in_the_wallet_is_swapped_again() {
             assert_eq!(asked.len(), 2, "при нажатии и перед записью");
             assert!(asked.iter().all(|x| x.since == since && x.after.is_none() && x.tx.is_some() == hash), "{asked:?}");
         }
+    });
+}
+
+/// Хеш прежнего известен, а его место в очереди кошелька занял новый обмен: это не «прежний исполнился». Извещения нет, строка о прежнем снята, учёт нового цел.
+#[test]
+fn new_swap_on_the_old_nonce_is_not_the_old_one() {
+    big(async {
+        let t = Desk::lost("770-hand-nonce", true).await;
+        t.w.st().seized = true;
+        t.press("swap_no").await.unwrap();
+        t.over().await;
+        until("строка снята", &t.core, || t.deal().cash.unwrap().priors.is_empty()).await;
+        a_while().await;
+        assert_eq!((t.w.sent(), t.back().amount()), (2, d("99.9")));
+        let told = t.deal().timeline;
+        assert!(!told.iter().any(|(_, x)| x.contains("всё-таки исполнился") || x.contains("дважды")), "{told:#?}");
     });
 }
 

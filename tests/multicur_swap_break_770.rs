@@ -398,11 +398,16 @@ async fn press(core: &Core, action: ManualAction) -> Result<String, String> {
 
 /// Живой процесс: ответ на ордер потерян, человек позван. `placed` — есть ли ордер на бирже.
 async fn lost(name: &str, placed: bool, proof: Option<OrderProof>) -> (Core, Bank) {
+    lost_of(name, placed, proof, ("USDC", "USDT")).await
+}
+
+/// То же; что меняют и на что.
+async fn lost_of(name: &str, placed: bool, proof: Option<OrderProof>, (give, take): (&str, &str)) -> (Core, Bank) {
     let (core, bank) = stand(name).await;
-    bank.put("USDC", "100");
+    bank.put(give, "100");
     (bank.st().proof, bank.st().finds) = (proof, false);
     bank.act(&[Act::Lost { placed }]);
-    keep(&core, &[sold("a1", change("USDC", "USDT", "100", "bingx", ready()))]).await;
+    keep(&core, &[sold("a1", change(give, take, "100", "bingx", ready()))]).await;
     assert!(buttons(&core).is_empty(), "исход известен — кнопки нет");
     cash_swap::start(&core, "a1", &mexc());
     until("человек", &core, || asked_person(&core)).await;
@@ -482,24 +487,29 @@ fn another_account_proves_nothing() {
     });
 }
 
-/// Человек подтвердил, обмен прошёл заново, а прежний ордер нашёлся: извещение с суммой и строка хронологии — один раз, учёт не изменён; строка о прежнем снята.
+/// Человек подтвердил, обмен прошёл заново, а прежний ордер нашёлся: извещение с суммой и строка хронологии — один раз, учёт не изменён; строка о прежнем снята. Ордер мог быть и продажей, и покупкой:
+/// 100 USDC по 0,9999 — это 99,99 USDT, а на 100 USDT по 1,0001 с шагом 0,1 куплено 99,9 USDC за 99,90999.
 #[test]
 fn old_order_found_after_the_new_one_is_told() {
     big(async {
-        let (core, bank) = lost("770-press-late", true, None).await;
-        for i in [0, 1] {
-            let all = buttons(&core);
-            let _ = press(&core, all[i].1.clone()).await;
+        for (pair, back_sum, sums) in [(("USDC", "USDT"), "99.99", ": 100.00 USDC → 99.99 USDT (ордер "), (("USDT", "USDC"), "99.9", ": 99.91 USDT → 99.90 USDC (ордер ")] {
+            let (core, bank) = lost_of(&format!("770-press-late-{}", pair.0), true, None, pair).await;
+            for i in [0, 1] {
+                let all = buttons(&core);
+                let _ = press(&core, all[i].1.clone()).await;
+            }
+            bank.put(pair.0, "100");
+            over(&core).await;
+            let x = core.deals().into_iter().find(|x| x.id == "a1").unwrap();
+            assert_eq!((bank.sent().len(), x.cash.as_ref().unwrap().priors.len(), back(&core, "a1").amount()), (2, 1, d(back_sum)));
+            bank.st().finds = true;
+            let lines = || core.deals().iter().find(|x| x.id == "a1").unwrap().timeline.iter().map(|x| x.1.clone()).filter(|t| t.contains("всё-таки исполнился")).collect::<Vec<_>>();
+            until("нашёлся", &core, || !lines().is_empty()).await;
+            until("строка снята", &core, || core.deals().iter().find(|x| x.id == "a1").unwrap().cash.as_ref().unwrap().priors.is_empty()).await;
+            a_while().await;
+            let told = lines();
+            assert!(told.len() == 1 && told[0].contains("Прежний обмен на ") && told[0].contains(sums) && told[0].contains("в учёт сделки он не вошёл"), "{told:#?}");
+            assert_eq!(back(&core, "a1").amount(), d(back_sum));
         }
-        bank.put("USDC", "100");
-        over(&core).await;
-        let x = core.deals().into_iter().find(|x| x.id == "a1").unwrap();
-        assert_eq!((bank.sent().len(), x.cash.as_ref().unwrap().priors.len(), back(&core, "a1").amount()), (2, 1, d("99.99")));
-        bank.st().finds = true;
-        let told = || core.deals().iter().find(|x| x.id == "a1").unwrap().timeline.iter().filter(|(_, t)| t.contains("Прежний обмен на ") && t.contains(": 100.00 USDC → 99.99 USDT (ордер ") && t.contains("учёт сделки он не вошёл")).count();
-        until("нашёлся", &core, || told() == 1).await;
-        until("строка снята", &core, || core.deals().iter().find(|x| x.id == "a1").unwrap().cash.as_ref().unwrap().priors.is_empty()).await;
-        a_while().await;
-        assert_eq!((told(), back(&core, "a1").amount()), (1, d("99.99")));
     });
 }

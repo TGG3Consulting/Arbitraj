@@ -308,12 +308,15 @@ fn buttons_with_the_return_say_the_same() {
         x.step = Step::Stuck;
         ledger::save(&r.s.core, &x).await;
         arb::core::stuck::handle_as_is(&r.s.core, x, arb::core::stuck_reason::StuckReason::Unprofitable).await;
+        // ID записей случайны.
+        let id = |what: &str| r.s.core.manual()[what][0]["id"].as_str().expect("запись").to_string();
+        let alert = id("alerts");
         t.push("== алерт".into());
-        t.extend(records(&r));
-        let alert = r.s.core.manual()["alerts"][0]["id"].as_str().expect("алерт").to_string();
+        t.extend(records(&r).iter().map(|x| x.replace(&alert, "<id>")));
         press(&r, ManualAction::TakeOver { alert_id: alert }).await;
         t.push("== беру на себя".into());
-        t.extend(records(&r));
+        let holding = id("holdings");
+        t.extend(records(&r).iter().map(|x| x.replace(&holding, "<id>")));
         same("manual_button", &t);
     });
 }

@@ -115,6 +115,11 @@ pub fn probe_price_range(e: &GatewayError) -> bool {
     v.and_then(|v| v.get("code")?.as_i64()) == Some(30087)
 }
 
+/// Решение 770: на запрос ордера биржа ответила −2011 «Unknown order sent» (https://www.mexc.com/api-docs/spot-v3/error-code) — не сбой чтения. Ошибок нет.
+pub fn no_order(e: &GatewayError) -> bool {
+    e.code == ErrorCode::BadResponse && !e.server_error && crate::venues::own_id::named(e, "MEXC, код ", &["-2011"])
+}
+
 /// Код отказа по операции: ордер — OrderRejected, вывод — WithdrawRejected, остальное — BadResponse. Ошибок нет.
 fn rejected(op: Op) -> ErrorCode {
     match op {

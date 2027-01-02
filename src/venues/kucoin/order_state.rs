@@ -24,6 +24,8 @@ use serde_json::Value;
 
 use crate::core::types::{Fee, TradeRequest, TradeResult, TradeStatus};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
+use crate::gateway::order_proof::{OrderFound, OwnOrder, asked};
+use crate::gateway::pending::PendingRef;
 
 use super::ctx::Ctx;
 use super::errors::Op;
@@ -192,6 +194,18 @@ fn unknown(ctx: &Ctx, order_id: &str, why: &str) -> GatewayError {
         None,
         format!("Ордер KuCoin {order_id} отправлен, но окончательное состояние не получено: {why}"),
     ))
+}
+
+/// Решение 770: что KuCoin отвечает об ордере с этим своим ID — одно чтение, без отмены и ожидания (Venue::own_order). Кода «ордера нет» в документах KuCoin нет
+/// (https://www.kucoin.com/docs-new/error-code/spot), поэтому «нет» здесь не бывает: ответ биржи без ордера — Unnamed с её словами. Ошибки: не прочитали.
+pub async fn own(ctx: &Ctx, p: &PendingRef) -> GatewayResult<OwnOrder> {
+    let (symbol, client) = asked(p)?;
+    match query(ctx, symbol, Id::Client(client)).await {
+        Ok(s) if s.get("id").is_none() => Ok(OwnOrder::Unnamed("KuCoin ответила без ордера".into())),
+        Ok(s) => OrderFound::there(client, num::text_opt(&s, "clientOid"), num::text_opt(&s, "id")).map(OwnOrder::from),
+        Err(e) if super::errors::told(&e) => Ok(OwnOrder::Unnamed(e.message)),
+        Err(e) => Err(e),
+    }
 }
 
 /// Чтение итоговой заявки. Использует только GET; открытый ордер возвращается на следующую сверку.

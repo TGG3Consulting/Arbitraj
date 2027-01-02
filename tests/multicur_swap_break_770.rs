@@ -684,3 +684,110 @@ fn restart_after_the_answer_places_one_order() {
         assert_eq!((bank.sent().len(), back(&core, "a1").amount()), (2, d("99.99")));
     });
 }
+
+/// Gate, KuCoin, MEXC, XT: общий поиск прячет сбой за «не найден». Прежний забрал 100, на счёте лежат ещё 50 — чужих, а биржа об ордерах не отвечает: ордера на 50 нет, сколько бы ни ждали. Ответила
+/// прямо: нашёлся — обмен ждёт его; «такого нет» — ордер на 50 уходит.
+#[test]
+fn hidden_failure_does_not_spend_the_rest() {
+    pressing(async {
+        for placed in [true, false] {
+            let (core, bank) = lost(&format!("770-own-half-{placed}"), placed, None).await;
+            bank.put("USDC", "0");
+            insists(&core).await;
+            bank.st().own = Some(Ask::Fails);
+            bank.put("USDC", "50");
+            core.inner.swaps.pairs();
+            until("проверяют прежний", &core, || why(&core).contains("прежний ордер проверяем ещё раз")).await;
+            for _ in 0..3 {
+                core.inner.swaps.pairs();
+                a_while().await;
+            }
+            assert_eq!((bank.sent(), priors(&core)), (vec![d("100")], 1), "{}", why(&core));
+            (bank.st().own, bank.st().finds) = (Some(Ask::Truth), true);
+            core.inner.swaps.pairs();
+            if placed {
+                over(&core).await;
+                a_while().await;
+                assert_eq!((bank.sent(), back(&core, "a1").amount(), priors(&core)), (vec![d("100")], d("99.99"), 0));
+            } else {
+                until("ордер на 50", &core, || bank.sent().len() == 2).await;
+                assert_eq!(bank.sent(), [d("100"), d("50")]);
+            }
+        }
+    });
+}
+
+/// То же после итога нового обмена: сбой — строка о прежнем на месте; нашёлся — одно извещение; прямое «нет» или ответ с неизвестным кодом — строка снята, в хронологии почему.
+#[test]
+fn hidden_failure_keeps_the_old_order() {
+    pressing(async {
+        for (own, want) in [(Ask::Truth, "Деньги поменяны дважды, в учёт сделки он не вошёл"), (Ask::Absent, "не нашёлся: биржа такого ордера не знает"), (Ask::NotKnown, "не нашёлся: код 777: непонятно")] {
+            let (core, bank) = lost(&format!("770-own-late-{own:?}"), true, None).await;
+            bank.put("USDC", "100");
+            // Пока новый обмен идёт, о прежнем не отвечает и общий поиск.
+            bank.st().deaf = 2;
+            insists(&core).await;
+            over(&core).await;
+            (bank.st().own, bank.st().deaf) = (Some(Ask::Fails), 0);
+            a_while().await;
+            a_while().await;
+            assert_eq!((bank.sent().len(), priors(&core)), (2, 1));
+            assert!(lines(&core, "Прежний ").is_empty());
+            (bank.st().own, bank.st().finds) = (Some(own), true);
+            until("строка снята", &core, || priors(&core) == 0).await;
+            until("сказано", &core, || !lines(&core, want).is_empty()).await;
+            a_while().await;
+            assert_eq!(lines(&core, "Прежний ").len(), 1, "{:?}", lines(&core, "Прежний "));
+            assert_eq!(back(&core, "a1").amount(), d("99.99"));
+        }
+    });
+}
+
+/// Нажатие: сбой, который общий поиск спрятал бы, — «спросить позже», второй кнопки нет; ответ без названного кода — вторая кнопка со словами биржи; ордер есть — отказ с его номером.
+#[test]
+fn hidden_failure_is_not_a_question() {
+    pressing(async {
+        let (core, bank) = lost("770-own-press", true, None).await;
+        let codes = || buttons(&core).into_iter().map(|x| x.0).collect::<Vec<_>>();
+        for (own, finds, want, shown) in [
+            (Ask::Fails, false, "биржа не ответила об ордере", 1),
+            (Ask::NotKnown, false, "бот на бирже его не нашёл: код 777: непонятно", 2),
+            (Ask::Absent, false, "бот на бирже его не нашёл. ", 2),
+            (Ask::Truth, true, "прежний ордер есть — n1", 1),
+        ] {
+            // Фоновый поиск его не видит: отвечает только нажатие.
+            bank.st().own = Some(own);
+            if finds {
+                set(&core, "venue.order_poll_ms", Scope::Venue("mexc".into()), json!(60_000)).await;
+                a_while().await;
+            }
+            bank.st().finds = finds;
+            let e = press(&core, buttons(&core)[0].1.clone()).await.unwrap_err();
+            assert!(e.contains(want), "{own:?}: {e}");
+            assert_eq!(codes().len(), shown, "{own:?}");
+        }
+        assert_eq!(bank.sent().len(), 1);
+    });
+}
+
+/// Новый обмен не начался: часть закрыл человек. Прежний ордер нашёлся — обмен был один: сказать, что учёт о нём не знает, а не «поменяны дважды».
+#[test]
+fn old_order_without_a_new_one_is_not_twice() {
+    pressing(async {
+        let (core, bank) = lost("770-press-closed", true, None).await;
+        insists(&core).await;
+        until("денег нет", &core, || why(&core).contains("свободно 0 USDC")).await;
+        {
+            let mut deals = core.inner.deals.lock().unwrap();
+            let by = UsdtReturn::by_hand(d("100"), mexc(), v("bingx"), "тест".into(), None);
+            arb::core::cash_return_parts::put(deals.get_mut("a1").unwrap(), by);
+        }
+        bank.st().finds = true;
+        core.inner.swaps.pairs();
+        until("строка снята", &core, || priors(&core) == 0).await;
+        until("сказано", &core, || !lines(&core, "всё-таки исполнился").is_empty()).await;
+        let told = lines(&core, "всё-таки исполнился");
+        assert!(told.len() == 1 && told[0].contains("Нового обмена не было, а учёт сделки об этом не знает — сверьте остатки") && !told[0].contains("дважды"), "{told:#?}");
+        assert_eq!(bank.sent().len(), 1);
+    });
+}

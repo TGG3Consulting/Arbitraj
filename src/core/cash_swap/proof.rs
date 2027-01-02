@@ -2,8 +2,8 @@
 //! Что делает: решение 770, П7.3, часть 3 — человек говорит «обмена не было», а бот это проверяет сам: меняет заново, только если прежний ордер точно не исполнился и уже не исполнится.
 //! - Биржа: срок, в который она ещё приняла бы прошлый запрос, вышел, и на вопрос о нашем ID она дважды ответила «нет», пока такие ID помнит (правила — resolve.rs no_order). Не умеет или забыла —
 //!   второй вопрос человеку, но сперва бот ещё раз ищет ордер сам (search). Сбой, лимит, другой ключ — отказ: спросить позже.
-//! - Кошелёк: уходил ли R после записи обмена (gateway/left_wallet.rs). Не уходил, и войти обмен уже не может — его не было. Уход бот относит к другой своей операции, только если хеш записан у покупки
-//!   или продажи в учёте; тот же кошелёк, nonce и сумма — это он, с другим хешем; любой другой — второй вопрос, со всеми хешами. Адрес кошелька с тех пор другой — спросить позже, не записан — второй вопрос. Сумма, время и получатель ничего не доказывают.
+//! - Кошелёк: уходил ли R после записи обмена (gateway/left_wallet.rs). Не уходил, и войти обмен уже не может — его не было. Уход бот относит к другой своей операции, только если её хеш записан в
+//!   учёте (traded); тот же кошелёк, nonce и сумма — это он, с другим хешем; любой другой — второй вопрос, со всеми хешами. Адрес кошелька с тех пор другой — спросить позже, не записан — второй вопрос. Сумма, время и получатель ничего не доказывают.
 //!
 //! Только чтение. Кто вызывает: hand.rs (нажатие), wallet.rs (перед новым обменом после него). От чего зависит: resolve.rs, gateway/{order_proof, left_wallet}.rs, dex_account.rs. Настройки: через resolve.rs и
 //! run.rs — risk.outcome_poll_s, venue.order_poll_ms.
@@ -12,6 +12,7 @@ use std::collections::HashSet;
 
 use chrono::{DateTime, TimeDelta, Utc};
 
+use crate::core::cash_return_parts::{self as parts, Spot};
 use crate::core::cash_return_state::{Change, Swap};
 use crate::core::dex_account;
 use crate::core::engine::{Core, lk};
@@ -20,7 +21,7 @@ use crate::core::types::VenueId;
 use crate::gateway::contract::Venue;
 use crate::gateway::errors::ErrorCode;
 use crate::gateway::left_wallet::{Left, LeftAsk};
-use crate::gateway::order_proof::{OrderFound, OrderProof};
+use crate::gateway::order_proof::{OrderFound, OrderProof, OwnOrder};
 use crate::notify::human as h;
 
 use super::resolve::{Absent, Hunt, Whose, whose};
@@ -93,11 +94,20 @@ async fn exchange(core: &Core, c: &Change) -> Proof {
 }
 
 /// Сказать «такого ордера нет» биржа не умеет, но найти его по своему ID может: один вопрос, которым ищет и фоновый поиск (resolve.rs follow), — перед каждым вопросом человеку. Нашёлся, в том числе
-/// отклонённым, — итог разберёт он же. «Не найден» ничего не доказывает: сбой чтения у части бирж выглядит так же, поэтому человеку говорят «бот не нашёл», а не «биржа ответила». Ошибок нет.
+/// отклонённым, — итог разберёт он же. «Не найден» ничего не доказывает, поэтому человеку говорят «бот не нашёл», а не «биржа ответила». У бирж, чей общий поиск прячет сбой за «не найден», спрашивают
+/// own_order: сбой — спросить позже. Ошибок нет.
 async fn search(x: &dyn Venue, c: &Change, why: &str) -> Proof {
     let Swap::Sent { req, pending, at, .. } = &c.step else { return Proof::Later("ордер не отправлен".into()) };
     let id = client(&c.step).unwrap_or_default();
     let ask = |what: &str| Proof::Ask { why: format!("{why}; ордер {id} отправлен в {}, {what}", clock(*at)), seen: vec![] };
+    match x.own_order(pending).await {
+        Ok(OwnOrder::There(id)) => return there(id),
+        Ok(OwnOrder::Absent) => return ask("бот на бирже его не нашёл"),
+        Ok(OwnOrder::Unnamed(words)) => return ask(&format!("бот на бирже его не нашёл: {words}")),
+        // Такого вопроса у биржи нет — общий поиск: её сбой виден и в нём.
+        Err(e) if e.code == ErrorCode::NotApplicable => {}
+        Err(e) => return Proof::Later(format!("биржа не ответила об ордере: {}", e.message)),
+    }
     match x.resolve_trade((**req).clone(), pending).await {
         Ok(Some(r)) => there(r.venue_ref),
         Ok(None) => ask("бот на бирже его не нашёл"),
@@ -111,11 +121,22 @@ fn there(id: String) -> Proof {
     Proof::There { id, other: false }
 }
 
-/// Хеши покупок и продаж из учёта: их уходы — не обмен. Итог обмена туда не пишется. Ошибок нет.
-fn traded(core: &Core) -> HashSet<String> {
+/// Хеши других операций из учёта, чьи уходы — точно не этот обмен: покупки и продажи, переводы монеты, идущие выводы частей, нынешние и прежние обмены других частей. Законченные выводы и обмены хеша
+/// в учёте не оставляют. Хеши из затрат (channel_costs) не годятся: там бывает и «отмена» этого самого обмена. Ошибок нет.
+fn traded(core: &Core, key: &Key) -> HashSet<String> {
     let deals = lk(&core.inner.deals);
-    let all = deals.values().flat_map(|d| d.buy.iter().chain(&d.sells));
-    all.filter_map(|r| r.chain.as_ref()).map(|t| t.hash.to_string()).collect()
+    let mut all = HashSet::new();
+    for d in deals.values() {
+        all.extend(d.buy.iter().chain(&d.sells).filter_map(|r| r.chain.as_ref()).map(|t| t.hash.to_string()));
+        let sent = d.usdt_accepted.iter().filter_map(|a| a.clue.sent.as_deref()).chain(&d.transfers);
+        all.extend(sent.flat_map(|t| [Some(t.venue_ref.clone()), t.tx_hash.clone()]).flatten());
+        all.extend(d.usdt_accepted.iter().filter_map(|a| a.clue.tx.clone()));
+        let other = |spot: &Spot| d.id != key.deal || *spot != key.spot;
+        let now = parts::all(d).into_iter().filter_map(|p| p.swap()).filter(|c| other(&c.spot())).map(|c| c.step);
+        let was = d.cash.iter().flat_map(|c| &c.priors).filter(|x| other(&x.spot())).map(|x| x.sent.clone());
+        all.extend(now.chain(was).filter_map(|s| if let Swap::Sent { pending, .. } = s { pending.venue_ref } else { None }));
+    }
+    all
 }
 
 /// Блок последнего обмена этой части кошельком площадки `at`, который уже в учёте. Ошибок нет.
@@ -159,8 +180,8 @@ pub(super) async fn wallet(core: &Core, key: &Key, c: &Change, known: &[String])
         return there(own);
     }
     // Тот же кошелёк, тот же nonce и ровно та же сумма — это он и есть. Сумма другая — могла быть и другая наша операция на освободившемся месте: решает человек.
-    // Хеш из учёта — не он: на освободившемся месте прошла покупка или продажа.
-    let traded = traded(core);
+    // Хеш другой операции из учёта — не он: на освободившемся месте прошла она.
+    let traded = traded(core, key);
     if let Some(x) = left.gone.iter().find(|x| x.same_nonce && x.whole && !traded.contains(&x.tx)) {
         return Proof::There { id: x.tx.clone(), other: true };
     }

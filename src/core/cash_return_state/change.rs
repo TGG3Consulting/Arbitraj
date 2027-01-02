@@ -168,6 +168,14 @@ impl UsdtReturn {
         }
     }
 
+    /// Законченные обмены вернувшейся части; у остальных их держат шаги сделки (DealCash.steps). Ошибок нет.
+    pub fn swaps(&self) -> &[SwapDone] {
+        match self {
+            Self::Done { swaps, .. } => swaps,
+            Self::Pending { .. } | Self::Retrying { .. } | Self::Converting { .. } | Self::NotReturned { .. } | Self::Manual { .. } => &[],
+        }
+    }
+
     /// Обмен этой части; None — часть сейчас не меняется. Ошибок нет.
     pub fn swap(&self) -> Option<Change> {
         match self {

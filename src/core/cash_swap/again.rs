@@ -1,7 +1,7 @@
 //! Файл: core/cash_swap/again.rs
 //! Что делает: решение 770, П7.3, часть 3 — прежние ордера обмена, о которых решили «не было» (DealCash.priors). Спрашивают о них по событию, а не по кругу:
 //! - новый обмен встал, потому что денег нет (stopped): их мог забрать прежний, которого не увидели. Нашёлся — обмен снова ждёт его (hand.rs back); не нашёлся — строка остаётся, ждём денег;
-//! - у части новый итог или её обмен кончился (start): нашёлся — человеку извещение с суммой, в сделку строка, учёт не меняется: деньги поменяли дважды, и чьи они, решает человек; не нашёлся или спросить
+//! - у части новый итог или её обмен кончился (start): нашёлся — человеку извещение с суммой, в сделку строка, учёт не меняется: поменяли ли деньги дважды, сказано там же; не нашёлся или спросить
 //!   нечем — строка снята, в хронологии почему.
 //!
 //! Повторяют только сбой — с паузой опроса; ключи под паролем ждут события. После перезапуска — run.rs resume.
@@ -13,13 +13,14 @@ use std::time::Duration;
 
 use chrono::{TimeDelta, Utc};
 
-use crate::core::cash_return_state::{Change, Prior, Swap};
+use crate::core::cash_return_parts as parts;
+use crate::core::cash_return_state::{Change, Prior, Swap, UsdtReturn};
 use crate::core::engine::{Core, lk};
 use crate::core::types::TradeResult;
 use crate::core::{dex_account, ledger, outcome_resolve};
 use crate::gateway::contract::Venue;
 use crate::gateway::errors::{ErrorCode, GatewayError};
-use crate::gateway::order_proof::OrderFound;
+use crate::gateway::order_proof::{OrderFound, OwnOrder};
 use crate::notify::human as h;
 use crate::storage::journal::Level;
 
@@ -171,7 +172,15 @@ async fn look(core: &Core, deal: &str, x: &Prior) -> End {
         match v.find_order(&by, *at).await {
             Ok(OrderFound::There(id)) => by = by.with_ref(&id),
             Ok(OrderFound::Absent) => return gone("биржа такого ордера не знает"),
-            // По своему ID она не ищет — остаётся общий поиск ниже.
+            // Такого ответа у неё нет: простое чтение, где сбой отличим от «не найден». Номер известен — ищут по нему.
+            Err(e) if e.code == ErrorCode::NotApplicable && by.venue_ref.is_none() => match v.own_order(&by).await {
+                Ok(OwnOrder::There(id)) => by = by.with_ref(&id),
+                Ok(OwnOrder::Absent) => return gone("биржа такого ордера не знает"),
+                Ok(OwnOrder::Unnamed(words)) => return gone(&words),
+                // Нет и его — остаётся общий поиск ниже: сбой виден и в нём.
+                Err(e) if e.code == ErrorCode::NotApplicable => {}
+                Err(_) => return End::Again,
+            },
             Err(e) if e.code == ErrorCode::NotApplicable => {}
             Err(_) => return End::Again,
         }
@@ -205,15 +214,27 @@ async fn drop_row(core: &Core, deal: &str, x: &Prior) -> bool {
     had
 }
 
-/// Прежний ордер исполнился. Нового ещё нет — обмен снова ждёт прежний, и его итог идёт в учёт обычным путём. Новый уже есть — деньги поменяны дважды: извещение и строка хронологии, учёт прежний. Ошибок нет.
+/// Был ли у части после ответа человека новый обмен тех же денег: отдано больше, чем до прежнего ордера. Нет — маршрут сменился или часть закрыл человек. Ошибок нет.
+fn anew(core: &Core, deal: &str, x: &Prior) -> bool {
+    let deals = lk(&core.inner.deals);
+    let Some(d) = deals.get(deal) else { return false };
+    let (spot, part) = (x.spot(), parts::part(d, &x.spot()));
+    let now = part.and_then(|p| p.swap()).is_some_and(|c| c.at == x.at && c.give == x.give && c.given > x.given);
+    let steps = d.cash.iter().flat_map(|c| &c.steps).filter(|s| s.at == spot.at && s.no == spot.no).filter_map(|s| s.swap.as_ref());
+    now || steps.chain(part.into_iter().flat_map(UsdtReturn::swaps)).any(|s| s.at == x.at && s.give == x.give && s.given > x.given)
+}
+
+/// Прежний ордер исполнился. Нового ещё нет — обмен снова ждёт прежний, и его итог идёт в учёт обычным путём. Иначе — извещение и строка хронологии, учёт прежний: новый обмен был — деньги поменяны
+/// дважды, не было (маршрут сменился, часть закрыл человек) — обмен один, но учёт о нём не знает. Ошибок нет.
 async fn came(core: &Core, deal: &str, x: &Prior, r: &TradeResult) {
     if back(core, &key(deal, x), x, "прежний ордер всё-таки исполнился").await {
         return;
     }
     let (at, id) = (&x.at, client(&x.sent).unwrap_or_default());
     let (out, got, _) = super::settle::sums(r, &x.give, &x.take);
+    let what = if anew(core, deal, x) { "Деньги поменяны дважды, в учёт сделки он не вошёл" } else { "Нового обмена не было, а учёт сделки об этом не знает" };
     let text = format!(
-        "Прежний обмен на {} всё-таки исполнился: {} → {} (ордер {id}, {}). Деньги поменяны дважды, в учёт сделки он не вошёл — сверьте остатки",
+        "Прежний обмен на {} всё-таки исполнился: {} → {} (ордер {id}, {}). {what} — сверьте остатки",
         h::venue(&at.0),
         h::amount(out, &x.give),
         h::amount(got, &x.take),

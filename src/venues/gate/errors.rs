@@ -86,6 +86,12 @@ pub fn from_label(status: u16, label: &str, msg: &str, op: Op, raw: &str) -> Gat
     GatewayError::new(unified, Some(venue()), text).with_raw(raw)
 }
 
+/// Решение 770: на запрос ордера биржа ответила меткой ORDER_NOT_FOUND (шапка файла) — не сбой чтения. Среди ожидающих его нет; о законченных метка молчит. Ошибок нет.
+pub fn no_order(e: &GatewayError) -> bool {
+    let label = e.raw.as_deref().and_then(|r| serde_json::from_str::<serde_json::Value>(r).ok());
+    e.code == ErrorCode::BadResponse && !e.server_error && label.is_some_and(|v| v["label"] == "ORDER_NOT_FOUND")
+}
+
 /// Код отказа по операции: ордер — OrderRejected, вывод — WithdrawRejected, остальное — BadResponse. Ошибок нет.
 fn rejected(op: Op) -> ErrorCode {
     match op {

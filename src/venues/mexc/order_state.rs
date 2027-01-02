@@ -28,6 +28,8 @@ use serde_json::Value;
 
 use crate::core::types::{TradeRequest, TradeResult, TradeStatus};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
+use crate::gateway::order_proof::{OrderFound, OwnOrder, asked};
+use crate::gateway::pending::PendingRef;
 
 use super::ctx::Ctx;
 use super::errors::Op;
@@ -197,6 +199,20 @@ pub(super) async fn query(
 ) -> GatewayResult<Value> {
     let q = vec![("symbol", symbol.to_string()), (id.0, id.1.to_string())];
     rest::signed(ctx, Method::GET, "/api/v3/order", q, Op::Other).await
+}
+
+/// Решение 770: что MEXC отвечает об ордере с этим своим ID — одно чтение, без отмены и ожидания (Venue::own_order). «Нет» — только ответ −2011. Ошибки: не прочитали.
+pub async fn own(ctx: &Ctx, p: &PendingRef) -> GatewayResult<OwnOrder> {
+    let (symbol, client) = asked(p)?;
+    match query(ctx, symbol, ("origClientOrderId", client)).await {
+        // Свой ID в ответе: clientOrderId или origClientOrderId (settle_order.rs).
+        Ok(s) => {
+            let own = ["clientOrderId", "origClientOrderId"].into_iter().filter_map(|k| num::text_opt(&s, k)).find(|x| x == client);
+            OrderFound::there(client, own, num::text_opt(&s, "orderId")).map(OwnOrder::from)
+        }
+        Err(e) if super::errors::no_order(&e) => Ok(OwnOrder::Absent),
+        Err(e) => Err(e),
+    }
 }
 
 /// Состояние окончательное. Ошибок нет.

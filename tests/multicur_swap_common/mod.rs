@@ -18,7 +18,7 @@ use arb::gateway::contract::*;
 use arb::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
 use arb::gateway::events::{MarketEvent, SpotPairState};
 use arb::gateway::frozen::{BookFee, FrozenBook, QuoteSnapshot};
-use arb::gateway::order_proof::{OrderFound, OrderProof};
+use arb::gateway::order_proof::{OrderFound, OrderProof, OwnOrder};
 use arb::gateway::pending::PendingRef;
 use arb::settings::scope::Scope;
 use chrono::Utc;
@@ -113,6 +113,8 @@ pub struct State {
     /// Об ордерах биржа не отвечает, когда их уже столько; 0 — отвечает.
     pub deaf: usize,
     pub ask: Ask,
+    /// Отдельный вопрос об ордере по своему ID (Venue::own_order); None — у биржи его нет. Общий поиск такой биржи сбой прячет: отвечает «не найден».
+    pub own: Option<Ask>,
     pub proof: Option<OrderProof>,
     pub account: Option<&'static str>,
     /// Сколько раз спросили: find_order, resolve_trade, остатки.
@@ -153,6 +155,7 @@ impl Bank {
             verdict: None,
             deaf: 0,
             ask: Ask::Truth,
+            own: None,
             proof: None,
             account: Some("счёт-1"),
             asked: [0; 3],
@@ -388,6 +391,19 @@ impl Venue for Bank {
             Ask::Truth => Ok(match s.known.get(p.client_id.as_deref().unwrap()).filter(|_| s.finds) {
                 Some((id, _)) => OrderFound::There(id.clone()),
                 None => OrderFound::Absent,
+            }),
+        }
+    }
+    async fn own_order(&self, p: &PendingRef) -> GatewayResult<OwnOrder> {
+        let s = self.st();
+        match s.own {
+            None => Err(self.fail(ErrorCode::NotApplicable, "такого вопроса нет")),
+            Some(Ask::Absent) => Ok(OwnOrder::Absent),
+            Some(Ask::Fails) => Err(self.fail(ErrorCode::RateLimited, "лимит запросов")),
+            Some(Ask::NotKnown) => Ok(OwnOrder::Unnamed("код 777: непонятно".into())),
+            Some(Ask::Truth) => Ok(match s.known.get(p.client_id.as_deref().unwrap()).filter(|_| s.finds) {
+                Some((id, _)) => OwnOrder::There(id.clone()),
+                None => OwnOrder::Absent,
             }),
         }
     }

@@ -12,7 +12,7 @@ mod multicur_pairs_common;
 
 use arb::core::types::Side;
 use arb::gateway::errors::{ErrorCode, GatewayResult};
-use arb::gateway::order_proof::OrderFound;
+use arb::gateway::order_proof::{OrderFound, OwnOrder};
 use arb::gateway::pending::PendingRef;
 use band_688_common as bench;
 use chrono::{DateTime, Duration, Utc};
@@ -276,5 +276,112 @@ async fn saved_record_finds_the_order() {
         let next = bench::venue(&s.e, v);
         assert_eq!(next.find_order(&saved, Utc::now()).await.unwrap(), OrderFound::There(replies::fact("USDT").id.into()), "{v}");
         assert!(s.orders().is_empty(), "{v}");
+    }
+}
+
+/// Биржи, чей resolve_trade прячет сбой чтения за «не найден»: у них есть отдельный вопрос (Venue::own_order).
+const PLAIN: [&str; 4] = ["gate", "kucoin", "mexc", "xt"];
+
+/// Чтения отдельного вопроса по порядку.
+fn plain_reads(v: &str) -> Vec<&'static str> {
+    match v {
+        "gate" => vec!["GET /spot/orders/t-", "GET /spot/orders?"],
+        "kucoin" => vec!["GET /api/v1/hf/orders/client-order/"],
+        "mexc" => vec!["GET /api/v3/order?"],
+        _ => vec!["GET /v4/order?"],
+    }
+}
+
+/// Её ответ «ордера нет» кодом `code`.
+fn plain_no(v: &str, code: &str) -> Reply {
+    Some(match v {
+        "gate" => (404, json!({"label": code, "message": "Order not found"})),
+        "kucoin" => (200, json!({"code": code, "msg": "order does not exist"})),
+        "mexc" => (400, json!({"code": code.parse::<i64>().unwrap(), "msg": "Unknown order sent."})),
+        _ => (200, json!({"rc": 1, "mc": code, "ma": [], "result": null})),
+    })
+}
+
+fn plain_row(v: &str, client: &str) -> Reply {
+    Some((200, match v {
+        "gate" => json!({"id": "71", "text": client, "status": "closed"}),
+        "kucoin" => json!({"code": "200000", "data": {"id": "71", "clientOid": client, "active": false}}),
+        "mexc" => json!({"symbol": "X", "orderId": "71", "clientOrderId": client, "status": "FILLED"}),
+        _ => json!({"rc": 0, "mc": "SUCCESS", "ma": [], "result": {"orderId": "71", "clientOrderId": client, "state": "FILLED"}}),
+    }))
+}
+
+/// Отдельный вопрос у Gate, KuCoin, MEXC, XT: одно чтение (у Gate — ещё история законченных), без отмены и ожидания. «Нет» — только названный код; у KuCoin он не назван — её слова. Сбой, который прежний поиск
+/// прятал, — ошибка.
+#[tokio::test]
+async fn plain_question_tells_a_failure_from_no() {
+    for v in PLAIN {
+        let s = shop("own", v).await;
+        let id = if v == "gate" { "t-b123456789d770" } else { ID };
+        let p = PendingRef { client_id: Some(id.into()), sent_at_s: Some(Utc::now().timestamp() - 60), ..found(v) };
+        let reads = plain_reads(v);
+        let no = plain_no(v, match v { "gate" => "ORDER_NOT_FOUND", "kucoin" => "400100", "mexc" => "-2011", _ => "ORDER_005" });
+        let set = |first: Reply, second: Reply| {
+            s.e.srv.on(reads[0], first);
+            if let Some(path) = reads.get(1) {
+                s.e.srv.on(path, second);
+            }
+        };
+        let empty = || Some((200, json!([])));
+        let n = s.e.srv.frames().len();
+        set(no.clone(), empty());
+        match s.x.own_order(&p).await.unwrap() {
+            OwnOrder::Unnamed(words) if v == "kucoin" => assert!(words.contains("KuCoin, код 400100: order does not exist"), "{words}"),
+            OwnOrder::Absent if v != "kucoin" => {}
+            x => panic!("{v}: {x:?}"),
+        }
+        let new: Vec<String> = s.e.srv.frames().into_iter().skip(n).map(|(h, _)| h.lines().next().unwrap().to_string()).collect();
+        assert!(new.len() == reads.len() && new.iter().zip(&reads).all(|(got, path)| got.starts_with(path)), "{v}: {new:?}");
+        assert!(new[0].contains(id), "{v}: {new:?}");
+
+        set(plain_row(v, id), empty());
+        assert_eq!(s.x.own_order(&p).await.unwrap(), OwnOrder::There("71".into()), "{v}");
+        // Сбой, пустое тело, чужая запись и «нет» в теле ответа о сбое биржи — не «нет».
+        let server = no.clone().map(|(_, body)| (503, body));
+        for reply in [None, Some((500, json!({}))), Some((200, json!({}))), plain_row(v, "b987654321d770"), server] {
+            set(reply.clone(), empty());
+            let got = s.x.own_order(&p).await;
+            assert!(got.is_err(), "{v}, {reply:?}: {got:?}");
+        }
+        // Другой код — не «нет».
+        let other = plain_no(v, match v { "gate" => "INVALID_CURRENCY_PAIR", "kucoin" => "400002", "mexc" => "-20110", _ => "ORDER_004" });
+        set(other, empty());
+        let got = s.x.own_order(&p).await;
+        assert!(got.is_err(), "{v}: {got:?}");
+        // Прежний поиск на том же сбое говорит «не найден» — для обычных сделок так и осталось.
+        set(Some((500, json!({}))), Some((500, json!({}))));
+        assert!(matches!(s.x.resolve_trade(s.ask(&pair(coin(v), BASE), Side::Sell), &p).await, Ok(None)), "{v}");
+        if v == "gate" {
+            let path = reads[1];
+            for reply in [None, Some((500, json!({}))), Some((200, json!({})))] {
+                set(no.clone(), reply.clone());
+                let got = s.x.own_order(&p).await;
+                assert!(got.is_err(), "история, {reply:?}: {got:?}");
+            }
+            let row = |text: &str| json!({"id": "71", "text": text, "status": "closed"});
+            set(no.clone(), Some((200, json!([row("t-x"), row(id)]))));
+            assert_eq!(s.x.own_order(&p).await.unwrap(), OwnOrder::There("71".into()));
+            let q = s.e.srv.last(path);
+            assert!(q.contains(&format!("from={}", p.sent_at_s.unwrap())) && q.contains("status=finished"), "{q}");
+            let limit: usize = q.split("limit=").nth(1).unwrap().split(['&', ' ']).next().unwrap().parse().unwrap();
+            set(no.clone(), Some((200, json!(vec![row("t-x"); limit - 1]))));
+            assert_eq!(s.x.own_order(&p).await.unwrap(), OwnOrder::Absent);
+            set(no.clone(), Some((200, json!(vec![row("t-x"); limit]))));
+            assert!(matches!(s.x.own_order(&p).await.unwrap(), OwnOrder::Unnamed(w) if w.contains("остальные Gate не показала")));
+        }
+        // Нечем искать — ошибка без запроса.
+        let n = s.e.srv.frames().len();
+        assert!(s.x.own_order(&PendingRef { client_id: None, ..p.clone() }).await.is_err(), "{v}");
+        assert_eq!(s.e.srv.frames().len(), n, "{v}");
+    }
+    for v in MULTI.into_iter().filter(|v| !PLAIN.contains(v)) {
+        let e = bench::env("770-own-none", v, None, None).await;
+        let no = bench::venue(&e, v).own_order(&found(v)).await.unwrap_err();
+        assert_eq!((no.code, e.srv.frames().len()), (ErrorCode::NotApplicable, 0), "{v}");
     }
 }

@@ -381,6 +381,11 @@ impl Venue for Mexc {
         resolve::trade(&self.ctx, req, p).await
     }
 
+    /// Решение 770: что биржа отвечает об ордере с этим своим ID — order_state.rs own.
+    async fn own_order(&self, p: &crate::gateway::pending::PendingRef) -> GatewayResult<crate::gateway::order_proof::OwnOrder> {
+        order_state::own(&self.ctx, p).await
+    }
+
     fn finds_withdrawal_by_transfer(&self) -> bool {
         true
     }

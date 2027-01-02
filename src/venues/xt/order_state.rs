@@ -28,10 +28,12 @@ use serde_json::Value;
 
 use crate::core::types::{Fee, TradeRequest, TradeResult, TradeStatus};
 use crate::gateway::errors::{ErrorCode, GatewayError, GatewayResult};
+use crate::gateway::order_proof::{OrderFound, OwnOrder, asked};
+use crate::gateway::pending::PendingRef;
 
 use super::ctx::{Ctx, ticker};
 use super::errors::Op;
-use super::{num, rest};
+use super::{errors, num, rest};
 
 /// Окончательные состояния ордера (publicModule.md).
 const FINAL: [&str; 4] = ["FILLED", "CANCELED", "REJECTED", "EXPIRED"];
@@ -187,6 +189,17 @@ fn unknown(ctx: &Ctx, order_id: &str, why: &str) -> GatewayError {
         None,
         format!("Ордер {order_id} отправлен, но окончательное состояние не получено: {why}"),
     ))
+}
+
+/// Решение 770: что XT отвечает об ордере с этим своим ID — одно чтение, без ожидания (Venue::own_order). «Нет» — только ответ ORDER_005. Ошибки: не прочитали.
+pub async fn own(ctx: &Ctx, p: &PendingRef) -> GatewayResult<OwnOrder> {
+    let (_, client) = asked(p)?;
+    let q = vec![("clientOrderId", client.to_string())];
+    match rest::signed(ctx, Method::GET, "/v4/order", q, None, Op::Other).await {
+        Ok(s) => OrderFound::there(client, num::text_opt(&s, "clientOrderId"), num::text_opt(&s, "orderId")).map(OwnOrder::from),
+        Err(e) if errors::no_order(&e) => Ok(OwnOrder::Absent),
+        Err(e) => Err(e),
+    }
 }
 
 /// Чтение итоговой заявки. Использует только GET; открытый ордер возвращается на следующую сверку.

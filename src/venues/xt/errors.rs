@@ -99,6 +99,11 @@ pub fn low(e: &GatewayError) -> Low {
     Low::No
 }
 
+/// Решение 770: на запрос ордера биржа ответила ORDER_005 — ордера нет (https://doc.xt.com/docs/spot/Access%20Description/ResponseCode), не сбой чтения. Ошибок нет.
+pub fn no_order(e: &GatewayError) -> bool {
+    e.code == ErrorCode::BadResponse && !e.server_error && crate::venues::own_id::named(e, "XT, код ", &["ORDER_005"])
+}
+
 /// Код отказа по операции: ордер — OrderRejected, вывод — WithdrawRejected, остальное — BadResponse. Ошибок нет.
 fn rejected(op: Op) -> ErrorCode {
     match op {

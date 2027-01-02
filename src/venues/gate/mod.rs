@@ -494,6 +494,11 @@ impl Venue for Gate {
         resolve::trade(&self.ctx, req, p).await
     }
 
+    /// Решение 770: что биржа отвечает об ордере с этим своим ID — order_state.rs own.
+    async fn own_order(&self, p: &crate::gateway::pending::PendingRef) -> GatewayResult<crate::gateway::order_proof::OwnOrder> {
+        order_state::own(&self.ctx, p).await
+    }
+
     /// Решение 231: создан ли вывод с неизвестным исходом — resolve.rs.
     async fn resolve_withdraw(
         &self,

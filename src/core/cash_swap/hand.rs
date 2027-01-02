@@ -6,6 +6,8 @@
 //! Кто вызывает: commands.rs (command), manual_cash.rs (record). От чего зависит: proof.rs, run.rs, send.rs, again.rs, cash_return_claim.rs, cash_return_parts.rs. Память о второй кнопке — в процессе
 //! (wake.rs Swaps). Настроек нет.
 
+use rust_decimal::Decimal;
+
 use crate::core::cash_return_claim;
 use crate::core::cash_return_parts as parts;
 use crate::core::cash_return_state::{Change, Prior, Swap, UsdtReturn};
@@ -30,6 +32,11 @@ pub(super) struct Told {
 fn mark(c: &Change) -> String {
     let sent = if let Swap::Sent { at, .. } = &c.step { at.timestamp_millis() } else { 0 };
     format!("{}>{}.{}.{}.{sent}", c.give, c.take, u8::from(c.after), c.n)
+}
+
+/// Сколько отдавал отправленный ордер кошелька: меньше остатка, если денег было меньше. Ордер не отправлен — остаток. Ошибок нет.
+fn sent_sum(c: &Change) -> Decimal {
+    if let Swap::Sent { req, .. } = &c.step { req.qty } else { c.left() }
 }
 
 /// Исход обмена ищут, и бот уже позвал человека. Ошибок нет.
@@ -121,7 +128,7 @@ async fn press(core: &Core, id: &str, was: &str, sure: Option<&[String]>, who: &
         Proof::There { id, other } => {
             core.inner.swaps.forget(&place);
             if other {
-                return Err(format!("Обмен не начат: прежний обмен вошёл другой транзакцией — {id}: отправил её тот же кошелёк с тем же nonce, и ушло ровно {}. Деньги уже ушли, менять заново нечего; итог по новому хешу бот сам не узнает.", h::amount(c.left(), &c.give)));
+                return Err(format!("Обмен не начат: прежний обмен вошёл другой транзакцией — {id}: отправил её тот же кошелёк с тем же nonce, и ушла ровно сумма ордера — {}. Деньги уже ушли, менять заново нечего; итог по новому хешу бот сам не узнает.", h::amount(sent_sum(&c), &c.give)));
             }
             // Поиск мог кончиться: «автоматически не найти».
             start(core, &key.deal, &key.spot);

@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use alloy_primitives::Address;
+use arb::core::cash_accepted::Accepted;
 use arb::core::cash_return_hold::held;
 use arb::core::cash_return_parts::{Spot, part};
 use arb::core::cash_return_state::converting::WaitFor;
@@ -1379,6 +1380,22 @@ fn replaced_swap_is_not_asked_about() {
     });
 }
 
+/// Ордер был на часть остатка: сравнивают и называют его сумму, а не остаток.
+#[test]
+fn replaced_swap_is_named_by_its_own_sum() {
+    pressing(async {
+        let t = Desk::new("770-hand-replaced-part", ETHEREUM).await;
+        t.w.st().free = d("60");
+        t.w.act(&[Act::Bare]);
+        t.w.st().remembers = false;
+        t.go().await;
+        until("человек", &t.core, || matches!(t.step(), Swap::Sent { ask: Some(_), .. })).await;
+        t.answers(|_| only(vec![Left { whole: true, ..gone("0xcc", "60", true) }], None));
+        let e = t.press("swap_no").await.unwrap_err();
+        assert!(e.contains("ушла ровно сумма ордера — 60.00 USDC") && !e.contains("100.00"), "{e}");
+    });
+}
+
 /// Денег на кошельке нет — до проверки перед записью обмен не доходит, и прежний ищут на самой остановке. Вошёл — обмен ждёт его, итог один; не вошёл — ждём денег, и новый обмен идёт.
 #[test]
 fn empty_wallet_looks_for_the_old_swap() {
@@ -1429,6 +1446,39 @@ fn recorded_hashes_are_told_apart() {
         t.press("swap_no").await.unwrap();
         t.over().await;
         assert_eq!(t.w.sent(), 2);
+
+        // Вывод другой сделки, принятый площадкой, и обмен другой сделки — тоже не он: их хеши лежат в сделках.
+        for other in ["вывод", "обмен", "никто"] {
+            let t = Desk::lost(&format!("770-hand-other-{other}"), true).await;
+            let mut y = deal("b2", way(Some(ETHEREUM.chain()), "mexc", t.w.id), vec![t.back()]);
+            match other {
+                "вывод" => {
+                    let clue = arb::core::cash_transfer::clue::Clue { tx: Some("0xff".into()), ..Default::default() };
+                    let out = Accepted { relay: "b2u1".into(), from: v(t.w.id), qty: d("100"), part: d("100"), clue, checking: false, cur: None, no: None };
+                    (y.usdt_return, y.usdt_accepted) = (None, vec![out]);
+                }
+                "обмен" => {
+                    if let Some(UsdtReturn::Converting { step: Swap::Sent { pending, ask, .. }, .. }) = &mut y.usdt_return {
+                        (pending.venue_ref, *ask) = (Some("0xff".into()), None);
+                    }
+                }
+                _ => y.usdt_return = None,
+            }
+            y.step = Step::Closed;
+            t.core.inner.deals.lock().unwrap().insert("b2".into(), y);
+            // Деньги того обмена на кошельке держатся за ним.
+            t.w.st().free = d("200");
+            t.answers(|_| only(vec![gone("0xff", "100", true)], None));
+            let got = t.press("swap_no").await;
+            if other == "никто" {
+                assert!(got.unwrap_err().contains("прежний обмен вошёл другой транзакцией — 0xff"));
+                t.still(1).await;
+            } else {
+                got.unwrap();
+                t.over().await;
+                assert_eq!(t.w.sent(), 2, "{other}");
+            }
+        }
 
         let t = Desk::lost("770-hand-own", true).await;
         t.answers(|_| only(vec![gone("0x1", "100", false)], None));

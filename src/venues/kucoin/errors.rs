@@ -109,6 +109,12 @@ pub fn firm(e: &GatewayError) -> bool {
     crate::venues::own_id::named(e, "KuCoin, код ", &codes)
 }
 
+/// Решение 770: на запрос ордера биржа ответила своим кодом — не сбой связи, не лимит, не ключ и не время запроса (400002). Что этот код значит, документы не говорят. Ошибок нет.
+pub fn told(e: &GatewayError) -> bool {
+    let head = "KuCoin, код ";
+    e.code == ErrorCode::BadResponse && !e.server_error && e.message.starts_with(head) && !crate::venues::own_id::named(e, head, &["400002"])
+}
+
 /// Решение 770, только ордер обмена: под 400100 у KuCoin и неверный параметр, и «Insufficient balance» (та же страница). Мало денег — свой единый код: обмен ждёт денег, а не
 /// новых правил пары. Узнаём по обоим словам, в любом порядке и регистре. Обычный ордер — как раньше. Ошибок нет.
 pub fn exact(e: GatewayError, req: &crate::core::types::TradeRequest) -> GatewayError {

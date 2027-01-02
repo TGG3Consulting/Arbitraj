@@ -438,6 +438,11 @@ impl Venue for Kucoin {
         resolve::trade(&self.ctx, req, p).await
     }
 
+    /// Решение 770: что биржа отвечает об ордере с этим своим ID — order_state.rs own.
+    async fn own_order(&self, p: &crate::gateway::pending::PendingRef) -> GatewayResult<crate::gateway::order_proof::OwnOrder> {
+        order_state::own(&self.ctx, p).await
+    }
+
     async fn deposit_address(&self, asset: &Asset, network: &str) -> GatewayResult<String> {
         deposit_addr::for_deposit(&self.addrs, &self.ctx, asset, network).await
     }

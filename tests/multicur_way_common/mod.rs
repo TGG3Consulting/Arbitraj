@@ -67,7 +67,12 @@ pub struct State {
     pub hidden: bool,
     /// Чьи остатки спросили.
     pub asked: Vec<(String, String)>,
+    /// Сколько раз спросили, закрыт ли вывод, и что при этом вопросе (его номер) делает тест: true — биржа тут же закрыла вывод на треть секунды.
+    pub looks: usize,
+    pub hook: Option<Hook>,
 }
+
+pub type Hook = Arc<dyn Fn(usize) -> bool + Send + Sync>;
 
 /// Биржи стенда: общие запросы и остатки.
 #[derive(Clone, Default)]
@@ -122,6 +127,14 @@ fn unused<T>() -> GatewayResult<T> {
 impl Till {
     /// Сколько ещё закрыт вывод.
     pub fn closed(&self) -> Option<WithdrawClosed> {
+        let hook = {
+            let mut s = self.all.st();
+            s.looks += 1;
+            s.hook.clone().map(|hook| (hook, s.looks))
+        };
+        if hook.is_some_and(|(hook, n)| hook(n)) {
+            self.all.st().shut = Some(std::time::Instant::now() + Duration::from_millis(300));
+        }
         let left = self.all.st().shut?.checked_duration_since(std::time::Instant::now())?;
         Some(WithdrawClosed { left, gap: Duration::ZERO })
     }

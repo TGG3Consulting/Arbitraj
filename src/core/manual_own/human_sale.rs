@@ -18,8 +18,8 @@ use serde::{Deserialize, Serialize};
 use crate::core::cash_return_job::Job;
 use crate::core::cash_return_parts::Spot;
 use crate::core::deal::{Deal, Step};
-use crate::core::engine::{Core, lk};
-use crate::core::types::VenueId;
+use crate::core::engine::{Core, lk, rd};
+use crate::core::types::{Cash, VenueId};
 
 /// Продажа человека по кнопке «Продано вручную».
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -28,9 +28,12 @@ pub struct HumanSale {
     pub venue: VenueId,
     /// Сколько монет продал человек (весь остаток сделки).
     pub qty: Decimal,
-    /// Сколько получил — в монете площадки (venue.quote_asset).
+    /// Сколько получил — в валюте `cur`.
     pub amount: Decimal,
-    /// Вложено в этот остаток (fn share).
+    /// Решение 770: валюта ввода. None — снимка валют у сделки нет: монета площадки (venue.quote_asset).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cur: Option<String>,
+    /// Вложено в этот остаток (fn share), в валюте сети.
     pub share: Decimal,
     /// Ввод подтверждён: едет сам и входит в резерв площадки.
     pub hold: bool,
@@ -62,17 +65,80 @@ pub fn sum_at(d: &Deal, v: &VenueId) -> Decimal {
     here.map(|h| h.amount).sum()
 }
 
-/// Чья это часть — та, в чьих деньгах ввод человека (решение 770): ввод — в основной валюте площадки `main`, поэтому первая часть площадки в ней, и
+/// Валюта, в которой человек ввёл сумму на этой площадке. None — не названа (основная) или ввода нет. Ошибок нет.
+pub fn cur_at<'a>(d: &'a Deal, v: &VenueId) -> Option<&'a str> {
+    d.human_sales.iter().filter(|h| h.venue == *v).find_map(|h| h.cur.as_deref())
+}
+
+/// Решение 770: в какой валюте вопрос предлагает ввести сумму — за что сделка продаёт там сама; снимка валют нет — None: монета площадки. Ошибок нет.
+pub fn asked(d: &Deal, v: &VenueId) -> Option<String> {
+    use crate::core::deal_cash::{name, planned_at};
+    name(d, v, &planned_at(d, v))
+}
+
+/// Прочие валюты, в которых человек мог продать на этой площадке: валюта сети, основная и те, за которые здесь торгуют монетой (bought), — чей K есть в снимке сделки. Ошибок нет.
+pub fn others(core: &Core, d: &Deal, v: &VenueId) -> Vec<String> {
+    let Some(c) = d.cash.as_ref() else { return vec![] };
+    let (first, pairs) = (asked(d, v), pairs(core, d, v));
+    let main = c.main.iter().filter(|x| x.0 == *v).map(|x| &x.1);
+    let known = c.k.iter().filter(|r| r.venue == *v).map(|r| &r.cur).filter(|cur| pairs.as_ref().is_none_or(|all| all.contains(cur)));
+    let all = known.chain(main).chain([&c.unit]);
+    let all: std::collections::BTreeSet<String> = all.filter(|cur| Some(*cur) != first.as_ref()).cloned().collect();
+    all.into_iter().collect()
+}
+
+/// Валюты пар монеты сделки на бирже, и закрытых тоже. None — у DEX списка пар нет. Монеты в справочнике нет — пусто. Ошибок нет.
+fn pairs(core: &Core, d: &Deal, v: &VenueId) -> Option<Vec<String>> {
+    if crate::core::daily_venue::is_dex(core, &v.0) {
+        return None;
+    }
+    let coins = rd(&core.inner.coins);
+    let found = crate::core::ticker_index::find(core, &coins, d.held_asset()).and_then(|e| e.at(v));
+    Some(found.map(|p| p.more.iter().filter_map(|x| crate::core::deal_cash::name(d, v, &x.cash)).collect()).unwrap_or_default())
+}
+
+/// Валюта команды: одна из тех, о которых спрашивали. Ошибки: такой у сделки нет; валют несколько, а команда своей не назвала (страница старше вопроса) — угадывать её нельзя.
+pub fn named(core: &Core, d: &Deal, v: &VenueId, cur: Option<&str>) -> Result<Option<String>, String> {
+    let (first, others) = (asked(d, v), others(core, d, v));
+    let no = |what: String| Err(format!("{what} — сумма не записана, обновите экран"));
+    match cur {
+        Some(c) if first.as_deref() != Some(c) && !others.iter().any(|x| x == c) => {
+            no(format!("валюты {c} у сделки {} на {} нет", d.id, crate::notify::human::venue(&v.0)))
+        }
+        Some(c) => Ok(Some(c.to_string())),
+        None if !others.is_empty() => no(format!("не названо, в какой валюте выручка: у сделки {} их несколько", d.id)),
+        None => Ok(first),
+    }
+}
+
+/// Пара валюты `cur` на площадке: своя пара сделки, основная или названная. Снимка нет — основная. Ошибок нет.
+pub fn pair(d: &Deal, v: &VenueId, cur: Option<&str>) -> Cash {
+    use crate::core::deal_cash::{name, planned_at};
+    let Some(cur) = cur else { return Cash::Base };
+    let own = planned_at(d, v);
+    if name(d, v, &own).is_some_and(|x| x == cur) {
+        return own;
+    }
+    crate::settings::venue_quotes::label(&name(d, v, &Cash::Base).unwrap_or_default(), cur)
+}
+
+/// Чья это часть — та, в чьих деньгах ввод человека (решение 770): валюта — названная во вводе, а не названа — основная площадки `main`; первая часть площадки в ней, и
 /// законченная тоже: деньги ушли с ней. Части в ней нет (основную валюту сменили) или частей ещё нет — первая: чей-то ввод быть обязан, иначе
 /// сомнение о нём не остановило бы отправку. Попытка любой другой части ввода не касается. Принимает: сделку, место части, основную валюту. Ошибок нет.
 pub fn holder(d: &Deal, spot: &Spot, main: &str) -> bool {
+    let main = cur_at(d, &spot.at).unwrap_or(main);
     let here: Vec<_> = crate::core::cash_return_parts::all(d).into_iter().filter(|p| *p.venue() == spot.at).collect();
     let first = |all: &[&crate::core::cash_return_state::UsdtReturn]| all.iter().map(|p| p.spot().no).min();
     let main: Vec<_> = here.iter().copied().filter(|p| p.cur().is_none_or(|c| c == main)).collect();
     first(&main).or_else(|| first(&here)).unwrap_or_default() == spot.no
 }
 
-/// Основная валюта площадки, в которой ввод: у биржи со списком валют — закреплённая, иначе нынешняя. Ошибок нет.
+/// Валюта ввода на площадке: названная в нём или основная. Принимает: ядро, сделку, площадку. Ошибок нет.
+pub fn cur_of(core: &Core, d: &Deal, v: &VenueId) -> String {
+    cur_at(d, v).map_or_else(|| main_of(core, v), str::to_string)
+}
+
+/// Основная валюта площадки, в которой ввод, если он валюты не называет: у биржи со списком валют — закреплённая, иначе нынешняя. Ошибок нет.
 pub fn main_of(core: &Core, v: &VenueId) -> String {
     let fixed = crate::settings::venue_quotes::fixed(&core.inner.deps.settings, &v.0);
     fixed.unwrap_or_else(|| crate::core::quote_unit::of(core, v))

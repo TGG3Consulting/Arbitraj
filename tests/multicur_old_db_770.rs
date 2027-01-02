@@ -134,7 +134,7 @@ async fn path_of_part(path: &Path, out: &mut Vec<String>) {
     let id = "p1DOGE";
     ledger::save(&core, &deal(id, &[PENDING, OTHER])).await;
     let from = v("mexc");
-    mark(&core, "p1DOGEu", &from, Decimal::new(8305, 2)).await;
+    mark(&core, "p1DOGEu", &from, Decimal::new(8305, 2), Default::default()).await;
     look(&core, id, "принят", out).await;
     mark_not_returned(&core, id, Decimal::new(8310, 2), &from, Why::maybe("ответа площадки нет")).await;
     look(&core, id, "не вернулись", out).await;
@@ -144,7 +144,7 @@ async fn path_of_part(path: &Path, out: &mut Vec<String>) {
     })
     .await;
     look(&core, id, "перегнать", out).await;
-    mark(&core, "p1DOGEm123456", &from, Decimal::new(8310, 2)).await;
+    mark(&core, "p1DOGEm123456", &from, Decimal::new(8310, 2), Default::default()).await;
     unmark(&core, "p1DOGEm123456").await;
     mark_not_returned(&core, id, Decimal::new(8310, 2), &from, Why::unsent("вывод отклонён")).await;
     look(&core, id, "отклонён", out).await;
@@ -176,7 +176,7 @@ async fn pieces(path: &Path, out: &mut Vec<String>) {
         })
         .await;
         look(&core, "g1DOGE", "кусок 1", out).await;
-        mark(&core, "g1DOGEup2", &from, Decimal::new(3310, 2)).await;
+        mark(&core, "g1DOGEup2", &from, Decimal::new(3310, 2), Default::default()).await;
         look(&core, "g1DOGE", "кусок 2 принят", out).await;
         edit(&core, "g1DOGE", |d| {
             failed(d, &from, total, Why::maybe("кусок 2 не дошёл"), "USDT");
@@ -196,7 +196,7 @@ async fn pieces(path: &Path, out: &mut Vec<String>) {
             })
             .await;
         }
-        mark(&core, "g3DOGEup2", &from, Decimal::new(3310, 2)).await;
+        mark(&core, "g3DOGEup2", &from, Decimal::new(3310, 2), Default::default()).await;
     }
     let (core, _) = start(path, None).await;
     settled(&core, &["g2DOGE", "g3DOGE"]).await;
@@ -226,7 +226,7 @@ async fn restarts(path: &Path, out: &mut Vec<String>) {
         for x in [deal("r1DOGE", &[PENDING]), deal("r3DOGE", &[LOST]), deal("r4DOGE", &[RETRYING]), deal("r5DOGE", &[DONE, OTHER]), sent.clone()] {
             ledger::save(&core, &x).await;
         }
-        mark(&core, "r2DOGEu", &v("mexc"), Decimal::new(8305, 2)).await;
+        mark(&core, "r2DOGEu", &v("mexc"), Decimal::new(8305, 2), Default::default()).await;
         sent = core.inner.deals.lock().unwrap().get("r2DOGE").cloned().unwrap();
         assert_eq!(sent.usdt_accepted.len(), 1);
     }

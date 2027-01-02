@@ -40,20 +40,24 @@ struct Question {
 }
 
 impl Question {
-    async fn send(&self, reply_to: Option<i64>, p: Pending) -> String {
+    /// Вопрос с «Да» и «Отмена»; `other` — ещё одно «да» своей кнопкой (решение 770): ответ на одно снимает оба. Ошибок нет.
+    async fn send(&self, reply_to: Option<i64>, p: Pending, other: Option<Pending>) -> String {
         let (q, title) = (p.question.clone(), p.title.clone());
-        let n = {
+        let named = other.as_ref().map(|x| x.title.clone());
+        let (n, also) = {
             let mut st = lock(&self.state);
             // Ревью t193 (Н1): вопросы без ответа старше notify.dialog_ttl_s — убираются (не задана — как раньше).
             if let Some(ttl) = self.ttl {
                 st.purge_pending(ttl);
             }
-            st.add_pending(p)
+            (st.add_pending(p), other.map(|x| st.add_pending(x)))
         };
-        let kb = json!({ "inline_keyboard": [[
+        let mut rows = vec![json!([
             { "text": yes_title(&title), "callback_data": format!("y:{n}") },
             { "text": "Отмена", "callback_data": format!("n:{n}") },
-        ]] });
+        ])];
+        rows.extend(also.zip(named).map(|(n, title)| json!([{ "text": yes_title(&title), "callback_data": format!("y:{n}") }])));
+        let kb = json!({ "inline_keyboard": rows });
         let sent = self
             .tg
             .send_markup(&self.chat, &q, Some(kb), reply_to)
@@ -65,15 +69,18 @@ impl Question {
         match sent {
             // Ревью t193 (Н5): «Да» — только с этого сообщения этого чата.
             Ok(id) => {
-                lock(&self.state)
-                    .pending_at
-                    .insert(n, (self.chat.to_string(), id));
+                let mut st = lock(&self.state);
+                for n in std::iter::once(n).chain(also) {
+                    st.pending_at.insert(n, (self.chat.to_string(), id));
+                }
             }
             Err(e) => {
                 {
                     let mut st = lock(&self.state);
-                    st.pending.remove(&n);
-                    st.pending_born.remove(&n);
+                    for n in std::iter::once(n).chain(also) {
+                        st.pending.remove(&n);
+                        st.pending_born.remove(&n);
+                    }
                 }
                 let _ = self
                     .journal
@@ -102,24 +109,24 @@ impl Ctx<'_> {
             journal: self.journal.clone(),
             ttl: self.ttl().ok(),
         };
-        if let Some((key, with_return)) = p.action.sale_preview_record() {
+        if p.action.sale_preview_record().is_some() {
             let core = self.core.clone();
             if !query.is_empty() {
                 self.answer(query, Some("Получаю оценку продажи")).await;
             }
             tokio::spawn(async move {
                 let mut p = p;
-                let value = core
-                    .manual_sale_preview(&key, with_return)
-                    .await
-                    .unwrap_or_else(|e| format!("Оценка недоступна: {e}"));
+                // Решение 770: предел, который назвала оценка, — в самой команде.
+                let Some(asked) = core.sale_question(&mut p.action).await else { return };
+                let value = asked.text.unwrap_or_else(|e| format!("Оценка недоступна: {e}"));
                 p.question.push_str("\n\n");
                 p.question.push_str(&value);
-                question.send(reply_to, p).await;
+                let other = asked.other.map(|(title, action)| Pending { title, action, ..p.clone() });
+                question.send(reply_to, p, other).await;
             });
             return;
         }
-        let reply = question.send(reply_to, p).await;
+        let reply = question.send(reply_to, p, None).await;
         if !query.is_empty() {
             self.answer(query, Some(&reply)).await;
         }
@@ -135,14 +142,8 @@ impl Ctx<'_> {
                 *m == msg.message_id && super::roles::chat_matches(c, &msg.chat)
             });
             if ok {
-                if st.pending.get(&n).is_some_and(|p| {
-                    matches!(
-                        p.action,
-                        crate::core::types::ManualAction::QuotedSale { .. }
-                    )
-                }) {
-                    super::price_query::clear_other_choices(&mut st, n);
-                }
+                // Прочие «да» того же сообщения: выбор запроса цены и вторая кнопка продажи (решение 770).
+                super::price_query::clear_other_choices(&mut st, n);
                 st.pending_at.remove(&n);
                 st.pending_born.remove(&n);
                 st.pending.remove(&n)

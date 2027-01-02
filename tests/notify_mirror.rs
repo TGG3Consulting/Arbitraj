@@ -156,13 +156,15 @@ fn alert_buttons_match_screen() {
     assert_eq!(
         r.button("sell_now").unwrap().action,
         ManualAction::SellNow {
-            alert_id: id.clone()
+            alert_id: id.clone(),
+            net: None,
         }
     );
     assert_eq!(
         r.button("sell_ret").unwrap().action,
         ManualAction::SellNowReturn {
-            alert_id: id.clone()
+            alert_id: id.clone(),
+            net: None,
         }
     );
     assert_eq!(
@@ -175,8 +177,7 @@ fn alert_buttons_match_screen() {
         sm.action_with(Some(" 24.44 ")),
         ManualAction::SoldManually {
             deal_id: alert().deal_id,
-            usdt: "24.44".into(), at: Some(alert().venue)
-        }
+            usdt: "24.44".into(), at: Some(alert().venue), cur: None }
     );
     assert_eq!(
         sm.confirm_with(Some("24.44")),
@@ -290,6 +291,7 @@ fn repeat_every_n_and_stop_after_action() {
     // Итог команды находит сообщения ушедшей записи — один раз.
     let a = ManualAction::SellNow {
         alert_id: alert().id,
+        net: None,
     };
     assert_eq!(st.take_closed(&a).len(), 1);
     assert!(st.take_closed(&a).is_empty());

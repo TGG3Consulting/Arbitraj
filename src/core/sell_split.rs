@@ -10,7 +10,7 @@
 //! же котировки, под ходом очереди. Оценка хвоста — только для условия продажи, не деньги.
 //! Кто вызывает: core/sell.rs, core/sell_here_ok.rs, core/sell_range_run.rs, core/manual_relay.rs, core/sale_preview.rs.
 //! От чего зависит: sell_rest.rs, relay_part.rs, relay_here.rs (keep_back), relay.rs (possible), trade_ops.rs,
-//! manual_price.rs (sale_cash), sell_turn_fresh.rs (settled), costs_quote.rs, dust.rs, gateway/frozen.rs.
+//! manual_price.rs (sold_cash), sell_turn_fresh.rs (settled), costs_quote.rs, dust.rs, gateway/frozen.rs.
 //! Настройки: нет своих (stuck.mode, stuck.max_relays, stuck.relay_max_loss_pct — через relay.rs и relay_here.rs).
 
 use std::future::{Future, ready};
@@ -18,7 +18,7 @@ use std::pin::Pin;
 
 use rust_decimal::Decimal;
 
-use crate::core::types::{OwnPx, PriceLevel, Quote, Side, UnitPx};
+use crate::core::types::{Cash, OwnPx, PriceLevel, Quote, Side, Unit, UnitPx};
 use crate::gateway::events::SpotPairState;
 
 use super::deal::Deal;
@@ -39,7 +39,7 @@ pub struct Lot {
     pub net: Decimal,
     /// Оценка остального (только для условия продажи).
     pub rest: Decimal,
-    /// Хвост — пыль: (его количество, цена первого невошедшего уровня).
+    /// Хвост — пыль: (его количество, цена первого невошедшего уровня). Решение 770: в валюте пары.
     pub dust: Option<(Decimal, Decimal)>,
 }
 
@@ -83,6 +83,11 @@ pub fn walk(
     (got, last, None)
 }
 
+/// Номер первой строки дешевле границы — той, на которой остановился `walk`. None — таких нет. Ошибок нет.
+pub fn below(bids: &[PriceLevel], border: Decimal) -> Option<usize> {
+    bids.iter().position(|l| l.qty > Decimal::ZERO && l.price < border)
+}
+
 /// Количество и цена заявки в пределах пары: самый глубокий уровень, где количество × цена и количество проходят
 /// максимумы пары (0 или нет — предела нет), вниз до шага. Принимает: уровни, набранное, пару. None — нет такого.
 pub fn fit(bids: &[PriceLevel], got: Decimal, p: &SpotPairState) -> Option<(Decimal, Decimal)> {
@@ -106,8 +111,9 @@ pub fn fit(bids: &[PriceLevel], got: Decimal, p: &SpotPairState) -> Option<(Deci
 
 /// Доля выручки после комиссии продажи k по котировке. None — не посчитать. Ошибок нет.
 pub(super) fn share(core: &Core, deal: &Deal, q: &Quote) -> Option<Decimal> {
-    let gross = q.fillable_qty * q.avg_price;
-    let cash = super::manual_price::sale_cash(core, &deal.at, gross, &q.costs).ok()?;
+    // Решение 770: доля — в валюте, которой заплатят: комиссия у котировки в ней.
+    let gross = q.fillable_qty * q.own_price().get();
+    let (_, cash) = super::manual_price::sold_cash(core, deal, q, q.fillable_qty).ok()?;
     cash.checked_div(gross).filter(|k| *k > Decimal::ZERO)
 }
 
@@ -127,6 +133,8 @@ pub fn cut<'a>(
     let (Some(w), Some(k)) = (worst, share(core, deal, &quote.1)) else {
         return Box::pin(ready(Cut::Kept));
     };
+    // Решение 770: уровень другой пары биржи меряют с её обменом домой.
+    let k = super::sell_pair::share(core, deal, &quote.1, k);
     if w * k >= e {
         return Box::pin(ready(Cut::Whole));
     }
@@ -137,22 +145,27 @@ pub fn cut<'a>(
         if w * k >= border {
             return Cut::Whole;
         }
-        let one = part(core, deal, book, (q, k, border), way).await;
+        // Решение 770: часть — по курсам этой же котировки.
+        let unit = quote.1.raw.as_ref().and_then(|r| r.unit.clone()).or_else(|| super::cash_rate::unit_of_deal(core, deal));
+        let one = part(core, deal, (book, super::sell_for::pair(deal, &quote.1)), (q, k, border), way, unit.as_ref()).await;
         one.unwrap_or(Cut::Kept)
     })
 }
 
-/// Тело cut, когда уровни ниже границы есть. Принимает: (количество, k, граница E × h). None — отреза нет.
+/// Тело cut, когда уровни ниже границы есть. Принимает: стакан и его пару, (количество, k, граница E × h), курсы котировки. None — отреза нет.
 async fn part(
     core: &Core,
     deal: &Deal,
-    book: &Book,
+    (book, cash): (&Book, Cash),
     (q, k, border): (Decimal, Decimal, Decimal),
     way: Way,
+    unit: Option<&Unit>,
 ) -> Option<Cut> {
-    let bids = book.snap.unit()?;
+    // Решение 770: граница — в валюте сети, правила пары и цена хвоста — в её валюте: одни и те же строки двумя ценами, порядок у них общий.
+    let (bids, own) = (book.snap.unit()?, book.snap.own()?);
     let levels = bids.rows(Side::Sell);
     let (got, _, next) = walk(levels, q, border / k);
+    let next = next.and_then(|_| below(levels, border / k)).and_then(|i| own.rows(Side::Sell).get(i)).map(|l| l.price);
     if got <= Decimal::ZERO {
         return Some(Cut::Nothing);
     }
@@ -162,16 +175,16 @@ async fn part(
     let a = deal.held_asset();
     let ticker = super::venue_ticker::ticker_on(core, a, &deal.at);
     let pair = crate::market_rd!(core.inner.market)
-        .pair(&deal.at, &ticker, &crate::core::types::Cash::Base)
+        .pair(&deal.at, &ticker, &cash)
         .cloned()?;
     let full = super::costs_quote::floor_step(got, Some(&pair));
-    let (s, price) = fit(levels, full, &pair)?;
+    let (s, price) = fit(own.rows(Side::Sell), full, &pair)?;
     if super::dust::below_order(&pair, s, price) {
         return None;
     }
-    let cash = |x: Decimal| bids.walk(Side::Sell, x).1 * k;
+    let net = |x: Decimal| bids.walk(Side::Sell, x).1 * k;
     // Хорошие уровни сверх пределов пары — следующим кругом, по цене здесь.
-    let (tail, below, later) = (deal.qty - full, cash(q) - cash(full), cash(full) - cash(s));
+    let (tail, below, later) = (deal.qty - full, net(q) - net(full), net(full) - net(s));
     let there = super::sell_rest::there(core, deal, tail, border).ok()?;
     let (rest, dust) = match (there, next) {
         (Some(v), _) if v > below => (v + later, None),
@@ -184,13 +197,17 @@ async fn part(
     let mut one = deal.clone();
     one.qty = s;
     let (id, snap) = (Some(deal.id.as_str()), Some(book.clone()));
-    let raw = super::trade_ops::sell_quote_source(core, acc.as_ref(), &deal.at, a, &crate::core::types::Cash::Base, s, id, snap);
-    let raw = Box::pin(raw).await.map(|x| x.1);
+    // Решение 770: стакан — пары сделки; нижняя цена заявки — его же уровень в валюте пары, а не переведённый обратно.
+    let floor = own.deepest(Side::Sell, s)?;
+    let raw = super::trade_ops::sell_quote_unit(core, acc.as_ref(), &deal.at, a, &cash, s, id, snap, unit);
+    let raw = Box::pin(raw).await.map(|(_, (net, q, book))| (net, q.by(unit), book));
     let raw = Box::pin(super::sell_turn_fresh::settled(core, &one, raw));
     let (net, q, _) = raw.await.ok()?;
+    // Часть в другой паре — в тех же мерках, что и вся котировка (sell_pair.rs).
+    let (net, q) = super::sell_pair::even(core, &one, &super::deal_cash::planned(deal), q, net)?;
     Some(Cut::Part(Box::new(Lot {
         qty: s,
-        price: OwnPx::new(price),
+        price: floor,
         q,
         net,
         rest,

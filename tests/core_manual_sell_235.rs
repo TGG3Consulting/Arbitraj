@@ -135,6 +135,7 @@ async fn failed_price_read_and_old_choice_preserve_the_position() {
                 record: "d.position".into(),
                 quote_id: "old-message".into(),
                 away: true,
+                plan: false,
             },
             source: CommandSource::Ui,
             by: None,

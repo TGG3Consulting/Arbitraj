@@ -80,9 +80,7 @@ pub(super) async fn look(core: &Core, deal: &Deal) -> Option<Offer> {
         x.plan = None;
     }
     let (least, why, _) = found?;
-    let r = planned(deal)?;
-    let other = plan.as_ref().and_then(|x| Some(format!("; или кнопкой «{}» — {}", title(r, false), words(x, deal)?)));
-    let text = format!("{why}; продажа — {}{}", words(&least, deal)?, other.unwrap_or_default());
+    let text = format!("{why}; продажа — {}{}", words(&least, deal)?, also(plan.as_deref(), deal));
     Some(Offer { least: Box::new(least), text, plan })
 }
 
@@ -91,6 +89,12 @@ pub(super) async fn look_plan(core: &Core, deal: &Deal) -> Result<(Box<SaleLeast
     let least = Box::pin(super::sell_for::offer_plan(core, deal)).await?;
     let text = words(&least, deal).map_or(String::new(), |t| format!("продажа — {t}"));
     Ok((Box::new(least), text))
+}
+
+/// «; или кнопкой «Продать за USDC» — за USDC, не меньше 89.99 USDT». Второй кнопки нет — пусто. Ошибок нет.
+fn also(plan: Option<&SaleLeast>, deal: &Deal) -> String {
+    let text = plan.and_then(|x| Some(format!("; или кнопкой «{}» — {}", title(planned(deal)?, false), words(x, deal)?)));
+    text.unwrap_or_default()
 }
 
 /// Надпись второй кнопки. Ошибок нет.
@@ -176,23 +180,29 @@ impl Core {
         let plan = slot(action).and_then(|x| x.as_ref()).is_some_and(|x| x.plan);
         let asked = Box::pin(self.sale_preview_as(&key, with_return, plan)).await;
         let deal = super::sale_price::record_deal(self, &key);
+        // То же нажатие, но за R.
+        let button = |action: &ManualAction, x: Option<Box<SaleLeast>>| {
+            let (x, cur) = x.zip(deal.as_ref().and_then(planned))?;
+            let mut a = action.clone();
+            *slot(&mut a)? = Some(x);
+            Some((title(cur, with_return), a))
+        };
         let mut other = None;
         let text = match asked {
             Ok((text, now)) => {
-                let (least, also) = now.unzip();
-                if let Some((x, cur)) = also.flatten().zip(deal.as_ref().and_then(planned)) {
-                    let mut a = action.clone();
-                    slot(&mut a).into_iter().for_each(|net| *net = Some(x.clone()));
-                    other = Some((title(cur, with_return), a));
-                }
+                let (least, plan) = now.unzip();
+                other = button(action, plan.flatten());
                 if let Some(net) = slot(action) {
                     *net = least;
                 }
                 Ok(text)
             }
             Err(e) => {
-                let had = slot(action).and_then(|x| x.as_ref()).zip(deal.as_ref()).and_then(|(x, d)| words(x, d));
-                Err(had.map_or(e.clone(), |t| format!("{e}. Раньше показано: продажа — {t}")))
+                let had = slot(action).and_then(|x| x.clone()).zip(deal.as_ref());
+                let Some((x, d)) = had else { return Some(Question { text: Err(e), other }) };
+                let second = lk(&self.inner.net_shown).get(&d.id).and_then(|s| s.plan.clone()).map(|(x, _)| x).filter(|_| !x.plan);
+                other = button(action, second.clone());
+                Err(words(&x, d).map_or(e.clone(), |t| format!("{e}. Раньше показано: продажа — {t}{}", also(second.as_deref(), d))))
             }
         };
         Some(Question { text, other })

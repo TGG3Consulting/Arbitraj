@@ -6,7 +6,6 @@
 use super::*;
 use crate::core::cash_return_state::UsdtReturn;
 use crate::core::closed_flow_tests::{deal, selling, stand};
-use crate::core::deal::Step;
 use crate::core::ledger;
 
 /// Часть 100 EUR на mexc закрыта человеком. Валюта не из списка — сам бот такую не шлёт: отказ.
@@ -16,7 +15,6 @@ async fn refusal_does_not_undo_the_answer_of_the_person() {
     for asked in [false, true] {
         let (core, _dex) = stand(&format!("job-late-{asked}")).await;
         let mut x = selling("J1");
-        x.step = Step::Closed;
         let hand = UsdtReturn::Manual { amount: Decimal::from(100), at: mexc.clone(), to: VenueId("eth_dex".into()), by: "тест".into(), credited: Some(Decimal::from(99)), cur: Some("EUR".into()), no: None };
         (x.usdt_return, x.usdt_return_parts) = (Some(hand.clone()), vec![]);
         ledger::save(&core, &x).await;

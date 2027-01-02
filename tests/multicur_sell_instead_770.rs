@@ -1109,8 +1109,9 @@ fn person_chooses_between_two_currencies() {
             waits(&t, x).await;
             assert!(others(&t, "C1").is_empty());
             let first = button_of(&t, "C1", ret);
-            let both = "ордер за USDC не исполнился, по котировке вышло бы 90.90 USDT; продажа — за USDT, не меньше 69.30 USDT; или кнопкой «Продать за USDC» — за USDC, не меньше 89.99 USDT";
-            refuses(&t, "C1", first, both).await;
+            refuses(&t, "C1", first, "ордер за USDC не исполнился, по котировке вышло бы 90.90 USDT; продажа — за USDT").await;
+            let both = "продажа — за USDT, не меньше 69.30 USDT; или кнопкой «Продать за USDC» — за USDC, не меньше 89.99 USDT";
+            until_said(&t, both).await;
             let two = others(&t, "C1");
             assert_eq!(two.iter().map(|x| (x.0.as_str(), x.1.as_str())).collect::<Vec<_>>(), [("sell_now_r", "Продать за USDC"), ("sell_ret_r", "Продать за USDC и перегнать")]);
             // Посмотрели и отменили — и D, и R, дважды: всё то же.

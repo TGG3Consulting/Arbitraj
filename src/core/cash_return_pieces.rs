@@ -171,11 +171,11 @@ pub(super) async fn run(core: &Core, job: &Job, guard: &mut Guard) {
             Verdict::Go => {}
             Verdict::Wait(why) => {
                 guard.done = true;
-                return super::cash_return_job::wait(core, &job.deal, rem - sent, way, &why).await;
+                return super::cash_return_job::wait(core, &job.deal, rem - sent, way, &why, st::If::Any).await;
             }
             Verdict::Never(cur, why) => {
                 guard.done = true;
-                return super::cash_return_drift::stop(core, &job.deal, rem - sent, way.0, cur, &why).await;
+                return super::cash_return_drift::stop(core, &job.deal, rem - sent, way.0, cur, &why, st::If::Any).await;
             }
         }
         // Решение 587: у сделки с вводом человека — сначала запись в базу, повтор только видимых денег (human_hold.rs).

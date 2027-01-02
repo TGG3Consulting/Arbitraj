@@ -268,13 +268,15 @@ async fn first(core: &Core, deal: &Deal, r: &Cash) -> Result<Got, OpError> {
     }
 }
 
-/// Почему за R не продать, хотя цена есть: домой не уедет; маршрут её ордера не исполнился — при любой цене; ордер отклонён по этой самой цене. None — продать можно. Ошибок нет.
+/// Почему за R не продать, хотя цена есть: домой не уедет; маршрут её ордера не исполнился — при любой цене; ордер отклонён по этой самой цене. У отказанного ордера — и сколько вышло бы по котировке:
+/// человек сравнит. None — продать можно. Ошибок нет.
 async fn barred(core: &Core, deal: &Deal, r: &Cash, a: &Got, way: &Home) -> Option<String> {
     let (had, r) = (&deal.sale_for, name(r));
+    let sum = || format!("по котировке вышло бы {}", crate::notify::human::amount(left(a, way), unit(deal)));
     match way {
         Home::NoWay(no) => Some(format!("{r} домой не уедет: {no}")),
-        _ if had.broken(false) => Some(format!("ордер за {r} не исполнился")),
-        _ if had.state(false, worst(core, deal, &a.1).await) == State::Same => Some(format!("ордер за {r} по этой цене отклонён")),
+        _ if had.broken(false) => Some(format!("ордер за {r} не исполнился, {}", sum())),
+        _ if had.state(false, worst(core, deal, &a.1).await) == State::Same => Some(format!("ордер за {r} по этой цене отклонён, {}", sum())),
         _ => None,
     }
 }

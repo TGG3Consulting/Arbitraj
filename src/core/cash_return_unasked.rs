@@ -96,7 +96,7 @@ fn waits(core: &Core, deal: &str, spot: &Spot) -> bool {
     lk(&core.inner.deals).get(deal).and_then(|d| parts::part(d, spot)?.unasked()).is_some()
 }
 
-/// Ждёт, пока часть можно вести дальше. None — часть уже другая или стала «не вернулись». Ошибок нет.
+/// Ждёт, пока часть можно вести дальше. None — часть уже другая (в том числе закрыта человеком, пока считали маршрут) или стала «не вернулись». Ошибок нет.
 async fn drive(core: &Core, deal: &str, spot: &Spot) -> Option<Next> {
     let swaps = &core.inner.swaps;
     // Пока ждём, события считаются и без идущих обменов.
@@ -113,7 +113,7 @@ async fn drive(core: &Core, deal: &str, spot: &Spot) -> Option<Next> {
         let no = match step(core, &d, spot, (amount, &to)).await {
             Ok(next) => return Some(next),
             Err(Stay::Stop(why)) => {
-                st::mark_not_returned(core, deal, amount, spot, st::Why::unsent(&why)).await;
+                st::lost(core, deal, amount, spot.clone(), st::Why::unsent(&why), st::If::Unasked).await;
                 return None;
             }
             Err(Stay::Wait(no)) => no,

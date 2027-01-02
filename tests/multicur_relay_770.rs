@@ -1113,7 +1113,8 @@ fn target_counted_on_a_part_is_judged_by_the_whole() {
             if other {
                 here_at(&t, &[("0.0100", "500000")]);
             }
-            *t.r.s.dex.0.bids.lock().unwrap() = bids(&[("0.005555", "500000")]);
+            // Здесь за те же 3000 дали бы 30, а за всё — 49,8: продать здесь нельзя, а цель на части сравнить есть с чем.
+            *t.r.s.dex.0.bids.lock().unwrap() = bids(&[("0.0100", "3000"), ("0.0033", "500000")]);
             let lines = press_and_wait(&t, ManualAction::SellHaltedReturn { deal_id, net }).await;
             let x = t.r.s.saved("X1");
             assert!(has(&lines, "на доступной части 3000"), "{lines:#?}");

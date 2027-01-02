@@ -1056,29 +1056,38 @@ fn press_forgets_the_old_probe() {
     });
 }
 
-/// Метку границы читает только ядро: ни в журнале, ни в хронологии, ни в записи с кнопками её нет; итог кнопки уходит в Telegram тем же текстом, что в журнал.
+/// Метку границы читает только ядро: ни в итоге кнопки, ни в хронологии, ни в записи с кнопками её нет; итог кнопки уходит в Telegram тем же текстом, что в журнал. Служебная строка об отказе ордера
+/// («Продажа на …», trade_ops.rs) — с метками, как и с меткой пробы 526.
 async fn unmarked(t: &Two, id: &str) {
     let log = t.s.core.inner.deps.journal.list(1000, None).await.unwrap();
-    let all = log.into_iter().map(|r| r.message).chain(t.s.lines(id)).chain(t.s.core.manual_records().into_iter().map(|r| serde_json::to_string(&r).unwrap()));
+    let log = log.into_iter().map(|r| r.message).filter(|x| !x.starts_with("Продажа на "));
+    let all = log.chain(t.s.lines(id)).chain(t.s.core.manual_records().into_iter().map(|r| serde_json::to_string(&r).unwrap()));
     let marked: Vec<_> = all.filter(|x| x.contains("граница 770")).collect();
     assert!(marked.is_empty(), "{marked:#?}");
 }
 
-/// То же у части: «Продать и перегнать», глубины на DEX — 8000 из 9000, и ордер части остановила граница.
+/// То же у части: «Продать за USDC и перегнать», глубины за USDC — 8000 из 9000, и ордер части остановила граница.
 #[test]
 fn mark_of_a_part_is_not_shown() {
     alone(async {
-        let t = desk("in-mark-part", "0.0100", "0.0202").await;
-        t.dex.no.lock().unwrap().insert("USDC".into(), ErrorCode::NoRoute);
+        let t = desk("in-mark-part", "0.007778", "0.0202").await;
         t.s.set("stuck.unsent_retries_max", None, json!(0)).await;
+        fail(&t, "USDC", &[ErrorCode::SwapReverted]);
         waits(&t, gain("M2")).await;
-        let (_, action) = asks(&t, "M2", false).await;
-        let limit = net(&action).cloned().map(Box::new);
-        t.dex.real.lock().unwrap().insert("USDT".into(), Real::of("0.7", "1", false));
-        *t.dex.main.0.bids.lock().unwrap() = level("0.0100", "8000");
-        refuses(&t, "M2", ManualAction::SellHaltedReturn { deal_id: "M2".into(), net: limit }, "повтор не сделан").await;
-        assert_eq!((orders(&t), t.s.saved("M2").proceeds), ((0, 1), d("0")), "{:#?}", t.s.lines("M2"));
-        until_said(&t, "Не продано: ").await;
+        refuses(&t, "M2", button_of(&t, "M2", false), "ордер за USDC не исполнился").await;
+        until("вторая кнопка", &t, || others(&t, "M2").len() == 2).await;
+        let action = others(&t, "M2")[1].2.clone();
+        t.dex.real.lock().unwrap().insert("USDC".into(), Real::of("0.7", "1", false));
+        *t.dex.second.0.bids.lock().unwrap() = level("0.0202", "8000");
+        let was = messages(&t, "Не продано: ").await;
+        press(&t, action).await.unwrap();
+        for _ in 0..500 {
+            if messages(&t, "Не продано: ").await > was { break }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let (sent, lines) = (t.dex.second.0.orders.lock().unwrap().last().unwrap().0.qty, t.s.lines("M2"));
+        assert_eq!((orders(&t), sent, t.s.saved("M2").proceeds), ((2, 0), d("8000"), d("0")), "{lines:#?}");
+        assert!(lines.iter().any(|x| x.contains("повтор не сделан")), "{lines:#?}");
         unmarked(&t, "M2").await;
     });
 }
@@ -1206,7 +1215,9 @@ fn way_home_of_the_return_currency_is_in_its_bound() {
         t.dex.real.lock().unwrap().insert("USDC".into(), share);
         refuses(&t, "O1", action, "повтор не сделан").await;
         assert_eq!((orders(&t), t.s.saved("O1").proceeds), ((2, 0), d("0")), "{:#?}", t.s.lines("O1"));
-        until("новое число", &t, || others(&t, "O1").first().is_some_and(|x| net(&x.2).is_some_and(|x| x.gross < d("89")))).await;
+        // Запись появляется раньше, чем в неё ложится новое число.
+        let fresh = || t.s.core.manual_records().iter().flat_map(|r| &r.buttons).any(|b| b.code == "sell_now_r" && net(&b.action).is_some_and(|x| x.gross < d("89")));
+        until("новое число", &t, fresh).await;
         sells(&t, "O1", others(&t, "O1")[0].2.clone()).await;
         assert_eq!((orders(&t), t.s.saved("O1").proceeds), ((3, 0), d("88.6275")), "{:#?}", t.s.lines("O1"));
     });

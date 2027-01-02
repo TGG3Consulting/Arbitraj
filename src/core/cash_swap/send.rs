@@ -35,6 +35,7 @@ use crate::settings::read::At;
 use crate::settings::venue_quotes;
 use crate::storage::journal::Level;
 
+use super::again::Old;
 use super::qty::{self, Small};
 use super::run::{Key, LOG, Local, call, client, edit, poll, read, same};
 use super::settle;
@@ -110,8 +111,18 @@ pub(super) fn ticket(core: &Core, c: &Change) -> Ticket {
 /// Причина — в запись, и ждём её события. Ошибок нет.
 pub(super) async fn rest(core: &Core, key: &Key, ticket: &Ticket, stop: Stop) {
     let Stop::Wait(step, on, pause) = stop else { return };
+    let mut pause = pause;
     if let Some(now) = read(core, key).filter(|x| client(&x.step).is_none()) {
+        let why = step.words();
         set(core, key, &now, *step).await;
+        // Денег нет: их мог забрать прежний ордер, о котором человек сказал «не было».
+        if on.iter().any(|e| matches!(e, Event::Money(..))) {
+            match super::again::stopped(core, key, &now, &why).await {
+                Old::Back => return,
+                Old::Absent => {}
+                Old::Unsure(again) => pause = pause.into_iter().chain(again).min(),
+            }
+        }
     }
     core.inner.swaps.until(ticket, &on, pause).await;
 }
@@ -289,6 +300,16 @@ async fn order(core: &Core, key: &Key, c: &Change, local: &mut Local) -> Result<
     };
     free_cash::note(core, &c.at, &c.give, free);
     let seen = visible::of(core, &key.deal, c, None, free);
+    let short = format!("на торговом счёте свободно {} {} из {}", seen.normalize(), c.give, c.left().normalize());
+    // Меньше, чем меняем: разницу мог забрать прежний ордер, о котором человек сказал «не было». Сначала — он, потом ордер на то, что есть.
+    if seen < c.left() {
+        let wait = |pause| Stop::Wait(Box::new(Swap::Ready { why: Some(format!("{short}; прежний ордер проверяем ещё раз")) }), vec![Event::Pairs, Event::Secrets], pause);
+        match super::again::stopped(core, key, c, &Swap::Ready { why: Some(short.clone()) }.words()).await {
+            Old::Absent => {}
+            Old::Back => return Err(wait(Some(Duration::ZERO))),
+            Old::Unsure(pause) => return Err(wait(pause)),
+        }
+    }
     // Остаток читали у биржи — кадр потока берём заново: ордер идёт по самому свежему. Стакан, взятый запросом, — тот же.
     let (b, best) = if b.rest { (b, best) } else { book(core, c, &p, local).await? };
     let lot = match lot(core, c, &p, &b, c.left().min(seen)).await {
@@ -296,8 +317,7 @@ async fn order(core: &Core, key: &Key, c: &Change, local: &mut Local) -> Result<
         Err(NoLot::Stop(stop)) => return Err(stop),
         Err(NoLot::Small(Small::Depth)) => return Err(thin()),
         Err(NoLot::Small(Small::Money)) => {
-            let why = format!("на торговом счёте свободно {} {} из {}", seen.normalize(), c.give, c.left().normalize());
-            return Err(poor(core, c, Swap::Ready { why: Some(why) }));
+            return Err(poor(core, c, Swap::Ready { why: Some(short) }));
         }
     };
     // Человек сказал «обмена не было», а повтор прежнего ID биржа отклонит сама: ID — прежний.

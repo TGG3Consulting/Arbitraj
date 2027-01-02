@@ -5,6 +5,7 @@
 
 mod route_common;
 
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 use alloy_primitives::{Address, B256, U256, keccak256};
@@ -48,8 +49,10 @@ struct Chain {
     latest: u64,
     deep: u64,
     pending: u64,
-    /// Nonce транзакций по хешу.
-    nonces: Vec<(B256, u64)>,
+    /// Отправитель и nonce транзакций по хешу.
+    nonces: Vec<(B256, Address, u64)>,
+    /// Головы следующих ответов; кончились — HEAD: запрос ушёл на резервный узел, а он отстал.
+    heads: VecDeque<u64>,
     /// Логов раньше этого блока узел не отдаёт.
     logs_from: u64,
     /// Самих блоков раньше этого нет.
@@ -73,7 +76,7 @@ fn answer(c: &mut Chain, q: &Value) -> Value {
     c.asked.push((method.clone(), p.clone()));
     let bad = |text: &str| json!({"jsonrpc": "2.0", "id": q["id"], "error": {"code": -32000, "message": text}});
     let result = match method.as_str() {
-        "eth_blockNumber" => json!(format!("{HEAD:#x}")),
+        "eth_blockNumber" => json!(format!("{:#x}", c.heads.pop_front().unwrap_or(HEAD))),
         "eth_getBlockByNumber" => {
             let n = number(&p[0]);
             if n > HEAD || n < c.blocks_from { Value::Null } else { json!({"number": p[0], "timestamp": format!("{:#x}", c.now as u64 - (HEAD - n) * STEP)}) }
@@ -87,9 +90,10 @@ fn answer(c: &mut Chain, q: &Value) -> Value {
                 _ => c.latest,
             }
         )),
-        "eth_getTransactionByHash" => c.nonces.iter().find(|(h, _)| json!(h) == p[0]).map_or(Value::Null, |(h, n)| json!({"hash": h, "nonce": format!("{n:#x}")})),
+        "eth_getTransactionByHash" => c.nonces.iter().find(|x| json!(x.0) == p[0]).map_or(Value::Null, |(h, from, n)| json!({"hash": h, "from": from, "nonce": format!("{n:#x}")})),
         "eth_getLogs" => {
-            let (from, to) = (number(&p[0]["fromBlock"]), number(&p[0]["toBlock"]));
+            assert_eq!(p[0]["toBlock"], "latest");
+            let (from, to) = (number(&p[0]["fromBlock"]), HEAD);
             if from < c.logs_from {
                 return bad("узел теста: таких старых логов нет");
             }
@@ -117,7 +121,7 @@ async fn serve(State(n): State<Node>, Json(body): Json<Value>) -> Json<Value> {
 async fn shop() -> (Parts, Node, Address) {
     let mut p = route_common::parts().await;
     let now = Utc::now().timestamp();
-    let node = Arc::new(Mutex::new(Chain { now, moved: vec![], latest: NONCE, deep: NONCE, pending: NONCE, nonces: vec![], logs_from: 0, blocks_from: 0, asked: vec![] }));
+    let node = Arc::new(Mutex::new(Chain { now, moved: vec![], latest: NONCE, deep: NONCE, pending: NONCE, nonces: vec![], heads: VecDeque::new(), logs_from: 0, blocks_from: 0, asked: vec![] }));
     let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", socket.local_addr().unwrap());
     let app = Router::new().route("/", post(serve)).with_state(node.clone());
@@ -158,18 +162,18 @@ fn gone(wallet: Address, ago: u64, units: U256, tx: B256) -> Moved {
 
 /// Обмен записан `blocks` блоков назад.
 fn ask(blocks: u64, tx: Option<(B256, u64)>) -> LeftAsk {
-    LeftAsk { since: Utc::now() - TimeDelta::seconds((blocks * STEP) as i64), after: None, tx: tx.map(|(h, n)| (h.to_string(), n)) }
+    LeftAsk { since: Utc::now() - TimeDelta::seconds((blocks * STEP) as i64), after: None, give: Decimal::TWO, tx: tx.map(|(h, n)| (h.to_string(), n)) }
 }
 
 async fn look(p: &Parts, ask: &LeftAsk) -> Result<LeftWallet, GatewayError> {
     left::left(p, BTCB, ask).await
 }
 
-/// С какого блока спросили логи в первый раз и до какого.
-fn range(n: &Node) -> (u64, u64) {
+/// С какого блока до головы спросили логи в первый раз.
+fn since(n: &Node) -> u64 {
     let c = n.lock().unwrap();
     let (_, p) = c.asked.iter().find(|(m, _)| m == "eth_getLogs").expect("логи не спрошены");
-    (number(&p[0]["fromBlock"]), number(&p[0]["toBlock"]))
+    number(&p[0]["fromBlock"])
 }
 
 /// Уходов нет, неподтверждённых отправок нет: обмена не было. Смотрят от записи обмена до головы узла.
@@ -177,8 +181,7 @@ fn range(n: &Node) -> (u64, u64) {
 async fn nothing_left_and_nothing_to_wait_for() {
     let (p, node, _) = shop().await;
     assert_eq!(look(&p, &ask(100, None)).await.unwrap(), LeftWallet::default());
-    let (from, to) = range(&node);
-    assert_eq!(to, HEAD);
+    let from = since(&node);
     // Блок записи или чуть раньше: расхождение часов — секунды, не сотни блоков.
     assert!((HEAD - 110..=HEAD - 100).contains(&from), "с блока {from}");
 }
@@ -216,22 +219,36 @@ async fn the_previous_exchange_is_not_seen_again() {
     node.lock().unwrap().moved = vec![gone(w, 90, e18(2), hash(1)), gone(w, 89, e18(3), hash(2))];
     let got = look(&p, &LeftAsk { after: Some(HEAD - 90), ..ask(100, None) }).await.unwrap();
     assert_eq!(got.gone.iter().map(|x| x.tx.clone()).collect::<Vec<_>>(), [hash(2).to_string()]);
-    assert_eq!(range(&node).0, HEAD - 89);
+    assert_eq!(since(&node), HEAD - 89);
 }
 
-/// Обмен замещён: его nonce занят транзакцией с другим хешем, и она унесла токен. Чужой вызов с другим nonce — без такой пометки.
+/// Обмен отдавал 2 BTCB и замещён: его nonce занят транзакцией с другим хешем. «Тот же nonce» — только если отправил её этот же кошелёк: у чужого вызова, который увёл токен по разрешению, номер мог совпасть
+/// случайно. Сумма — отдельно: ушло ровно столько же (хотя бы и двумя переводами одной транзакции) или другая.
 #[tokio::test]
 async fn a_replacement_with_another_hash_is_pointed_at() {
     let (p, node, w) = shop().await;
     {
         let mut c = node.lock().unwrap();
-        c.moved = vec![gone(w, 30, e18(2), hash(2)), gone(w, 20, e18(3), hash(3))];
-        c.nonces = vec![(hash(2), NONCE), (hash(3), NONCE + 1)];
+        c.moved = vec![gone(w, 30, e18(1), hash(2)), gone(w, 30, e18(1), hash(2)), gone(w, 25, e18(3), hash(3)), gone(w, 20, e18(2), hash(4)), gone(w, 15, e18(2), hash(5))];
+        c.nonces = vec![(hash(2), w, NONCE), (hash(3), w, NONCE), (hash(4), Address::repeat_byte(0xbb), NONCE), (hash(5), w, NONCE + 1)];
         (c.latest, c.deep, c.pending) = (NONCE + 2, NONCE + 2, NONCE + 2);
     }
     let got = look(&p, &ask(100, Some((hash(1), NONCE)))).await.unwrap();
-    assert_eq!(got.gone.iter().map(|x| x.same_nonce).collect::<Vec<_>>(), [true, false]);
+    assert_eq!(got.gone.iter().map(|x| (x.same_nonce, x.whole)).collect::<Vec<_>>(), [(true, true), (true, false), (false, true), (false, true)]);
     assert_eq!(got.open, None);
+}
+
+/// Основной узел ответил о nonce и упал, а резервный отстал: его голова ниже. Ни «уходов нет», ни «старых блоков нет» — спросить позже. Отстать он мог и перед самими логами.
+#[tokio::test]
+async fn a_node_that_fell_behind_is_asked_later() {
+    let (p, node, _) = shop().await;
+    for heads in [vec![HEAD, HEAD - 1], vec![HEAD, HEAD, HEAD - 1]] {
+        node.lock().unwrap().heads = heads.clone().into();
+        let e = look(&p, &ask(100, None)).await.unwrap_err();
+        assert!(e.code == ErrorCode::StaleData && e.message.contains("узел отстал"), "{heads:?}: {}", e.message);
+        assert!(node.lock().unwrap().heads.is_empty(), "{heads:?}");
+    }
+    look(&p, &ask(100, None)).await.unwrap();
 }
 
 /// Nonce обмена занял чужой вывод, токен не уходил: обмена не было.

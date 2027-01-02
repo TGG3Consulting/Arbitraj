@@ -145,6 +145,8 @@ fn spawn(core: &Core, key: Key, mut old: Option<String>) {
             // Новый обмен этой части мог начаться, пока место было занято.
             let again = read(&core, &key).is_some_and(|c| !for_human(&c.step));
             if !again || !core.inner.swaps.take(&key.deal, &key.spot) {
+                // Обмен кончился, чем бы ни кончился: пора узнать о прежних ордерах.
+                super::again::start(&core, &key.deal);
                 return;
             }
         }

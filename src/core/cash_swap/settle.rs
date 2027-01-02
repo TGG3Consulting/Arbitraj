@@ -60,8 +60,8 @@ pub(super) async fn apply(core: &Core, key: &Key, sent: &Change, r: &TradeResult
         if !qty.is_zero() {
             c.burnt = 0;
             if let (Some(cash), Some(block)) = (d.cash.as_mut(), r.chain.as_ref().and_then(|t| t.block)) {
-                cash.swapped.retain(|x| (&x.from, x.no) != (&key.spot.at, key.spot.no));
-                cash.swapped.push(Swapped { from: key.spot.at.clone(), no: key.spot.no, block });
+                cash.swapped.retain(|x| (&x.from, x.no, &x.at) != (&key.spot.at, key.spot.no, &sent.at));
+                cash.swapped.push(Swapped { from: key.spot.at.clone(), at: sent.at.clone(), no: key.spot.no, block });
             }
         }
         third.lost.iter().for_each(|what| deal_cash::uncounted(d, what.clone()));
@@ -79,6 +79,7 @@ pub(super) async fn apply(core: &Core, key: &Key, sent: &Change, r: &TradeResult
     if done == Some(true) {
         let text = format!("Сделка {}: {text}, ордер {}", key.deal, r.venue_ref);
         core.inner.deps.log(Level::Info, LOG, Some(&sent.at.0), text, None).await;
+        super::again::start(core, &key.deal);
         onward(core, key);
     } else if done == Some(false) && !qty.is_zero() {
         super::again::heard(core, key, sent, r).await;

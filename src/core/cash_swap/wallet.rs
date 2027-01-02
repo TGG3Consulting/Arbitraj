@@ -106,14 +106,14 @@ pub(super) async fn attempt(core: &Core, key: &Key, c: &Change, local: &mut Loca
 
 /// Новому обмену после ответа человека «прежнего не было» — ещё одна проверка прежнего, перед самой записью: между нажатием и ею он мог войти. Возвращает: нет — он есть или его снова не исключить: обмен
 /// опять ждёт его (hand.rs back). Ошибки: сейчас не узнать — ждём, обмена нет.
-async fn clear(core: &Core, key: &Key, c: &Change) -> Result<bool, Option<Stop>> {
+pub(super) async fn clear(core: &Core, key: &Key, c: &Change) -> Result<bool, Option<Stop>> {
     use super::proof::{Proof, wallet};
     let Some(x) = super::hand::prior(core, key, c) else { return Ok(true) };
     let why = match wallet(core, key, &Change { step: x.sent.clone(), ..c.clone() }, &x.seen).await {
         Proof::Never { .. } => return Ok(true),
         Proof::Ask { seen, .. } if x.sure && seen.is_empty() => return Ok(true),
         Proof::Later(why) => return Err(Some(later(core, c, format!("прежний обмен проверяем ещё раз: {why}")))),
-        Proof::There(id) => format!("прежний обмен вошёл: {id}"),
+        Proof::There { id, .. } => format!("прежний обмен вошёл: {id}"),
         Proof::Ask { why, .. } => why,
     };
     super::hand::back(core, key, &x, &why).await;

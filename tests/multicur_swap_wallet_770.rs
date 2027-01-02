@@ -12,6 +12,7 @@ mod multicur_way_common;
 mod t533_common;
 
 use std::collections::VecDeque;
+use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -19,7 +20,7 @@ use alloy_primitives::Address;
 use arb::core::cash_return_hold::held;
 use arb::core::cash_return_parts::{Spot, part};
 use arb::core::cash_return_state::converting::WaitFor;
-use arb::core::cash_return_state::{Swap, UsdtReturn};
+use arb::core::cash_return_state::{Swap, Swapped, UsdtReturn};
 use arb::core::deal::{Deal, Step};
 use arb::core::types::*;
 use arb::core::{Core, cash_swap, proceeds_pot as pots};
@@ -1247,9 +1248,16 @@ fn revenue_comes_to_the_wallet_and_is_swapped_there() {
     });
 }
 
+/// Тело теста с нажатиями — по одному: занятость части (cash_return_claim.rs) одна на процесс, а сделка у тестов одна.
+fn pressing<F: Future<Output = ()> + Send + 'static>(body: F) {
+    static ONE: Mutex<()> = Mutex::new(());
+    let _turn = ONE.lock().unwrap_or_else(|p| p.into_inner());
+    big(body);
+}
+
 /// Уход валюты с кошелька транзакцией `tx`.
 fn gone(tx: &str, sum: &str, same_nonce: bool) -> Left {
-    Left { tx: tx.into(), sum: d(sum), at: Some(chrono::Utc::now()), block: 1001, same_nonce }
+    Left { tx: tx.into(), sum: d(sum), at: Some(chrono::Utc::now()), block: 1001, same_nonce, whole: sum == "100" }
 }
 
 fn only(all: Vec<Left>, open: Option<&str>) -> GatewayResult<LeftWallet> {
@@ -1302,7 +1310,7 @@ impl Desk {
 /// «Обмена не было — обменять» на кошельке. USDC с него не уходила, и ждать нечего (место обмена занял другой, или его транзакция не дошла до узла) — обмен идёт заново и проверяется ещё раз перед записью.
 #[test]
 fn money_still_in_the_wallet_is_swapped_again() {
-    big(async {
+    pressing(async {
         for hash in [true, false] {
             let t = Desk::lost(&format!("770-hand-none-{hash}"), hash).await;
             let since = match t.step() { Swap::Sent { at, .. } => at, x => panic!("{x:?}") };
@@ -1319,7 +1327,7 @@ fn money_still_in_the_wallet_is_swapped_again() {
 /// Хеш прежнего известен, а его место в очереди кошелька занял новый обмен: это не «прежний исполнился». Извещения нет, строка о прежнем снята, учёт нового цел.
 #[test]
 fn new_swap_on_the_old_nonce_is_not_the_old_one() {
-    big(async {
+    pressing(async {
         let t = Desk::lost("770-hand-nonce", true).await;
         t.w.st().seized = true;
         t.press("swap_no").await.unwrap();
@@ -1336,27 +1344,76 @@ fn new_swap_on_the_old_nonce_is_not_the_old_one() {
 /// снова вопрос.
 #[test]
 fn unknown_departure_is_shown_to_the_person() {
-    big(async {
+    pressing(async {
         let t = Desk::lost("770-hand-gone", false).await;
         t.answers(|_| only(vec![gone("0xaa", "100", false), gone("0xbb", "3", false)], None));
         let e = t.press("swap_no").await.unwrap_err();
         assert!(e.contains("100.00 USDC") && e.contains("транзакция 0xaa") && e.contains("3.00 USDC") && e.contains("транзакция 0xbb") && !e.contains("похоже на наш"), "{e}");
         t.still(1).await;
-        t.answers(|_| only(vec![gone("0xaa", "100", false), gone("0xbb", "3", false), gone("0xcc", "100", true)], None));
+        t.answers(|_| only(vec![gone("0xaa", "100", false), gone("0xbb", "3", false), gone("0xcc", "60", true)], None));
         let e = t.press("swap_sure").await.unwrap_err();
         assert!(e.contains("0xcc") && !e.contains("0xaa") && e.contains("похоже на наш обмен, хеш другой"), "{e}");
         t.still(1).await;
-        t.answers(|_| only(vec![gone("0xcc", "100", true)], None));
+        t.answers(|_| only(vec![gone("0xcc", "60", true)], None));
         t.press("swap_sure").await.unwrap();
         t.over().await;
         assert_eq!(t.w.sent(), 2);
     });
 }
 
+/// Отправил наш кошелёк с тем же nonce, и ушло ровно столько, сколько отдавал обмен: это он, с другим хешем. Отказ на обеих кнопках, хотя вторую уже показали, и она снята.
+#[test]
+fn replaced_swap_is_not_asked_about() {
+    pressing(async {
+        let t = Desk::lost("770-hand-replaced", false).await;
+        t.answers(|_| only(vec![gone("0xcc", "60", true)], None));
+        t.press("swap_no").await.unwrap_err();
+        let sure = t.button("swap_sure").unwrap();
+        t.answers(|_| only(vec![gone("0xcc", "100", true)], None));
+        for action in [sure, t.button("swap_no").unwrap()] {
+            let e = t.core.command(ManualCommand { action, source: CommandSource::Ui, by: None, at: chrono::Utc::now() }).await.unwrap_err();
+            assert!(e.contains("прежний обмен вошёл другой транзакцией — 0xcc") && e.contains("100.00 USDC"), "{e}");
+            assert!(t.button("swap_sure").is_none());
+            t.still(1).await;
+        }
+    });
+}
+
+/// Денег на кошельке нет — до проверки перед записью обмен не доходит, и прежний ищут на самой остановке. Вошёл — обмен ждёт его, итог один; не вошёл — ждём денег, и новый обмен идёт.
+#[test]
+fn empty_wallet_looks_for_the_old_swap() {
+    pressing(async {
+        let t = Desk::lost("770-hand-poor", true).await;
+        t.w.st().free = d("0");
+        t.answers(|n| if n == 1 { only(vec![], None) } else { only(vec![gone("0x1", "100", false)], None) });
+        t.press("swap_no").await.unwrap();
+        until("снова ждёт", &t.core, || t.deal().timeline.iter().any(|(_, x)| x.contains("прежний обмен вошёл: 0x1 — нового ордера не будет"))).await;
+        let req = t.w.st().sent[0].clone();
+        let r = t.w.filled(&req, None);
+        t.w.st().row.as_mut().unwrap().2 = Some(r);
+        t.over().await;
+        assert_eq!((t.w.sent(), t.back().amount()), (1, d("99.9")));
+
+        let t = Desk::lost("770-hand-poor-none", true).await;
+        t.w.st().free = d("0");
+        t.press("swap_no").await.unwrap();
+        until("денег нет", &t.core, || t.why().contains("на кошельке свободно 0 USDC")).await;
+        t.still(1).await;
+        t.core.inner.swaps.pairs();
+        t.still(1).await;
+        assert_eq!(t.w.st().lefts.len(), 2, "нажатие и одна остановка");
+        t.w.st().free = d("100");
+        t.core.inner.swaps.pairs();
+        t.over().await;
+        assert_eq!(t.w.sent(), 2);
+        assert_eq!(t.w.st().lefts.len(), 3, "и перед записью");
+    });
+}
+
 /// Уход покупкой или продажей, чей хеш в учёте, — не обмен. Свой хеш среди уходов — обмен вошёл: отказ.
 #[test]
 fn recorded_hashes_are_told_apart() {
-    big(async {
+    pressing(async {
         let t = Desk::lost("770-hand-known", true).await;
         let mut y = deal("b2", way(Some(ETHEREUM.chain()), "mexc", t.w.id), vec![]);
         let sent = t.w.st().sent[0].clone();
@@ -1367,7 +1424,8 @@ fn recorded_hashes_are_told_apart() {
         (y.step, y.sells) = (Step::Closed, vec![sale]);
         keep(&t.core, &[y]).await;
         let name = mine.to_string();
-        t.answers(move |_| only(vec![gone(&name, "50", false)], None));
+        // Второй раз — ровно та же сумма и наш же nonce: место прежнего освободилось, и прошла продажа. Деньги обмена целы.
+        t.answers(move |n| only(vec![if n == 1 { gone(&name, "50", false) } else { gone(&name, "100", true) }], None));
         t.press("swap_no").await.unwrap();
         t.over().await;
         assert_eq!(t.w.sent(), 2);
@@ -1383,7 +1441,7 @@ fn recorded_hashes_are_told_apart() {
 /// Ещё может войти (у кошелька есть отправленные и не вошедшие) или узел не ответил — отказ с причиной, второй кнопки нет.
 #[test]
 fn unsure_node_does_not_allow_the_swap() {
-    big(async {
+    pressing(async {
         for (open, said) in [(true, "обмен ещё может войти: не вошли: 1"), (false, "узел молчит")] {
             let t = Desk::lost(&format!("770-hand-unsure-{open}"), false).await;
             t.answers(move |_| if open { only(vec![], Some("не вошли: 1")) } else { Err(GatewayError::new(ErrorCode::Unreachable, None, "узел молчит")) });
@@ -1397,7 +1455,7 @@ fn unsure_node_does_not_allow_the_swap() {
 /// Узел старых блоков не помнит, а обмен ещё может войти: адаптер говорит второе. Отказ на обеих кнопках, а если в путь он вышел только к записи нового ордера — и там: нового нет.
 #[test]
 fn swap_on_the_way_beats_the_answer_of_the_person() {
-    big(async {
+    pressing(async {
         let blind = || Err(GatewayError::new(ErrorCode::NotApplicable, None, "узел не хранит блоки от 7"));
         let t = Desk::lost("770-hand-way", false).await;
         t.answers(move |_| blind());
@@ -1425,7 +1483,7 @@ fn swap_on_the_way_beats_the_answer_of_the_person() {
 /// нового нет. Адрес при отправке не записан — второй вопрос.
 #[test]
 fn another_address_proves_nothing() {
-    big(async {
+    pressing(async {
         let t = Desk::lost("770-hand-key", false).await;
         t.w.st().account = Some("0xnew");
         let e = t.press("swap_no").await.unwrap_err();
@@ -1463,7 +1521,7 @@ fn another_address_proves_nothing() {
 /// Старых блоков узел не хранит: доказать нечем — второй вопрос, и после него обмен идёт, хотя и перед записью узел ответит так же.
 #[test]
 fn node_without_old_blocks_leaves_it_to_the_person() {
-    big(async {
+    pressing(async {
         let t = Desk::lost("770-hand-old", false).await;
         t.answers(|_| Err(GatewayError::new(ErrorCode::NotApplicable, None, "узел не хранит блоки от 7")));
         let e = t.press("swap_no").await.unwrap_err();
@@ -1478,7 +1536,7 @@ fn node_without_old_blocks_leaves_it_to_the_person() {
 /// Прежний обмен вошёл между нажатием и новой записью: нового нет, обмен снова ждёт прежний, и его итог — в учёте один раз. Узел перед записью молчит — новый ждёт ответа.
 #[test]
 fn old_swap_that_lands_after_the_answer_stops_the_new_one() {
-    big(async {
+    pressing(async {
         let t = Desk::lost("770-hand-late", true).await;
         t.answers(|n| if n == 1 { only(vec![], None) } else { only(vec![gone("0x1", "100", false)], None) });
         t.press("swap_no").await.unwrap();
@@ -1505,12 +1563,18 @@ fn old_swap_that_lands_after_the_answer_stops_the_new_one() {
 /// Часть меняли двумя обменами: первый, на 40, вошёл в блоке 1000, у второго ответа нет. О первом не спрашивают — смотрят после его блока.
 #[test]
 fn counted_swap_of_the_same_money_is_not_asked_about() {
-    big(async {
+    pressing(async {
         let t = Desk::new("770-hand-second", ETHEREUM).await;
         t.w.st().most = Some(d("40"));
         t.w.act(&[Act::Tip("0", "0"), Act::Lost(false)]);
-        t.go().await;
+        // Та же часть меняла и в другой сети: номера её блоков этой сети не граница.
+        let other = Swapped { from: v(t.w.id), at: v("base_dex"), no: None, block: 5_000 };
+        let mut x = t.sold(ready());
+        x.cash.as_mut().unwrap().swapped.push(other.clone());
+        keep(&t.core, &[x]).await;
+        cash_swap::start(&t.core, "a1", &t.spot());
         until("человек", &t.core, || matches!(t.step(), Swap::Sent { ask: Some(_), .. })).await;
+        assert!(t.deal().cash.unwrap().swapped.contains(&other));
         t.w.st().most = None;
         t.press("swap_no").await.unwrap();
         t.over().await;

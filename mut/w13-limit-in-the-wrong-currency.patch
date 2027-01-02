@@ -1,0 +1,10 @@
+--- a/src/core/types/trade.rs
++++ b/src/core/types/trade.rs
+@@ -188,7 +188,6 @@
+     pub fn paid_in(mut self, rate: Decimal) -> Remeasure {
+         if rate != Decimal::ONE {
+             self.floor /= rate;
+-            self.limit = self.limit.map(|p| p / rate);
+         }
+         self
+     }

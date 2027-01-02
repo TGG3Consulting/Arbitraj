@@ -1,0 +1,11 @@
+--- a/src/core/shown_net.rs
++++ b/src/core/shown_net.rs
+@@ -96,7 +96,7 @@
+     let unit = deal.cash.as_ref()?.unit.as_str();
+     let cur = if x.plan { planned(deal)? } else { unit };
+     let sum = x.gross - x.costs - x.way.unwrap_or_default();
+-    let part = if x.qty < deal.qty { format!(", {} из {} {}", hu::qty(x.qty), hu::qty(deal.qty), deal.direction.asset.ticker) } else { String::new() };
++    let part = if x.qty < deal.qty && deal.id.is_empty() { format!(", {} из {} {}", hu::qty(x.qty), hu::qty(deal.qty), deal.direction.asset.ticker) } else { String::new() };
+     let tail = match x.way {
+         _ if x.stays => "; домой она сама не уедет, останется на DEX",
+         None => "; путь домой не посчитан",

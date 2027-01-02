@@ -1,0 +1,12 @@
+--- a/src/core/shown_net.rs
++++ b/src/core/shown_net.rs
+@@ -114,6 +114,9 @@
+     let part = cap.is_some();
+     if part {
+         if place != Place::Return {
++            if let Some(x) = lk(&core.inner.net_shown).get_mut(&deal.id) {
++                x.plan = None;
++            }
+             return None;
+         }
+         found = Box::pin(super::relay_part::scoped(cap, super::sell_for::offer(core, deal))).await;

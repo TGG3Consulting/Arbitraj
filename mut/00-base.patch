@@ -1,0 +1,11 @@
+--- a/src/core/manual_own/human_sale.rs
++++ b/src/core/manual_own/human_sale.rs
+@@ -65,7 +65,7 @@
+     here.map(|h| h.amount).sum()
+ }
+ 
+-/// Валюта, в которой человек ввёл сумму на этой площадке. None — не названа (основная) или ввода нет. Ошибок нет.
++/// Валюта, в которой  человек ввёл сумму на этой площадке. None — не названа (основная) или ввода нет. Ошибок нет.
+ pub fn cur_at<'a>(d: &'a Deal, v: &VenueId) -> Option<&'a str> {
+     d.human_sales.iter().filter(|h| h.venue == *v).find_map(|h| h.cur.as_deref())
+ }

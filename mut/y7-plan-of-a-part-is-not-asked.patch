@@ -1,0 +1,11 @@
+--- a/src/core/shown_net.rs
++++ b/src/core/shown_net.rs
+@@ -137,7 +137,7 @@
+ /// Человек выбрал R: её предел и слова о нём; часть — как у look. Ошибки: R не котируется или домой не уедет.
+ pub(super) async fn look_plan(core: &Core, deal: &Deal, place: Place) -> Result<(Box<SaleLeast>, String), String> {
+     let mut found = Box::pin(super::sell_for::offer_plan(core, deal)).await;
+-    let cap = deal.sale_for.part().filter(|_| found.is_err() && place == Place::Return).map(|qty| super::relay_part::Cap::of(deal, qty));
++    let cap = deal.sale_for.part().filter(|_| found.is_err() && place == Place::Return && deal.id.is_empty()).map(|qty| super::relay_part::Cap::of(deal, qty));
+     if cap.is_some() {
+         found = Box::pin(super::relay_part::scoped(cap, super::sell_for::offer_plan(core, deal))).await;
+     }

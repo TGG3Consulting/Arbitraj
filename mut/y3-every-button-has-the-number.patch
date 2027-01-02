@@ -1,0 +1,11 @@
+--- a/src/core/shown_net.rs
++++ b/src/core/shown_net.rs
+@@ -216,7 +216,7 @@
+         let least = x.least.clone().filter(|x| x.at.0 == r.venue);
+         let plan = x.plan.as_ref().filter(|(x, _)| x.at.0 == r.venue);
+         r.buttons = std::mem::take(&mut r.buttons).into_iter().flat_map(|mut b| {
+-            if x.part && b.code != "sell_ret" {
++            if x.part && b.code.is_empty() {
+                 return std::iter::once(b).chain(None::<ManualButton>);
+             }
+             let other = plan.and_then(|(x, cur)| second(&b, x, cur));

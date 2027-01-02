@@ -1,0 +1,12 @@
+--- a/src/core/cash_swap/proof.rs
++++ b/src/core/cash_swap/proof.rs
+@@ -130,8 +130,7 @@
+     let ask = LeftAsk { since: *at, after: swapped(core, key), tx: own.clone().zip(row.nonce) };
+     let left = match x.left_wallet(&req.asset, &ask).await {
+         Ok(left) => left,
+-        Err(e) if e.code == ErrorCode::NotApplicable => return Proof::Ask { why: e.message, seen: vec![] },
+-        Err(e) => return Proof::Later(e.message),
++        Err(e) => return Proof::Ask { why: e.message, seen: vec![] },
+     };
+     if let Some(own) = own.filter(|own| left.gone.iter().any(|x| x.tx == *own)) {
+         return Proof::There(own);

@@ -1,0 +1,11 @@
+--- a/src/venues/bsc_dex/wallet/left.rs
++++ b/src/venues/bsc_dex/wallet/left.rs
+@@ -97,7 +97,7 @@
+         return Ok((pending != latest).then(|| format!("у кошелька есть отправленные транзакции, которые ещё не вошли: {}", pending.saturating_sub(latest))));
+     };
+     let deep = head.saturating_sub(ctx.int("send.replaced_confirm_blocks")?);
+-    if count(ctx, wallet, &block_tag(deep)).await? > nonce || super::super::closed::late::missed(p, wallet, (nonce, hash)).await? {
++    if count(ctx, wallet, &block_tag(deep.max(head))).await? > nonce || super::super::closed::late::missed(p, wallet, (nonce, hash)).await? {
+         return Ok(None);
+     }
+     Ok(Some(format!("транзакция {hash} не вошла, но её место (nonce {nonce}) ещё свободно или занято только что")))

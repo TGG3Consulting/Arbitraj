@@ -1,0 +1,31 @@
+# Временная ветка test/multicur-snap-770 решения 770 (не вливать): два теста сети денег.
+name: Multicur 770 p73b-mut
+on:
+  push:
+    branches: ["test/multicur-snap-770"]
+env:
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
+jobs:
+  guard:
+    name: ${{ matrix.m }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 30
+      matrix:
+        m: ["00-base", "h01-window-is-not-waited", "h02-other-key-is-a-proof", "h03-row-forgets-the-old", "h04-unseen-answer-counts", "h05-mark-is-not-checked", "h06-new-id-for-the-same", "h07-same-order-is-searched-twice", "h08-departure-is-nothing", "h09-deals-are-suspects", "h10-own-hash-is-not-known", "h11-pending-is-ignored", "h12-silence-is-a-question", "h13-no-second-look", "h14-same-swap-is-asked-about", "h15-nonce-hint-is-lost", "h16-found-old-is-silent", "l01-before-the-record", "l02-after-is-forgotten", "l03-nonce-is-not-compared", "l04-fresh-nonce-is-final", "l05-pending-is-not-asked", "l06-head-before-the-nonce", "l07-no-blocks-is-no-logs", "l08-silence-is-no-blocks", "l09-two-logs-two-sums", "e1-way-is-lost-with-the-blocks", "e2a-new-address-is-a-proof", "e2b-unknown-address-is-a-proof", "e4-late-head-is-a-short-memory", "n1-taken-nonce-is-searched-forever", "n2-bought-is-told-as-sold", "l10-zero-is-leaving"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: multicur-770
+      - run: sudo fallocate -l 8G /swapfile2 && sudo chmod 600 /swapfile2 && sudo mkswap /swapfile2 && sudo swapon /swapfile2
+      - run: git apply mut/${{ matrix.m }}.patch
+      - if: ${{ !startsWith(matrix.m, 'lib') }}
+        run: cargo test --locked --no-fail-fast --test multicur_swap_break_770 --test multicur_swap_wallet_770 --test multicur_left_wallet_770
+      - if: ${{ startsWith(matrix.m, 'lib') }}
+        run: cargo test --locked --lib -- cash_swap

@@ -1,0 +1,12 @@
+--- a/src/venues/bsc_dex/wallet/events_log.rs
++++ b/src/venues/bsc_dex/wallet/events_log.rs
+@@ -58,9 +58,6 @@
+         (true, false) => false,
+         _ => return Ok(None),
+     };
+-    if t.value.is_zero() {
+-        return Ok(None);
+-    }
+     let tx = log
+         .transaction_hash
+         .ok_or("у лога Transfer нет transactionHash")?;

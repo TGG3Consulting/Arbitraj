@@ -1,0 +1,11 @@
+--- a/src/venues/bsc_dex/wallet/left.rs
++++ b/src/venues/bsc_dex/wallet/left.rs
+@@ -135,7 +135,7 @@
+     if low > head {
+         return Err(ctx.err(ErrorCode::StaleData, format!("голова узла {head} не выше блока прошлого обмена — ждём следующий блок")));
+     }
+-    let from = block_before(ctx, (head, now), ask.since.timestamp() - skew, low).await?;
++    let from = block_before(ctx, (head, now), 0, low).await.unwrap_or(low);
+     let all = match logs(ctx, token, wallet, (from, head)).await {
+         Ok(all) => all,
+         Err(_) if logs(ctx, token, wallet, (head, head)).await.is_ok() => logs(ctx, token, wallet, (from, head)).await.map_err(|_| forgotten(ctx, from))?,

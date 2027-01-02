@@ -1,0 +1,11 @@
+--- a/src/venues/bsc_dex/wallet/left.rs
++++ b/src/venues/bsc_dex/wallet/left.rs
+@@ -131,7 +131,7 @@
+     let head: u64 = rpc::call::<U64>(ctx, "eth_blockNumber", json!([])).await?.to();
+     let now = time(ctx, head).await?.ok_or_else(|| bad("узел не знает свою голову"))?;
+     let skew = (Utc::now().timestamp() - now).abs();
+-    let low = ask.after.map_or(0, |b| b + 1);
++    let low = ask.after.map_or(0, |_| 0);
+     if low > head {
+         return Err(ctx.err(ErrorCode::StaleData, format!("голова узла {head} не выше блока прошлого обмена — ждём следующий блок")));
+     }

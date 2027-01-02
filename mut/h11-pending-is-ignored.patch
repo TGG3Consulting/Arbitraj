@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/proof.rs
++++ b/src/core/cash_swap/proof.rs
+@@ -136,7 +136,7 @@
+     if let Some(own) = own.filter(|own| left.gone.iter().any(|x| x.tx == *own)) {
+         return Proof::There(own);
+     }
+-    if let Some(why) = left.open {
++    if let Some(why) = left.open.filter(String::is_empty) {
+         return Proof::Later(format!("обмен ещё может войти: {why}"));
+     }
+     let traded = traded(core);

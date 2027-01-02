@@ -1,0 +1,11 @@
+--- a/src/venues/bsc_dex/wallet/left.rs
++++ b/src/venues/bsc_dex/wallet/left.rs
+@@ -138,7 +138,7 @@
+     let from = block_before(ctx, (head, now), ask.since.timestamp() - skew, low).await?;
+     let all = match logs(ctx, token, wallet, (from, head)).await {
+         Ok(all) => all,
+-        Err(_) if logs(ctx, token, wallet, (head, head)).await.is_ok() => logs(ctx, token, wallet, (from, head)).await.map_err(|_| forgotten(ctx, from))?,
++        Err(_) if logs(ctx, token, wallet, (head, head)).await.is_ok() || head > 0 => logs(ctx, token, wallet, (from, head)).await.map_err(|_| forgotten(ctx, from))?,
+         Err(e) => return Err(e),
+     };
+     let mut gone: Vec<Left> = vec![];

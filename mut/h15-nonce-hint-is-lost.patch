@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/proof.rs
++++ b/src/core/cash_swap/proof.rs
+@@ -150,7 +150,7 @@
+     let one = |x: &&Left| format!("{}{}, транзакция {}", h::amount(x.sum, &c.give), x.at.map_or(String::new(), |t| format!(" в {}", clock(t))), x.tx);
+     let all: Vec<String> = rest.iter().map(one).collect();
+     // Подсказка человеку; сам бот по ней ничего не решает.
+-    let hint = if let [x] = rest[..] && x.same_nonce { "; похоже на наш обмен, хеш другой" } else { "" };
++    let hint = if let [x] = rest[..] && x.same_nonce && x.tx.is_empty() { "; похоже на наш обмен, хеш другой" } else { "" };
+     let seen = rest.iter().map(|x| x.tx.clone()).collect();
+     Proof::Ask { why: format!("после отправки обмена с кошелька уходило: {}{hint}", all.join("; ")), seen }
+ }

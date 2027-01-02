@@ -1,0 +1,11 @@
+--- a/src/core/cash_swap/proof.rs
++++ b/src/core/cash_swap/proof.rs
+@@ -133,7 +133,7 @@
+         Err(e) if e.code == ErrorCode::NotApplicable => return Proof::Ask { why: e.message, seen: vec![] },
+         Err(e) => return Proof::Later(e.message),
+     };
+-    if let Some(own) = own.filter(|own| left.gone.iter().any(|x| x.tx == *own)) {
++    if let Some(own) = own.filter(|own| left.gone.iter().any(|x| x.tx == *own && x.tx.is_empty())) {
+         return Proof::There(own);
+     }
+     if let Some(why) = left.open {

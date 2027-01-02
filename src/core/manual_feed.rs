@@ -161,6 +161,8 @@ impl Core {
         v.extend(super::manual_own::stop_row::records());
         // Решение 588: частичные покупки, ждущие разбора другой сделки.
         v.extend(super::manual_own::partial_row::records(self));
+        // Решение 770: за валюту возврата не продать — вопрос называет показанную цену.
+        super::shown_net::ask(self, &mut v);
         v
     }
 

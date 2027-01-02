@@ -1,0 +1,20 @@
+# Временная ветка test/multicur-snap-770 решения 770 (не вливать): сборка экрана, как в linux.yml (Node 22, npm ci, npm run build).
+name: Multicur 770 ui
+on:
+  push:
+    branches: ["test/multicur-snap-770"]
+jobs:
+  ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci
+        working-directory: ui
+      - run: npm run build
+        working-directory: ui

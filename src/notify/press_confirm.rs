@@ -102,17 +102,16 @@ impl Ctx<'_> {
             journal: self.journal.clone(),
             ttl: self.ttl().ok(),
         };
-        if let Some((key, with_return)) = p.action.sale_preview_record() {
+        if p.action.sale_preview_record().is_some() {
             let core = self.core.clone();
             if !query.is_empty() {
                 self.answer(query, Some("Получаю оценку продажи")).await;
             }
             tokio::spawn(async move {
                 let mut p = p;
-                let value = core
-                    .manual_sale_preview(&key, with_return)
-                    .await
-                    .unwrap_or_else(|e| format!("Оценка недоступна: {e}"));
+                // Решение 770: предел, который назвала оценка, — в самой команде.
+                let asked = core.sale_question(&mut p.action).await.unwrap_or_else(|| Ok(String::new()));
+                let value = asked.unwrap_or_else(|e| format!("Оценка недоступна: {e}"));
                 p.question.push_str("\n\n");
                 p.question.push_str(&value);
                 question.send(reply_to, p).await;

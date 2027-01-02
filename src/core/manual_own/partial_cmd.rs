@@ -53,7 +53,7 @@ pub async fn sell(core: &Core, id: &str, who: &str) -> Result<String, String> {
         }
         stop(core, id, Kind::Sell, who).await?;
     }
-    Box::pin(crate::core::manual_halted::sell_halted(core, id, false)).await
+    Box::pin(crate::core::manual_halted::sell_halted(core, id, false, None)).await
 }
 
 /// «Беру на себя». Принимает: как sell. Возвращает: текст. Ошибки: ожидание кончилось; шаг сделки сменился.

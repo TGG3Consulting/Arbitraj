@@ -771,7 +771,7 @@ fn button_forgets_the_refusal_of_the_pair() {
         assert_eq!(told(quote(&t, &x, false).await).0, BASE);
         x.step = Step::Halted;
         ledger::save(&t.s.core, &x).await;
-        let action = ManualAction::SellHalted { deal_id: "B7".into() };
+        let action = ManualAction::SellHalted { deal_id: "B7".into(), net: None };
         t.s.core.command(ManualCommand { action, source: CommandSource::Ui, by: Some("тест".into()), at: Utc::now() }).await.unwrap();
         for _ in 0..500 {
             if t.s.saved("B7").step == Step::Closed {

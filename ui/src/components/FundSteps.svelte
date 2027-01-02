@@ -7,6 +7,7 @@
     «Проверено, снять»; таких нет — таблицы нет.
   Решение 621: выше всех — «Переводы сделок дольше нормы» (записи вида TransferWait, core/manual_own/stop_row.rs) с кнопкой
     «Прекратить ожидание» (два подтверждения).
+  Решение 770: «Обмен выручки — исход неизвестен» (записи вида CashSwap, core/cash_swap/hand.rs) с кнопкой «Обмена не было — обменять»; таких нет — таблицы нет.
   Кто вызывает: pages/Manual.svelte.
   От чего зависит: records из GET /api/manual; buttons — сниппет кнопок записи (Manual.svelte).
 -->
@@ -14,6 +15,7 @@
   let { records, buttons } = $props();
   const moves = $derived(records.filter((r) => r.kind === 'UsdtMove'));
   const waits = $derived(records.filter((r) => r.kind === 'TransferWait'));
+  const swaps = $derived(records.filter((r) => r.kind === 'CashSwap'));
 </script>
 
 {#if waits.length}
@@ -48,6 +50,22 @@
     {/each}
   </tbody>
 </table>
+
+{#if swaps.length}
+  <h2>Обмен выручки — исход неизвестен</h2>
+  <p class="muted">Ордер обмена отправлен, а чем он кончился, бот не узнал: он ищет ордер дальше и нового не ставит. Проверьте ордер на площадке. Не было — «Обмена не было — обменять»: бот ещё раз проверит сам и только потом обменяет.</p>
+  <table>
+    <thead><tr><th>Сделка</th><th>Где</th><th>Причина</th><th></th></tr></thead>
+    <tbody>
+      {#each swaps as r (r.key)}
+        <tr>
+          <td title={r.text}><code>{r.deal_id}</code></td><td>{r.venue}</td><td class="err" title={r.text}>{r.reason_full}</td>
+          <td class="row">{@render buttons(r.key)}</td>
+        </tr>
+      {/each}
+    </tbody>
+  </table>
+{/if}
 
 {#if moves.length}
   <h2>Переводы USDT — исход неизвестен</h2>

@@ -147,7 +147,7 @@ pub(super) async fn follow(core: &Core, key: &Key, sent: &Change, past: bool, lo
 }
 
 /// Чей счёт сейчас у адаптера.
-enum Whose {
+pub(super) enum Whose {
     Same,
     Other,
     /// Биржа счёт не называет или при отправке он не записан.
@@ -156,7 +156,7 @@ enum Whose {
     Locked,
 }
 
-fn whose(x: &dyn Venue, was: Option<&Account>, id: &str) -> Whose {
+pub(super) fn whose(x: &dyn Venue, was: Option<&Account>, id: &str) -> Whose {
     match (x.swap_account(), was) {
         (Ok(print), Some(was)) if Account::of(&print, id) == *was => Whose::Same,
         (Ok(_), Some(_)) => Whose::Other,
@@ -167,7 +167,7 @@ fn whose(x: &dyn Venue, was: Option<&Account>, id: &str) -> Whose {
 }
 
 /// Что значит ответ «ордера нет».
-enum Absent {
+pub(super) enum Absent {
     /// Рано или это первый такой ответ.
     Early,
     Proven,
@@ -188,7 +188,7 @@ impl Hunt {
     }
 
     /// Биржа ответила «ордера нет». Принимает: её сроки, когда отправлен, записанное окно подписи, запуск процесса, когда спросили. Ошибок нет.
-    fn no_order(&mut self, p: &OrderProof, sent: DateTime<Utc>, window: Option<u64>, born: DateTime<Utc>, asked: DateTime<Utc>) -> Absent {
+    pub(super) fn no_order(&mut self, p: &OrderProof, sent: DateTime<Utc>, window: Option<u64>, born: DateTime<Utc>, asked: DateTime<Utc>) -> Absent {
         let ms = |x: u64| TimeDelta::milliseconds(i64::try_from(x).unwrap_or(i64::MAX / 2));
         // Память считаем до ответа, а не до вопроса: пока биржа отвечала, срок мог выйти.
         if Utc::now() >= sent + ms(p.memory_ms) {

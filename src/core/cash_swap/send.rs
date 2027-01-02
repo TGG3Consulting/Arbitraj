@@ -18,6 +18,7 @@ use crate::core::cash_return_state::converting::WaitFor;
 use crate::core::cash_return_state::{Account, Change, Swap};
 use crate::core::cash_route::{self, NoPair};
 use crate::core::cash_route_cost::fee_in;
+use crate::core::deal::Deal;
 use crate::core::engine::{Core, lk};
 use crate::core::ask::Ask;
 use crate::core::exec_book::{self, Book};
@@ -299,6 +300,10 @@ async fn order(core: &Core, key: &Key, c: &Change, local: &mut Local) -> Result<
             return Err(poor(core, c, Swap::Ready { why: Some(why) }));
         }
     };
+    // Человек сказал «обмена не было», а повтор прежнего ID биржа отклонит сама: ID — прежний.
+    if local.same_id.is_none() {
+        local.same_id = super::hand::same_id(core, key, c);
+    }
     let req = TradeRequest {
         venue: c.at.clone(),
         asset: p.base.clone(),
@@ -359,12 +364,26 @@ pub(super) async fn record(
         ask: None,
     };
     let sent = Change { n: was.n + 1, step: step.clone(), ..was.clone() };
-    match edit(core, key, was, |_, c| (c.n, c.step) = (was.n + 1, step)).await {
+    // Ордер с прежним ID — для биржи тот же самый: искать прежний отдельно больше нечего, его итог придёт сюда.
+    let twin = super::hand::prior(core, key, was).filter(|x| client(&x.sent) == Some(&id));
+    let write = |d: &mut Deal, c: &mut Change| {
+        (c.n, c.step) = (was.n + 1, step);
+        if let Some(cash) = d.cash.as_mut() {
+            cash.priors.retain(|x| Some(x) != twin.as_ref());
+        }
+    };
+    match edit(core, key, was, write).await {
         None => Err(None),
         Some(None) => Ok(sent),
         Some(Some(e)) => {
             let why = format!("ID ордера не записан в базу: {e}");
-            edit(core, key, &sent, |_, c| c.step = Swap::Ready { why: Some(why.clone()) }).await;
+            let undo = |d: &mut Deal, c: &mut Change| {
+                c.step = Swap::Ready { why: Some(why.clone()) };
+                if let Some(cash) = d.cash.as_mut() {
+                    cash.priors.extend(twin);
+                }
+            };
+            edit(core, key, &sent, undo).await;
             idle(core, was);
             Err(Some(later(core, was, why)))
         }

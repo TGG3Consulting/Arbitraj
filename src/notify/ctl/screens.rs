@@ -76,6 +76,7 @@ pub fn manual(
         RecordKind::Halted,
         RecordKind::PartialWait,
         RecordKind::UsdtReturn,
+        RecordKind::CashSwap,
         RecordKind::FundStep,
         RecordKind::UsdtMove,
         RecordKind::TransferWait,

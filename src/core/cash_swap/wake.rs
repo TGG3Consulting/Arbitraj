@@ -73,6 +73,10 @@ pub struct Swaps {
     held: Mutex<HashMap<String, Sums>>,
     /// Части, чей обмен уже ведёт задача.
     tasks: Mutex<HashSet<(String, Spot)>>,
+    /// Сделки, чьи прежние ордера уже ищет задача (again.rs).
+    seeks: Mutex<HashSet<String>>,
+    /// Что бот ответил на «Обмена не было» и доказать не смог (hand.rs): по частям.
+    told: Mutex<HashMap<(String, Spot), super::hand::Told>>,
     /// Очередь обменов одной валюты на одной бирже: проверка денег и запись ордера — по одному.
     turns: Mutex<HashMap<Place, Arc<tokio::sync::Mutex<()>>>>,
 }
@@ -86,6 +90,8 @@ impl Default for Swaps {
             kick: Notify::new(),
             held: Mutex::default(),
             tasks: Mutex::default(),
+            seeks: Mutex::default(),
+            told: Mutex::default(),
             turns: Mutex::default(),
         }
     }
@@ -207,6 +213,29 @@ impl Swaps {
         if lk(&self.tasks).remove(&(deal.to_string(), spot.clone())) {
             self.running.fetch_sub(1, Ordering::SeqCst);
         }
+    }
+
+    /// Берёт поиск прежних ордеров сделки себе; false — их уже ищут. Ошибок нет.
+    pub(super) fn seek(&self, deal: &str) -> bool {
+        lk(&self.seeks).insert(deal.to_string())
+    }
+
+    /// Поиск кончился. Ошибок нет.
+    pub(super) fn sought(&self, deal: &str) {
+        lk(&self.seeks).remove(deal);
+    }
+
+    /// Что ответили о части. Ошибок нет.
+    pub(super) fn told(&self, place: &(String, Spot)) -> Option<super::hand::Told> {
+        lk(&self.told).get(place).cloned()
+    }
+
+    pub(super) fn tell(&self, place: (String, Spot), x: super::hand::Told) {
+        lk(&self.told).insert(place, x);
+    }
+
+    pub(super) fn forget(&self, place: &(String, Spot)) {
+        lk(&self.told).remove(place);
     }
 
     /// Очередь валюты на бирже. Ошибок нет.

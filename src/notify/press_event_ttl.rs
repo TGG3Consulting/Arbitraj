@@ -39,6 +39,8 @@ pub fn money_action(a: &crate::core::types::ManualAction) -> bool {
             | A::DeployExecutor { .. }
             | A::BuyGas { .. }
             | A::RetryGasWithdraw { .. }
+            // Решение 770: новый обмен выручки.
+            | A::CashSwap { .. }
             // Решение 521: «Да, продать по рынку».
             | A::SellBandConfirm { .. }
     )

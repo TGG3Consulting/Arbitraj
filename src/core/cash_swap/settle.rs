@@ -9,7 +9,7 @@ use rust_decimal::Decimal;
 
 use crate::core::cash_rate;
 use crate::core::cash_return_parts as parts;
-use crate::core::cash_return_state::{Change, Swap, commit};
+use crate::core::cash_return_state::{Change, Swap, Swapped, commit};
 use crate::core::deal::Deal;
 use crate::core::deal_cash;
 use crate::core::deal_return_cost;
@@ -28,21 +28,27 @@ struct Third {
     lost: Vec<String>,
 }
 
-/// Итог ордера `sent` — в сделку. Шаг уже другой — ничего: итог засчитан раньше. Ошибок нет.
-pub(super) async fn apply(core: &Core, key: &Key, sent: &Change, r: &TradeResult) {
-    let buy = r.request.side == Side::Buy;
+/// Сколько отдано и получено ордером, каждое в своей валюте и с комиссией в ней же, и прочие комиссии. Ошибок нет.
+pub(super) fn sums<'a>(r: &'a TradeResult, give: &str, take: &str) -> (Decimal, Decimal, Vec<&'a Fee>) {
     let (qty, sum) = (r.filled_qty, r.filled_qty * r.avg_price);
-    let (mut out, mut got) = if buy { (sum, qty) } else { (qty, sum) };
+    let (mut out, mut got) = if r.request.side == Side::Buy { (sum, qty) } else { (qty, sum) };
     let mut others = vec![];
     for f in &r.fees {
-        if f.usd.is_none() && f.asset == sent.give {
+        if f.usd.is_none() && f.asset == give {
             out += f.amount;
-        } else if f.usd.is_none() && f.asset == sent.take {
+        } else if f.usd.is_none() && f.asset == take {
             got -= f.amount;
         } else {
             others.push(f);
         }
     }
+    (out, got, others)
+}
+
+/// Итог ордера `sent` — в сделку. Шаг уже другой — итог засчитан раньше или ордер сочли несуществующим по ответу человека (again.rs heard). Ошибок нет.
+pub(super) async fn apply(core: &Core, key: &Key, sent: &Change, r: &TradeResult) {
+    let (out, got, others) = sums(r, &sent.give, &sent.take);
+    let qty = r.filled_qty;
     let third = third(core, key, sent, &others).await;
     let text = format!("Обмен на {}: {} → {}", h::venue(&sent.at.0), h::amount(out, &sent.give), h::amount(got, &sent.take));
     let done = commit::commit_sure(core, &key.deal, &sent.at, |d| {
@@ -53,6 +59,10 @@ pub(super) async fn apply(core: &Core, key: &Key, sent: &Change, r: &TradeResult
         c.step = Swap::Ready { why: None };
         if !qty.is_zero() {
             c.burnt = 0;
+            if let (Some(cash), Some(block)) = (d.cash.as_mut(), r.chain.as_ref().and_then(|t| t.block)) {
+                cash.swapped.retain(|x| (&x.from, x.no) != (&key.spot.at, key.spot.no));
+                cash.swapped.push(Swapped { from: key.spot.at.clone(), no: key.spot.no, block });
+            }
         }
         third.lost.iter().for_each(|what| deal_cash::uncounted(d, what.clone()));
         if !qty.is_zero() {
@@ -65,10 +75,13 @@ pub(super) async fn apply(core: &Core, key: &Key, sent: &Change, r: &TradeResult
         }
         true
     });
-    if done.await == Some(true) {
+    let done = done.await;
+    if done == Some(true) {
         let text = format!("Сделка {}: {text}, ордер {}", key.deal, r.venue_ref);
         core.inner.deps.log(Level::Info, LOG, Some(&sent.at.0), text, None).await;
         onward(core, key);
+    } else if done == Some(false) && !qty.is_zero() {
+        super::again::heard(core, key, sent, r).await;
     }
 }
 

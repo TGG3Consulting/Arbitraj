@@ -385,3 +385,131 @@ fn restart_before_id_sends_once() {
         assert_eq!((bank.sent(), back(&core, "a1").amount()), (vec![d("40")], d("99.896")));
     });
 }
+
+/// Кнопки записи об обмене a1: код и команда.
+fn buttons(core: &Core) -> Vec<(String, ManualAction)> {
+    let all = core.manual_records();
+    all.into_iter().filter(|r| r.kind == RecordKind::CashSwap).flat_map(|r| r.buttons).map(|b| (b.code, b.action)).collect()
+}
+
+async fn press(core: &Core, action: ManualAction) -> Result<String, String> {
+    core.command(ManualCommand { action, source: CommandSource::Ui, by: Some("тест".into()), at: Utc::now() }).await
+}
+
+/// Живой процесс: ответ на ордер потерян, человек позван. `placed` — есть ли ордер на бирже.
+async fn lost(name: &str, placed: bool, proof: Option<OrderProof>) -> (Core, Bank) {
+    lost_of(name, placed, proof, ("USDC", "USDT")).await
+}
+
+/// То же; что меняют и на что.
+async fn lost_of(name: &str, placed: bool, proof: Option<OrderProof>, (give, take): (&str, &str)) -> (Core, Bank) {
+    let (core, bank) = stand(name).await;
+    bank.put(give, "100");
+    (bank.st().proof, bank.st().finds) = (proof, false);
+    bank.act(&[Act::Lost { placed }]);
+    keep(&core, &[sold("a1", change(give, take, "100", "bingx", ready()))]).await;
+    assert!(buttons(&core).is_empty(), "исход известен — кнопки нет");
+    cash_swap::start(&core, "a1", &mexc());
+    until("человек", &core, || asked_person(&core)).await;
+    (core, bank)
+}
+
+/// «Обмена не было — обменять»: бот проверяет сам. Ордер на бирже есть — отказ с его номером; срок запроса не вышел — отказ со временем, до которого ждать; вышел, и биржа дважды ответила «нет» — один новый
+/// ордер, у биржи, которая повтор ID отклоняет, — с прежним ID. Запись о прежнем ордере лежит в сделке, пока его ищут.
+#[test]
+fn button_swaps_again_only_after_its_own_check() {
+    big(async {
+        let (core, bank) = lost("770-press-there", true, Some(proof())).await;
+        let all = buttons(&core);
+        assert_eq!(all.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), ["swap_no"]);
+        bank.st().finds = true;
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        let e = press(&core, all[0].1.clone()).await;
+        assert!(e.is_err() || bank.sent().len() == 1, "{e:?}");
+        over(&core).await;
+        assert_eq!(bank.sent().len(), 1, "второго ордера нет");
+
+        let (core, bank) = lost("770-press-early", false, Some(OrderProof { window_ms: 60_000, ..proof() })).await;
+        let e = press(&core, buttons(&core)[0].1.clone()).await.unwrap_err();
+        assert!(e.contains("биржа ещё может принять прошлый запрос — повторите после "), "{e}");
+        assert_eq!((bank.sent().len(), buttons(&core).len()), (1, 1));
+
+        for same_id in [false, true] {
+            let (core, bank) = lost(&format!("770-press-none-{same_id}"), false, Some(OrderProof { same_id, ..proof() })).await;
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            bank.st().finds = true;
+            let first = bank.st().orders[0].1.client_id.clone();
+            let said = press(&core, buttons(&core)[0].1.clone()).await.unwrap();
+            assert!(said.contains("не было (интерфейс) — меняем заново"), "{said}");
+            over(&core).await;
+            let second = bank.st().orders[1].1.client_id.clone();
+            assert_eq!((bank.sent().len(), first == second), (2, same_id));
+            assert_eq!(back(&core, "a1").amount(), d("99.99"));
+            // Новый ордер с прежним ID биржа находит по нему же: «прежний нашёлся» бот не говорит.
+            a_while().await;
+            let x = core.deals().into_iter().find(|x| x.id == "a1").unwrap();
+            assert!(!x.timeline.iter().any(|(_, t)| t.contains("всё-таки исполнился")), "{:#?}", x.timeline);
+            assert_eq!(x.cash.unwrap().priors.is_empty(), same_id);
+        }
+    });
+}
+
+/// Доказать нечем — биржа сроков не называет: первое нажатие — отказ и вторая кнопка, второе меняет. «Проверено» без показанного бот за ответ не считает; состояние сменилось — отказ.
+#[test]
+fn second_question_comes_when_nothing_proves() {
+    big(async {
+        let (core, bank) = lost("770-press-ask", false, None).await;
+        let ManualAction::CashSwap { deal_id, mark, .. } = buttons(&core)[0].1.clone() else { unreachable!() };
+        let e = press(&core, ManualAction::CashSwap { deal_id: deal_id.clone(), mark: mark.clone(), seen: Some(vec![]) }).await.unwrap_err();
+        assert!(e.contains("сам бот не доказал") && e.contains("нажмите «Проверено: обмена не было»"), "{e}");
+        assert_eq!(bank.sent().len(), 1);
+        let e = press(&core, ManualAction::CashSwap { deal_id, mark: format!("{mark}0"), seen: None }).await.unwrap_err();
+        assert!(e.contains("Состояние обмена изменилось"), "{e}");
+        let all = buttons(&core);
+        assert_eq!(all.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), ["swap_no", "swap_sure"]);
+        press(&core, all[1].1.clone()).await.unwrap();
+        over(&core).await;
+        assert_eq!(bank.sent().len(), 2);
+        assert!(buttons(&core).is_empty());
+    });
+}
+
+/// Другой счёт: после смены ключа «ордера нет» ничего не значит — отказ, и второй кнопки нет.
+#[test]
+fn another_account_proves_nothing() {
+    big(async {
+        let (core, bank) = lost("770-press-key", false, Some(proof())).await;
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        bank.st().account = Some("счёт-2");
+        let e = press(&core, buttons(&core)[0].1.clone()).await.unwrap_err();
+        assert!(e.contains("ключ биржи сменён"), "{e}");
+        assert_eq!((bank.sent().len(), buttons(&core).len()), (1, 1));
+    });
+}
+
+/// Человек подтвердил, обмен прошёл заново, а прежний ордер нашёлся: извещение с суммой и строка хронологии — один раз, учёт не изменён; строка о прежнем снята. Ордер мог быть и продажей, и покупкой:
+/// 100 USDC по 0,9999 — это 99,99 USDT, а на 100 USDT по 1,0001 с шагом 0,1 куплено 99,9 USDC за 99,90999.
+#[test]
+fn old_order_found_after_the_new_one_is_told() {
+    big(async {
+        for (pair, back_sum, sums) in [(("USDC", "USDT"), "99.99", ": 100.00 USDC → 99.99 USDT (ордер "), (("USDT", "USDC"), "99.9", ": 99.91 USDT → 99.90 USDC (ордер ")] {
+            let (core, bank) = lost_of(&format!("770-press-late-{}", pair.0), true, None, pair).await;
+            for i in [0, 1] {
+                let all = buttons(&core);
+                let _ = press(&core, all[i].1.clone()).await;
+            }
+            bank.put(pair.0, "100");
+            over(&core).await;
+            let x = core.deals().into_iter().find(|x| x.id == "a1").unwrap();
+            assert_eq!((bank.sent().len(), x.cash.as_ref().unwrap().priors.len(), back(&core, "a1").amount()), (2, 1, d(back_sum)));
+            bank.st().finds = true;
+            let lines = || core.deals().iter().find(|x| x.id == "a1").unwrap().timeline.iter().map(|x| x.1.clone()).filter(|t| t.contains("всё-таки исполнился")).collect::<Vec<_>>();
+            until("нашёлся", &core, || !lines().is_empty()).await;
+            until("строка снята", &core, || core.deals().iter().find(|x| x.id == "a1").unwrap().cash.as_ref().unwrap().priors.is_empty()).await;
+            a_while().await;
+            let told = lines();
+            assert!(told.len() == 1 && told[0].contains("Прежний обмен на ") && told[0].contains(sums) && told[0].contains("в учёт сделки он не вошёл"), "{told:#?}");
+            assert_eq!(back(&core, "a1").amount(), d(back_sum));
+        }
+    });
+}

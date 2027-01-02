@@ -31,6 +31,8 @@ pub enum RecordKind {
     UsdtMove,
     /// Решение 621: перевод монет сделки дольше нормы (manual_own/stop_row.rs) — «Прекратить ожидание».
     TransferWait,
+    /// Решение 770: обмен выручки — исход ордера неизвестен (cash_swap/hand.rs) — «Обмена не было — обменять».
+    CashSwap,
 }
 
 impl RecordKind {
@@ -45,6 +47,7 @@ impl RecordKind {
             Self::PartialWait => 'p',
             Self::UsdtMove => 'm',
             Self::TransferWait => 'w',
+            Self::CashSwap => 's',
         }
     }
 
@@ -59,6 +62,7 @@ impl RecordKind {
             Self::PartialWait => "Частичная покупка — ждёт разбора другой сделки",
             Self::UsdtMove => "Перевод USDT — исход неизвестен",
             Self::TransferWait => "Перевод сделки идёт дольше нормы",
+            Self::CashSwap => "Обмен выручки — исход неизвестен",
         }
     }
 }
@@ -183,6 +187,7 @@ impl ManualRecord {
             (RecordKind::FundStep, M::FundCheck { key } | M::FundReconciled { key, .. }) => key == &self.object_id,
             (RecordKind::PartialWait, M::PartialSell { deal_id } | M::PartialTake { deal_id }) => deal_id == &self.object_id,
             (RecordKind::TransferWait, M::StopTransferWait { deal_id, .. }) => deal_id == &self.object_id,
+            (RecordKind::CashSwap, M::CashSwap { deal_id, .. }) => deal_id == &self.object_id,
             (RecordKind::UsdtMove, M::UsdtMoveChecked { id }) => id == &self.object_id,
             (_, M::SoldManually { deal_id, .. }) => deal_id == &self.deal_id,
             _ => false,

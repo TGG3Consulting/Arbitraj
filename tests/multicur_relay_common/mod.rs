@@ -452,6 +452,7 @@ pub fn listed(mut x: Deal, (sell_on, sell): (&str, Cash), unit: &str, k: &str) -
         steps: vec![],
         ways: vec![],
         moved: None,
+        priors: vec![], swapped: vec![],
     }));
     (x.direction.sell_on, x.direction.sell_cash) = (v(sell_on), sell);
     x
